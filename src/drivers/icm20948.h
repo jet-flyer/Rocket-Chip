@@ -76,4 +76,44 @@ bool icm20948_read(icm20948_t* dev, icm20948_data_t* data);
 bool icm20948_read_config_registers(icm20948_t* dev, uint8_t* accel_config,
                                     uint8_t* gyro_config1, uint8_t* gyro_smplrt);
 
+// Optional rate/filter/range config, selected by the app. The flight path
+// never calls it: icm20948_init keeps ±4 g / 500 dps and the POR rate and
+// DLPF (GYRO_CONFIG_1 / ACCEL_CONFIG reset 0x01: DLPF on, cfg 0, 1125 Hz).
+// icm20948_ensure_awake restores the flight FS; config apps re-apply.
+typedef struct {
+    icm20948_accel_fs_t accel_fs;
+    icm20948_gyro_fs_t gyro_fs;
+    bool gyro_dlpf_enable;
+    uint8_t gyro_dlpfcfg;       // 0-7, DS-000189 Table 16
+    bool accel_dlpf_enable;
+    uint8_t accel_dlpfcfg;      // 0-7, DS-000189 Table 18
+    uint8_t gyro_smplrt_div;    // ODR = 1125 / (1 + div) Hz
+    uint16_t accel_smplrt_div;  // 12-bit, ODR = 1125 / (1 + div) Hz
+} icm20948_config_t;
+
+typedef struct {
+    uint8_t gyro_smplrt_div;
+    uint8_t gyro_config1;
+    uint8_t accel_smplrt_div1;
+    uint8_t accel_smplrt_div2;
+    uint8_t accel_config;
+} icm20948_config_regs_t;
+
+typedef struct {
+    int16_t accel[3];
+    int16_t gyro[3];
+    int16_t temp;
+} icm20948_raw_t;
+
+// Writes and reads back every field (and RAW_DATA_0_RDY_EN); scales follow
+// the chip. False if any field is out of range or does not read back.
+bool icm20948_apply_config(icm20948_t* dev, const icm20948_config_t* cfg);
+bool icm20948_read_config(icm20948_t* dev, icm20948_config_regs_t* regs);
+// INT_STATUS_1 RAW_DATA_0_RDY (read clears): 1 new sample, 0 none, -1 bus error.
+int icm20948_data_ready(icm20948_t* dev);
+// WHO_AM_I (bank 0, 0x00; expect kIcm20948WhoAmI) without init, for bring-up.
+bool icm20948_read_who_am_i(uint8_t addr, uint8_t* who);
+// Raw accel/gyro/temp counts in one burst; no mag, no scaling.
+bool icm20948_read_raw(icm20948_t* dev, icm20948_raw_t* raw);
+
 #endif

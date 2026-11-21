@@ -111,6 +111,21 @@ add_executable(test_flight_table test_flight_table.cpp)
 target_link_libraries(test_flight_table PRIVATE rc_logging GTest::gtest_main)
 gtest_discover_tests(test_flight_table)
 
+# Raw sensor page log format (tools/scratch/tiny2350_bringup logger)
+add_executable(test_sensor_page_log test_sensor_page_log.cpp)
+target_link_libraries(test_sensor_page_log PRIVATE rc_logging GTest::gtest_main)
+gtest_discover_tests(test_sensor_page_log)
+
+# Tiny 2350 logger: write gate, append scan, ring, trigger, baro limits
+add_executable(test_sensor_logger test_sensor_logger.cpp)
+target_link_libraries(test_sensor_logger PRIVATE rc_logging GTest::gtest_main)
+gtest_discover_tests(test_sensor_logger)
+
+# ICM-20948 rate/filter/range register math (drivers/icm20948_regs.h)
+add_executable(test_icm20948_regs test_icm20948_regs.cpp)
+target_link_libraries(test_icm20948_regs PRIVATE rc_logging GTest::gtest_main)
+gtest_discover_tests(test_icm20948_regs)
+
 # Pre-Stage 8: ESKF reset API tests (Flight Director)
 add_executable(test_eskf_reset test_eskf_reset.cpp)
 target_link_libraries(test_eskf_reset PRIVATE rc_fusion GTest::gtest_main)

@@ -46,4 +46,14 @@ constexpr uint32_t kBaroDps310MaxSampleGapUs =
 void baro_dps310_set_sea_level(float pressure_pa);
 float baro_dps310_pressure_to_altitude(float pressure_pa, float sea_level_pa);
 
+// Bring-up/diagnostic reads, unused by the flight path.
+// DPS310 datasheet (2020-10-15) §8.10: PRODUCT_ID 0x0D reads 0x10
+// (REV_ID 1, PROD_ID 0). §8.5 MEAS_CFG: TMP_RDY / PRS_RDY set when a new
+// conversion is ready, cleared when it is read.
+constexpr uint8_t kBaroDps310ProductIdExpected = 0x10;
+constexpr uint8_t kBaroDps310MeasTmpRdy = 0x20;
+constexpr uint8_t kBaroDps310MeasPrsRdy = 0x10;
+bool baro_dps310_read_product_id(uint8_t addr, uint8_t* id);
+bool baro_dps310_read_meas_cfg(uint8_t* meas_cfg);
+
 #endif

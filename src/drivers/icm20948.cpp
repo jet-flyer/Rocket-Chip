@@ -8,6 +8,7 @@
 #include "i2c_master.h"
 #include "drivers/i2c_timing.h"
 #include "rocketchip/board.h"
+#include "icm20948_regs.h"
 #include "pico/time.h"
 #include <string.h>
 
@@ -59,12 +60,16 @@ namespace bank0 {
     constexpr uint8_t kPwrMgmt1  = 0x06;
     constexpr uint8_t kPwrMgmt2  = 0x07;
     constexpr uint8_t kIntPinCfg = 0x0F;
+    constexpr uint8_t kIntEnable1 = 0x11;
+    constexpr uint8_t kIntStatus1 = 0x1A;
     constexpr uint8_t kAccelXoutH = 0x2D;
 }  // namespace bank0
 
 namespace bank2 {
     constexpr uint8_t kGyroSmplrtDiv = 0x00;
     constexpr uint8_t kGyroConfig1   = 0x01;
+    constexpr uint8_t kAccelSmplrtDiv1 = 0x10;
+    constexpr uint8_t kAccelSmplrtDiv2 = 0x11;
     constexpr uint8_t kAccelConfig   = 0x14;
 }  // namespace bank2
 
@@ -75,6 +80,7 @@ namespace bit {
     constexpr uint8_t kI2cIfDis    = (1U << 4);
     constexpr uint8_t kI2cMstRst   = (1U << 1);
     constexpr uint8_t kBypassEn    = (1U << 1);
+    constexpr uint8_t kRawData0Rdy = (1U << 0);  // INT_ENABLE_1 / INT_STATUS_1
 }  // namespace bit
 
 namespace ak {
@@ -412,4 +418,113 @@ bool icm20948_read_config_registers(icm20948_t* dev, uint8_t* accel_config,
         return false;
     }
     return read_bank(dev, 2, bank2::kGyroSmplrtDiv, gyro_smplrt);
+}
+
+// Readback masks: reserved bits are excluded (DS-000189 §8.8, §10.2, §10.11, §10.15).
+constexpr uint8_t kConfigRegMask = 0x3F;
+constexpr uint8_t kAccelDivMsbRegMask = icm20948_regs::kAccelDivMsbMask;
+constexpr uint8_t kByteMask = 0xFF;
+
+static bool write_verify(icm20948_t* dev, uint8_t bank, uint8_t reg, uint8_t val,
+                         uint8_t mask) {
+    for (uint8_t i = 0; i < kFsWriteTries; i++) {
+        if (write_bank(dev, bank, reg, val)) {
+            // Same rule as write_and_verify_fs: force BANK_SEL before readback.
+            dev->current_bank = kUnknownBank;
+            uint8_t got = 0;
+            if (read_bank(dev, bank, reg, &got) &&
+                (got & mask) == (val & mask)) {
+                return true;
+            }
+        }
+        sleep_ms(kStepDelayMs);
+    }
+    return false;
+}
+
+bool icm20948_apply_config(icm20948_t* dev, const icm20948_config_t* cfg) {
+    if (dev == nullptr || cfg == nullptr || !dev->initialized) {
+        return false;
+    }
+    const uint8_t accelFs = static_cast<uint8_t>(cfg->accel_fs);
+    const uint8_t gyroFs = static_cast<uint8_t>(cfg->gyro_fs);
+    if (!icm20948_regs::config_in_range(accelFs, cfg->accel_dlpfcfg) ||
+        !icm20948_regs::config_in_range(gyroFs, cfg->gyro_dlpfcfg) ||
+        !icm20948_regs::accel_div_in_range(cfg->accel_smplrt_div)) {
+        return false;
+    }
+    const uint8_t gyroCfg =
+        icm20948_regs::config_value(gyroFs, cfg->gyro_dlpf_enable, cfg->gyro_dlpfcfg);
+    const uint8_t accelCfg =
+        icm20948_regs::config_value(accelFs, cfg->accel_dlpf_enable, cfg->accel_dlpfcfg);
+    const bool written =
+        write_verify(dev, 2, bank2::kGyroSmplrtDiv, cfg->gyro_smplrt_div, kByteMask) &&
+        write_verify(dev, 2, bank2::kGyroConfig1, gyroCfg, kConfigRegMask) &&
+        write_verify(dev, 2, bank2::kAccelSmplrtDiv1,
+                     icm20948_regs::accel_div_msb(cfg->accel_smplrt_div),
+                     kAccelDivMsbRegMask) &&
+        write_verify(dev, 2, bank2::kAccelSmplrtDiv2,
+                     icm20948_regs::accel_div_lsb(cfg->accel_smplrt_div), kByteMask) &&
+        write_verify(dev, 2, bank2::kAccelConfig, accelCfg, kConfigRegMask) &&
+        write_verify(dev, 0, bank0::kIntEnable1, bit::kRawData0Rdy, bit::kRawData0Rdy);
+    // Scales follow what the chip holds, as on the default path.
+    const bool scales = load_accel_scale_from_chip(dev) && load_gyro_scale_from_chip(dev);
+    return written && scales;
+}
+
+bool icm20948_read_config(icm20948_t* dev, icm20948_config_regs_t* regs) {
+    if (dev == nullptr || regs == nullptr || !dev->initialized) {
+        return false;
+    }
+    dev->current_bank = kUnknownBank;
+    return read_bank(dev, 2, bank2::kGyroSmplrtDiv, &regs->gyro_smplrt_div) &&
+           read_bank(dev, 2, bank2::kGyroConfig1, &regs->gyro_config1) &&
+           read_bank(dev, 2, bank2::kAccelSmplrtDiv1, &regs->accel_smplrt_div1) &&
+           read_bank(dev, 2, bank2::kAccelSmplrtDiv2, &regs->accel_smplrt_div2) &&
+           read_bank(dev, 2, bank2::kAccelConfig, &regs->accel_config);
+}
+
+int icm20948_data_ready(icm20948_t* dev) {
+    if (dev == nullptr || !dev->initialized) {
+        return -1;
+    }
+    // Always write BANK_SEL (see icm20948_read).
+    dev->current_bank = kUnknownBank;
+    uint8_t status = 0;
+    if (!read_bank(dev, 0, bank0::kIntStatus1, &status)) {
+        return -1;
+    }
+    return (status & bit::kRawData0Rdy) != 0U ? 1 : 0;
+}
+
+bool icm20948_read_raw(icm20948_t* dev, icm20948_raw_t* raw) {
+    if (dev == nullptr || raw == nullptr || !dev->initialized) {
+        return false;
+    }
+    dev->current_bank = kUnknownBank;
+    if (!select_bank(dev, 0)) {
+        return false;
+    }
+    uint8_t buf[kImuBurst];
+    if (i2c_master_read_regs(dev->addr, bank0::kAccelXoutH, buf, kImuBurst,
+                             kXferUs) != static_cast<int>(kImuBurst)) {
+        return false;
+    }
+    for (uint8_t i = 0; i < 3U; i++) {
+        raw->accel[i] = static_cast<int16_t>((buf[2U * i] << 8) | buf[2U * i + 1U]);
+        raw->gyro[i] = static_cast<int16_t>((buf[6U + 2U * i] << 8) | buf[7U + 2U * i]);
+    }
+    raw->temp = static_cast<int16_t>((buf[12] << 8) | buf[13]);
+    return true;
+}
+
+bool icm20948_read_who_am_i(uint8_t addr, uint8_t* who) {
+    if (who == nullptr) {
+        return false;
+    }
+    // BANK_SEL first: WHO_AM_I is bank 0 and the chip may be left in bank 2.
+    if (i2c_master_write_reg(addr, kRegBankSel, 0x00, kXferUs) != 0) {
+        return false;
+    }
+    return i2c_master_read_reg(addr, bank0::kWhoAmI, who, kXferUs) == 0;
 }

@@ -266,3 +266,14 @@ float baro_dps310_pressure_to_altitude(float pressure_pa, float sea_level_pa) {
     return rc::kHypsometricScale *
            (1.0F - powf(pressure_pa / sea_level_pa, rc::kHypsometricExponent));
 }
+
+bool baro_dps310_read_product_id(uint8_t addr, uint8_t* id) {
+    return id != nullptr && i2c_master_read_reg(addr, kRegProdId, id, kXferUs) == 0;
+}
+
+bool baro_dps310_read_meas_cfg(uint8_t* meas_cfg) {
+    if (meas_cfg == nullptr || !g_ready) {
+        return false;
+    }
+    return i2c_master_read_reg(g_addr, kRegMeasCfg, meas_cfg, kXferUs) == 0;
+}
