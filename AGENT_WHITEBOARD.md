@@ -29,6 +29,10 @@
 
 Active work before FSK and before first flight. The AO / QEP row sets the run order.
 
+### HIGH PRIORITY: function-length check does not count the way Holzmann does (Nathan, 2026-11-28)
+
+clang-tidy `readability-function-size` `LineThreshold: 60` (`.clang-tidy` and `starcom/.clang-tidy`) counts raw lines from the opening to the closing brace, comments and blank lines included; clang-tidy has no option to skip them. Power of Ten Rule 4 (https://spinroot.com/p10/rule4.html) counts after K&R reformatting with comments and blank lines stripped, N in 50..100; its Notes give a variant of about 30 lines per compound statement. So the check penalizes comments and misses statements crammed onto one line. Fix (Goddard): clang-format a temp copy to a K&R-like style, then `lizard -T nloc=60 -T cyclomatic_complexity=20` (nloc skips comments and blanks; do not use `-L`, which counts raw lines; cyclomatic 20 covers JSF AV Rule 3). Flag about 60-70 for a person to review, fail only above. Keep the clang-tidy raw count as a looser warning-only backstop. Work around it for now: the four generated STARS handlers (Root, S50, S60, S61) go in as a recorded exception that is not a full bypass of the rule.
+
 ### AO / QEP order: settle before FSK work (2026-10-11, Council 2026-10-21)
 
 Source: `docs/reports/2026-10-11_goddard_ao_qep_audit.md`. Suggestions only; Nathan decides the split before any FSK pivot code.
@@ -217,6 +221,10 @@ Split house rules (ours, more flexible, changeable by Nathan's call) from extern
 ### Evaluate the IMU FIFO for the logging refactor (LATER, Phase 2) (Nathan, 2026-11-23)
 
 Evaluate the ICM-20948 FIFO for the logging refactor (Phase 2, both boards; plan `docs/plans/TINY2350_AND_LOGGING_PLAN_2026-11-21.md` §3.4 and §16). Main does not use the FIFO today (no FIFO register use in `src/drivers/icm20948.cpp`) and never sets an output data rate (no `GYRO_SMPLRT_DIV` write); Core 1 polls at about 1 kHz (`kCore1TargetCycleUs = 1000`, `src/core1/sensor_core1.cpp:42`). **FIFO size (Goddard, 2026-11-23):** DS-000189 v1.3 (in tree) says 512 bytes; TDK's current v1.5 §4.16 says 4 KB; both say the usable size depends on the DMP features in use. **ArduPilot (Goddard, 2026-11-23):** [`AP_InertialSensor_Invensensev2.cpp`](https://github.com/ArduPilot/ardupilot/blob/master/libraries/AP_InertialSensor/AP_InertialSensor_Invensensev2.cpp) always uses the FIFO (~line 183) and caps each read (~lines 474-493): on SPI, more than 32 queued samples means the tail is corrupt, so it reads 24 and resets the FIFO; on I2C, more than 4 queued means it reads 4 and resets. **Open questions:** drain every loop or let a backlog build; a catch-up burst must fit the 2 ms IMU I2C timeout (`kImuI2cTimeoutUs`), so read in small chunks; set an explicit ODR; a per-packet sample counter / FIFO-overflow flag per the plan's Format 3 proposal (§13). The FIFO does not fix flash-write stalls (see plan §16, the Core 1 / I2C SRAM item).
+
+### Deep-dive review of scripts/, scripts/ci, and tools/ (Nathan, 2026-11-28)
+
+Review every script under `scripts/` (including `scripts/ci/`) and `tools/`. For each one, check that it is still needed, not outdated or superseded, and not outright wrong against the current `docs/FLASHING.md` and the push gate. Triggered by the 2026-11-28 sc-dev triage, which found three superseded Fruit Jam flash scripts (see CHANGELOG `2026-11-27-008`).
 
 ## Later
 
