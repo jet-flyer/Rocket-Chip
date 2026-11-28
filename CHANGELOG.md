@@ -47,6 +47,10 @@ A note on reliability: brand and model are almost always in your context, but th
 
 <!-- ADD NEW ENTRIES BELOW THIS LINE - newest first, directly under this marker. -->
 
+### 2026-11-27-006 | Grok Hamilton (Grok Bot) | documentation
+
+**Plan for items 3 and 4 (radio states on LoRa, `byte_pump` split) and the book-first Prox-1 half-duplex chart are in `docs/plans/`.** The plan is `ITEMS_3_4_RADIO_STATES_AND_BYTE_PUMP_PLAN_2026-11-28.md`. The chart (`ProxHalfDuplex.plantuml`), its row-by-row book oracle (`book_tables.md`) and the generator that checks both against CCSDS 211.0-B-6 (`gen_book_tables.py`) are in `docs/plans/prox_half_duplex/`. Duke passed D-STATES from the book side (2026-11-28). Documentation only: no firmware, protected-file, or whiteboard change. The generator checks and `plantuml -checkonly` pass. The firmware-phase gate still applies before the hand-written state code.
+
 ### 2026-11-27-005 | Grok Hamilton (Grok Bot) | documentation, hardware, feature
 
 **DIO debug `j`/`n` landed on main.** Rebased onto `7886a279` as `aa5c19b5` (station j/n) and `74c8d4b3` (both roles, DEV_MODE / CMake field omission, vehicle wait-for-TX-idle latch). The firmware tree of `74c8d4b3` is `ebc76a7b`, the same tree Buzz benched at `a82ee1b7` before the rebase. Commands, catalog, keymap and ActionIds are `ROCKETCHIP_DEV_MODE`-gated; `station_dio_bench.cpp` is left out of field images. On the vehicle, `j`/`n` arm a pending latch and run on the first idle radio tick (timeout 1 s at 100 Hz); the station still refuses while TX is active. Buzz two-board bench PASS on tree `ebc76a7b`: vehicle j PASS GPIO26@5 / GPIO27@64; n waited for TX idle then FifoFull 64 / overrun 65 / DIO2 high; station j/n PASS; COP-P locked, 6/782 missing frames during checks, no sync loss; vehicle UF2 `0054d4f82b3e2784` ELF `62d65e06bbd29f3b`, station UF2 `6269a2287c3c190b` ELF `cd3308dc718511bb`. Host ctest 1260/1260 after the rebase. Intermediate tree of `aa5c19b5` is `b0bc7f47` (station-only; not a separately flashed image).

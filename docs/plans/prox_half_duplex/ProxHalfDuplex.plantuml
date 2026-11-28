@@ -1,0 +1,312 @@
+@startuml ProxHalfDuplex
+' =====================================================================================
+' Prox-1 half-duplex state machine, book-first chart (item 3, plan sections 3.A to 3.E)
+' DRAFT. Duke D-STATES: passed from the book side, 2026-11-28 (America/Chicago).
+'
+' SOURCE: CCSDS 211.0-B-6, Tables 6-10, 6-11, 6-12. Copy of the book: starcom/standards/ccsds/CCSDS-211.0-B-6-EC1.pdf,
+'         as text made with pdftotext -layout (line numbers cited per transition refer to that text).
+' ROW-BY-ROW ORACLE: book_tables.md in this folder (same events, same lines). gen_book_tables.py checks both.
+'
+' LABELING RULES
+'   - Every state is S<number> with its book name (Table 6-2 / Table 6-4).
+'   - Every transition has a book event number E<number>. One line per (event, starting state).
+'   - Anything not in those three tables is marked "PROJECT ADDITION" and has id PA<n> or C<n>.
+'   - Each book row has a comment line above it: table, event, printed page, source lines.
+'   - UNCLEAR cells carry the id U<n> from book_tables.md.
+'
+' TRANSITION LABEL GRAMMAR (for the host-test extractor)
+'   External transition:  <From> --> <To> : E<n> <TRIGGER> [<guard>] / <effect>; <effect>; ...
+'   Internal transition:  <State> : E<n> <TRIGGER> [<guard>] / <effect>; ...    (no exit, no re-entry)
+'   Entry action:         <State> : Entry: E<n> [<guard>] / <effect>; ...
+'   Project rows use PA<n> in place of E<n>. Guards are tried in the order stated in the comments (PC1). PC2 is the Y==0 guard on E63.
+'   Variables: X, Y (book), CVB = Comm Value Buffer, WT = wait timer, PERSISTENCE, NEED_PLCW,
+'              MODULATION, TRANSMIT, CALLER (true for the caller, false for the responder).
+'              ":=" is an assignment. NOTIFY(...) is a notification. REPLY(...) is a reply to the local controller.
+'   The trigger WT_TIMEOUT(<name>) means "WT = 1 <name> Timeout" in the book.
+'   Result-cell values of X or Y (for example "S50 Y=2") are written as an assignment (Duke ruling 3).
+'     The one exception is E38: Y is left unchanged and the cell is a recorded book ambiguity.
+'
+' RULINGS APPLIED (Duke, D-STATES review of this chart, 2026-11-28; list in book_tables.md)
+'   1 undashed lines are comments            6 E54 is a numbering gap, no row      PC1 S50 guard priority E53/E55, E65, E39
+'   2 E36 "Set" is stray                     7 Carrier Lock = CARRIER_ACQUIRED      PA1 Comm_Change_Lifetime expiry (redrawn)
+'   3 result-cell X/Y = assignment (not E38) 8 Tail_Duration, Carrier_Duration_Only PA2 refuse local COMM_CHANGE when Y!=0
+'   4 E62 = not S50 AND Y==0                   are typos, printed text kept
+'   5 E64 = guarded entry action on S50      9 E37 VALID_FRAME = Hail_Response setting
+'   10a self-transitions are internal
+'
+' RULE 3.D (no order-dependent work in transition actions)
+'   The three tables list effects per transition, not per state. They are copied here as
+'   transition effects only so each row can be checked against the book. The effects are a SET.
+'   Their listed order is the book's reading order and carries no meaning. The only entry action
+'   in this chart is E64 (ruling 5). Tables 6-2 and 6-4 state actions are not transcribed.
+'   Before the hand code, any effect that depends on order moves into an entry or exit action.
+'   Candidate rows are listed at the end of book_tables.md.
+'
+' STARS / CODEGEN: not used. Handlers are hand-written (plan 3.B). One-way flow (3.C):
+'   book -> this chart -> hand code. The host test reads this file. Nothing flows back.
+'
+' COUNTS (see the end of the file)
+'   states 18; book events 43; book lines 49 (not counting the E47 repeat in 6-11):
+'     27 in Table 6-10, 9 in Table 6-11, 13 in Table 6-12.
+'   project rows 2 (PA1, PA2) drawn as 3 lines; project choices PC1 and PC2 (the Y==0 guard on E63); inputs C2, C3.
+' =====================================================================================
+
+skinparam state {
+  BackgroundColor<<PROJECT_ADDITION>> LightYellow
+}
+
+state "HalfDuplex (all states S1..S80 below; root for events that apply in any state)" as HalfDuplex {
+
+  state "S1 Inactive" as S1
+  state "S2 Waiting for Hail" as S2
+  state "S11 Start Hail Action" as S11
+  state "S12 Send Hail Acquisition" as S12
+  state "S13 Send Hail Directives" as S13
+  state "S14 Send Hail Tail" as S14
+  state "S36 Wait for Hail Response" as S36
+  state "S50 Data Services (send)" as S50
+  state "S51 Radiate Carrier Only" as S51
+  state "S52 Radiate Acquisition Idle" as S52
+  state "S54 Terminate Reply" as S54
+  state "S55 Tail before Quit" as S55
+  state "S56 Token Pass or COMM_CHANGE" as S56
+  state "S58 Tail before Switch" as S58
+  state "S60 Data Services (receive)" as S60
+  state "S61 Awaiting First Frame" as S61
+  state "S62 Wait for Carrier" as S62
+  state "S80 Reconnect" as S80
+
+  ' ---------------------------------------------------------------------------------
+  ' HOST-TEST ANCHOR. Not a row in Tables 6-10..6-12. S1 is the Inactive state (Table 6-2).
+  ' ---------------------------------------------------------------------------------
+  [*] --> S1
+
+  ' =================================================================================
+  ' TABLE 6-10  Half Duplex Session Establishment and Data Services
+  ' =================================================================================
+
+  ' BOOK 6-10 E29 | p.6-27 | L4051-4052
+  S1 --> S2 : E29 LOCAL_SET_MODE_connecting_L / NEED_PLCW:=true
+
+  ' BOOK 6-10 E30 | p.6-27 | L4053-4061
+  S2 --> S51 : E30 HAIL_RECEIVED / WT:=Carrier_Only_Duration; SET_RECEIVER_AND_TRANSMITTER_VALUES_PER_HAIL; TRANSMIT:=on; NOTIFY(Hail_Notification,C&DH)
+
+  ' BOOK 6-10 E31 | p.6-27 | L4062-4067
+  S1 --> S11 : E31 LOCAL_SET_MODE_connecting_T / WT:=Carrier_Only_Duration; CVB:=HAIL_directives; PERSISTENCE:=true; SET_RECEIVER_VALUES_PER_HAIL
+
+  ' BOOK 6-10 E32 | p.6-27 | L4068-4069
+  S11 --> S12 : E32 WT_TIMEOUT(Carrier_Only_Duration) / WT:=Acquisition_Idle_Duration; MODULATION:=on
+
+  ' BOOK 6-10 E33 | p.6-27 | L4070-4078
+  S12 --> S13 : E33 WT_TIMEOUT(Acquisition_Idle_Duration) / RADIATE_HAIL; TRANSMIT_PL_EXT_TX_SET_TRANSMITTER_PARAMETERS_PL_EXT_RX_SET_RECEIVER_PARAMETERS_IF_PRESENT
+
+  ' BOOK 6-10 E34 | p.6-27 | L4079-4080 | U1 resolved (Duke 1): "Hail Radiated" is a comment, not an action
+  S13 --> S14 : E34 OUTPUT_FIFO_EMPTY / WT:=Tail_Idle_Duration
+
+  ' BOOK 6-10 E35 | p.6-27 | L4081-4084
+  S14 --> S36 : E35 WT_TIMEOUT(Tail_Idle_Duration) / WT:=Hail_Wait_Duration; MODULATION:=off; TRANSMIT:=off
+
+  ' BOOK 6-10 E36 | p.6-27 | L4085-4091 | U2 resolved (Duke 2): "Set" is stray. The action is to load the HAIL directives into the CVB, as in E31 and E84
+  S36 --> S11 : E36 WT_TIMEOUT(Hail_Wait_Duration) / TRANSMIT:=on; WT:=Carrier_Only_Duration; CVB:=HAIL_directives; NOTIFY(carrier_received,C&DH) if CARRIER_ONLY_RECEIVED
+
+  ' BOOK 6-10 E37 | p.6-27 | L4092-4099 | U11 resolved (Duke 9): VALID_FRAME is an implementation choice, the Hail_Response setting.
+  ' It is not a deviation. The book's other option, SYMBOL_INLOCK_STATUS = true, relates to C3 below.
+  S36 --> S60 : E37 VALID_FRAME / SET_TRANSMITTER_VALUES_FROM_CVB; PERSISTENCE:=false; WT:=Receive_Duration; NOTIFY(Hail_Notification,C&DH)
+
+  ' BOOK 6-10 E38 | p.6-28 | L4112-4118 | book ambiguity kept (Duke 3): the result cell reads "S50 Y=0" but no action sets Y.
+  ' Y is left unchanged here. Self-transition is internal (Duke 10a): no exit, no re-entry.
+  S50 : E38 WT_TIMEOUT(Send_Duration) / PERSISTENCE:=true
+
+  ' BOOK 6-10 E39 | p.6-28 | L4119-4121 | guard "X!=1 && X!=4" is PC1 (project choice): E39 is third in the S50 priority order
+  S50 --> S56 : E39 NO_FRAMES_PENDING [Y==0 && NEED_PLCW==false && X!=1 && X!=4] / MAC_QUEUE:=token_via_SET_CONTROL_PARAMETERS
+
+  ' BOOK 6-10 E40 | p.6-28 | L4122-4123
+  S51 --> S52 : E40 WT_TIMEOUT(Carrier_Only_Duration) / WT:=Acquisition_Idle_Duration; MODULATION:=on
+
+  ' BOOK 6-10 E41 | p.6-28 | L4124-4126
+  S52 --> S50 : E41 WT_TIMEOUT(Acquisition_Idle_Duration) / WT:=Send_Duration
+
+  ' BOOK 6-10 E42 | p.6-28 | L4127-4128
+  S56 --> S58 : E42 NO_FRAMES_PENDING [Y==0] / WT:=Tail_Idle_Duration
+
+  ' BOOK 6-10 E43 | p.6-28 | L4129-4132
+  S58 --> S62 : E43 WT_TIMEOUT(Tail_Idle_Duration) [Y!=2] / WT:=Receive_Duration; PERSISTENCE:=false; MODULATION:=off; SWITCH_TRANSMIT_TO_RECEIVE
+
+  ' BOOK 6-10 E44 | p.6-28 | L4133-4136 | "Carrier Lock" = CARRIER_ACQUIRED (U9 resolved, Duke 7: 6.5.2, Table 6-4 S62); C2
+  ' Self-transition is internal (Duke 10a).
+  S60 : E44 WT_TIMEOUT(Receive_Duration) [CarrierLock==true] / WT:=Receive_Duration; NOTIFY(sender_exceeded_prescribed_transmission_interval)
+
+  ' BOOK 6-10 E45 | p.6-28 | L4137-4140 | U9, C2
+  ' Self-transition is internal (Duke 10a).
+  S61 : E45 WT_TIMEOUT(Receive_Duration) [CarrierLock==true] / WT:=Receive_Duration; NOTIFY(no_data_transferred_during_contact_period)
+
+  ' BOOK 6-10 E46 | p.6-28 | L4141-4142
+  S61 --> S60 : E46 VALID_FRAME [Y!=3]
+
+  ' BOOK 6-10 E47 | p.6-28 | L4143 | repeated in Table 6-11 (L4229), not a new event | U9, C2
+  S62 --> S61 : E47 CARRIER_LOCK_TRUE
+
+  ' BOOK 6-10 E48 | p.6-28 | L4144-4146 | U9, C2
+  S60 --> S51 : E48 WT_TIMEOUT(Receive_Duration) [CarrierLock==false] / WT:=Carrier_Only_Duration; SWITCH_RECEIVE_TO_TRANSMIT
+
+  ' BOOK 6-10 E49 | p.6-28 | L4147-4148 | starting state "S60/S61": one line per state
+  S60 --> S51 : E49 RECEIVE_TOKEN_SET_CONTROL_PARAMETERS / WT:=Carrier_Only_Duration; SWITCH_RECEIVE_TO_TRANSMIT
+  S61 --> S51 : E49 RECEIVE_TOKEN_SET_CONTROL_PARAMETERS / WT:=Carrier_Only_Duration; SWITCH_RECEIVE_TO_TRANSMIT
+
+  ' BOOK 6-10 E50 | p.6-28 | L4149-4155 | starting state "S62/S61": one line per state | U9, C2
+  S62 --> S51 : E50 WT_TIMEOUT(Receive_Duration) [CarrierLock==false] / WT:=Carrier_Only_Duration; NOTIFY(S62:no_carrier_received_for_contact_period); SWITCH_RECEIVE_TO_TRANSMIT
+  S61 --> S51 : E50 WT_TIMEOUT(Receive_Duration) [CarrierLock==false] / WT:=Carrier_Only_Duration; NOTIFY(S61:no_data_transferred_during_contact_period); SWITCH_RECEIVE_TO_TRANSMIT
+
+  ' BOOK 6-10 E83 | p.6-29 | L4168-4178
+  S50 --> S80 : E83 TOKEN_PASS_ATTEMPTS_EXCEEDED(Maximum_Failed_Token_Passes) / WT:=Reconnect_Wait_Duration; TRANSMIT:=off; RECONFIGURE_TRANSCEIVER_TO_INITIAL_HAIL_SETTINGS; KEEP_FARM_P_AND_FOP_P_VALUES
+
+  ' BOOK 6-10 E84 | p.6-29 | L4179-4190 | N1 resolved (Duke): the undashed "WT = Carrier_Only_Duration" line is an action in the actions column
+  S80 --> S11 : E84 WT_TIMEOUT(Reconnect_Wait_Duration) / TRANSMIT:=on; WT:=Carrier_Only_Duration; PERSISTENCE:=true; CVB:=HAIL_directives
+
+  ' BOOK 6-10 E85 | p.6-29 | L4191-4194
+  S60 --> S2 : E85 CARRIER_LOSS_TIMER_EXPIRES / TRANSMIT:=off; KEEP_FARM_P_AND_FOP_P_VALUES
+
+  ' =================================================================================
+  ' TABLE 6-11  Half Duplex Communication Change State Table
+  ' =================================================================================
+
+  ' BOOK 6-11 E62 | p.6-30 | L4211-4214 | U4 resolved (Duke 4): the guard is "not S50 AND Y==0".
+  ' Internal transition at the root. Result cell: "No State Change, Y=1".
+  ' S56 with Y=0 is buffered here. Today's firmware refuses it. That refusal is the deviation (CONFORMANCE C1).
+  HalfDuplex : E62 LOCAL_COMM_CHANGE [state!=S50 && Y==0] / CVB:=SET_TRANSMITTER_AND_RECEIVER_PARAMETERS; Y:=1
+
+  ' PA2 PROJECT ADDITION (not in Tables 6-10..6-12; CONFORMANCE row to add)
+  '   A local COMM_CHANGE with Y!=0 is refused with a "change in progress" reply. The CVB and Y are left unchanged.
+  '   Reason: no buffer swap in the middle of a handshake.
+  '   PA2 is checked first. The E63 guard below carries Y==0 for this reason.
+  HalfDuplex : PA2 LOCAL_COMM_CHANGE [Y!=0] / REPLY(change_in_progress)
+
+  ' BOOK 6-11 E63 | p.6-30 | L4215-4217 | PC2 (project choice, Duke N3): the guard Y==0 is not in the book row. It narrows E63 and aligns it
+  '   with E62 (E62 is "not S50 AND Y==0"). It also lets PA2 take precedence. CONFORMANCE has its own row for PC2.
+  ' Self-transition is internal (Duke 10a): no exit, no re-entry, so E64 does not run.
+  S50 : E63 LOCAL_COMM_CHANGE [Y==0] / PERSISTENCE:=true; SET_RECEIVER_PARAMETERS_FROM_CVB; Y:=2
+
+  ' BOOK 6-11 E64 | p.6-30 | L4218-4221 | U5 resolved (Duke 5): E64 is a guarded entry action on S50. No synthetic event.
+  ' It runs whenever S50 is entered from another state (for example E41) and Y==1 or Y==3.
+  S50 : Entry: E64 [Y==1 || Y==3] / Y:=2; PERSISTENCE:=true; SET_RECEIVER_PARAMETERS_FROM_CVB
+
+  ' BOOK 6-11 E65 | p.6-30 | L4222-4224 | guard "X!=1 && X!=4" is PC1 (project choice): E65 is second in the S50 priority order
+  S50 --> S56 : E65 NO_FRAMES_PENDING [Y==2 && X!=1 && X!=4] / CVB:=COMM_CHANGE_directives
+
+  ' BOOK 6-11 E66 | p.6-30 | L4225-4226 | U6 resolved (Duke 1): "COMM_CHANGE Sent" is a comment. Sending COMM_CHANGE is S56's job (Table 6-4).
+  S56 --> S58 : E66 NO_FRAMES_PENDING [Y==2] / WT:=Tail_Idle_Duration
+
+  ' BOOK 6-11 E67 | p.6-30 | L4227-4228
+  S58 --> S62 : E67 WT_TIMEOUT(Tail_Idle_Duration) [Y==2] / WT:=Receive_Duration; SWITCH_TRANSMIT_TO_RECEIVE; Y:=3
+
+  ' (E47 repeat row, Table 6-11, L4229: same event as Table 6-10 E47, not drawn twice.)
+
+  ' BOOK 6-11 E68 | p.6-30 | L4230-4234 | the book's own confirmation of a COMM_CHANGE
+  S61 --> S60 : E68 VALID_FRAME [Y==3] / SET_TRANSMITTER_PARAMETERS_FROM_CVB; Y:=0; PERSISTENCE:=false
+
+  ' BOOK 6-11 E69 | p.6-30 | L4235-4238 | starting state "S60/S61": one line per state
+  S60 --> S51 : E69 RECEIVE_COMM_CHANGE / CVB:=TRANSMITTER_AND_RECEIVER_PARAMETERS; NEED_PLCW:=true
+  S61 --> S51 : E69 RECEIVE_COMM_CHANGE / CVB:=TRANSMITTER_AND_RECEIVER_PARAMETERS; NEED_PLCW:=true
+
+  ' =================================================================================
+  ' TABLE 6-12  Half Duplex Session Termination State Table
+  ' =================================================================================
+
+  ' BOOK 6-12 E51 | p.6-30 | L4246-4247 | no S state in the row; applies at any time
+  HalfDuplex : E51 RECEIVE_LNMD [X==0] / X:=1
+
+  ' BOOK 6-12 E52 | p.6-30 | L4248-4249 | no S state in the row; applies at any time
+  HalfDuplex : E52 RECEIVE_LNMD [X==3] / X:=4
+
+  ' BOOK 6-12 E53 | p.6-30 | L4250-4253 | PC1 priority 1 in S50 (with E55). Self-transition is internal (Duke 10a).
+  S50 : E53 NO_FRAMES_PENDING [X==1] / MAC_QUEUE:=RNMD; X:=2; SEND_RNMD
+
+  ' BOOK 6-12 E55 | p.6-31 | L4266-4268 | PC1 priority 1 in S50 (with E53). No E54 row: numbering gap in the book (U8 resolved, Duke 6), no row added.
+  S50 --> S54 : E55 NO_FRAMES_PENDING [X==4] / MAC_QUEUE:=RNMD; X:=5; SEND_RNMD
+
+  ' BOOK 6-12 E56 | p.6-31 | L4269-4272
+  S54 --> S55 : E56 NO_FRAMES_PENDING [X==5] / WT:=Tail_Idle_Duration; X:=0
+
+  ' BOOK 6-12 E57 | p.6-31 | L4273-4275 | book prints "Tail_Duration": typo for Tail_Idle_Duration (6.2.4.5), printed text kept (U10 resolved, Duke 8)
+  S55 --> S1 : E57 WT_TIMEOUT(Tail_Duration) / SET_MODE_INACTIVE; NOTIFY(end_of_session_octets_received)
+
+  ' BOOK 6-12 E58 | p.6-31 | L4276-4281 | starting state "S60/S61": one line per state
+  S60 --> S1 : E58 RECEIVE_RNMD [X==2] / SET_MODE_INACTIVE; X:=0; NOTIFY(end_of_session_octets_received)
+  S61 --> S1 : E58 RECEIVE_RNMD [X==2] / SET_MODE_INACTIVE; X:=0; NOTIFY(end_of_session_octets_received)
+
+  ' BOOK 6-12 E59 | p.6-31 | L4282-4283 | book prints "Carrier_Duration_Only": typo for Carrier_Only_Duration (6.2.4.3), printed text kept (ruling 8). N1 resolved (Duke): the undashed "WT = ..." line is an action
+  S60 --> S51 : E59 RECEIVE_RNMD [X==0] / X:=3; WT:=Carrier_Duration_Only
+  S61 --> S51 : E59 RECEIVE_RNMD [X==0] / X:=3; WT:=Carrier_Duration_Only
+
+  ' BOOK 6-12 E60 | p.6-31 | L4284-4285 | same typo as E59 (ruling 8). N1 resolved (Duke): the undashed "WT = ..." line is an action
+  S60 --> S51 : E60 RECEIVE_RNMD [X==1] / X:=4; WT:=Carrier_Duration_Only
+  S61 --> S51 : E60 RECEIVE_RNMD [X==1] / X:=4; WT:=Carrier_Duration_Only
+
+  ' BOOK 6-12 E61 | p.6-31 | L4286-4290 | starting state "any"; not shown on the half-duplex diagram
+  HalfDuplex --> S1 : E61 LOCAL_SET_MODE_INACTIVE / SET_MODE_INACTIVE; NOTIFY(end_of_session_octets_received)
+
+  ' =================================================================================
+  ' PROJECT ADDITIONS. None of these is in Tables 6-10, 6-11, 6-12.
+  ' =================================================================================
+
+  ' PA1 PROJECT ADDITION (CONFORMANCE C5, plan 3.5). PA2 is drawn after E62 in Table 6-11 above.
+  '   TRIGGER: expiry of Comm_Change_Lifetime (211.0-B-6 6.2.4.10, L3349-3356). The book says it may be a duration
+  '            or a maximum repeat count (6.2.4.10.2). The value is an open Nathan value.
+  '   BOOK EFFECTS (4.2.2.5.3 to 4.2.2.5.5, L2275-2282): if the E68 response is not detected within the lifetime,
+  '            the activity is deemed failed and aborted; the vehicle controller is notified; PERSISTENCE is set to false.
+  '            That is all the book gives. It is silent on Y and on the Comm Value Buffer.
+  '   PROJECT-ADDED EFFECTS (Duke N2; the book is silent):
+  '            Y:=0 and CVB:=clear. Without them Y stays at 2 or 3 after the abort, PA2 would refuse every later local
+  '            COMM_CHANGE, and E64 would run on the next entry to S50 against a stale or overwritten buffer.
+  '            SET_TX_RX_TO_HAILING_CHANNEL_AND_RATE: switch TX and RX to the hailing channel and hailing rate.
+  '            Precedent: E83 reconfigures the caller back to the initial Hail settings (L4170-4175).
+  '            The hailing channel and rate are defined by 211.1-B-4 3.3.2.3 and 211.0-B-6 6.2.4.15-16.
+  '   Inside the lifetime the book retries by itself: E50 (S61/S62 -> S51), then E40, E41 back to S50 with Y still 3,
+  '            then E64 and E65 re-apply. So there is NO timer line on S61 or S62 here. That would compete with E50.
+  '   SOURCE AND DESTINATION ARE A PROJECT CHOICE (Duke accepted):
+  '            source      = any state while Y==2 or Y==3 (the COMM_CHANGE activity is live), drawn at the root.
+  '            destination = S80 for the caller, S2 for the responder.
+  '   COPIED ACTIONS (the full action list of the precedent row, not only its end state):
+  '            caller to S80 : E83 actions (L4168-4178): WT:=Reconnect_Wait_Duration; TRANSMIT:=off;
+  '                            KEEP_FARM_P_AND_FOP_P_VALUES (existing values used, not reset).
+  '                            Without the WT load, E84 never fires.
+  '            responder to S2: E85 actions (L4191-4194): TRANSMIT:=off; KEEP_FARM_P_AND_FOP_P_VALUES.
+  '                            The CVB clear matters here.
+  '   The effect SET_TX_RX_TO_HAILING_CHANNEL_AND_RATE stands in for E83's "Reconfigure caller's Transceiver back to initial
+  '   Hail settings". It is applied on both branches.
+  HalfDuplex --> S80 : PA1 COMM_CHANGE_LIFETIME_EXPIRES [(Y==2 || Y==3) && CALLER==true] / NOTIFY(comm_change_failed,vehicle_controller); PERSISTENCE:=false; Y:=0; CVB:=clear; SET_TX_RX_TO_HAILING_CHANNEL_AND_RATE; WT:=Reconnect_Wait_Duration; TRANSMIT:=off; KEEP_FARM_P_AND_FOP_P_VALUES
+  HalfDuplex --> S2 : PA1 COMM_CHANGE_LIFETIME_EXPIRES [(Y==2 || Y==3) && CALLER==false] / NOTIFY(comm_change_failed,vehicle_controller); PERSISTENCE:=false; Y:=0; CVB:=clear; SET_TX_RX_TO_HAILING_CHANNEL_AND_RATE; TRANSMIT:=off; KEEP_FARM_P_AND_FOP_P_VALUES
+}
+
+' =====================================================================================
+' PROJECT ADDITION inputs (not transitions): LoRa stand-ins for the 211.1-B-4 3.2 signals
+' =====================================================================================
+note right of HalfDuplex
+  **PROJECT ADDITION C2** CARRIER_ACQUIRED (the book's "Carrier Lock" in E44, E45, E47, E48, E50; Duke 7)
+  = LoRa RegModemStat (0x18) bit 0 'signal detected', polled over SPI on the radio tick.
+  No DIO mapping in LoRa mode. FSK equivalent: RegIrqFlags1 bit 1 PreambleDetect (DIO4 via MapPreambleDetect).
+
+  **PROJECT ADDITION C3** SYMBOL_INLOCK_STATUS (the book's alternative trigger for E37)
+  = LoRa RegModemStat bit 1 'signal synchronized'. ValidHeader is the fallback.
+  Carrier comes before symbol lock (211.1-B-4 3.2). Stability of both bits is unmeasured (Buzz parked rows P08/P09).
+
+  **PROJECT ADDITION PA1** Comm_Change_Lifetime expiry (6.2.4.10). Book effects: 4.2.2.5.3 to 4.2.2.5.5
+  (abort, notify, PERSISTENCE:=false). Project-added effects: Y:=0, clear the CVB, and switch TX and RX to the
+  hailing channel and rate. Caller to S80 and responder to S2 carry the full action lists of E83 and E85.
+  The Comm_Change_Lifetime value and the hailing channel and rate are OPEN (Nathan).
+
+  **PROJECT ADDITION PA2** a local COMM_CHANGE with Y!=0 is refused ("change in progress"); CVB and Y unchanged.
+
+  **PROJECT CHOICE PC1** S50 guard order for NO_FRAMES_PENDING: E53/E55 first, then E65, then E39.
+  **PROJECT CHOICE PC2** E63 carries the guard Y==0 (narrows the book row; aligns with E62).
+end note
+
+' SUMMARY (checked by the generator against book_tables.md)
+'   States: S1 S2 S11 S12 S13 S14 S36 S50 S51 S52 S54 S55 S56 S58 S60 S61 S62 S80 = 18
+'   Book events drawn: Table 6-10 = 25 (E29-E50, E83-E85); Table 6-11 = 8 (E62-E69); Table 6-12 = 10 (E51-E53, E55-E61) = 43
+'   Book lines: 6-10 = 27 (E49, E50 have two lines each); 6-11 = 9 (E69 has two lines);
+'     6-12 = 13 (E58, E59, E60 have two lines each); total 49.
+'   Form of the 49 book lines: 40 external (E61 from the root), 5 internal on a state (E38 E44 E45 E53 E63),
+'     3 internal on the root (E51 E52 E62), 1 entry action (E64).
+'   Project lines: PA1 = 2 (caller to S80, responder to S2); PA2 = 1. Project choices: PC1, PC2.
+@enduml
