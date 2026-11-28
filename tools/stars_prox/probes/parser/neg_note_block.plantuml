@@ -1,0 +1,14 @@
+@startuml
+[*] --> S1
+state S1 {
+}
+state S2 {
+}
+S1 --> S2 : EV_A
+note right of S1
+  hello
+end note
+state S3 {
+}
+S2 --> S3 : EV_B
+@enduml

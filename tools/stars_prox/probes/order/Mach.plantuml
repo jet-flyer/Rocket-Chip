@@ -1,0 +1,11 @@
+@startuml
+[*] --> StA
+state StA {
+    StA : Entry: eA()
+    StA : Exit: xA()
+}
+state StB {
+    StB : Entry: eB()
+}
+StA --> StB : GO / tA()
+@enduml

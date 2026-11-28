@@ -1,0 +1,325 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2025-2026 Rocket Chip Project
+//
+// Host test of the hand-written hooks of the generated Prox machine (src/starcom_adapt/prox) and of the seeded
+// dispatch (prox_run.c). The generated machine itself is covered by test/stars_prox/test_prox_table.c (82,944 cases
+// with test-double hooks). Here the REAL hooks run on a real MacSession.
+//
+// Part 1 compares the seeded run of the real hooks with the chart interpreter's table (cases.inc, made by
+// tools/stars_prox/harness/gen_harness.py) for every leaf, every variable assignment and the seven events the adapter
+// may dispatch. Part 2 pins the rows of 211.0-B-6 Table 6-11 (E62 to E69), PA1, PA2, PC1 and PC2 one by one.
+
+#include <gtest/gtest.h>
+
+#include <cstring>
+#include <string>
+
+#include "starcom/ccsds/mac.h"
+#include "starcom_adapt/byte_pump.h"
+#include "starcom_adapt/prox/prox_comm.h"
+
+extern "C" {
+#include "Prox.h"
+}
+#include PROX_CASES_INC
+
+namespace sc = starcom::ccsds;
+namespace sa = rc::starcom_adapt;
+
+namespace {
+
+constexpr std::uint8_t kIdxA = 3;  // any two different catalog rows
+constexpr std::uint8_t kIdxB = 4;
+
+sc::MacSession makeSession(sc::MacState s, std::uint8_t y = 0, std::uint8_t x = 0) {
+  sc::MacSession m{};
+  m.duplex = sc::MacDuplex::half;
+  m.state = s;
+  m.y = y;
+  m.x = x;
+  m.need_plcw = false;
+  return m;
+}
+
+sc::MacCommValue cvFor(std::uint8_t idx) {
+  return sa::pump_comm_value_for_catalog(idx);
+}
+
+std::uint8_t idxOf(sc::MacSession const& m) {
+  return sa::pump_catalog_from_pl(m.pending_cv.pl_tx);
+}
+
+bool hasEffect(sa::ProxResult const& r, const char* name) {
+  for (std::uint8_t i = 0; i < r.effect_n; ++i) {
+    if (std::strcmp(r.effects[i], name) == 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
+}  // namespace
+
+// ---- Part 1: seeded run of the real hooks against the chart interpreter --------------------------------------------
+
+TEST(StarcomProxTable, SeededRealHooksAgreeWithChartInterpreter) {
+  // The seven events that prox_comm.h can dispatch, by their chart trigger names.
+  struct Ev {
+    ProxEvent ev;
+    const char* sig;
+  };
+  const Ev evs[] = {
+      {PROX_EV_LOCAL_COMM_CHANGE, "LOCAL_COMM_CHANGE"},
+      {PROX_EV_RECEIVE_COMM_CHANGE, "RECEIVE_COMM_CHANGE"},
+      {PROX_EV_NO_FRAMES_PENDING, "NO_FRAMES_PENDING"},
+      {PROX_EV_WT_TIMEOUT_TAIL_IDLE, "WT_TIMEOUT_Tail_Idle_Duration"},
+      {PROX_EV_VALID_FRAME, "VALID_FRAME"},
+      {PROX_EV_COMM_CHANGE_LIFETIME_EXPIRES, "COMM_CHANGE_LIFETIME_EXPIRES"},
+      {PROX_EV_WT_TIMEOUT_ACQUISITION_IDLE, "WT_TIMEOUT_Acquisition_Idle_Duration"},
+  };
+  ASSERT_EQ(kNumLeaves, static_cast<int>(PROX_LEAF_COUNT));
+  int run = 0;
+  int bad = 0;
+  for (int c = 0; c < kNumCases; ++c) {
+    const Case& k = kCases[c];
+    const Ev* ev = nullptr;
+    for (const Ev& e : evs) {
+      if (std::strcmp(kSigNames[k.sig], e.sig) == 0) {
+        ev = &e;
+      }
+    }
+    if (ev == nullptr) {
+      continue;
+    }
+    // Leaf i of cases.inc is ProxLeaf i: both follow the generated state enum.
+    const auto leaf = static_cast<ProxLeaf>(k.leaf);
+    sc::MacSession m = makeSession(sa::proxStateFromLeaf(leaf));
+    const int v = k.vars;
+    m.x = static_cast<std::uint8_t>(v / 32);
+    m.y = static_cast<std::uint8_t>((v / 8) % 4);
+    m.need_plcw = ((v / 4) % 2) != 0;
+    m.carrier_acquired = ((v / 2) % 2) != 0;
+    m.role = (v % 2) != 0 ? sc::MacRole::caller : sc::MacRole::responder;
+    const sc::MacCommValue cv = cvFor(kIdxA);
+    const sa::ProxResult r = sa::proxDispatch(m, ev->ev, &cv);
+    ++run;
+    const Out& o = kOuts[k.out];
+    const bool ok = r.routed && sa::proxStateFromLeaf(static_cast<ProxLeaf>(o.dst)) == r.state_after &&
+                    m.x == o.x && m.y == o.y && m.need_plcw == (o.n != 0);
+    if (!ok) {
+      ++bad;
+      if (bad <= 5) {
+        ADD_FAILURE() << kLeafNames[k.leaf] << " + " << kSigNames[k.sig] << " vars=" << v << ": want dst "
+                      << kLeafNames[o.dst] << " X=" << o.x << " Y=" << o.y << " got X=" << int(m.x)
+                      << " Y=" << int(m.y);
+      }
+    }
+  }
+  EXPECT_EQ(run, 18 * 7 * 192);
+  EXPECT_EQ(bad, 0);
+}
+
+TEST(StarcomProxTable, NotRoutedOutsideHalfDuplexChart) {
+  sc::MacSession full = makeSession(sc::MacState::s50);
+  full.duplex = sc::MacDuplex::full;
+  const sc::MacCommValue cv = cvFor(kIdxA);
+  EXPECT_FALSE(sa::proxLocalCommChange(full, cv).routed);
+  EXPECT_EQ(full.y, 0);
+  sc::MacSession fd_state = makeSession(sc::MacState::s40);  // full-duplex state, not in the chart
+  EXPECT_FALSE(sa::proxLocalCommChange(fd_state, cv).routed);
+  EXPECT_EQ(fd_state.y, 0);
+}
+
+// ---- Part 2: the rows ----------------------------------------------------------------------------------------------
+
+// E62: not S50 and Y == 0: the request goes into the Comm Value Buffer and Y becomes 1. Any state but S50.
+TEST(StarcomProxRows, E62BuffersInEveryStateButS50) {
+  const sc::MacState states[] = {sc::MacState::s1,  sc::MacState::s2,  sc::MacState::s51, sc::MacState::s52,
+                                 sc::MacState::s56, sc::MacState::s58, sc::MacState::s60, sc::MacState::s61,
+                                 sc::MacState::s62, sc::MacState::s80, sc::MacState::s36, sc::MacState::s55};
+  for (const auto s : states) {
+    SCOPED_TRACE(static_cast<int>(s));
+    sc::MacSession m = makeSession(s);
+    const sa::ProxResult r = sa::proxLocalCommChange(m, cvFor(kIdxA));
+    ASSERT_TRUE(r.routed);
+    EXPECT_FALSE(r.refused);
+    EXPECT_FALSE(r.state_changed);
+    EXPECT_EQ(m.y, 1);
+    EXPECT_TRUE(m.pending_cv_valid);
+    EXPECT_EQ(idxOf(m), kIdxA);
+    EXPECT_NE(m.notify, sc::MacNotify::comm_change_apply_rx);  // buffered, not applied
+  }
+}
+
+// E63 (with PC2: Y == 0): in S50 the receiver settings apply at once. Y becomes 2.
+TEST(StarcomProxRows, E63AppliesAtOnceInS50) {
+  sc::MacSession m = makeSession(sc::MacState::s50);
+  const sa::ProxResult r = sa::proxLocalCommChange(m, cvFor(kIdxA));
+  ASSERT_TRUE(r.routed);
+  EXPECT_FALSE(r.refused);
+  EXPECT_FALSE(r.state_changed);  // internal: no exit, no re-entry
+  EXPECT_EQ(m.y, 2);
+  EXPECT_TRUE(m.persistence);
+  EXPECT_EQ(m.notify, sc::MacNotify::comm_change_apply_rx);
+  EXPECT_TRUE(m.pending_cv_valid);
+  EXPECT_EQ(idxOf(m), kIdxA);
+}
+
+// PA2: Y != 0 refuses, in every state. The buffer and Y stay as they were.
+TEST(StarcomProxRows, Pa2RefusesWhenAChangeIsInProgress) {
+  const sc::MacState states[] = {sc::MacState::s50, sc::MacState::s56, sc::MacState::s60, sc::MacState::s62};
+  for (const auto s : states) {
+    for (std::uint8_t y = 1; y <= 3; ++y) {
+      SCOPED_TRACE(static_cast<int>(s) * 10 + y);
+      sc::MacSession m = makeSession(s, y);
+      sc::macLoadPendingCommValue(m, cvFor(kIdxB));
+      const sa::ProxResult r = sa::proxLocalCommChange(m, cvFor(kIdxA));
+      ASSERT_TRUE(r.routed);
+      EXPECT_TRUE(r.refused);
+      EXPECT_EQ(m.y, y);
+      EXPECT_EQ(idxOf(m), kIdxB);  // not overwritten
+      EXPECT_EQ(m.notify, sc::MacNotify::none);
+    }
+  }
+}
+
+// PC1: S50 + NO_FRAMES_PENDING takes E53 (X == 1) before E65 (Y == 2), and E65 before E39.
+TEST(StarcomProxRows, Pc1S50GuardOrder) {
+  {  // X=1 and Y=2: E53 wins. Internal: S50 stays, X becomes 2.
+    sc::MacSession m = makeSession(sc::MacState::s50, 2, 1);
+    const sa::ProxResult r = sa::proxDispatch(m, PROX_EV_NO_FRAMES_PENDING, nullptr);
+    EXPECT_FALSE(r.state_changed);
+    EXPECT_EQ(m.x, 2);
+    EXPECT_EQ(m.y, 2);
+  }
+  {  // X=0 and Y=2: E65. S50 to S56, the COMM_CHANGE directives are queued by the MAC.
+    sc::MacSession m = makeSession(sc::MacState::s50, 2, 0);
+    const sa::ProxResult r = sa::proxDispatch(m, PROX_EV_NO_FRAMES_PENDING, nullptr);
+    EXPECT_TRUE(r.state_changed);
+    EXPECT_EQ(r.state_after, sc::MacState::s56);
+    EXPECT_TRUE(hasEffect(r, "E65_CVB_set_COMM_CHANGE_directives"));
+  }
+  {  // X=0, Y=0, NEED_PLCW false: E39 (the token).
+    sc::MacSession m = makeSession(sc::MacState::s50, 0, 0);
+    const sa::ProxResult r = sa::proxDispatch(m, PROX_EV_NO_FRAMES_PENDING, nullptr);
+    EXPECT_EQ(r.state_after, sc::MacState::s56);
+    EXPECT_TRUE(hasEffect(r, "E39_MAC_QUEUE_set_token_via_SET_CONTROL_PARAMETERS"));
+  }
+}
+
+// E65 to E68: the COMM_CHANGE exchange, one step at a time (Y 2, 2, 3, 0).
+TEST(StarcomProxRows, E65ToE68Chain) {
+  sc::MacSession m = makeSession(sc::MacState::s50, 2, 0);
+  sc::macLoadPendingCommValue(m, cvFor(kIdxA));
+  sa::ProxResult r = sa::proxDispatch(m, PROX_EV_NO_FRAMES_PENDING, nullptr);  // E65
+  ASSERT_EQ(r.state_after, sc::MacState::s56);
+  m.state = r.state_after;
+  r = sa::proxDispatch(m, PROX_EV_NO_FRAMES_PENDING, nullptr);  // E66
+  ASSERT_EQ(r.state_after, sc::MacState::s58);
+  EXPECT_TRUE(hasEffect(r, "E66_WT_set_Tail_Idle_Duration"));
+  m.state = r.state_after;
+  r = sa::proxDispatch(m, PROX_EV_WT_TIMEOUT_TAIL_IDLE, nullptr);  // E67
+  ASSERT_EQ(r.state_after, sc::MacState::s62);
+  EXPECT_EQ(m.y, 3);
+  EXPECT_EQ(m.comm_change_sends, 1);
+  EXPECT_TRUE(hasEffect(r, "E67_SWITCH_TRANSMIT_TO_RECEIVE"));
+  m.state = sc::MacState::s61;  // E47 (carrier) is not one of the six events
+  m.persistence = true;
+  r = sa::proxDispatch(m, PROX_EV_VALID_FRAME, nullptr);  // E68
+  ASSERT_EQ(r.state_after, sc::MacState::s60);
+  EXPECT_EQ(m.y, 0);
+  EXPECT_FALSE(m.persistence);
+  EXPECT_EQ(m.notify, sc::MacNotify::comm_change_ok);
+  EXPECT_FALSE(m.pending_cv_valid);  // the CVB became the session value
+  EXPECT_EQ(sa::pump_catalog_from_pl(m.hail_cv.pl_tx), kIdxA);
+}
+
+// E68 only at Y == 3. A valid frame at another Y is E46 (no effect).
+TEST(StarcomProxRows, E68OnlyAtY3) {
+  sc::MacSession m = makeSession(sc::MacState::s61, 2);
+  const sa::ProxResult r = sa::proxDispatch(m, PROX_EV_VALID_FRAME, nullptr);
+  EXPECT_EQ(r.state_after, sc::MacState::s60);  // E46
+  EXPECT_EQ(m.y, 2);
+  EXPECT_EQ(m.notify, sc::MacNotify::none);
+}
+
+// E69: a remote COMM_CHANGE in S60 or S61 buffers the value, sets NEED_PLCW and goes to S51.
+TEST(StarcomProxRows, E69RemoteCommChange) {
+  for (const auto s : {sc::MacState::s60, sc::MacState::s61}) {
+    sc::MacSession m = makeSession(s);
+    m.need_plcw = false;
+    const sc::MacCommValue cv = cvFor(kIdxB);
+    const sa::ProxResult r = sa::proxDispatch(m, PROX_EV_RECEIVE_COMM_CHANGE, &cv);
+    EXPECT_EQ(r.state_after, sc::MacState::s51);
+    EXPECT_TRUE(m.need_plcw);
+    EXPECT_TRUE(m.pending_cv_valid);
+    EXPECT_EQ(idxOf(m), kIdxB);
+  }
+  sc::MacSession m = makeSession(sc::MacState::s50);  // not S60 or S61: no row
+  const sc::MacCommValue cv = cvFor(kIdxB);
+  const sa::ProxResult r = sa::proxDispatch(m, PROX_EV_RECEIVE_COMM_CHANGE, &cv);
+  EXPECT_FALSE(r.state_changed);
+  EXPECT_FALSE(m.pending_cv_valid);
+}
+
+// E64: guarded entry action of S50 (Y is 1 or 3). E41 takes S52 to S50, so the entry action runs inside the dispatch.
+TEST(StarcomProxRows, E64EntryActionOfS50) {
+  for (const std::uint8_t y : {std::uint8_t{1}, std::uint8_t{3}}) {
+    sc::MacSession m = makeSession(sc::MacState::s52, y);
+    const sa::ProxResult r = sa::proxDispatch(m, PROX_EV_WT_TIMEOUT_ACQUISITION_IDLE, nullptr);
+    EXPECT_EQ(r.state_after, sc::MacState::s50);
+    EXPECT_EQ(m.y, 2);
+    EXPECT_TRUE(m.persistence);
+    EXPECT_EQ(m.notify, sc::MacNotify::comm_change_apply_rx);
+  }
+  for (const std::uint8_t y : {std::uint8_t{0}, std::uint8_t{2}}) {  // the guard is false: no entry effect
+    sc::MacSession m = makeSession(sc::MacState::s52, y);
+    const sa::ProxResult r = sa::proxDispatch(m, PROX_EV_WT_TIMEOUT_ACQUISITION_IDLE, nullptr);
+    EXPECT_EQ(r.state_after, sc::MacState::s50);
+    EXPECT_EQ(m.y, y);
+    EXPECT_EQ(m.notify, sc::MacNotify::none);
+  }
+}
+
+// PA1: the lifetime expiry. Caller to S80, responder to S2. Y is 2 or 3, otherwise no row.
+TEST(StarcomProxRows, Pa1LifetimeExpiry) {
+  for (const bool caller : {true, false}) {
+    for (std::uint8_t y : {std::uint8_t{2}, std::uint8_t{3}}) {
+      sc::MacSession m = makeSession(sc::MacState::s62, y);
+      m.role = caller ? sc::MacRole::caller : sc::MacRole::responder;
+      m.persistence = true;
+      m.transmit_on = true;
+      sc::macLoadPendingCommValue(m, cvFor(kIdxA));
+      const sa::ProxResult r = sa::proxDispatch(m, PROX_EV_COMM_CHANGE_LIFETIME_EXPIRES, nullptr);
+      ASSERT_TRUE(r.state_changed);
+      EXPECT_EQ(r.state_after, caller ? sc::MacState::s80 : sc::MacState::s2);
+      EXPECT_EQ(m.notify, sc::MacNotify::comm_change_failed);
+      EXPECT_FALSE(m.persistence);
+      EXPECT_EQ(m.y, 0);
+      EXPECT_FALSE(m.pending_cv_valid);
+      EXPECT_FALSE(m.transmit_on);
+      EXPECT_TRUE(hasEffect(r, "PA1_SET_TX_RX_TO_HAILING_CHANNEL_AND_RATE"));
+      EXPECT_EQ(hasEffect(r, "PA1_S80_WT_set_Reconnect_Wait_Duration"), caller);
+    }
+  }
+  sc::MacSession m = makeSession(sc::MacState::s62, 0);
+  EXPECT_FALSE(sa::proxDispatch(m, PROX_EV_COMM_CHANGE_LIFETIME_EXPIRES, nullptr).state_changed);
+}
+
+// Book gap (plan ITEM3_STARS_CODEGEN_ROUTE_PLAN_2026-11-28.md section 7): S56 with Y = 1 has no exit. E42 needs
+// Y == 0 and E66 needs Y == 2. The chart reproduces the book, so the generated machine stays in S56.
+TEST(StarcomProxRows, BookGapS56WithY1HasNoExit) {
+  sc::MacSession m = makeSession(sc::MacState::s56);
+  ASSERT_FALSE(sa::proxLocalCommChange(m, cvFor(kIdxA)).refused);  // E62 in S56
+  ASSERT_EQ(m.y, 1);
+  const sa::ProxResult r = sa::proxDispatch(m, PROX_EV_NO_FRAMES_PENDING, nullptr);
+  EXPECT_FALSE(r.state_changed);
+  EXPECT_EQ(r.state_after, sc::MacState::s56);
+}
+
+TEST(StarcomProxRows, EffectRecordStaysInsideItsCap) {
+  sc::MacSession m = makeSession(sc::MacState::s62, 3);
+  m.role = sc::MacRole::caller;
+  const sa::ProxResult r = sa::proxDispatch(m, PROX_EV_COMM_CHANGE_LIFETIME_EXPIRES, nullptr);
+  EXPECT_LE(r.effect_n, PROX_EFFECT_CAP);
+}

@@ -7,3 +7,9 @@ test/data/reference/*.csv text eol=lf
 tools/spin/*.sh text eol=lf
 # Starcom shell scripts (CRLF makes `exit 0\r` fail with exit 2)
 starcom/scripts/*.sh text eol=lf
+
+# STARS-generated Prox machine and its tool chain (tools/stars_prox): byte-exact on every OS, so the hashes in GENERATION_RECORD.json hold
+tools/stars_prox/patches/*.patch text eol=lf
+tools/stars_prox/generated/* text eol=lf
+src/starcom_adapt/prox_gen/* text eol=lf
+test/stars_prox/gen/* text eol=lf

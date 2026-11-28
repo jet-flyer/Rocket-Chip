@@ -1,0 +1,7 @@
+# STARS pin. Read by regenerate.py. Change control: docs/tools/STARS_CODEGEN_APPROACH.md section 9.
+url=https://github.com/fprime-community/STARS
+commit=b2f356d99f3a35596631adb63ab51d5ba2af9e51
+# License: Apache-2.0 (STARS/LICENSE.txt at that commit). Vendoring would be allowed. Choice: fetch at tool time.
+# Why fetch: the committed generated files are what builds use, so nothing needs STARS at build time. Only the pin,
+# the two patches and the generation record are the controlled artifacts. This keeps 21 MB of third-party tree
+# (docs, drawio, QHsm sources) and a register entry out of the repo.

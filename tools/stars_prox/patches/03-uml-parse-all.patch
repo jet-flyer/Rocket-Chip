@@ -1,0 +1,13 @@
+diff --git a/autocoder/UmlParser.py b/autocoder/UmlParser.py
+index c814e8c..280dccd 100755
+--- a/autocoder/UmlParser.py
++++ b/autocoder/UmlParser.py
+@@ -395,7 +395,7 @@ def getXmiModel(umlFileName: str) -> XmiModel:
+ 
+     umlFile = open(umlFileName, 'r')
+         
+-    parseResults = umlSyntax.parseFile(umlFile)
++    parseResults = umlSyntax.parseFile(umlFile, parseAll=True)
+ 
+     modelName = os.path.splitext(umlFileName)[0].split('/')[-1]
+     
