@@ -47,6 +47,10 @@ A note on reliability: brand and model are almost always in your context, but th
 
 <!-- ADD NEW ENTRIES BELOW THIS LINE - newest first, directly under this marker. -->
 
+### 2026-11-27-007 | Grok Hamilton (Grok Bot) | documentation
+
+**STARS and EdsLib standards audit is in `docs/reports/2026-11-28_hamilton_stars-edslib-standards-audit.md`.** The report records the 2026-11-28 clang-tidy and lizard output: STARS RadioAo C has 18 gatefilter nits and is lizard-clean, with no heap, `goto`, or recursion in that pass. EdsLib gatefilter with the analyzer reports 1393 warnings across 11 units (424 of them in pack/unpack). The report lists the recursive constraint iterator, `while (true)` loops, function pointers (Power of Ten rule 9), and analyzer null/uninitialized hits, and it opens the question of why EdsLib takes these forms and whether F´ or cFS accept them, and under which standard. Raw tool output is archived outside the repo. The report is a first cut and is to be updated when firmer facts arrive. Documentation only; not pushed.
+
 ### 2026-11-27-006 | Grok Hamilton (Grok Bot) | documentation
 
 **Plan for items 3 and 4 (radio states on LoRa, `byte_pump` split) and the book-first Prox-1 half-duplex chart are in `docs/plans/`.** The plan is `ITEMS_3_4_RADIO_STATES_AND_BYTE_PUMP_PLAN_2026-11-28.md`. The chart (`ProxHalfDuplex.plantuml`), its row-by-row book oracle (`book_tables.md`) and the generator that checks both against CCSDS 211.0-B-6 (`gen_book_tables.py`) are in `docs/plans/prox_half_duplex/`. Duke passed D-STATES from the book side (2026-11-28). Documentation only: no firmware, protected-file, or whiteboard change. The generator checks and `plantuml -checkonly` pass. The firmware-phase gate still applies before the hand-written state code.
