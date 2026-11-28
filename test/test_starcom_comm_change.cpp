@@ -631,13 +631,9 @@ TEST(StarcomCommChange, PressTimeSweep) {
     }
   }
   EXPECT_EQ(completed, accepted);
-  // A press in S56 with Y=0 is refused (PressInS56IsRefused). S56 holds
-  // the E39 token until its TxDone, so the sweep meets it for the token
-  // airtime in steps plus the step that queues it, in one station contact.
-  const sc::Tick s56_steps =
-      (air_steps_ms(kIdx250, sa::kReportPltuBytes) / kStep) + 1U;
-  EXPECT_LE(refused, static_cast<int>(s56_steps));
-  EXPECT_GT(accepted, 140);
+  // A press in S56 with Y=0 is held, not refused (PressInS56IsHeldUntilS56Ends), so no press in the cycle is refused.
+  EXPECT_EQ(refused, 0);
+  EXPECT_EQ(accepted, static_cast<int>(kCycleSpan / kStep));
 }
 
 // Step until the station waits for the echo (S62, Y=3).
@@ -809,22 +805,50 @@ TEST(StarcomCommChange, LostEchoSplitsPresets) {
   EXPECT_NE(sim.veh.p.mac.mode, sc::MacMode::active);
 }
 
-// 211.0 table 6-10 E42 leaves S56 only with Y=0. A press there is refused.
-TEST(StarcomCommChange, PressInS56IsRefused) {
+// 211.0 table 6-10 E42 leaves S56 only with Y=0, and the book has no row that takes Y=1 out of S56 (the chart reproduces
+// the book; plan ITEM3_STARS_CODEGEN_ROUTE_PLAN_2026-11-28.md section 7). A press in S56 is accepted and held. E62 runs
+// when S56 ends, and the hop completes. This replaces the refusal of R-37.
+TEST(StarcomCommChange, PressInS56IsHeldUntilS56Ends) {
   static Sim sim{};
   sim = Sim{};
   sim.start();
   sim.run_until(kSessionUp);
   sim.arm_press_in(kIdx500, sc::MacState::s56);
   ASSERT_TRUE(sim.run_until_pressed(sim.t + 5000));
-  EXPECT_FALSE(sim.press_accepted);
-  EXPECT_FALSE(sim.stn.p.local_comm_change);
-  // The contact still closes and the link keeps its PHY.
+  EXPECT_TRUE(sim.press_accepted);
+  EXPECT_TRUE(sim.stn.p.cc_held);
+  EXPECT_TRUE(sim.stn.p.local_comm_change);
+  EXPECT_EQ(sim.stn.p.mac.y, 0);  // E62 has not run: Y=1 in S56 would have no exit
+  // PA2: a second press while the first waits is refused and does not replace it.
+  EXPECT_FALSE(sa::pump_begin_comm_change(sim.stn.p, kIdx125, sim.t));
+  EXPECT_EQ(sim.stn.p.cc_held_idx, kIdx500);
+  // S56 ends, E62 runs, and the hop completes with the first press's value.
   sim.run_until(sim.t + 3000);
-  EXPECT_EQ(sim.stn.phy, kIdx250);
+  EXPECT_FALSE(sim.stn.p.cc_held);
+  EXPECT_EQ(sim.stn.phy, kIdx500);
+  EXPECT_EQ(sim.veh.phy, kIdx500);
   EXPECT_NE(sim.stn.p.mac.state, sc::MacState::s56);
-  // The next press completes.
-  ASSERT_TRUE(sim.hop(kIdx500, sc::MacState::s60));
+  // The next press completes too.
+  ASSERT_TRUE(sim.hop(kIdx125, sc::MacState::s60));
+  EXPECT_EQ(sim.veh.phy, kIdx125);
+}
+
+// PA2 (CONFORMANCE C8): a press while a change is in progress (Y != 0) is refused. The first press is not replaced:
+// before this, the second press overwrote the Comm Value Buffer.
+TEST(StarcomCommChange, PressWhileChangeInProgressIsRefused) {
+  static Sim sim{};
+  sim = Sim{};
+  sim.start();
+  sim.run_until(kSessionUp);
+  sim.arm_press_in(kIdx500, sc::MacState::s60);
+  ASSERT_TRUE(sim.run_until_pressed(sim.t + 5000));
+  ASSERT_TRUE(sim.press_accepted);
+  ASSERT_NE(sim.stn.p.mac.y, 0);
+  EXPECT_FALSE(sa::pump_begin_comm_change(sim.stn.p, kIdx125, sim.t));
+  EXPECT_EQ(sim.stn.p.pending_catalog_idx, kIdx500);
+  EXPECT_TRUE(sim.stn.p.local_comm_change);
+  sim.run_until(sim.t + 3000);
+  EXPECT_EQ(sim.stn.phy, kIdx500);
   EXPECT_EQ(sim.veh.phy, kIdx500);
 }
 
@@ -833,10 +857,12 @@ TEST(StarcomCommChange, StartSessionClearsHop) {
   static sa::BytePump stn{};
   sa::pump_init(stn, sc::Scid{2}, sc::Scid{1});
   stn.local_comm_change = true;
+  stn.cc_held = true;
   stn.peer_comm_change = true;
   stn.remote_apply_now = true;
   sa::pump_start_session(stn, true, 0);
   EXPECT_FALSE(stn.local_comm_change);
+  EXPECT_FALSE(stn.cc_held);
   EXPECT_FALSE(stn.peer_comm_change);
   EXPECT_FALSE(stn.remote_apply_now);
 }

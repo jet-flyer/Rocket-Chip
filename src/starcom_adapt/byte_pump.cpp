@@ -15,6 +15,7 @@
 #include <tl/expected.hpp>
 
 #include <cstring>
+#include "starcom_adapt/prox/prox_comm.h"
 
 namespace rc::starcom_adapt {
 
@@ -169,6 +170,37 @@ void load_pending_from_idx(BytePump& p, std::uint8_t idx) noexcept {
   p.pending_catalog_valid = true;
   starcom::ccsds::macLoadPendingCommValue(p.mac,
                                           pump_comm_value_for_catalog(idx));
+}
+
+// A local COMM_CHANGE (E62, E63, PA2). Half duplex runs through the generated Prox machine, which loads the Comm Value
+// Buffer and sets Y itself. False: PA2 refused it and nothing changed (Y and the buffer stay as they were). Outside
+// the half-duplex chart the hand-coded rows in the MAC still apply.
+bool dispatch_local_comm_change(BytePump& p, std::uint8_t idx,
+                                starcom::ccsds::Tick now) noexcept {
+  const ProxResult r =
+      proxLocalCommChange(p.mac, pump_comm_value_for_catalog(idx));
+  if (!r.routed) {
+    load_pending_from_idx(p, idx);
+    starcom::ccsds::macLocalCommChange(p.mac, now);
+    return true;
+  }
+  if (r.refused) {
+    return false;
+  }
+  p.pending_catalog_idx = idx;
+  p.pending_catalog_valid = true;
+  return true;
+}
+
+// Give a held press to the machine once S56 has ended.
+void release_held_comm_change(BytePump& p, starcom::ccsds::Tick now) noexcept {
+  p.cc_held = false;
+  if (!dispatch_local_comm_change(p, p.cc_held_idx, now)) {
+    p.local_comm_change = false;  // PA2 refused it at release: the press ends here
+    return;
+  }
+  // Table 6-11 E65: NoFramesPending in S50 Y=2 queues COMM_CHANGE this contact.
+  starcom::ccsds::macOnNoFramesPending(p.mac, now);
 }
 
 // R-37 logs. Keep the event if the ring has space, else count it as lost.
@@ -411,6 +443,7 @@ void pump_init(BytePump& p, starcom::ccsds::Scid local,
   p.remote_apply_now = false;
   p.peer_comm_change = false;
   p.local_comm_change = false;
+  p.cc_held = false;
   p.air_heard = false;
   p.last_air_tick = 0;
   p.defer_spdu_fifo_empty = false;
@@ -435,7 +468,7 @@ void pump_init(BytePump& p, starcom::ccsds::Scid local,
       hail.bandwidth_khz, hail.nav_rate_hz, hail.spreading_factor,
       hail.coding_rate, hail.power_dbm);
   if (p.hail_catalog_idx == rc::kRadioConfigNoIndex) {
-    p.hail_catalog_idx = 2;  // kRadioConfigTable 250/10
+    p.hail_catalog_idx = prox::kHailingCatalogFallbackIdx;  // OPEN (Nathan), see prox_config.h
   }
   starcom::ccsds::macLoadHailCommValue(
       p.mac, pump_comm_value_for_catalog(p.hail_catalog_idx));
@@ -690,6 +723,7 @@ void pump_handle_air(BytePump& p, std::span<const std::byte> octets) noexcept {
 
 void pump_cancel_comm_change(BytePump& p) noexcept {
   p.local_comm_change = false;
+  p.cc_held = false;
   p.peer_comm_change = false;
   p.remote_apply_now = false;
   p.pending_catalog_valid = false;
@@ -758,6 +792,9 @@ void pump_tick(BytePump& p, starcom::ccsds::Tick now) noexcept {
       !p.mac.mac_frame_pending) {
     starcom::ccsds::macOnNoFramesPending(p.mac, now);
   }
+  if (p.cc_held && p.mac.state != starcom::ccsds::MacState::s56) {
+    release_held_comm_change(p, now);
+  }
   note_state(p);
 }
 
@@ -765,6 +802,7 @@ void pump_start_session(BytePump& p, bool caller,
                         starcom::ccsds::Tick now) noexcept {
   // A new session ends any hop in flight (R-37).
   p.local_comm_change = false;
+  p.cc_held = false;
   p.peer_comm_change = false;
   p.remote_apply_now = false;
   starcom::ccsds::macSetMode(p.mac, starcom::ccsds::MacMode::inactive, now);
@@ -919,16 +957,28 @@ bool pump_begin_comm_change(BytePump& p, std::uint8_t idx,
   if (!pump_catalog_fits(idx)) {
     return false;
   }
+  if (p.cc_held) {
+    return false;  // PA2: a change is already waiting for S56 to end
+  }
   // R-37: E39 already queued the token in S56. E42 needs Y=0 to leave S56
-  // (211.0 table 6-10), so E62 (Y=1) here would hold this side in S56.
-  if (p.mac.state == starcom::ccsds::MacState::s56 && p.mac.y == 0) {
+  // (211.0 table 6-10), so E62 (Y=1) here would hold this side in S56: the
+  // book has no row that takes Y=1 out of S56. Hold the press and give it to
+  // the machine when S56 ends (pump_tick).
+  if (p.mac.duplex == starcom::ccsds::MacDuplex::half &&
+      p.mac.state == starcom::ccsds::MacState::s56 && p.mac.y == 0) {
+    p.cc_held = true;
+    p.cc_held_idx = idx;
+    p.local_comm_change = true;
+    p.remote_apply_now = false;
+    p.peer_comm_change = false;
+    return true;
+  }
+  if (!dispatch_local_comm_change(p, idx, now)) {
     return false;
   }
-  load_pending_from_idx(p, idx);
   p.local_comm_change = true;
   p.remote_apply_now = false;
   p.peer_comm_change = false;
-  starcom::ccsds::macLocalCommChange(p.mac, now);
   // Table 6-11 E65: NoFramesPending in S50 Y=2 queues COMM_CHANGE this contact.
   starcom::ccsds::macOnNoFramesPending(p.mac, now);
   note_state(p);

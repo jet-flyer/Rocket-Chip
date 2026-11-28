@@ -25,6 +25,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include "starcom_adapt/prox/prox_config.h"
 
 namespace rc::starcom_adapt {
 
@@ -41,17 +42,9 @@ inline constexpr starcom::ccsds::Tick kHailWaitSlackMs = 20;
 // row of Table 6-3. The book has no 6.2.4 entry for it. The value is a project
 // choice.
 inline constexpr starcom::ccsds::Tick kDropCarrierMs = 20;
-// Comm_Change_Lifetime as a repeat count (211.0-B-6 6.2.4.10.2): 2 repeats,
-// 3 sends. A lost request leaves the vehicle without a token, so it takes
-// its next turn by the E48/E50 timer. The station Receive_Duration holds
-// that whole vehicle timer contact (flight_mac_mib, R-37 hop 12), so each
-// repeat follows the vehicle token (E49) and meets a listening vehicle.
-// The vehicle does not receive in its send contact (ao_radio.cpp, E43), so
-// a repeat sent by the station E50 timer in that contact is lost. Each
-// repeat can recover one lost request. 2 repeats recover 2 lost requests
-// in a row. Each repeat adds one contact cycle (about 1.8 s) to the abort
-// time.
-inline constexpr std::uint8_t kCommChangeLifetime = 2;
+// Comm_Change_Lifetime as a repeat count. The value and its reasoning live in prox/prox_config.h with the other open
+// half-duplex comm-change values.
+inline constexpr std::uint8_t kCommChangeLifetime = prox::kCommChangeLifetime;
 // ASM 3 + Version-3 header 5 + 2-octet SPDU + CRC-32 4.
 // CCSDS 211.2-B-3 3.2.3 and 3.2.5, and 211.0-B-6 3.2.1.
 inline constexpr std::uint8_t kReportPltuBytes = 14;
@@ -134,6 +127,10 @@ struct BytePump {
   bool remote_apply_now = false;
   bool peer_comm_change = false;
   bool local_comm_change = false;
+  // A local COMM_CHANGE pressed in S56 with Y=0. The book has no row that lets Y=1 leave S56 (E42 needs Y=0, E66 needs
+  // Y=2), so the press is held here and given to the machine (E62) when S56 ends. See docs/plans/ITEM3_STARS_CODEGEN_ROUTE_PLAN_2026-11-28.md.
+  bool cc_held = false;
+  std::uint8_t cc_held_idx = 0;
   bool air_heard = false;
   starcom::ccsds::Tick last_air_tick = 0;
   // 211.0 6.3.2.3: FIFO empty after PHY TxDone. Host tests empty at post.
@@ -207,8 +204,11 @@ starcom::ccsds::MacNotify pump_poll_mac_notify(BytePump& p) noexcept;
 starcom::ccsds::MacCommValue pump_comm_value_for_catalog(
     std::uint8_t idx) noexcept;
 bool pump_catalog_fits(std::uint8_t idx) noexcept;
-// False when idx does not fit, or in S56 with Y=0 (R-37). 211.0 table 6-10
-// E42 leaves S56 only with Y=0, and E62 would set Y=1 there.
+// False when idx does not fit, or when a change is already in progress (PA2,
+// CONFORMANCE C8: Y != 0, or a press is already held). A press in S56 with Y=0
+// is accepted and held until S56 ends (211.0 table 6-10 E42 leaves S56 only
+// with Y=0, and E62 would set Y=1 there). Half duplex goes through the
+// generated Prox machine (E62, E63, PA2).
 bool pump_begin_comm_change(BytePump& p, std::uint8_t idx,
                             starcom::ccsds::Tick now) noexcept;
 // R-37: end a local hop after MacNotify::comm_change_failed. Clears the hop
