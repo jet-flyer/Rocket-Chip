@@ -317,7 +317,7 @@ Stashed as `wip phy-scan leds docs` with both in one Starcom row - split: **scan
 
 **Dual-use (list stays small):** station tool = (1) find *our* vehicle (valid PLTU) (2) show which cells are occupied (RSSI/CAD) like goggles. Prior art: Hertz-Hunter, MikyM0use OLED-scanner / JAFaR (RX5808 RSSI sweep + autoscan), PortaPack FPV Detect (40-ch AutoScan). Pattern: finite table, RSSI bar per cell, lock strongest / first match. Extra vs analog FPV: CRC’d PLTU vs raw energy. **RX-only while sweeping.**
 
-WIP files are gone from the tree; the 2026-09-02 stashes were triaged and archived (CHANGELOG 2026-10-13-001).
+A host-testable unique-PHY stepper is on main: `src/safety/station_phy_scan.h` and `test/test_station_phy_scan.cpp`. It is not wired into firmware. It walks unique SF/BW/CR keys from the current `kRadioConfigTable` (today three PHY cells, all SF7 CR5). The wanted find axis is still firmware-legal 6 SF × 3 BW = 18 cells; that expansion is not in this helper yet. The 2026-09-02 untracked copies were archived in `rc-stash-archive/sc-dev-untracked` (CHANGELOG 2026-10-13-001 for the stash triage).
 
 ### Class D outdoor BW rank (WANTED) (2026-09-03)
 

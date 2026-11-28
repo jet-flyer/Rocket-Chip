@@ -47,6 +47,10 @@ A note on reliability: brand and model are almost always in your context, but th
 
 <!-- ADD NEW ENTRIES BELOW THIS LINE - newest first, directly under this marker. -->
 
+### 2026-11-27-008 | Grok Hamilton (Grok Bot) | documentation, tooling
+
+**SWE-146 entry, station PHY-scan helper, and last-resort Jam UF2 copy; three superseded Fruit Jam flash scripts removed from the sc-dev worktree.** `standards/AUTO_GENERATED_SOURCE.md` records NPR 7150.2D §3.8.1 (SWE-146), which is current and free to read, and notes that STARS codegen for item 3 still needs a codegen approach document covering items (a)–(g). `src/safety/station_phy_scan.h` and its host test are on main, not wired into firmware. `scripts/wait_jam_uf2.py` covers the FLASHING.md rule-7 case (CDC dead, no probe; Jam has no SWD). The whiteboard FPV-scan row no longer says the WIP files are gone. The official Jam flash path remains `picotool load -f --bus/--address`. Documentation and host-test only; not pushed.
+
 ### 2026-11-27-007 | Grok Hamilton (Grok Bot) | documentation
 
 **STARS and EdsLib standards audit is in `docs/reports/2026-11-28_hamilton_stars-edslib-standards-audit.md`.** The report records the 2026-11-28 clang-tidy and lizard output: STARS RadioAo C has 18 gatefilter nits and is lizard-clean, with no heap, `goto`, or recursion in that pass. EdsLib gatefilter with the analyzer reports 1393 warnings across 11 units (424 of them in pack/unpack). The report lists the recursive constraint iterator, `while (true)` loops, function pointers (Power of Ten rule 9), and analyzer null/uninitialized hits, and it opens the question of why EdsLib takes these forms and whether F´ or cFS accept them, and under which standard. Raw tool output is archived outside the repo. The report is a first cut and is to be updated when firmer facts arrive. Documentation only; not pushed.

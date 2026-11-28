@@ -34,7 +34,10 @@ These are not optional. They come from the 2026-09 STEMMA sitting
    init only. A freeze after a green banner is a fail.
 7. **Operator never holds BOOTSEL** and never uses a 1200-baud serial
    poke. Last-resort button BOOTSEL is only if CDC is dead **and** the
-   probe cannot attach (LL Entry 5).
+   probe cannot attach (LL Entry 5). Fruit Jam has no SWD, so that case
+   is a button BOOTSEL and a UF2 copy to the RPI-RP2 volume:
+   `python scripts/wait_jam_uf2.py --uf2 <station-uf2>`. This is not the
+   normal USB `picotool load -f` path.
 
 ---
 
@@ -391,6 +394,7 @@ Tier 2 always passes for a correctly-built UF2 on the wrong chip.
 ## See also
 
 - `scripts/flash_elf_halt_write.py` — implements the iterative path
+- `scripts/wait_jam_uf2.py` — last-resort Jam UF2 copy when CDC is dead and no probe can attach (rule 7)
 - `scripts/start_openocd_pico_sdk.ps1` / `openocd_cmsis_dap.cfg`
 - `docs/agents/DEBUG_PROBE_NOTES.md` — inspect, GDB, OpenOCD installs
 - `standards/HW_GATE_DISCIPLINE.md` Rule 2 — counted boots

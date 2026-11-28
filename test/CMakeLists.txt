@@ -531,6 +531,14 @@ target_include_directories(test_station_dio_eval PRIVATE
     ${CMAKE_SOURCE_DIR}/include)
 gtest_discover_tests(test_station_dio_eval)
 
+# Station late-join PHY scan. Header-only. Not wired into firmware.
+add_executable(test_station_phy_scan test_station_phy_scan.cpp)
+target_link_libraries(test_station_phy_scan PRIVATE GTest::gtest_main)
+target_include_directories(test_station_phy_scan PRIVATE
+    ${CMAKE_SOURCE_DIR}/src
+    ${CMAKE_SOURCE_DIR}/include)
+gtest_discover_tests(test_station_phy_scan)
+
 # Vehicle DIO bench wait-for-TX-idle latch. Header-only. No SPI.
 add_executable(test_station_dio_pending test_station_dio_pending.cpp)
 target_link_libraries(test_station_dio_pending PRIVATE GTest::gtest_main)
