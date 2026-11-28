@@ -1,0 +1,77 @@
+{
+ "_method": "Page = the first 'Page 6-N' footer line at or after the file line of the state name (same rule as book_tables.md; the footer ends the printed page). Source: starcom/standards/ccsds/CCSDS-211.0-B-6-EC1.pdf as text, 2026-11-28.",
+ "states": {
+  "S1": {
+   "file_line": 2887,
+   "page": "6-2"
+  },
+  "S2": {
+   "file_line": 2895,
+   "page": "6-2"
+  },
+  "S11": {
+   "file_line": 2991,
+   "page": "6-5"
+  },
+  "S12": {
+   "file_line": 2994,
+   "page": "6-5"
+  },
+  "S13": {
+   "file_line": 2997,
+   "page": "6-5"
+  },
+  "S14": {
+   "file_line": 3010,
+   "page": "6-6"
+  },
+  "S36": {
+   "file_line": 3014,
+   "page": "6-6"
+  },
+  "S50": {
+   "file_line": 3023,
+   "page": "6-6"
+  },
+  "S51": {
+   "file_line": 3017,
+   "page": "6-6"
+  },
+  "S52": {
+   "file_line": 3020,
+   "page": "6-6"
+  },
+  "S54": {
+   "file_line": 3030,
+   "page": "6-6"
+  },
+  "S55": {
+   "file_line": 3041,
+   "page": "6-6"
+  },
+  "S56": {
+   "file_line": 3043,
+   "page": "6-6"
+  },
+  "S58": {
+   "file_line": 3046,
+   "page": "6-6"
+  },
+  "S60": {
+   "file_line": 3048,
+   "page": "6-6"
+  },
+  "S61": {
+   "file_line": 3050,
+   "page": "6-6"
+  },
+  "S62": {
+   "file_line": 3053,
+   "page": "6-6"
+  },
+  "S80": {
+   "file_line": 2907,
+   "page": "6-3"
+  }
+ }
+}

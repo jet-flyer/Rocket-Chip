@@ -32,6 +32,23 @@ option(ROCKETCHIP_RADIO_OFF
 set(STARCOM_BUILD_TESTS OFF CACHE BOOL "Nested Starcom: RC owns ctest" FORCE)
 set(STARCOM_BUILD_HOST_ADAPTERS OFF CACHE BOOL "RC consumer does not need UDP/file" FORCE)
 
+# Prox half-duplex machine: STARS-generated handlers (prox_gen, never hand-edited) plus the hand-written hooks and the
+# seeded-dispatch glue (prox). See docs/tools/STARS_CODEGEN_APPROACH.md. The flight target lists the same files by hand
+# below, as it does for every source (docs/BUILD_SYSTEM_AUDIT.md).
+set(RC_PROX_C_SOURCES
+    ${CMAKE_CURRENT_LIST_DIR}/src/starcom_adapt/prox_gen/Prox.c
+    ${CMAKE_CURRENT_LIST_DIR}/src/starcom_adapt/prox_gen/prox_trace.c
+    ${CMAKE_CURRENT_LIST_DIR}/src/starcom_adapt/prox/prox_run.c)
+set(RC_PROX_CXX_SOURCES
+    ${CMAKE_CURRENT_LIST_DIR}/src/starcom_adapt/prox/prox_comm.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/src/starcom_adapt/prox/prox_guards_impl.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/src/starcom_adapt/prox/prox_comm_change_impl.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/src/starcom_adapt/prox/prox_other_rows_impl.cpp)
+set(RC_PROX_INCLUDE_DIRS
+    ${CMAKE_CURRENT_LIST_DIR}/src/starcom_adapt/prox
+    ${CMAKE_CURRENT_LIST_DIR}/src/starcom_adapt/prox/compat
+    ${CMAKE_CURRENT_LIST_DIR}/src/starcom_adapt/prox_gen)
+
 if(BUILD_TESTS)
     # ========================================================================
     # Host Build: Pure C++ libraries + Google Test (no Pico SDK)
@@ -141,7 +158,10 @@ if(BUILD_TESTS)
         src/starcom_adapt/cmd_sdu.cpp
         src/starcom_adapt/byte_pump.cpp
         src/drivers/rfm95w_airtime.cpp
+        ${RC_PROX_C_SOURCES}
+        ${RC_PROX_CXX_SOURCES}
     )
+    target_include_directories(rc_telemetry PRIVATE ${RC_PROX_INCLUDE_DIRS})
     target_include_directories(rc_telemetry PUBLIC
         ${RC_VERSION_GENERATED_DIR}
         ${CMAKE_CURRENT_LIST_DIR}/include
@@ -149,7 +169,7 @@ if(BUILD_TESTS)
         ${CMAKE_CURRENT_LIST_DIR}/src/logging
         ${CMAKE_CURRENT_LIST_DIR}/lib/mavlink
     )
-    target_link_libraries(rc_telemetry PUBLIC Starcom::starcom)
+    target_link_libraries(rc_telemetry PUBLIC Starcom::starcom qep)  # qep: the generated Prox machine runs on QP/C QEP
 
     # ------------------------------------------------------------------
     # QEP library (IVP-67, vendored QP/C 8.1.3 HSM dispatch engine)
@@ -489,6 +509,14 @@ else()
         src/starcom_adapt/nav_sdu.cpp
         src/starcom_adapt/cmd_sdu.cpp
         src/starcom_adapt/byte_pump.cpp
+        # Prox half-duplex machine (STARS-generated prox_gen/, hand-written prox/ hooks)
+        src/starcom_adapt/prox_gen/Prox.c
+        src/starcom_adapt/prox_gen/prox_trace.c
+        src/starcom_adapt/prox/prox_run.c
+        src/starcom_adapt/prox/prox_comm.cpp
+        src/starcom_adapt/prox/prox_guards_impl.cpp
+        src/starcom_adapt/prox/prox_comm_change_impl.cpp
+        src/starcom_adapt/prox/prox_other_rows_impl.cpp
 
         # -------------------------------------------------------------------------
         # Stage 8: Flight Director (IVP-66+)
@@ -649,6 +677,10 @@ else()
         src/starcom_adapt/nav_sdu.cpp
         src/starcom_adapt/cmd_sdu.cpp
         src/starcom_adapt/byte_pump.cpp
+        src/starcom_adapt/prox/prox_comm.cpp
+        src/starcom_adapt/prox/prox_guards_impl.cpp
+        src/starcom_adapt/prox/prox_comm_change_impl.cpp
+        src/starcom_adapt/prox/prox_other_rows_impl.cpp
         src/flight_director/flight_director.cpp
         src/flight_director/go_nogo_checks.cpp
         src/flight_director/command_handler.cpp
@@ -702,6 +734,9 @@ else()
         ${CMAKE_CURRENT_LIST_DIR}/src/telemetry        # IVP-58
         ${CMAKE_CURRENT_LIST_DIR}/src/flight_director  # IVP-68
         ${CMAKE_CURRENT_LIST_DIR}/src/active_objects   # IVP-76
+        ${CMAKE_CURRENT_LIST_DIR}/src/starcom_adapt/prox        # Prox hooks (ProxImpl.h)
+        ${CMAKE_CURRENT_LIST_DIR}/src/starcom_adapt/prox/compat # QP 4.x names for the generated code
+        ${CMAKE_CURRENT_LIST_DIR}/src/starcom_adapt/prox_gen    # STARS output
     )
     # Vendored third-party — SYSTEM suppresses -Wpedantic from their headers.
     target_include_directories(rocketchip SYSTEM PRIVATE

@@ -1,0 +1,22 @@
+diff --git a/autocoder/qf_backend/qfcoder.py b/autocoder/qf_backend/qfcoder.py
+index 8183126..056b095 100644
+--- a/autocoder/qf_backend/qfcoder.py
++++ b/autocoder/qf_backend/qfcoder.py
+@@ -119,12 +119,17 @@ def printTransition(smname, tran):
+         rstr.append(sig)
+ 
+         rstr = rstr + printTransition(smname, ifChoice)
++        # v2: a guarded branch that has no target (guarded internal transition) consumes the event
++        if flatt.get_tran_target(ifChoice) is None and len(ifChoice.findall('choice')) == 0:
++            rstr.append("return Q_HANDLED();")
+         rstr.append("}")
+     
+         # Do the elseChoice
+         if elseChoice is not None:
+             rstr.append("else {")
+             rstr = rstr + printTransition(smname, elseChoice)
++            if flatt.get_tran_target(elseChoice) is None and len(elseChoice.findall('choice')) == 0:
++                rstr.append("return Q_HANDLED();")
+             rstr.append("}")
+ 
+     return rstr

@@ -1,0 +1,6 @@
+@startuml
+' a comment
+[*] --> S1
+state S1 {
+}
+@enduml

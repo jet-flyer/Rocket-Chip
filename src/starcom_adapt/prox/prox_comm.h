@@ -1,0 +1,43 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2025-2026 Rocket Chip Project
+//
+// Hand-written. C++ face of the generated Prox half-duplex machine (src/starcom_adapt/prox_gen). The machine lives on
+// the Rocket Chip side because the Starcom core has no QP types. It works on a starcom MacSession through public
+// fields only. No heap, no recursion, one step per call, no blocking.
+#ifndef STARCOM_ADAPT_PROX_COMM_H_
+#define STARCOM_ADAPT_PROX_COMM_H_
+
+#include <cstdint>
+
+#include "prox_run.h"
+#include "starcom/ccsds/mac.h"
+
+namespace rc::starcom_adapt {
+
+struct ProxResult {
+  bool routed = false;         // false: duplex or state not in the chart, nothing was done
+  bool refused = false;        // PA2: "change in progress", CVB and Y unchanged
+  bool state_changed = false;  // an external row ran
+  starcom::ccsds::MacState state_after = starcom::ccsds::MacState::s1;
+  std::uint8_t effect_n = 0;   // mechanical effects the hooks asked the MAC to do
+  const char* effects[PROX_EFFECT_CAP] = {};
+};
+
+// Map between the session state and the chart's leaf. False if the session state is not a leaf of the chart.
+[[nodiscard]] bool proxLeafFromState(starcom::ccsds::MacState s, ProxLeaf& out) noexcept;
+[[nodiscard]] starcom::ccsds::MacState proxStateFromLeaf(ProxLeaf leaf) noexcept;
+
+// Run one event through the generated machine, seeded from m.state. Half duplex only. The hooks write m (Y, X,
+// the Comm Value Buffer = pending_cv, PERSISTENCE, notify, ...). m.state is NOT changed: a caller that wants the
+// state change reads state_after (the MAC applies state changes itself, with their timers).
+// request: the COMM_CHANGE value the event carries (local request or received), or nullptr.
+[[nodiscard]] ProxResult proxDispatch(starcom::ccsds::MacSession& m, ProxEvent ev,
+                                      starcom::ccsds::MacCommValue const* request) noexcept;
+
+// A local COMM_CHANGE (E62, E63, PA2). Same as proxDispatch(m, PROX_EV_LOCAL_COMM_CHANGE, &cv).
+[[nodiscard]] ProxResult proxLocalCommChange(starcom::ccsds::MacSession& m,
+                                             starcom::ccsds::MacCommValue const& cv) noexcept;
+
+}  // namespace rc::starcom_adapt
+
+#endif  // STARCOM_ADAPT_PROX_COMM_H_

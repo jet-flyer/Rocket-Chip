@@ -1,0 +1,57 @@
+{
+ "stars": {
+  "url": "https://github.com/fprime-community/STARS",
+  "commit": "b2f356d99f3a35596631adb63ab51d5ba2af9e51",
+  "license": "Apache-2.0",
+  "used": "fetched at tool time"
+ },
+ "patches": {
+  "patches/01-qf-guard-bubble.patch": "8d85d3e7cc4e3b6dea04c38be3f8452d146c4dba1d8d0b179435ebc5e8e32e2f",
+  "patches/02-qf-guarded-internal-handled.patch": "6bb21fa132a07f16cedc76e104f3bd30961a8839f784cae9dcb1bf65223283af",
+  "patches/03-uml-parse-all.patch": "f965e42d76638e8d3d25869b3b0081dcd82f1ec2c3ac1da9ab557468fc449d25"
+ },
+ "tools": {
+  "convert.py": "d75ffe3b8acfc20dfdd40918598f7c8909c93cff5d118b1dad2d50cf4ef860ef",
+  "regenerate.py": "050767d817f22efbda89495625080628f772fedc2f08b4ab9749928f2ba1c411",
+  "requirements.txt": "2e0df74126386876017e8d46c7a72f27f298e9238f000d9cc45c15db73c906d2",
+  "STARS_PIN.txt": "986e732ca56d44cb92de224c23714e9dc52f38c8bb4fd5049f2cc3755411267d",
+  "state_pages.json": "a74bc8619d84ff24df541440618c98466689f0aca196f13708fea05278e86c64",
+  "probes/order/Mach.plantuml": "3ca45819563397e6cf85ea9a945c7241f5dae4dd51c9aa99aa130f8ad4c33143",
+  "probes/parser/neg_note_block.plantuml": "7af3293db910fa391be1a6e715b56a1a6cc87d66c3ef0e0597d20efb1078354d",
+  "probes/parser/neg_typo_line.plantuml": "9fee44bc759657fc1306329e7ff76e676a27f0365310fdc58553ae8b6712d6b6",
+  "probes/parser/pos_comment.plantuml": "20065786f9331de59200a256c903419fe6872b3ce56362a73a09b11049d29215",
+  "harness/gen_harness.py": "6157ff36b79a0e25a17d2fbfccb5db56f1374254abb25db7bca45ff0a978c167",
+  "harness/mutate_prox.py": "6725708bfb61b0e4cc10eb7b38f622b075789f84808214a2e4d51410a434fdcd",
+  "make_pins.py": "be9dfb772095a02ecb836c9ccca383480c7378208bc51f98b584e1bd104e8ef0",
+  "book_check.py": "6da963194c99d056bead57edced2c05c99c5da8f156b1ec64efc99b925208220",
+  "test_book_check.py": "477a7d1a51548467e9fab5be73c649ff404b996379efffd2798603f4a1c7c41f",
+  "evidence/false_guard_experiment.py": "46be92741c496eed211e3b6498f0e438f1270ed56e9abc189067f7c97db7afec"
+ },
+ "python": "Python 3.13.5",
+ "pip_freeze_sha256": "b2ebde8d1af02137d1a577eebe15eba4354203ddb01811ed86e5185277eb2ebb",
+ "inputs": {
+  "docs/plans/prox_half_duplex/ProxHalfDuplex.plantuml": "e5b60597663864075eb30c0d537e5979b4981aae70bfc4fc636394f776509793",
+  "docs/plans/prox_half_duplex/book_tables.md": "c09f050e11866916c0f34506df3234788396e48a0a6d3abfef577639abebdefa"
+ },
+ "counts": {
+  "rows": 52,
+  "hook_call_sites": 152,
+  "signals": 24,
+  "states": 19,
+  "q_tran": 44,
+  "handlers": 20
+ },
+ "outputs": {
+  "src/starcom_adapt/prox_gen/Prox.c": "69024b2fa7439a35fc145b4e9ab3484a240dd06ab155cc6dac7989d1e1b7d222",
+  "src/starcom_adapt/prox_gen/Prox.h": "69b16bb587ecb6a5ce9dda030b9be774bbfcba92869eb99be4ca3abfa0157bd1",
+  "src/starcom_adapt/prox_gen/StatechartSignals.h": "f3d22d53bf51d510e748fa0ba6eb0ca1be3e3cb4059adf238f3eee6c999802c3",
+  "src/starcom_adapt/prox_gen/prox_hooks.h": "3aa55dcdc778fb0fee9d8434bd3cee30ab7bd93326000db2979b12ab805a9190",
+  "src/starcom_adapt/prox_gen/prox_trace.c": "9b1d0f1592b603b0f1f9a6ec223cf672e128c2fbabf54401a17cab768b055718",
+  "src/starcom_adapt/prox_gen/prox_trace.h": "e4f30399a36f38d67e203ce526e9456f63a9d3fd863136392c287748034d026e",
+  "test/stars_prox/gen/Mach.c": "5e122c246119c780a27b9f7b1a9346ef178dfb45235e8bbbc19f28b23b9f3540",
+  "test/stars_prox/gen/Mach.h": "0a021f5d3bd9ca5f506cd4052321763c6b14ed82dfda35107d523da62dda91bd",
+  "test/stars_prox/gen/StatechartSignals.h": "094c39daf9286b5c0a40744383059d13fd7d01ade8809c394eed2b8d25abdaa0",
+  "tools/stars_prox/generated/Prox.plantuml": "993815f8a9b4380e1c1f6f461708d7a52d8ae603498ae07596ea5bfb98497c3c",
+  "tools/stars_prox/generated/rows.json": "a55017b0bc4eb1cf1942b87ed4b010bc690b25cbb197830a965769a7f6f1a181"
+ }
+}

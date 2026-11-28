@@ -1,0 +1,10 @@
+@startuml
+[*] --> S1
+state S1 {
+}
+state S2 {
+}
+S1 --> S2 : EV_A
+enter garbage here
+S2 --> S1 : EV_B
+@enduml

@@ -1,0 +1,128 @@
+diff --git a/autocoder/qf_backend/qfcoder.py b/autocoder/qf_backend/qfcoder.py
+index b46caf8..8183126 100644
+--- a/autocoder/qf_backend/qfcoder.py
++++ b/autocoder/qf_backend/qfcoder.py
+@@ -129,16 +129,54 @@ def printTransition(smname, tran):
+ 
+     return rstr
+ 
++# ---------------------------------------------------------------------------
++# transitionAlwaysHandles
++#
++# True when every evaluation of this transition (including nested choices)
++# consumes the event: an unguarded target or action, or a choice whose
++# guarded branch and unguarded else both always handle. False when some
++# combination of guards can fall through, in which case the handler must
++# return Q_UNHANDLED() so the event bubbles to the parent.
++# ---------------------------------------------------------------------------
++def transitionAlwaysHandles(tran):
++    choices = tran.findall('choice')
++    if len(choices) == 0:
++        return (flatt.get_tran_target(tran) is not None) or (qmlib.pick_action(tran) is not None)
++
++    ifChoice = None
++    elseChoice = None
++    for choice in choices:
++        if choice.find('guard') is not None:
++            assert ifChoice is None  # at most one guarded choice per node
++            ifChoice = choice
++        else:
++            elseChoice = choice
++
++    if elseChoice is None:
++        return False
++    if ifChoice is None:
++        return transitionAlwaysHandles(elseChoice)
++    return transitionAlwaysHandles(ifChoice) and transitionAlwaysHandles(elseChoice)
++
+ # ---------------------------------------------------------------------------
+ # printStateTransition
+ #
+-# Print a state transition
+-# ---------------------------------------------------------------------------         
+-def printStateTransition(sm, tran):
+-      
+-    signal = tran.get('trig').upper() + "_SIG"
+-    transition = qmlib.format_C(printTransition(sm, tran), 4)
+-    cFile.write(codeTemplate.stateTransition(signal, transition))
++# Print the case arm for one event in a state. transList is all <tran>
++# elements that share the same trigger (several guarded alternatives, plus
++# an optional unguarded fallback). They are emitted in document order in a
++# single case, then Q_HANDLED() if any of them always consumes the event,
++# otherwise Q_UNHANDLED().
++# ---------------------------------------------------------------------------
++def printStateTransition(sm, transList):
++    signal = transList[0].get('trig').upper() + "_SIG"
++    parts = []
++    alwaysHandles = False
++    for tran in transList:
++        parts.append(qmlib.format_C(printTransition(sm, tran), 4))
++        if transitionAlwaysHandles(tran):
++            alwaysHandles = True
++    handled = "Q_HANDLED" if alwaysHandles else "Q_UNHANDLED"
++    cFile.write(codeTemplate.stateTransition(signal, "".join(parts), handled))
+     
+ # ---------------------------------------------------------------------------
+ # printStateParent
+@@ -187,8 +225,18 @@ def printSmCode(smname, root):
+         printStateDef(smname, state)
+        
+         transitions = state.findall('tran')
++        # Group by trigger so two guarded Ev[g1]/Ev[g2] share one case.
++        grouped = []
++        index = {}
+         for trans in transitions:
+-            printStateTransition(smname, trans)
++            trig = trans.get('trig')
++            if trig in index:
++                grouped[index[trig]].append(trans)
++            else:
++                index[trig] = len(grouped)
++                grouped.append([trans])
++        for transList in grouped:
++            printStateTransition(smname, transList)
+             
+         printStateParent(smname, state.getparent())
+         
+diff --git a/autocoder/qf_backend/qftemplates.py b/autocoder/qf_backend/qftemplates.py
+index b04f0a2..c92c746 100644
+--- a/autocoder/qf_backend/qftemplates.py
++++ b/autocoder/qf_backend/qftemplates.py
+@@ -88,14 +88,35 @@ class QFTemplate:
+ # -------------------------------------------------------------------------------
+ # stateTransition
+ # -------------------------------------------------------------------------------   
+-        def stateTransition(self, signal, transition):
++        def stateTransition(self, signal, transition, handled="Q_HANDLED"):
++            # handled is Q_HANDLED when some path always consumes the event
++            # (unguarded transition/internal, or a choice with a complete if/else).
++            # It is Q_UNHANDLED when every path is guarded and all guards are
++            # false, so the event can bubble to the parent.
++            # QP/C 7+ / 8.x define Q_UNHANDLED() and qep_hsm.c forwards it to
++            # the superstate. The STARS unit-test harness is QP/C 4.2, which
++            # has no Q_UNHANDLED; on that path, `break` falls through to the
++            # handler's existing `return Q_SUPER(...)`, which is the 4.2 way
++            # to bubble the same event (dispatch loops while r == Q_RET_SUPER).
++            if handled == "Q_HANDLED":
++                ret = "        return Q_HANDLED();"
++            else:
++                # Literal #ifdef: this string is substituted via $ret, not parsed as Cheetah.
++                ret = (
++                    "#ifdef Q_UNHANDLED\n"
++                    "        return Q_UNHANDLED();\n"
++                    "#else\n"
++                    "        break;\n"
++                    "#endif"
++                )
+             template = Template("""
+     case $(signal):
+         $(transition)
+-        return Q_HANDLED();
++$ret
+     """)
+             template.signal = signal
+             template.transition = transition
++            template.ret = ret
+             return str(template)
+         
+         
