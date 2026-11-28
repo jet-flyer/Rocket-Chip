@@ -3,7 +3,7 @@
   1. the input chart hash in every generated banner and in rows.json equals the hash of the chart now in the tree
   2. every generated file hashes to what GENERATION_RECORD.json says (a hand edit fails here)
   3. every tool file and patch hashes to what the record says (a tool change without regenerating fails here)
-  4. prox_trace.c has an entry for every S, E, PA and PC id of the chart
+  4. prox_trace.c has an entry for every S, E, PA and PC id of the chart and every ruling of project_rulings.md
 Full proof (a fresh STARS run gives the same bytes): python tools/stars_prox/regenerate.py --check"""
 import hashlib
 import json
@@ -22,12 +22,13 @@ def sha(p):
 def main():
     rec = json.load(open(os.path.join(HERE, "generated", "GENERATION_RECORD.json")))
     bad = []
-    chart = "docs/plans/prox_half_duplex/ProxHalfDuplex.plantuml"
+    chart = "tools/stars_prox/ProxHalfDuplex.plantuml"
     chart_hash = sha(chart)
     if rec["inputs"][chart] != chart_hash:
         bad.append("chart changed since the record (%s)" % chart)
-    if sha("docs/plans/prox_half_duplex/book_tables.md") != rec["inputs"]["docs/plans/prox_half_duplex/book_tables.md"]:
-        bad.append("book_tables.md changed since the record")
+    for f in ("docs/plans/prox_half_duplex/book_tables.md", "docs/plans/prox_half_duplex/project_rulings.md"):
+        if sha(f) != rec["inputs"][f]:
+            bad.append("%s changed since the record" % os.path.basename(f))
     for f, h in rec["outputs"].items():
         if sha(f) != h:
             bad.append("generated file differs from the record: " + f)
@@ -45,7 +46,9 @@ def main():
     if rows["chart_sha256"] != chart_hash:
         bad.append("rows.json was made from another chart")
     trace = open(os.path.join(REPO, "src/starcom_adapt/prox_gen/prox_trace.c"), encoding="utf-8").read()
-    ids = {r["id"] for r in rows["rows"]} | {s.split("_")[0] for s in rows["states"]} | {"PC1", "PC2"}
+    sys.path.insert(0, HERE)
+    import book_model
+    ids = {r["id"] for r in rows["rows"]} | {s.split("_")[0] for s in rows["states"]} | set(book_model.Model().rulings)
     for i in sorted(ids):
         if '{"%s", ' % i not in trace:
             bad.append("prox_trace.c has no entry for " + i)

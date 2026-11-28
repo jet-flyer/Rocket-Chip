@@ -6,7 +6,8 @@
 
 Steps (see docs/tools/STARS_CODEGEN_APPROACH.md):
   1. venv from requirements.txt (pip --require-hashes), STARS cloned at the pinned commit (verified), both patches applied
-  2. convert.py then book_check.py (every book row, from/to/X/Y): committed chart + book_tables.md -> Prox.plantuml, rows.json, prox_hooks.h, prox_trace.h/.c
+  2. prox_check.py (every book row, its from/to/event, every hook tag against the book words; see its header): the hand-written chart
+     tools/stars_prox/ProxHalfDuplex.plantuml + the hook tags + book_tables.md + project_rulings.md -> rows.json, prox_hooks.h, prox_trace.h/.c
   3. STARS qf backend -> Prox.c, Prox.h, StatechartSignals.h (same for the order probe chart)
   4. row-count check against rows.json (silent truncation guard)
   5. banner with the input chart hash, LF line ends
@@ -24,8 +25,9 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
-CHART = "docs/plans/prox_half_duplex/ProxHalfDuplex.plantuml"
+CHART = "tools/stars_prox/ProxHalfDuplex.plantuml"
 BOOK = "docs/plans/prox_half_duplex/book_tables.md"
+RULINGS = "docs/plans/prox_half_duplex/project_rulings.md"
 OUT_TOOLS = "tools/stars_prox/generated"
 OUT_SRC = "src/starcom_adapt/prox_gen"
 OUT_PROBE = "test/stars_prox/gen"
@@ -33,6 +35,14 @@ PROBE_CHART = "tools/stars_prox/probes/order/Mach.plantuml"
 PATCHES = ["patches/01-qf-guard-bubble.patch", "patches/02-qf-guarded-internal-handled.patch",
            "patches/03-uml-parse-all.patch"]
 EXPECT_PYTHON = "3.13"
+
+
+def rmtree(path):
+    """shutil.rmtree that also removes read-only files (a git clone on Windows has them)."""
+    def onerr(func, p, _exc):
+        os.chmod(p, 0o700)
+        func(p)
+    shutil.rmtree(path, ignore_errors=False, onerror=onerr) if os.path.exists(path) else None
 
 
 def sha(path):
@@ -63,12 +73,12 @@ def setup_tools(work, pin):
     marker = os.path.join(venv, ".reqhash")
     want = sha(os.path.join(HERE, "requirements.txt"))
     if not (os.path.exists(py) and os.path.exists(marker) and open(marker).read() == want):
-        shutil.rmtree(venv, ignore_errors=True)
+        rmtree(venv)
         run([sys.executable, "-m", "venv", venv])
         run([py, "-m", "pip", "install", "--quiet", "--require-hashes", "--no-deps", "-r", os.path.join(HERE, "requirements.txt")])
         open(marker, "w").write(want)
     stars = os.path.join(work, "STARS")
-    shutil.rmtree(stars, ignore_errors=True)
+    rmtree(stars)
     run(["git", "-c", "core.autocrlf=false", "clone", "--quiet", pin["url"], stars])
     run(["git", "-c", "core.autocrlf=false", "checkout", "--quiet", pin["commit"]], cwd=stars)
     head = run(["git", "rev-parse", "HEAD"], cwd=stars).strip()
@@ -92,7 +102,7 @@ def normalise(text, banner_text):
 
 def check_counts(gen, rows_json):
     """Silent-truncation guard: the generated code must contain exactly the hook calls, signals, states and
-    transitions that rows.json (made from the chart by convert.py) says it should."""
+    transitions that rows.json (made from the chart by prox_check.py) says it should."""
     d = json.load(open(rows_json))
     rows = d["rows"]
     c = open(os.path.join(gen, "Prox.c"), encoding="utf-8").read()
@@ -124,7 +134,7 @@ def check_counts(gen, rows_json):
     pl = open(os.path.join(os.path.dirname(gen), "Prox.plantuml"), encoding="utf-8").read().split("\n")
     plant_rows = sum(1 for x in pl if re.search(r"-->.*:|: (Internal|Entry):", x) and "[*]" not in x)
     if plant_rows != len(rows):
-        problems.append("converter wrote %d row lines for %d chart rows" % (plant_rows, len(rows)))
+        problems.append("the chart has %d row lines, the checker read %d rows" % (plant_rows, len(rows)))
     ext = sum(1 for r in rows if r["kind"] == "external")
     trans = len(re.findall(r"return Q_TRAN\(", c))
     if trans != ext + 2:  # + Prox_initial -> HalfDuplex, root Q_INIT -> S1
@@ -142,7 +152,7 @@ def parser_guard_selftest(py, stars, work):
     charts are the ones that pristine STARS accepted silently (it dropped the rest of the chart). The positive chart
     (a comment line) must still pass."""
     d = os.path.join(work, "parser_selftest")
-    shutil.rmtree(d, ignore_errors=True)
+    rmtree(d)
     os.makedirs(d)
     for f in sorted(os.listdir(os.path.join(HERE, "probes", "parser"))):
         shutil.copy(os.path.join(HERE, "probes", "parser", f), d)
@@ -158,16 +168,16 @@ def parser_guard_selftest(py, stars, work):
 
 def collect(work, py, stars, pin):
     gen = os.path.join(work, "gen")
-    shutil.rmtree(gen, ignore_errors=True)
-    run([py, os.path.join(HERE, "convert.py"), os.path.join(REPO, CHART), os.path.join(REPO, BOOK),
-         os.path.join(HERE, "state_pages.json"), gen])
-    print(run([sys.executable, os.path.join(HERE, "book_check.py"), os.path.join(gen, "rows.json"), os.path.join(REPO, BOOK)]).strip())
+    rmtree(gen)
+    os.makedirs(gen)
+    print(run([sys.executable, os.path.join(HERE, "prox_check.py"), "--out", gen]).strip())
     chart_hash = sha(os.path.join(REPO, CHART))
+    shutil.copy(os.path.join(REPO, CHART), os.path.join(gen, "Prox.plantuml"))  # STARS names its files after the model file
     run_stars(py, stars, os.path.join(gen, "Prox.plantuml"), os.path.join(gen, "stars"))
     counts = check_counts(os.path.join(gen, "stars"), os.path.join(gen, "rows.json"))
     b = ("/* GENERATED FILE. DO NOT EDIT BY HAND.\n"
          " * Made by STARS (qf backend, commit %s, patches 01 to 03 of tools/stars_prox) from\n"
-         " * %s via tools/stars_prox/convert.py\n"
+         " * %s (hand-written; checked by tools/stars_prox/prox_check.py)\n"
          " * input chart sha256 %s\n"
          " * Regenerate: python tools/stars_prox/regenerate.py   Check: python tools/stars_prox/regenerate.py --check\n"
          " */\n" % (pin["commit"], CHART, chart_hash))
@@ -176,11 +186,11 @@ def collect(work, py, stars, pin):
         out[OUT_SRC + "/" + f] = normalise(open(os.path.join(gen, "stars", f), encoding="utf-8").read(), b)
     for f in ("prox_hooks.h", "prox_trace.h", "prox_trace.c"):
         out[OUT_SRC + "/" + f] = open(os.path.join(gen, f), encoding="utf-8", newline="").read()
-    for f in ("Prox.plantuml", "rows.json"):
+    for f in ("rows.json",):
         out[OUT_TOOLS + "/" + f] = open(os.path.join(gen, f), encoding="utf-8", newline="").read()
     # order probe: a two-state chart with entry, exit and a transition action
     pg = os.path.join(work, "probe")
-    shutil.rmtree(pg, ignore_errors=True)
+    rmtree(pg)
     run_stars(py, stars, os.path.join(HERE, "probes", "order", "Mach.plantuml"), pg)
     pb = ("/* GENERATED FILE. DO NOT EDIT BY HAND.\n * Order probe: STARS output for tools/stars_prox/probes/order/Mach.plantuml\n"
           " * (STARS commit %s, patches 01 to 03). Regenerate: python tools/stars_prox/regenerate.py */\n" % pin["commit"])
@@ -195,14 +205,14 @@ def record(out, counts, pin, py):
     r = dict(
         stars=dict(url=pin["url"], commit=pin["commit"], license="Apache-2.0", used="fetched at tool time"),
         patches={p: sha(os.path.join(HERE, p)) for p in PATCHES},
-        tools={f: sha(os.path.join(HERE, f)) for f in ("convert.py", "regenerate.py", "requirements.txt", "STARS_PIN.txt",
+        tools={f: sha(os.path.join(HERE, f)) for f in ("prox_check.py", "book_model.py", "regenerate.py", "requirements.txt", "STARS_PIN.txt",
                                                        "state_pages.json", "probes/order/Mach.plantuml",
                                                        "probes/parser/neg_note_block.plantuml", "probes/parser/neg_typo_line.plantuml", "probes/parser/pos_comment.plantuml",
-                                                       "harness/gen_harness.py", "harness/mutate_prox.py", "make_pins.py", "book_check.py", "test_book_check.py",
+                                                       "harness/gen_harness.py", "harness/mutate_prox.py", "make_pins.py", "test_prox_check.py",
                                                        "evidence/false_guard_experiment.py")},
         python=ver,
         pip_freeze_sha256=hashlib.sha256(freeze.encode()).hexdigest(),
-        inputs={CHART: sha(os.path.join(REPO, CHART)), BOOK: sha(os.path.join(REPO, BOOK))},
+        inputs={CHART: sha(os.path.join(REPO, CHART)), BOOK: sha(os.path.join(REPO, BOOK)), RULINGS: sha(os.path.join(REPO, RULINGS))},
         counts=counts,
         outputs={k: hashlib.sha256(v.encode("utf-8")).hexdigest() for k, v in sorted(out.items())},
     )

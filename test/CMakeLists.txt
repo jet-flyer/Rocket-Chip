@@ -790,12 +790,17 @@ if(Python3_FOUND)
     set(PROX_TOOLS ${CMAKE_SOURCE_DIR}/tools/stars_prox)
     set(PROX_TGEN ${CMAKE_CURRENT_BINARY_DIR}/prox_table_gen)
 
-    # The table-test hooks and the 82,944-case table are made at build time from the committed rows.json.
+    # The case table and the test-double hooks are made at build time. The expected results come from the independent oracle
+    # (book_model.py: book_tables.md + project_rulings.md only). The chart and the hook tags only name the hooks.
+    set(PROX_PLAN ${CMAKE_SOURCE_DIR}/docs/plans/prox_half_duplex)
+    file(GLOB PROX_HOOK_SOURCES ${CMAKE_SOURCE_DIR}/src/starcom_adapt/prox/*.cpp)
     add_custom_command(
-        OUTPUT ${PROX_TGEN}/cases.inc ${PROX_TGEN}/ProxImpl.h ${PROX_TGEN}/prox_impl.c
-        COMMAND ${Python3_EXECUTABLE} ${PROX_TOOLS}/harness/gen_harness.py ${PROX_TOOLS}/generated/rows.json ${PROX_TGEN}
-        DEPENDS ${PROX_TOOLS}/harness/gen_harness.py ${PROX_TOOLS}/generated/rows.json
-        COMMENT "Prox table test: generating the hook doubles and the case table")
+        OUTPUT ${PROX_TGEN}/cases.inc ${PROX_TGEN}/ProxImpl.h ${PROX_TGEN}/prox_impl.c ${PROX_TGEN}/rulings_exercised.json
+        COMMAND ${Python3_EXECUTABLE} ${PROX_TOOLS}/harness/gen_harness.py ${PROX_TGEN}
+        DEPENDS ${PROX_TOOLS}/harness/gen_harness.py ${PROX_TOOLS}/book_model.py ${PROX_TOOLS}/prox_check.py
+                ${PROX_TOOLS}/ProxHalfDuplex.plantuml ${PROX_PLAN}/book_tables.md ${PROX_PLAN}/project_rulings.md
+                ${PROX_HOOK_SOURCES}
+        COMMENT "Prox table test: generating the hook doubles and the case table from the book oracle")
     # The mutant: the generated Prox.c with one transition target changed. The table test must fail on it.
     add_custom_command(
         OUTPUT ${PROX_TGEN}/mutant/Prox.c
@@ -838,14 +843,16 @@ if(Python3_FOUND)
     target_link_libraries(test_starcom_prox PRIVATE Starcom::starcom qep GTest::gtest_main)
     gtest_discover_tests(test_starcom_prox)
 
-    # The committed generated files are the ones the committed chart and tools make; the book check and its negative tests.
+    # The committed generated files are the ones the committed chart and tools make. The chart and the hook tags are held to the
+    # book (prox_check.py), with negative tests. Every behavior ruling of project_rulings.md is exercised by a case of the table.
     add_test(NAME stars_prox_generated_files COMMAND ${Python3_EXECUTABLE} ${PROX_TOOLS}/check_committed.py
         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
-    add_test(NAME stars_prox_book_check COMMAND ${Python3_EXECUTABLE} ${PROX_TOOLS}/book_check.py
-        ${PROX_TOOLS}/generated/rows.json ${CMAKE_SOURCE_DIR}/docs/plans/prox_half_duplex/book_tables.md)
-    add_test(NAME stars_prox_book_check_negative COMMAND ${Python3_EXECUTABLE} ${PROX_TOOLS}/test_book_check.py)
+    add_test(NAME stars_prox_book_check COMMAND ${Python3_EXECUTABLE} ${PROX_TOOLS}/prox_check.py)
+    add_test(NAME stars_prox_book_check_negative COMMAND ${Python3_EXECUTABLE} ${PROX_TOOLS}/test_prox_check.py)
+    add_test(NAME stars_prox_rulings_exercised COMMAND ${Python3_EXECUTABLE} ${PROX_TOOLS}/prox_check.py
+        --rulings-report ${PROX_TGEN}/rulings_exercised.json)
     set_tests_properties(stars_prox_generated_files stars_prox_book_check stars_prox_book_check_negative
-        PROPERTIES LABELS "python")
+        stars_prox_rulings_exercised PROPERTIES LABELS "python")
 else()
     message(WARNING "Python 3 interpreter not found - skipping the Prox (STARS) tests")
 endif()

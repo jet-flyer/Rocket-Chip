@@ -2,7 +2,8 @@
 // Copyright (c) 2025-2026 Rocket Chip Project
 //
 // Hand-written hook bodies for the generated Prox machine (src/starcom_adapt/prox_gen). All guards. A guard reads MacSession only and changes nothing.
-// One book reference per hook, as a comment. Do not edit prox_gen. A new or renamed hook is a link error here.
+// Every hook carries its book words as a tag (// <row>: <book text> [ruling <id>: <why>]), checked word for word against the book
+// by tools/stars_prox/prox_check.py. Do not edit prox_gen. A new or renamed hook is a link error here.
 
 #include "ProxImpl.h"
 
@@ -20,151 +21,151 @@ sc::MacSession& mac(ProxImpl* self) noexcept {
 
 extern "C" {
 
-// E39, 211.0-B-6 Table 6-10 p.6-28: [Y==0 && NEED_PLCW==false && X!=1 && X!=4]
+// E39: Y = 0 .AND. NEED_PLCW is false | X ≠ 1 .AND. X ≠ 4 [ruling PC1: S50 guard order E53/E55, E65, E39; the X condition is added by the project] [ruling U12b: project choice PC1, the order of the rows in S50]
 bool ProxImpl_E39_guard(ProxImpl* self) {
   const sc::MacSession& m = mac(self);
   return m.y == 0 && !m.need_plcw && m.x != 1 && m.x != 4;
 }
 
-// E42, 211.0-B-6 Table 6-10 p.6-28: [Y==0]
+// E42: Y = 0
 bool ProxImpl_E42_guard(ProxImpl* self) {
   const sc::MacSession& m = mac(self);
   return m.y == 0;
 }
 
-// E43, 211.0-B-6 Table 6-10 p.6-28: [Y!=2]
+// E43: Y ≠ 2
 bool ProxImpl_E43_guard(ProxImpl* self) {
   const sc::MacSession& m = mac(self);
   return m.y != 2;
 }
 
-// E44, 211.0-B-6 Table 6-10 p.6-28: [CarrierLock==true]
+// E44: Carrier Lock = true [ruling U9: Carrier Lock means CARRIER_ACQUIRED, 211.0-B-6 6.5.2]
 bool ProxImpl_E44_guard(ProxImpl* self) {
   const sc::MacSession& m = mac(self);
   return m.carrier_acquired;
 }
 
-// E45, 211.0-B-6 Table 6-10 p.6-28: [CarrierLock==true]
+// E45: Carrier Lock = true [ruling U9: Carrier Lock means CARRIER_ACQUIRED, 211.0-B-6 6.5.2]
 bool ProxImpl_E45_guard(ProxImpl* self) {
   const sc::MacSession& m = mac(self);
   return m.carrier_acquired;
 }
 
-// E46, 211.0-B-6 Table 6-10 p.6-28: [Y!=3]
+// E46: Y ≠ 3
 bool ProxImpl_E46_guard(ProxImpl* self) {
   const sc::MacSession& m = mac(self);
   return m.y != 3;
 }
 
-// E48, 211.0-B-6 Table 6-10 p.6-28: [CarrierLock==false]
+// E48: Carrier Lock = false [ruling U9: Carrier Lock means CARRIER_ACQUIRED, 211.0-B-6 6.5.2]
 bool ProxImpl_E48_guard(ProxImpl* self) {
   const sc::MacSession& m = mac(self);
   return !m.carrier_acquired;
 }
 
-// E50, 211.0-B-6 Table 6-10 p.6-28: [CarrierLock==false]
+// E50: Carrier Lock = false [ruling U9: Carrier Lock means CARRIER_ACQUIRED, 211.0-B-6 6.5.2]
 bool ProxImpl_E50_guard(ProxImpl* self) {
   const sc::MacSession& m = mac(self);
   return !m.carrier_acquired;
 }
 
-// E62, 211.0-B-6 Table 6-11 p.6-30: [state!=S50 && Y==0]
+// E62: Any State other than State S50 Y=0 [ruling U4: means not S50 and Y == 0]
 bool ProxImpl_E62_guard(ProxImpl* self) {
   const sc::MacSession& m = mac(self);
   return m.state != sc::MacState::s50 && m.y == 0;
 }
 
-// PA2, project addition (CONFORMANCE C8): [Y!=0]
+// PA2: Y ≠ 0
 bool ProxImpl_PA2_guard(ProxImpl* self) {
   const sc::MacSession& m = mac(self);
   return m.y != 0;
 }
 
-// E63, 211.0-B-6 Table 6-11 p.6-30: [Y==0]
+// E63: Y = 0 [ruling N3: guard Y = 0, project choice PC2] [ruling PC2: the guard is added by the project, not in the book row]
 bool ProxImpl_E63_guard(ProxImpl* self) {
   const sc::MacSession& m = mac(self);
   return m.y == 0;
 }
 
-// E65, 211.0-B-6 Table 6-11 p.6-30: [Y==2 && X!=1 && X!=4]
+// E65: Y = 2 | X ≠ 1 .AND. X ≠ 4 [ruling PC1: S50 guard order E53/E55, E65, E39; the X condition is added by the project]
 bool ProxImpl_E65_guard(ProxImpl* self) {
   const sc::MacSession& m = mac(self);
   return m.y == 2 && m.x != 1 && m.x != 4;
 }
 
-// E66, 211.0-B-6 Table 6-11 p.6-30: [Y==2]
+// E66: Y=2 [ruling N6: the result cell repeats the start cell, so no assignment]
 bool ProxImpl_E66_guard(ProxImpl* self) {
   const sc::MacSession& m = mac(self);
   return m.y == 2;
 }
 
-// E67, 211.0-B-6 Table 6-11 p.6-30: [Y==2]
+// E67: Y = 2
 bool ProxImpl_E67_guard(ProxImpl* self) {
   const sc::MacSession& m = mac(self);
   return m.y == 2;
 }
 
-// E68, 211.0-B-6 Table 6-11 p.6-30: [Y==3]
+// E68: Y=3
 bool ProxImpl_E68_guard(ProxImpl* self) {
   const sc::MacSession& m = mac(self);
   return m.y == 3;
 }
 
-// E51, 211.0-B-6 Table 6-12 p.6-30: [X==0]
+// E51: X=0
 bool ProxImpl_E51_guard(ProxImpl* self) {
   const sc::MacSession& m = mac(self);
   return m.x == 0;
 }
 
-// E52, 211.0-B-6 Table 6-12 p.6-30: [X==3]
+// E52: X=3
 bool ProxImpl_E52_guard(ProxImpl* self) {
   const sc::MacSession& m = mac(self);
   return m.x == 3;
 }
 
-// E53, 211.0-B-6 Table 6-12 p.6-30: [X==1]
+// E53: X = 1
 bool ProxImpl_E53_guard(ProxImpl* self) {
   const sc::MacSession& m = mac(self);
   return m.x == 1;
 }
 
-// E55, 211.0-B-6 Table 6-12 p.6-31: [X==4]
+// E55: X = 4
 bool ProxImpl_E55_guard(ProxImpl* self) {
   const sc::MacSession& m = mac(self);
   return m.x == 4;
 }
 
-// E56, 211.0-B-6 Table 6-12 p.6-31: [X==5]
+// E56: X = 5
 bool ProxImpl_E56_guard(ProxImpl* self) {
   const sc::MacSession& m = mac(self);
   return m.x == 5;
 }
 
-// E58, 211.0-B-6 Table 6-12 p.6-31: [X==2]
+// E58: X = 2
 bool ProxImpl_E58_guard(ProxImpl* self) {
   const sc::MacSession& m = mac(self);
   return m.x == 2;
 }
 
-// E59, 211.0-B-6 Table 6-12 p.6-31: [X==0]
+// E59: X = 0
 bool ProxImpl_E59_guard(ProxImpl* self) {
   const sc::MacSession& m = mac(self);
   return m.x == 0;
 }
 
-// E60, 211.0-B-6 Table 6-12 p.6-31: [X==1]
+// E60: X = 1
 bool ProxImpl_E60_guard(ProxImpl* self) {
   const sc::MacSession& m = mac(self);
   return m.x == 1;
 }
 
-// PA1, project addition (CONFORMANCE C5): [(Y==2 || Y==3) && CALLER==true]
+// PA1_S80: Y = 2 .OR. Y = 3 .AND. Role = caller
 bool ProxImpl_PA1_S80_guard(ProxImpl* self) {
   const sc::MacSession& m = mac(self);
   return (m.y == 2 || m.y == 3) && m.role == sc::MacRole::caller;
 }
 
-// PA1, project addition (CONFORMANCE C5): [(Y==2 || Y==3) && CALLER==false]
+// PA1_S2: Y = 2 .OR. Y = 3 .AND. Role = responder
 bool ProxImpl_PA1_S2_guard(ProxImpl* self) {
   const sc::MacSession& m = mac(self);
   return (m.y == 2 || m.y == 3) && m.role != sc::MacRole::caller;

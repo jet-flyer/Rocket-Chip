@@ -2,12 +2,12 @@
 // Copyright (c) 2025-2026 Rocket Chip Project
 //
 // Host test of the hand-written hooks of the generated Prox machine (src/starcom_adapt/prox) and of the seeded
-// dispatch (prox_run.c). The generated machine itself is covered by test/stars_prox/test_prox_table.c (82,944 cases
-// with test-double hooks). Here the REAL hooks run on a real MacSession.
+// dispatch (prox_run.c). The generated machine itself is covered by test/stars_prox/test_prox_table.c (79,488 cases
+// from the book oracle, with test-double hooks). Here the REAL hooks run on a real MacSession.
 //
-// Part 1 compares the seeded run of the real hooks with the chart interpreter's table (cases.inc, made by
-// tools/stars_prox/harness/gen_harness.py) for every leaf, every variable assignment and the seven events the adapter
-// may dispatch. Part 2 pins the rows of 211.0-B-6 Table 6-11 (E62 to E69), PA1, PA2, PC1 and PC2 one by one.
+// Part 1 compares the seeded run of the real hooks with the oracle's table (cases.inc, made from book_tables.md and
+// project_rulings.md by tools/stars_prox/harness/gen_harness.py) for every leaf, every variable assignment and the
+// seven events the adapter may dispatch. Part 2 pins the rows of 211.0-B-6 Table 6-11 (E62 to E69), PA1, PA2, PC1 and PC2 one by one.
 
 #include <gtest/gtest.h>
 
@@ -60,9 +60,9 @@ bool hasEffect(sa::ProxResult const& r, const char* name) {
 
 }  // namespace
 
-// ---- Part 1: seeded run of the real hooks against the chart interpreter --------------------------------------------
+// ---- Part 1: seeded run of the real hooks against the book oracle --------------------------------------------------
 
-TEST(StarcomProxTable, SeededRealHooksAgreeWithChartInterpreter) {
+TEST(StarcomProxTable, SeededRealHooksAgreeWithBookOracle) {
   // The seven events that prox_comm.h can dispatch, by their chart trigger names.
   struct Ev {
     ProxEvent ev;

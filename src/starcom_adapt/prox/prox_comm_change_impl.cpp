@@ -5,7 +5,8 @@
 // Table 6-11 E62 to E69 and of the project rows PA1 and PA2. Guards are in prox_guards_impl.cpp. Rows outside this
 // table are in prox_other_rows_impl.cpp.
 //
-// One book reference per hook, as a comment. Do not edit prox_gen. A new or renamed hook is a link error here.
+// Every hook carries its book words as a tag (// <row>: <book text> [ruling <id>: <why>]), checked word for word against the book
+// by tools/stars_prox/prox_check.py. Do not edit prox_gen. A new or renamed hook is a link error here.
 //
 // The Comm Value Buffer (CVB) is MacSession::pending_cv (+ pending_cv_valid).
 // Effects that need the MAC's own mechanics (WT loads, TX/RX switches, queueing the COMM_CHANGE directives) are
@@ -53,38 +54,38 @@ extern "C" {
 
 // ---- Table 6-11 ----------------------------------------------------------------------------------------------
 
-// E62, 211.0-B-6 Table 6-11 p.6-30: Comm Value Buffer := the local request
+// E62: Load SET TRANSMITTER/SET RECEIVER PARAMETERS Directives values into Comm Value Buffer
 void ProxImpl_E62_CVB_set_SET_TRANSMITTER_AND_RECEIVER_PARAMETERS(ProxImpl* self) {
   loadCvbFromRequest(self);
 }
 
-// E62, 211.0-B-6 Table 6-11 p.6-30: Y := 1
+// E62: Y=1 [ruling U3: a result-cell value is an assignment]
 void ProxImpl_E62_Y_set_1(ProxImpl* self) {
   sc::MacSession& m = mac(self);
   m.y = 1;
   startLifetime(m);
 }
 
-// E63, 211.0-B-6 Table 6-11 p.6-30: PERSISTENCE := true
+// E63: Set PERSISTENCE = true
 void ProxImpl_E63_PERSISTENCE_set_true(ProxImpl* self) {
   mac(self).persistence = true;
 }
 
-// E63, 211.0-B-6 Table 6-11 p.6-30: set the receiver from the CVB. The book row has no CVB step: the request is the
+// E63: SET RECEIVER PARAMETERS from Comm Value Buffer
 // event's value, so it goes into the CVB here, then the receiver change is posted to the adapter (comm_change_apply_rx).
 void ProxImpl_E63_SET_RECEIVER_PARAMETERS_FROM_CVB(ProxImpl* self) {
   loadCvbFromRequest(self);
   mac(self).notify = sc::MacNotify::comm_change_apply_rx;
 }
 
-// E63, 211.0-B-6 Table 6-11 p.6-30: Y := 2
+// E63: Y=2 [ruling U3: a result-cell value is an assignment]
 void ProxImpl_E63_Y_set_2(ProxImpl* self) {
   sc::MacSession& m = mac(self);
   m.y = 2;
   startLifetime(m);
 }
 
-// E64, 211.0-B-6 Table 6-11 p.6-30: entry action of S50. The guard (Y is 1 or 3) is here because STARS Entry: takes
+// E64: Y = 1 .OR. Y=3 | Set Y = 2 | Set PERSISTENCE = true | SET RECEIVER PARAMETERS from Comm Value Buffer [ruling U5: an entry action of S50 that runs when Y is 1 or 3]
 // no guard. Then Y := 2, PERSISTENCE := true, set the receiver from the CVB.
 void ProxImpl_E64_entry(ProxImpl* self) {
   sc::MacSession& m = mac(self);
@@ -95,27 +96,27 @@ void ProxImpl_E64_entry(ProxImpl* self) {
   }
 }
 
-// E65, 211.0-B-6 Table 6-11 p.6-30: form the COMM_CHANGE directives from the CVB and queue them (mac.cpp does it)
+// E65: Form and load into the Comm Value Buffer the COMM_CHANGE Directives
 void ProxImpl_E65_CVB_set_COMM_CHANGE_directives(ProxImpl* self) {
   request(self, "E65_CVB_set_COMM_CHANGE_directives");
 }
 
-// E66, 211.0-B-6 Table 6-11 p.6-30: WT := Tail_Idle_Duration
+// E66: WT = Tail_Idle_Duration | COMM_CHANGE Sent [ruling U6: a comment; sending COMM_CHANGE is the job of S56 (Table 6-4)]
 void ProxImpl_E66_WT_set_Tail_Idle_Duration(ProxImpl* self) {
   request(self, "E66_WT_set_Tail_Idle_Duration");
 }
 
-// E67, 211.0-B-6 Table 6-11 p.6-30: switch transmit to receive
+// E67: Switch transmit to receive
 void ProxImpl_E67_SWITCH_TRANSMIT_TO_RECEIVE(ProxImpl* self) {
   request(self, "E67_SWITCH_TRANSMIT_TO_RECEIVE");
 }
 
-// E67, 211.0-B-6 Table 6-11 p.6-30: WT := Receive_Duration
+// E67: WT = Receive_Duration
 void ProxImpl_E67_WT_set_Receive_Duration(ProxImpl* self) {
   request(self, "E67_WT_set_Receive_Duration");
 }
 
-// E67, 211.0-B-6 Table 6-11 p.6-30: Y := 3. The send count stops at the lifetime (6.2.4.10.1, as in mac.cpp).
+// E67: Y=3 [ruling U3: a result-cell value is an assignment]
 void ProxImpl_E67_Y_set_3(ProxImpl* self) {
   sc::MacSession& m = mac(self);
   m.y = 3;
@@ -124,12 +125,12 @@ void ProxImpl_E67_Y_set_3(ProxImpl* self) {
   }
 }
 
-// E68, 211.0-B-6 Table 6-11 p.6-30: PERSISTENCE := false
+// E68: PERSISTENCE = false
 void ProxImpl_E68_PERSISTENCE_set_false(ProxImpl* self) {
   mac(self).persistence = false;
 }
 
-// E68, 211.0-B-6 Table 6-11 p.6-30: set the transmitter from the CVB (the adapter applies it on comm_change_ok). The
+// E68: SET TRANSMITTER PARAMETERS from Comm Value Buffer
 // CVB becomes the session value, which is the revert target (project bookkeeping, as in mac.cpp).
 void ProxImpl_E68_SET_TRANSMITTER_PARAMETERS_FROM_CVB(ProxImpl* self) {
   sc::MacSession& m = mac(self);
@@ -140,82 +141,81 @@ void ProxImpl_E68_SET_TRANSMITTER_PARAMETERS_FROM_CVB(ProxImpl* self) {
   m.notify = sc::MacNotify::comm_change_ok;
 }
 
-// E68, 211.0-B-6 Table 6-11 p.6-30: Y := 0
+// E68: Set Y = 0
 void ProxImpl_E68_Y_set_0(ProxImpl* self) {
   mac(self).y = 0;
 }
 
-// E69, 211.0-B-6 Table 6-11 p.6-30: CVB := the received transmitter and receiver parameters
+// E69: Set Transmitter and Receiver Parameters into Comm Value Buffer
 void ProxImpl_E69_CVB_set_TRANSMITTER_AND_RECEIVER_PARAMETERS(ProxImpl* self) {
   loadCvbFromRequest(self);
 }
 
-// E69, 211.0-B-6 Table 6-11 p.6-30: NEED_PLCW := true
+// E69: Set NEED_PLCW = true
 void ProxImpl_E69_NEED_PLCW_set_true(ProxImpl* self) {
   mac(self).need_plcw = true;
 }
 
 // ---- project rows --------------------------------------------------------------------------------------------
 
-// PA2, project addition (CONFORMANCE C8): reply "change in progress". CVB and Y stay as they are.
+// PA2: Reply to the local controller: change in progress
 void ProxImpl_PA2_REPLY_change_in_progress(ProxImpl* self) {
   self->refused = true;
 }
 
-// PA1, project addition (CONFORMANCE C5). Book: 211.0-B-6 4.2.2.5.3 to 4.2.2.5.5 (notify, PERSISTENCE false).
+// PA1_S80: Notify vehicle controller: Comm_Change failed
+// 211.0-B-6 4.2.2.5.3 to 4.2.2.5.5 (notify, PERSISTENCE false).
 // Project: Y := 0, clear the CVB, return both radios to the hailing channel and rate (precedent E83, E85).
 // PA1 (caller to S80, with the E83 action list)
-// PA1, project addition (CONFORMANCE C5)
 void ProxImpl_PA1_S80_NOTIFY_comm_change_failed_vehicle_controller(ProxImpl* self) { paNotify(self); }
-// PA1, project addition (CONFORMANCE C5)
+// PA1_S80: Set PERSISTENCE = false
 void ProxImpl_PA1_S80_PERSISTENCE_set_false(ProxImpl* self) { mac(self).persistence = false; }
-// PA1, project addition (CONFORMANCE C5)
+// PA1_S80: Set Y = 0 [ruling N2: project addition: Y := 0 after the abort]
 void ProxImpl_PA1_S80_Y_set_0(ProxImpl* self) {
   mac(self).y = 0;
   mac(self).comm_change_sends = 0;
 }
-// PA1, project addition (CONFORMANCE C5)
+// PA1_S80: Clear the Comm Value Buffer
 void ProxImpl_PA1_S80_CVB_set_clear(ProxImpl* self) {
   mac(self).pending_cv_valid = false;
   mac(self).pending_cv = sc::MacCommValue{};
 }
-// PA1, project addition (CONFORMANCE C5)
+// PA1_S80: Reconfigure the transceiver back to the hailing channel and rate
 void ProxImpl_PA1_S80_SET_TX_RX_TO_HAILING_CHANNEL_AND_RATE(ProxImpl* self) {
   request(self, "PA1_SET_TX_RX_TO_HAILING_CHANNEL_AND_RATE");
 }
-// PA1, project addition (CONFORMANCE C5)
+// PA1_S80: WT = Reconnect_Wait_Duration
 void ProxImpl_PA1_S80_WT_set_Reconnect_Wait_Duration(ProxImpl* self) {
   request(self, "PA1_S80_WT_set_Reconnect_Wait_Duration");
 }
-// PA1, project addition (CONFORMANCE C5)
+// PA1_S80: Set TRANSMIT = off
 void ProxImpl_PA1_S80_TRANSMIT_set_off(ProxImpl* self) { mac(self).transmit_on = false; }
-// PA1, project addition (CONFORMANCE C5)
+// PA1_S80: Utilize (do not reset) existing FARM-P and FOP-P variable values
 void ProxImpl_PA1_S80_KEEP_FARM_P_AND_FOP_P_VALUES(ProxImpl* self) {
   (void)self;  // keep: nothing to do
 }
 
-// PA1 (responder to S2, with the E85 action list)
-// PA1, project addition (CONFORMANCE C5)
+// PA1_S2: Notify vehicle controller: Comm_Change failed
 void ProxImpl_PA1_S2_NOTIFY_comm_change_failed_vehicle_controller(ProxImpl* self) { paNotify(self); }
-// PA1, project addition (CONFORMANCE C5)
+// PA1_S2: Set PERSISTENCE = false
 void ProxImpl_PA1_S2_PERSISTENCE_set_false(ProxImpl* self) { mac(self).persistence = false; }
-// PA1, project addition (CONFORMANCE C5)
+// PA1_S2: Set Y = 0 [ruling N2: project addition: Y := 0 after the abort]
 void ProxImpl_PA1_S2_Y_set_0(ProxImpl* self) {
   mac(self).y = 0;
   mac(self).comm_change_sends = 0;
 }
-// PA1, project addition (CONFORMANCE C5)
+// PA1_S2: Clear the Comm Value Buffer
 void ProxImpl_PA1_S2_CVB_set_clear(ProxImpl* self) {
   mac(self).pending_cv_valid = false;
   mac(self).pending_cv = sc::MacCommValue{};
 }
-// PA1, project addition (CONFORMANCE C5)
+// PA1_S2: Reconfigure the transceiver back to the hailing channel and rate
 void ProxImpl_PA1_S2_SET_TX_RX_TO_HAILING_CHANNEL_AND_RATE(ProxImpl* self) {
   request(self, "PA1_SET_TX_RX_TO_HAILING_CHANNEL_AND_RATE");
 }
-// PA1, project addition (CONFORMANCE C5)
+// PA1_S2: Set TRANSMIT = off
 void ProxImpl_PA1_S2_TRANSMIT_set_off(ProxImpl* self) { mac(self).transmit_on = false; }
-// PA1, project addition (CONFORMANCE C5)
+// PA1_S2: Utilize (do not reset) existing FARM-P and FOP-P variable values
 void ProxImpl_PA1_S2_KEEP_FARM_P_AND_FOP_P_VALUES(ProxImpl* self) {
   (void)self;  // keep: nothing to do
 }
