@@ -1,7 +1,7 @@
 /* GENERATED FILE. DO NOT EDIT BY HAND.
  * Made by STARS (qf backend, commit b2f356d99f3a35596631adb63ab51d5ba2af9e51, patches 01 to 03 of tools/stars_prox) from
- * docs/plans/prox_half_duplex/ProxHalfDuplex.plantuml via tools/stars_prox/convert.py
- * input chart sha256 e5b60597663864075eb30c0d537e5979b4981aae70bfc4fc636394f776509793
+ * tools/stars_prox/ProxHalfDuplex.plantuml (hand-written; checked by tools/stars_prox/prox_check.py)
+ * input chart sha256 29e0dd59ae3de00d50c211379ab5320f2b65250e18ea3e2a85c548df0eab127b
  * Regenerate: python tools/stars_prox/regenerate.py   Check: python tools/stars_prox/regenerate.py --check
  */
     
@@ -589,7 +589,7 @@ QState Prox_HalfDuplex_S55_TailBeforeQuit (Prox *me, QEvent *e) {
         break;
 
 
-    case WT_TIMEOUT_TAIL_DURATION_SIG:
+    case WT_TIMEOUT_TAIL_IDLE_DURATION_SIG:
             ProxImpl_E57_SET_MODE_INACTIVE(me->impl);
     ProxImpl_E57_NOTIFY_end_of_session_octets_received(me->impl);
     return Q_TRAN(&Prox_HalfDuplex_S1_Inactive);
@@ -756,12 +756,12 @@ QState Prox_HalfDuplex_S60_DataServicesReceive (Prox *me, QEvent *e) {
     }
     if ( ProxImpl_E59_guard(me->impl) ) {
         ProxImpl_E59_X_set_3(me->impl);
-        ProxImpl_E59_WT_set_Carrier_Duration_Only(me->impl);
+        ProxImpl_E59_WT_set_Carrier_Only_Duration(me->impl);
         return Q_TRAN(&Prox_HalfDuplex_S51_RadiateCarrierOnly);
     }
     if ( ProxImpl_E60_guard(me->impl) ) {
         ProxImpl_E60_X_set_4(me->impl);
-        ProxImpl_E60_WT_set_Carrier_Duration_Only(me->impl);
+        ProxImpl_E60_WT_set_Carrier_Only_Duration(me->impl);
         return Q_TRAN(&Prox_HalfDuplex_S51_RadiateCarrierOnly);
     }
 
@@ -855,12 +855,12 @@ QState Prox_HalfDuplex_S61_AwaitingFirstFrame (Prox *me, QEvent *e) {
     }
     if ( ProxImpl_E59_guard(me->impl) ) {
         ProxImpl_E59_X_set_3(me->impl);
-        ProxImpl_E59_WT_set_Carrier_Duration_Only(me->impl);
+        ProxImpl_E59_WT_set_Carrier_Only_Duration(me->impl);
         return Q_TRAN(&Prox_HalfDuplex_S51_RadiateCarrierOnly);
     }
     if ( ProxImpl_E60_guard(me->impl) ) {
         ProxImpl_E60_X_set_4(me->impl);
-        ProxImpl_E60_WT_set_Carrier_Duration_Only(me->impl);
+        ProxImpl_E60_WT_set_Carrier_Only_Duration(me->impl);
         return Q_TRAN(&Prox_HalfDuplex_S51_RadiateCarrierOnly);
     }
 
@@ -896,7 +896,8 @@ QState Prox_HalfDuplex_S62_WaitForCarrier (Prox *me, QEvent *e) {
 
 
     case CARRIER_LOCK_TRUE_SIG:
-            return Q_TRAN(&Prox_HalfDuplex_S61_AwaitingFirstFrame);
+            ProxImpl_E47_no_effect(me->impl);
+    return Q_TRAN(&Prox_HalfDuplex_S61_AwaitingFirstFrame);
 
         return Q_HANDLED();
     

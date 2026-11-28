@@ -4,7 +4,7 @@ Not part of the regenerate path and not a ctest. Run it by hand; it needs git, a
 
   python tools/stars_prox/evidence/false_guard_experiment.py [--work DIR]
 
-It builds the table test (test/stars_prox/test_prox_table.c, 82,944 cases) three times, from the same chart:
+It builds the table test (test/stars_prox/test_prox_table.c, expected results from the independent oracle) three times, from the same chart:
   A  pristine STARS at the pin (no patch)                      -> expected: generated C does not compile (duplicate case labels)
   B  patches 01+02 with ONE line changed so that a false guard  -> expected: compiles, 144 cases and 768 return-class checks fail
      still returns Q_HANDLED (the upstream behavior)
@@ -37,7 +37,7 @@ def sh(cmd, cwd=None, ok=True):
 
 def clone(work, name, pin, patches):
     d = os.path.join(work, name)
-    shutil.rmtree(d, ignore_errors=True)
+    rg.rmtree(d)
     sh(["git", "-c", "core.autocrlf=false", "clone", "--quiet", pin["url"], d])
     sh(["git", "-c", "core.autocrlf=false", "checkout", "--quiet", pin["commit"]], cwd=d)
     for p in patches:
@@ -68,19 +68,19 @@ def main():
         s.replace(line, '    handled = "Q_HANDLED"  # EXPERIMENT: upstream false-guard behavior kept\n'))
 
     gen = os.path.join(a.work, "chart")
-    shutil.rmtree(gen, ignore_errors=True)
-    rg.run([py, os.path.join(SP, "convert.py"), os.path.join(REPO, rg.CHART), os.path.join(REPO, rg.BOOK),
-            os.path.join(SP, "state_pages.json"), gen])
+    rg.rmtree(gen)
+    os.makedirs(gen)
+    shutil.copy(os.path.join(REPO, rg.CHART), os.path.join(gen, "Prox.plantuml"))  # the hand-written chart, STARS input as it is
     h = os.path.join(a.work, "harness")
-    shutil.rmtree(h, ignore_errors=True)
-    rg.run([py, os.path.join(SP, "harness", "gen_harness.py"), os.path.join(gen, "rows.json"), h])
+    rg.rmtree(h)
+    rg.run([py, os.path.join(SP, "harness", "gen_harness.py"), h])  # expected results: the independent oracle (book + rulings)
     qep = os.path.join(REPO, "lib", "qep")
     compat = os.path.join(REPO, "src", "starcom_adapt", "prox", "compat")
     test = os.path.join(REPO, "test", "stars_prox", "test_prox_table.c")
     results = {}
     for name, tree in trees.items():
         out = os.path.join(a.work, "out_" + name)
-        shutil.rmtree(out, ignore_errors=True)
+        rg.rmtree(out)
         os.makedirs(out)
         shutil.copy(os.path.join(gen, "Prox.plantuml"), out)
         sh([py, os.path.join(tree, "autocoder", "Stars.py"), "-backend", "qf", "-noImpl", "-model", "Prox.plantuml"], cwd=out)

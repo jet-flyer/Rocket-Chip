@@ -1,7 +1,7 @@
 /* GENERATED FILE. DO NOT EDIT BY HAND.
  * Made by STARS (qf backend, commit b2f356d99f3a35596631adb63ab51d5ba2af9e51, patches 01 to 03 of tools/stars_prox) from
- * docs/plans/prox_half_duplex/ProxHalfDuplex.plantuml via tools/stars_prox/convert.py
- * input chart sha256 e5b60597663864075eb30c0d537e5979b4981aae70bfc4fc636394f776509793
+ * tools/stars_prox/ProxHalfDuplex.plantuml (hand-written; checked by tools/stars_prox/prox_check.py)
+ * input chart sha256 29e0dd59ae3de00d50c211379ab5320f2b65250e18ea3e2a85c548df0eab127b
  * Regenerate: python tools/stars_prox/regenerate.py   Check: python tools/stars_prox/regenerate.py --check
  */
 #ifndef STATECHARTSIGNALS_H_
@@ -25,17 +25,16 @@ enum StatechartSignals {
     LOCAL_COMM_CHANGE_SIG,  /* 15 */
     NO_FRAMES_PENDING_SIG,  /* 16 */
     TOKEN_PASS_ATTEMPTS_EXCEEDED_MAXIMUM_FAILED_TOKEN_PASSES_SIG,  /* 17 */
-    WT_TIMEOUT_TAIL_DURATION_SIG,  /* 18 */
-    WT_TIMEOUT_RECEIVE_DURATION_SIG,  /* 19 */
-    RECEIVE_TOKEN_SET_CONTROL_PARAMETERS_SIG,  /* 20 */
-    CARRIER_LOSS_TIMER_EXPIRES_SIG,  /* 21 */
-    RECEIVE_COMM_CHANGE_SIG,  /* 22 */
-    RECEIVE_RNMD_SIG,  /* 23 */
-    CARRIER_LOCK_TRUE_SIG,  /* 24 */
-    WT_TIMEOUT_RECONNECT_WAIT_DURATION_SIG,  /* 25 */
-    RECEIVE_LNMD_SIG,  /* 26 */
-    LOCAL_SET_MODE_INACTIVE_SIG,  /* 27 */
-    COMM_CHANGE_LIFETIME_EXPIRES_SIG,  /* 28 */
+    WT_TIMEOUT_RECEIVE_DURATION_SIG,  /* 18 */
+    RECEIVE_TOKEN_SET_CONTROL_PARAMETERS_SIG,  /* 19 */
+    CARRIER_LOSS_TIMER_EXPIRES_SIG,  /* 20 */
+    RECEIVE_COMM_CHANGE_SIG,  /* 21 */
+    RECEIVE_RNMD_SIG,  /* 22 */
+    CARRIER_LOCK_TRUE_SIG,  /* 23 */
+    WT_TIMEOUT_RECONNECT_WAIT_DURATION_SIG,  /* 24 */
+    RECEIVE_LNMD_SIG,  /* 25 */
+    LOCAL_SET_MODE_INACTIVE_SIG,  /* 26 */
+    COMM_CHANGE_LIFETIME_EXPIRES_SIG,  /* 27 */
     /* Maximum signal id */
     Q_BAIL_SIG = 0x7FFFFFF-1 /* Internal: terminate region/submachine */,
     MAX_SIG    = 0x7FFFFFF   /* Last possible ID! */

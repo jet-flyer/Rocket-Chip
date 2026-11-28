@@ -1,6 +1,6 @@
 /* GENERATED FILE. DO NOT EDIT BY HAND.
- * Made by tools/stars_prox/convert.py from docs/plans/prox_half_duplex/ProxHalfDuplex.plantuml
- * input chart sha256 e5b60597663864075eb30c0d537e5979b4981aae70bfc4fc636394f776509793
+ * Made by tools/stars_prox/prox_check.py from tools/stars_prox/ProxHalfDuplex.plantuml, the book tables and the project rulings
+ * input chart sha256 29e0dd59ae3de00d50c211379ab5320f2b65250e18ea3e2a85c548df0eab127b
  * Regenerate: python tools/stars_prox/regenerate.py   Check: python tools/stars_prox/regenerate.py --check
  */
 
@@ -79,6 +79,7 @@ void ProxImpl_E44_NOTIFY_sender_exceeded_prescribed_transmission_interval(ProxIm
 void ProxImpl_E44_WT_set_Receive_Duration(ProxImpl *self);
 void ProxImpl_E45_NOTIFY_no_data_transferred_during_contact_period(ProxImpl *self);
 void ProxImpl_E45_WT_set_Receive_Duration(ProxImpl *self);
+void ProxImpl_E47_no_effect(ProxImpl *self);
 void ProxImpl_E48_SWITCH_RECEIVE_TO_TRANSMIT(ProxImpl *self);
 void ProxImpl_E48_WT_set_Carrier_Only_Duration(ProxImpl *self);
 void ProxImpl_E49_SWITCH_RECEIVE_TO_TRANSMIT(ProxImpl *self);
@@ -102,9 +103,9 @@ void ProxImpl_E57_SET_MODE_INACTIVE(ProxImpl *self);
 void ProxImpl_E58_NOTIFY_end_of_session_octets_received(ProxImpl *self);
 void ProxImpl_E58_SET_MODE_INACTIVE(ProxImpl *self);
 void ProxImpl_E58_X_set_0(ProxImpl *self);
-void ProxImpl_E59_WT_set_Carrier_Duration_Only(ProxImpl *self);
+void ProxImpl_E59_WT_set_Carrier_Only_Duration(ProxImpl *self);
 void ProxImpl_E59_X_set_3(ProxImpl *self);
-void ProxImpl_E60_WT_set_Carrier_Duration_Only(ProxImpl *self);
+void ProxImpl_E60_WT_set_Carrier_Only_Duration(ProxImpl *self);
 void ProxImpl_E60_X_set_4(ProxImpl *self);
 void ProxImpl_E61_NOTIFY_end_of_session_octets_received(ProxImpl *self);
 void ProxImpl_E61_SET_MODE_INACTIVE(ProxImpl *self);

@@ -1,4 +1,10 @@
 @startuml
+' Prox-1 half-duplex machine, CCSDS 211.0-B-6 Tables 6-10, 6-11, 6-12. HAND-WRITTEN STARS input (Council decision B, 2026-11-28).
+' STARS makes src/starcom_adapt/prox_gen from this file. tools/stars_prox/prox_check.py checks it against the book.
+' Names carry the book numbers: state S<n>_<Name>; every guard and action hook starts with its row id (E62_guard, E62_Y_set_1,
+' PA1_S80_guard); an event is the book trigger as a signal. A row's book words sit beside the hook code, as the tag of each hook
+' (src/starcom_adapt/prox/*.cpp). Rows that have two start states in the book have one line per state here.
+' A guard hook holds the row's whole condition. An Entry: line takes no guard in STARS, so E64_entry holds its own guard.
 [*] --> HalfDuplex
 state HalfDuplex {
     [*] --> S1_Inactive
@@ -63,7 +69,7 @@ state HalfDuplex {
     S56_TokenPassOrCOMMCHANGE --> S58_TailBeforeSwitch : NO_FRAMES_PENDING [E42_guard()] / E42_WT_set_Tail_Idle_Duration()
     S58_TailBeforeSwitch --> S62_WaitForCarrier : WT_TIMEOUT_Tail_Idle_Duration [E43_guard()] / E43_WT_set_Receive_Duration(); E43_PERSISTENCE_set_false(); E43_MODULATION_set_off(); E43_SWITCH_TRANSMIT_TO_RECEIVE()
     S61_AwaitingFirstFrame --> S60_DataServicesReceive : VALID_FRAME [E46_guard()]
-    S62_WaitForCarrier --> S61_AwaitingFirstFrame : CARRIER_LOCK_TRUE
+    S62_WaitForCarrier --> S61_AwaitingFirstFrame : CARRIER_LOCK_TRUE  / E47_no_effect()
     S60_DataServicesReceive --> S51_RadiateCarrierOnly : WT_TIMEOUT_Receive_Duration [E48_guard()] / E48_WT_set_Carrier_Only_Duration(); E48_SWITCH_RECEIVE_TO_TRANSMIT()
     S60_DataServicesReceive --> S51_RadiateCarrierOnly : RECEIVE_TOKEN_SET_CONTROL_PARAMETERS  / E49_WT_set_Carrier_Only_Duration(); E49_SWITCH_RECEIVE_TO_TRANSMIT()
     S61_AwaitingFirstFrame --> S51_RadiateCarrierOnly : RECEIVE_TOKEN_SET_CONTROL_PARAMETERS  / E49_WT_set_Carrier_Only_Duration(); E49_SWITCH_RECEIVE_TO_TRANSMIT()
@@ -80,13 +86,13 @@ state HalfDuplex {
     S61_AwaitingFirstFrame --> S51_RadiateCarrierOnly : RECEIVE_COMM_CHANGE  / E69_CVB_set_TRANSMITTER_AND_RECEIVER_PARAMETERS(); E69_NEED_PLCW_set_true()
     S50_DataServicesSend --> S54_TerminateReply : NO_FRAMES_PENDING [E55_guard()] / E55_MAC_QUEUE_set_RNMD(); E55_X_set_5(); E55_SEND_RNMD()
     S54_TerminateReply --> S55_TailBeforeQuit : NO_FRAMES_PENDING [E56_guard()] / E56_WT_set_Tail_Idle_Duration(); E56_X_set_0()
-    S55_TailBeforeQuit --> S1_Inactive : WT_TIMEOUT_Tail_Duration  / E57_SET_MODE_INACTIVE(); E57_NOTIFY_end_of_session_octets_received()
+    S55_TailBeforeQuit --> S1_Inactive : WT_TIMEOUT_Tail_Idle_Duration  / E57_SET_MODE_INACTIVE(); E57_NOTIFY_end_of_session_octets_received()
     S60_DataServicesReceive --> S1_Inactive : RECEIVE_RNMD [E58_guard()] / E58_SET_MODE_INACTIVE(); E58_X_set_0(); E58_NOTIFY_end_of_session_octets_received()
     S61_AwaitingFirstFrame --> S1_Inactive : RECEIVE_RNMD [E58_guard()] / E58_SET_MODE_INACTIVE(); E58_X_set_0(); E58_NOTIFY_end_of_session_octets_received()
-    S60_DataServicesReceive --> S51_RadiateCarrierOnly : RECEIVE_RNMD [E59_guard()] / E59_X_set_3(); E59_WT_set_Carrier_Duration_Only()
-    S61_AwaitingFirstFrame --> S51_RadiateCarrierOnly : RECEIVE_RNMD [E59_guard()] / E59_X_set_3(); E59_WT_set_Carrier_Duration_Only()
-    S60_DataServicesReceive --> S51_RadiateCarrierOnly : RECEIVE_RNMD [E60_guard()] / E60_X_set_4(); E60_WT_set_Carrier_Duration_Only()
-    S61_AwaitingFirstFrame --> S51_RadiateCarrierOnly : RECEIVE_RNMD [E60_guard()] / E60_X_set_4(); E60_WT_set_Carrier_Duration_Only()
+    S60_DataServicesReceive --> S51_RadiateCarrierOnly : RECEIVE_RNMD [E59_guard()] / E59_X_set_3(); E59_WT_set_Carrier_Only_Duration()
+    S61_AwaitingFirstFrame --> S51_RadiateCarrierOnly : RECEIVE_RNMD [E59_guard()] / E59_X_set_3(); E59_WT_set_Carrier_Only_Duration()
+    S60_DataServicesReceive --> S51_RadiateCarrierOnly : RECEIVE_RNMD [E60_guard()] / E60_X_set_4(); E60_WT_set_Carrier_Only_Duration()
+    S61_AwaitingFirstFrame --> S51_RadiateCarrierOnly : RECEIVE_RNMD [E60_guard()] / E60_X_set_4(); E60_WT_set_Carrier_Only_Duration()
     HalfDuplex --> S1_Inactive : LOCAL_SET_MODE_INACTIVE  / E61_SET_MODE_INACTIVE(); E61_NOTIFY_end_of_session_octets_received()
     HalfDuplex --> S80_Reconnect : COMM_CHANGE_LIFETIME_EXPIRES [PA1_S80_guard()] / PA1_S80_NOTIFY_comm_change_failed_vehicle_controller(); PA1_S80_PERSISTENCE_set_false(); PA1_S80_Y_set_0(); PA1_S80_CVB_set_clear(); PA1_S80_SET_TX_RX_TO_HAILING_CHANNEL_AND_RATE(); PA1_S80_WT_set_Reconnect_Wait_Duration(); PA1_S80_TRANSMIT_set_off(); PA1_S80_KEEP_FARM_P_AND_FOP_P_VALUES()
     HalfDuplex --> S2_WaitingForHail : COMM_CHANGE_LIFETIME_EXPIRES [PA1_S2_guard()] / PA1_S2_NOTIFY_comm_change_failed_vehicle_controller(); PA1_S2_PERSISTENCE_set_false(); PA1_S2_Y_set_0(); PA1_S2_CVB_set_clear(); PA1_S2_SET_TX_RX_TO_HAILING_CHANNEL_AND_RATE(); PA1_S2_TRANSMIT_set_off(); PA1_S2_KEEP_FARM_P_AND_FOP_P_VALUES()
