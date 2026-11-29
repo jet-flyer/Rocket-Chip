@@ -852,6 +852,23 @@ TEST(StarcomCommChange, PressWhileChangeInProgressIsRefused) {
   EXPECT_EQ(sim.veh.phy, kIdx500);
 }
 
+// PA3 (Duke, 2026-11-28; extends PA2): a press in S56 with Y=2, the state E65 leaves S50 in, gets the same refusal as
+// in S50. It is not held (a press in S56 with Y=0 is held, PressInS56IsHeldUntilS56Ends).
+TEST(StarcomCommChange, PressInS56WithY2IsRefusedNotHeld) {
+  static Sim sim{};
+  sim = Sim{};
+  sim.start();
+  sim.run_until(kSessionUp);
+  ASSERT_FALSE(sim.stn.p.local_comm_change);
+  sim.stn.p.mac.state = sc::MacState::s56;
+  sim.stn.p.mac.y = 2;
+  EXPECT_FALSE(sa::pump_begin_comm_change(sim.stn.p, kIdx125, sim.t));
+  EXPECT_FALSE(sim.stn.p.cc_held);
+  EXPECT_FALSE(sim.stn.p.local_comm_change);
+  EXPECT_EQ(sim.stn.p.mac.y, 2);
+  EXPECT_EQ(sim.stn.p.mac.state, sc::MacState::s56);
+}
+
 // A new session ends a hop in flight.
 TEST(StarcomCommChange, StartSessionClearsHop) {
   static sa::BytePump stn{};

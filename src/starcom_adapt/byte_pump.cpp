@@ -964,7 +964,8 @@ bool pump_begin_comm_change(BytePump& p, std::uint8_t idx,
   // R-37: E39 already queued the token in S56. E42 needs Y=0 to leave S56
   // (211.0 table 6-10), so E62 (Y=1) here would hold this side in S56: the
   // book has no row that takes Y=1 out of S56. Hold the press and give it to
-  // the machine when S56 ends (pump_tick).
+  // the machine when S56 ends (pump_tick). Only Y=0 is held: in S56 with Y=2 (reached by
+  // E65) the machine refuses with PA2, same as in S50 (ruling PA3, Duke 2026-11-28).
   if (p.mac.duplex == starcom::ccsds::MacDuplex::half &&
       p.mac.state == starcom::ccsds::MacState::s56 && p.mac.y == 0) {
     p.cc_held = true;

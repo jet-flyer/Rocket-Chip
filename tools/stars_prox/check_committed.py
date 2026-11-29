@@ -26,7 +26,8 @@ def main():
     chart_hash = sha(chart)
     if rec["inputs"][chart] != chart_hash:
         bad.append("chart changed since the record (%s)" % chart)
-    for f in ("docs/plans/prox_half_duplex/book_tables.md", "docs/plans/prox_half_duplex/project_rulings.md"):
+    for f in ("docs/plans/prox_half_duplex/book_tables.md", "docs/plans/prox_half_duplex/project_rulings.md",
+              "docs/plans/prox_half_duplex/project_rulings_2026-11-28_duke_addendum.md"):
         if sha(f) != rec["inputs"][f]:
             bad.append("%s changed since the record" % os.path.basename(f))
     for f, h in rec["outputs"].items():

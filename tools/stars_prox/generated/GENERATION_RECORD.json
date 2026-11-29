@@ -11,9 +11,9 @@
   "patches/03-uml-parse-all.patch": "f965e42d76638e8d3d25869b3b0081dcd82f1ec2c3ac1da9ab557468fc449d25"
  },
  "tools": {
-  "prox_check.py": "de4813311580b16d4a6a9597f8e469dffcf3a24ff1a8d14bc59f58c5872dbd8b",
-  "book_model.py": "b64b433d462c8a1b59f08ba3c189ceec7ac3627fef4d4495096b024ba6b7fd46",
-  "regenerate.py": "b90e76fbcbf5ccd12d2b25130c818a7ef256ea66ba80c8bfe206159816dbb99d",
+  "prox_check.py": "967b57c97071a87b1d79dfacfae0819d48928908aaa2ca02e9f505f20252bb95",
+  "book_model.py": "7486119c4fc6116308a55ffffe3958b123ae8957f610fe5ed81220753bc6fbda",
+  "regenerate.py": "652f7e9ffb933b0fc38193d175db004a4184f0c59221f47cee6b6bd6eaf2a700",
   "requirements.txt": "2e0df74126386876017e8d46c7a72f27f298e9238f000d9cc45c15db73c906d2",
   "STARS_PIN.txt": "986e732ca56d44cb92de224c23714e9dc52f38c8bb4fd5049f2cc3755411267d",
   "state_pages.json": "a74bc8619d84ff24df541440618c98466689f0aca196f13708fea05278e86c64",
@@ -21,10 +21,10 @@
   "probes/parser/neg_note_block.plantuml": "7af3293db910fa391be1a6e715b56a1a6cc87d66c3ef0e0597d20efb1078354d",
   "probes/parser/neg_typo_line.plantuml": "9fee44bc759657fc1306329e7ff76e676a27f0365310fdc58553ae8b6712d6b6",
   "probes/parser/pos_comment.plantuml": "20065786f9331de59200a256c903419fe6872b3ce56362a73a09b11049d29215",
-  "harness/gen_harness.py": "8f3394a0cf7efed471e9c576e71c76996ecc5f787a46de6b2d4881defcb964c3",
+  "harness/gen_harness.py": "472d8f125b9a2e939a191eab52d142383245f02e46fb461aa8379f0eb8a290de",
   "harness/mutate_prox.py": "6725708bfb61b0e4cc10eb7b38f622b075789f84808214a2e4d51410a434fdcd",
   "make_pins.py": "be9dfb772095a02ecb836c9ccca383480c7378208bc51f98b584e1bd104e8ef0",
-  "test_prox_check.py": "141018820c75e90b3c1318eaed840f8bad83890a7a23997f3c4d1f2e8d2d7de9",
+  "test_prox_check.py": "7194bcd38b1c18905395363b44582bc323ec6949348559088d031c1cb76956e7",
   "evidence/false_guard_experiment.py": "49673377f3ecc1bd146583ddc2eb12f988339125b90683d0305be55599fd66ed"
  },
  "python": "Python 3.13.5",
@@ -32,7 +32,8 @@
  "inputs": {
   "tools/stars_prox/ProxHalfDuplex.plantuml": "29e0dd59ae3de00d50c211379ab5320f2b65250e18ea3e2a85c548df0eab127b",
   "docs/plans/prox_half_duplex/book_tables.md": "c09f050e11866916c0f34506df3234788396e48a0a6d3abfef577639abebdefa",
-  "docs/plans/prox_half_duplex/project_rulings.md": "e7a23ae3cdf762949a38f808e777fdaf7dad4e9ed515daef0567fe9a0bf52866"
+  "docs/plans/prox_half_duplex/project_rulings.md": "e7a23ae3cdf762949a38f808e777fdaf7dad4e9ed515daef0567fe9a0bf52866",
+  "docs/plans/prox_half_duplex/project_rulings_2026-11-28_duke_addendum.md": "627757e03b8e8107bcb6090dc03bcda62d9ec875d5a7b0a685fa45ab3470da0d"
  },
  "counts": {
   "rows": 52,
@@ -47,7 +48,7 @@
   "src/starcom_adapt/prox_gen/Prox.h": "a7e82e11558d24fdf862ea409063f9b463e672076d4aa16076fb9971717c4d5f",
   "src/starcom_adapt/prox_gen/StatechartSignals.h": "6a7ce86700a7ea078f6e36b7632d75a77ea02bd35488e0136fc23b3aef58bb7b",
   "src/starcom_adapt/prox_gen/prox_hooks.h": "fd901d965d01904014025583d5efb68688925f24897756f50bec66eb1cb2a141",
-  "src/starcom_adapt/prox_gen/prox_trace.c": "bb716b7746fd3f4d20ce29e279319099b396ea0ef0d99bb07b60855731f15822",
+  "src/starcom_adapt/prox_gen/prox_trace.c": "633ba1c96b83926f743e527da21b6e08f64f526b54316060639b8d511e5513fb",
   "src/starcom_adapt/prox_gen/prox_trace.h": "2658544d8121c0dfb14a0b39b30e856cac4c0486a8585b535b22e11a3040d347",
   "test/stars_prox/gen/Mach.c": "5e122c246119c780a27b9f7b1a9346ef178dfb45235e8bbbc19f28b23b9f3540",
   "test/stars_prox/gen/Mach.h": "0a021f5d3bd9ca5f506cd4052321763c6b14ed82dfda35107d523da62dda91bd",
