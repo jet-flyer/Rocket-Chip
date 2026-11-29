@@ -240,7 +240,7 @@ Project: Complies. No heap allocations in production code after `init_applicatio
 
 **Rule 4.** *"No function should be longer than what can be printed on a single sheet of paper in a standard format with one line per statement and one line per declaration."*
 
-Project: Enforced at ≤60 lines via Power of Ten Rule 4 (Holzmann 2006) and the milestone full-tree clang-tidy sweep (SESSION_CHECKLIST item 17). Sole accepted deviation is CG-1 (auto-generated `codegen_fpft()`, ~1130 lines, per NASA SWE §8.11 (Auto-Generated Code) assurance pattern).
+Project: Enforced at ≤60 lines via Power of Ten Rule 4 (Holzmann 2006) and the milestone full-tree clang-tidy sweep (SESSION_CHECKLIST item 17). Accepted deviations: CG-1 (auto-generated `codegen_fpft()`, ~1130 lines, per NASA SWE §8.11 (Auto-Generated Code) assurance pattern) and CG-2 (four STARS-generated state handlers in `src/starcom_adapt/prox_gen/Prox.c`, 61 to 71 lines, scoped to those handlers and capped at their recorded sizes; `standards/ACCEPTED_STANDARDS_DEVIATIONS.md`).
 
 **Rule 5.** *"The code's assertion density should average to minimally two assertions per function."*
 
