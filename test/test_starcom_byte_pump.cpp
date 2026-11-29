@@ -628,7 +628,7 @@ TEST(StarcomBytePump, HailCatalogIsNotE69) {
     std::array<std::byte, 2> pl{};
     ASSERT_TRUE(starcom::ccsds::encodeSetPlExt(
                     pl, rc::starcom_adapt::pump_comm_value_for_catalog(
-                            vehicle.hail_catalog_idx)
+                            rc::starcom_adapt::pump_hail_catalog_idx(vehicle))
                             .pl_tx)
                     .has_value());
     starcom::ccsds::V3Fields hdr{};
@@ -1058,6 +1058,43 @@ TEST(StarcomBytePump, TokenPassThenStationSeqAd) {
     EXPECT_EQ(vehicle.copp.farm.v_r, 1u);
 }
 
+// Ruling HC1 (Nathan + Duke, 2026-11-28; 211.0-B-6 Annex C, Table 6-10 E83, 6.2.4.15; 211.1-B-4 3.3.2.3 Note 2): the
+// hailing channel and rate are the boot default, one value with no fallback index. The row is a compile-time fact
+// (prox_config.h static_assert); this test checks that it is the row of kDefaultRocketRadioConfig, that the MAC holds
+// it as its hail value, and that the PA1 / E83 return value is the same one.
+TEST(StarcomBytePump, HailRowIsTheDefaultConfigRow) {
+    const auto& d = rc::kDefaultRocketRadioConfig;
+    constexpr std::uint8_t idx = rc::starcom_adapt::prox::kHailingCatalogIdx;
+    static_assert(idx < rc::kRadioConfigTableSize);
+    const auto& row = rc::kRadioConfigTable[idx];
+    EXPECT_EQ(row.bw_khz, d.bandwidth_khz);
+    EXPECT_EQ(row.nav_rate_hz, d.nav_rate_hz);
+    EXPECT_EQ(row.sf, d.spreading_factor);
+    EXPECT_EQ(row.cr, d.coding_rate);
+    EXPECT_EQ(row.power_dbm, d.power_dbm);
+    EXPECT_EQ(idx, rc::radio_config_catalog_index(d.bandwidth_khz, d.nav_rate_hz, d.spreading_factor,
+                                                  d.coding_rate, d.power_dbm));
+    EXPECT_EQ(idx, 2u);  // 250 kHz, SF7, CR 4/5, 10 Hz, 2 dBm today
+
+    // Boot: both roles hold that row as the one hail value.
+    static BytePump veh{};
+    static BytePump stn{};
+    pump_init(veh, starcom::ccsds::Scid{1}, starcom::ccsds::Scid{2});
+    pump_init(stn, starcom::ccsds::Scid{2}, starcom::ccsds::Scid{1});
+    for (BytePump* p : {&veh, &stn}) {
+        EXPECT_EQ(pump_hail_catalog_idx(*p), idx);
+        EXPECT_TRUE(p->mac.hail_cv.has_pl_tx);
+        EXPECT_EQ(pump_catalog_from_pl(p->mac.hail_cv.pl_tx), idx);
+    }
+
+    // The return after an aborted change (PA1 / E83) is that same row, whatever the pending change was.
+    veh.pending_catalog_idx = 3;
+    veh.pending_catalog_valid = true;
+    pump_cancel_comm_change(veh);
+    EXPECT_EQ(pump_hail_catalog_idx(veh), idx);
+    EXPECT_EQ(pump_catalog_from_pl(veh.mac.hail_cv.pl_tx), idx);
+}
+
 TEST(StarcomBytePump, CommChangeCatalogToA) {
     EXPECT_FALSE(pump_catalog_fits(1));  // 125/10 SF7
     EXPECT_TRUE(pump_catalog_fits(2));   // 250/10
@@ -1067,7 +1104,7 @@ TEST(StarcomBytePump, CommChangeCatalogToA) {
     EXPECT_EQ(rc::radio_config_next_fit(5), 0u);  // wrap to 125/5
     static BytePump p{};
     pump_init(p, starcom::ccsds::Scid{1}, starcom::ccsds::Scid{2});
-    EXPECT_EQ(p.hail_catalog_idx, 2u);
+    EXPECT_EQ(pump_hail_catalog_idx(p), 2u);
     EXPECT_FALSE(pump_begin_comm_change(p, 1, 0));
     const auto cv = pump_comm_value_for_catalog(3);
     EXPECT_TRUE(cv.has_pl_tx);

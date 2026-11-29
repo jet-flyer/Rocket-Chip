@@ -5,6 +5,7 @@ Inputs, and nothing else:
   docs/plans/prox_half_duplex/book_tables.md      the book rows of 211.0-B-6 Tables 6-10, 6-11, 6-12, with the book's own wording
   docs/plans/prox_half_duplex/project_rulings.md  every project reading, addition and choice, each with its source
   docs/plans/prox_half_duplex/project_rulings_2026-11-28_duke_addendum.md  the dated addendum (new rulings, amendments)
+  docs/plans/prox_half_duplex/project_rulings_2026-11-28_hailing_default.md  the second dated addendum (HC1)
 
 It never reads the chart, rows.json or any guard or action code. Everything the project adds to the plain book words
 is looked up in project_rulings.md through ruling_used(), which stops with an error if the (ruling, row) pair is not
@@ -24,7 +25,8 @@ PLAN_DIR = os.path.join(REPO, "docs", "plans", "prox_half_duplex")
 BOOK_MD = os.path.join(PLAN_DIR, "book_tables.md")
 RULINGS_MD = os.path.join(PLAN_DIR, "project_rulings.md")
 RULINGS_ADDENDUM_MD = os.path.join(PLAN_DIR, "project_rulings_2026-11-28_duke_addendum.md")
-RULINGS_MDS = [RULINGS_MD, RULINGS_ADDENDUM_MD]  # read in this order; the plans folder freezes on commit, so changes are new dated files
+RULINGS_HAILING_MD = os.path.join(PLAN_DIR, "project_rulings_2026-11-28_hailing_default.md")
+RULINGS_MDS = [RULINGS_MD, RULINGS_ADDENDUM_MD, RULINGS_HAILING_MD]  # read in this order; the plans folder freezes on commit, so changes are new dated files
 
 VARS = ("X", "Y", "N", "C", "K")  # X, Y, NEED_PLCW, Carrier Lock (CARRIER_ACQUIRED), K = caller
 VAR_WORD = {"X": "X", "Y": "Y", "N": "NEED_PLCW", "C": "Carrier Lock", "K": "Role"}

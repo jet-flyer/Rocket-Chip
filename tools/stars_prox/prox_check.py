@@ -10,6 +10,7 @@ Inputs  : tools/stars_prox/ProxHalfDuplex.plantuml          the chart (STARS inp
           docs/plans/prox_half_duplex/book_tables.md        the book (via book_model.py, the oracle)
           docs/plans/prox_half_duplex/project_rulings.md    every project reading, addition and choice
                                   + project_rulings_2026-11-28_duke_addendum.md (dated addendum: new rulings, amendments)
+                                  + project_rulings_2026-11-28_hailing_default.md (second dated addendum: HC1)
 Checks  :  1. every book row (all 49 chart lines), PA1 (2 lines) and PA2 appear exactly once, keyed by S and E number, with
               the right from-state, to-state, event and kind; a condition on the row means a guard hook, and none means none
            2. every hook the chart calls has a definition with a tag, and every defined hook is called

@@ -70,7 +70,6 @@ void boot(Side& s, sc::Tick t) {
     sa::pump_init(s.p, sc::Scid{1}, sc::Scid{2});
   }
   // boot_starcom_session: the hail catalog is the runtime PHY.
-  s.p.hail_catalog_idx = s.phy;
   sc::macLoadHailCommValue(s.p.mac, sa::pump_comm_value_for_catalog(s.phy));
   // pump_init_for_this_job: the firmware runs FIFO-empty at PHY TxDone.
   s.p.defer_spdu_fifo_empty = true;
@@ -107,7 +106,7 @@ void poll(Side& s, sc::Tick t) {
     s.remote_on_rx = false;
     s.p.local_comm_change = false;
     ++s.revert;
-    apply(s, s.p.hail_catalog_idx, t);
+    apply(s, sa::pump_hail_catalog_idx(s.p), t);
   } else if (n == sc::MacNotify::hail_fail) {
     sa::pump_start_session(s.p, s.station, t);
   } else if (n == sc::MacNotify::comm_change_failed) {
@@ -541,7 +540,7 @@ TEST(StarcomCommChange, HailCatalogInS62IsNotE69) {
   static sa::BytePump veh{};
   vehicle_in_s62(veh);
   std::array<std::byte, 255> wire{};
-  const auto n = station_request(veh.hail_catalog_idx, wire);
+  const auto n = station_request(sa::pump_hail_catalog_idx(veh), wire);
   sa::pump_handle_air(veh, std::span<const std::byte>(wire.data(), n));
   EXPECT_FALSE(veh.remote_apply_now);
   EXPECT_FALSE(veh.peer_comm_change);
@@ -563,8 +562,8 @@ TEST(StarcomCommChange, StationInitiatedHopEndToEnd) {
     EXPECT_EQ(sim.stn.ok, hops);
     EXPECT_EQ(sim.veh.remote_apply, hops);
     EXPECT_FALSE(sim.stn.armed);
-    EXPECT_EQ(sim.stn.p.hail_catalog_idx, idx);
-    EXPECT_EQ(sim.veh.p.hail_catalog_idx, idx);
+    EXPECT_EQ(sa::pump_hail_catalog_idx(sim.stn.p), idx);
+    EXPECT_EQ(sa::pump_hail_catalog_idx(sim.veh.p), idx);
   }
   EXPECT_EQ(sim.veh_state_at_request, sc::MacState::s62);
   EXPECT_EQ(sim.stn.revert, 0);
@@ -794,8 +793,8 @@ TEST(StarcomCommChange, LostEchoSplitsPresets) {
   EXPECT_EQ(sim.stn.ok, 0);
   EXPECT_EQ(sim.stn.phy, kIdx250);
   EXPECT_EQ(sim.veh.phy, kIdx500);
-  EXPECT_EQ(sim.stn.p.hail_catalog_idx, kIdx250);
-  EXPECT_EQ(sim.veh.p.hail_catalog_idx, kIdx500);
+  EXPECT_EQ(sa::pump_hail_catalog_idx(sim.stn.p), kIdx250);
+  EXPECT_EQ(sa::pump_hail_catalog_idx(sim.veh.p), kIdx500);
   sim.run_until(sim.t + 60000);
   EXPECT_EQ(sim.stn.revert + sim.stn.cancelled, 1);  // one abort
   EXPECT_EQ(sim.stn.phy, kIdx250);

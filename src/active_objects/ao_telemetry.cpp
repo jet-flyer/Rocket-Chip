@@ -469,7 +469,8 @@ static void starcom_poll_mac_radio() {
         g_remoteApplyOnReceive = false;
         g_pump.local_comm_change = false;
         AO_Radio_apply_config_now(
-            radio_from_catalog(g_pump.hail_catalog_idx));
+            radio_from_catalog(
+                rc::starcom_adapt::pump_hail_catalog_idx(g_pump)));
         rc::rc_log("[SC] COMM_CHANGE revert hail\n");
     } else if (n == starcom::ccsds::MacNotify::hail_ok) {
         rc::rc_log("[SC] hail ok\n");
@@ -1379,7 +1380,9 @@ static void boot_starcom_session() {
             cfg->bandwidth_khz, cfg->nav_rate_hz, cfg->spreading_factor,
             cfg->coding_rate, cfg->power_dbm);
         if (idx != rc::kRadioConfigNoIndex) {
-            g_pump.hail_catalog_idx = idx;
+            // Flight builds only. The session's hail value (the MAC's one Hailing setting, ruling HC1) is seeded from
+            // the persisted runtime row here, not from kDefaultRocketRadioConfig as in pump_init. Open for Nathan
+            // and Duke, see CONFORMANCE 'Hailing channel and rate'.
             starcom::ccsds::macLoadHailCommValue(
                 g_pump.mac,
                 rc::starcom_adapt::pump_comm_value_for_catalog(idx));

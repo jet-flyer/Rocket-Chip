@@ -121,7 +121,6 @@ struct BytePump {
   starcom::ccsds::MacSession mac{};
   starcom::ccsds::Scid local_scid{};
   starcom::ccsds::Scid remote_scid{};
-  std::uint8_t hail_catalog_idx = 0;
   std::uint8_t pending_catalog_idx = 0;
   bool pending_catalog_valid = false;
   bool remote_apply_now = false;
@@ -217,6 +216,10 @@ bool pump_begin_comm_change(BytePump& p, std::uint8_t idx,
 void pump_cancel_comm_change(BytePump& p) noexcept;
 std::uint8_t pump_catalog_from_pl(
     starcom::ccsds::MacPlExt const& pl) noexcept;
+// The catalog row of the session's Hailing_Channel / Hailing_Data_Rate setting, read from the hail value the MAC
+// holds (MacSession::hail_cv). pump_init loads prox::kHailingCatalogIdx, the row of kDefaultRocketRadioConfig
+// (ruling HC1, Nathan + Duke 2026-11-28). kNoCatalogIdx if no hail value is loaded.
+std::uint8_t pump_hail_catalog_idx(BytePump const& p) noexcept;
 // R-37 logs. Takes the oldest pump event. False when the ring is empty.
 bool pump_take_event(BytePump& p, PumpEvent& out) noexcept;
 

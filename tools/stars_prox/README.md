@@ -8,7 +8,7 @@ python tools/stars_prox/regenerate.py          # regenerate and write the commit
 python tools/stars_prox/regenerate.py --check  # regenerate into a scratch folder, compare, write nothing
 python tools/stars_prox/check_committed.py     # no STARS needed: committed files match the record (ctest)
 python tools/stars_prox/prox_check.py          # chart + hook tags against book_tables.md and project_rulings.md
-python tools/stars_prox/test_prox_check.py     # 46 negative tests of the check
+python tools/stars_prox/test_prox_check.py     # 50 negative tests of the check
 python tools/stars_prox/evidence/false_guard_experiment.py   # by hand: unpatched-STARS comparison (needs network, a C compiler)
 ```
 
@@ -20,7 +20,7 @@ python tools/stars_prox/evidence/false_guard_experiment.py   # by hand: unpatche
 | `patches/01..03` | the three STARS patches (false guard, guarded internal, parseAll) |
 | `ProxHalfDuplex.plantuml` | the **hand-written STARS chart** (the STARS input; decision B) |
 | `prox_check.py`, `test_prox_check.py` | chart topology by S and E number, every hook tag against the book words, rulings accounting; writes `rows.json`, hook header and reference table; 41 negative tests |
-| `book_model.py` | the independent oracle: reads only `book_tables.md`, `project_rulings.md` and its dated addendum |
+| `book_model.py` | the independent oracle: reads only `book_tables.md`, `project_rulings.md` and its two dated addenda |
 | `regenerate.py`, `check_committed.py` | the one script; the ctest file check |
 | `harness/` | table test data from the oracle (`gen_harness.py`) and the mutant (`mutate_prox.py`) |
 | `probes/` | order probe chart, parser self-test charts |
