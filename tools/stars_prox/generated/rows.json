@@ -1,6 +1,6 @@
 {
  "chart": "tools/stars_prox/ProxHalfDuplex.plantuml",
- "chart_sha256": "29e0dd59ae3de00d50c211379ab5320f2b65250e18ea3e2a85c548df0eab127b",
+ "chart_sha256": "9a1f50509ffa0f7f2d8e9c105a6f37e262f7e59aaab31b52472a80c2487d9f84",
  "root": "HalfDuplex",
  "init": "S1_Inactive",
  "states": {
@@ -560,10 +560,12 @@
    "src_n": "S50_DataServicesSend",
    "dst_n": "S80_Reconnect",
    "sig": "TOKEN_PASS_ATTEMPTS_EXCEEDED_Maximum_Failed_Token_Passes",
-   "guard_fn": null,
+   "guard_fn": "E83_guard",
    "effect_fns": [
     "E83_WT_set_Reconnect_Wait_Duration",
     "E83_TRANSMIT_set_off",
+    "E83_Y_set_0",
+    "E83_CVB_set_clear",
     "E83_RECONFIGURE_TRANSCEIVER_TO_INITIAL_HAIL_SETTINGS",
     "E83_KEEP_FARM_P_AND_FOP_P_VALUES"
    ],
@@ -571,6 +573,26 @@
   },
   {
    "line": 79,
+   "id": "PA4",
+   "key": "PA4",
+   "kind": "external",
+   "src": "S50",
+   "dst": "S2",
+   "src_n": "S50_DataServicesSend",
+   "dst_n": "S2_WaitingForHail",
+   "sig": "TOKEN_PASS_ATTEMPTS_EXCEEDED_Maximum_Failed_Token_Passes",
+   "guard_fn": "PA4_guard",
+   "effect_fns": [
+    "PA4_SET_TX_RX_TO_HAILING_CHANNEL_AND_RATE",
+    "PA4_TRANSMIT_set_off",
+    "PA4_Y_set_0",
+    "PA4_CVB_set_clear",
+    "PA4_KEEP_FARM_P_AND_FOP_P_VALUES"
+   ],
+   "entry_fn": null
+  },
+  {
+   "line": 80,
    "id": "E84",
    "key": "E84",
    "kind": "external",
@@ -589,7 +611,7 @@
    "entry_fn": null
   },
   {
-   "line": 80,
+   "line": 81,
    "id": "E85",
    "key": "E85",
    "kind": "external",
@@ -606,7 +628,7 @@
    "entry_fn": null
   },
   {
-   "line": 81,
+   "line": 82,
    "id": "E65",
    "key": "E65",
    "kind": "external",
@@ -622,7 +644,7 @@
    "entry_fn": null
   },
   {
-   "line": 82,
+   "line": 83,
    "id": "E66",
    "key": "E66",
    "kind": "external",
@@ -638,7 +660,7 @@
    "entry_fn": null
   },
   {
-   "line": 83,
+   "line": 84,
    "id": "E67",
    "key": "E67",
    "kind": "external",
@@ -656,7 +678,7 @@
    "entry_fn": null
   },
   {
-   "line": 84,
+   "line": 85,
    "id": "E68",
    "key": "E68",
    "kind": "external",
@@ -674,7 +696,7 @@
    "entry_fn": null
   },
   {
-   "line": 85,
+   "line": 86,
    "id": "E69",
    "key": "E69",
    "kind": "external",
@@ -691,7 +713,7 @@
    "entry_fn": null
   },
   {
-   "line": 86,
+   "line": 87,
    "id": "E69",
    "key": "E69",
    "kind": "external",
@@ -708,7 +730,7 @@
    "entry_fn": null
   },
   {
-   "line": 87,
+   "line": 88,
    "id": "E55",
    "key": "E55",
    "kind": "external",
@@ -726,7 +748,7 @@
    "entry_fn": null
   },
   {
-   "line": 88,
+   "line": 89,
    "id": "E56",
    "key": "E56",
    "kind": "external",
@@ -743,7 +765,7 @@
    "entry_fn": null
   },
   {
-   "line": 89,
+   "line": 90,
    "id": "E57",
    "key": "E57",
    "kind": "external",
@@ -760,31 +782,13 @@
    "entry_fn": null
   },
   {
-   "line": 90,
+   "line": 91,
    "id": "E58",
    "key": "E58",
    "kind": "external",
    "src": "S60",
    "dst": "S1",
    "src_n": "S60_DataServicesReceive",
-   "dst_n": "S1_Inactive",
-   "sig": "RECEIVE_RNMD",
-   "guard_fn": "E58_guard",
-   "effect_fns": [
-    "E58_SET_MODE_INACTIVE",
-    "E58_X_set_0",
-    "E58_NOTIFY_end_of_session_octets_received"
-   ],
-   "entry_fn": null
-  },
-  {
-   "line": 91,
-   "id": "E58",
-   "key": "E58",
-   "kind": "external",
-   "src": "S61",
-   "dst": "S1",
-   "src_n": "S61_AwaitingFirstFrame",
    "dst_n": "S1_Inactive",
    "sig": "RECEIVE_RNMD",
    "guard_fn": "E58_guard",
@@ -797,18 +801,19 @@
   },
   {
    "line": 92,
-   "id": "E59",
-   "key": "E59",
+   "id": "E58",
+   "key": "E58",
    "kind": "external",
-   "src": "S60",
-   "dst": "S51",
-   "src_n": "S60_DataServicesReceive",
-   "dst_n": "S51_RadiateCarrierOnly",
+   "src": "S61",
+   "dst": "S1",
+   "src_n": "S61_AwaitingFirstFrame",
+   "dst_n": "S1_Inactive",
    "sig": "RECEIVE_RNMD",
-   "guard_fn": "E59_guard",
+   "guard_fn": "E58_guard",
    "effect_fns": [
-    "E59_X_set_3",
-    "E59_WT_set_Carrier_Only_Duration"
+    "E58_SET_MODE_INACTIVE",
+    "E58_X_set_0",
+    "E58_NOTIFY_end_of_session_octets_received"
    ],
    "entry_fn": null
   },
@@ -817,9 +822,9 @@
    "id": "E59",
    "key": "E59",
    "kind": "external",
-   "src": "S61",
+   "src": "S60",
    "dst": "S51",
-   "src_n": "S61_AwaitingFirstFrame",
+   "src_n": "S60_DataServicesReceive",
    "dst_n": "S51_RadiateCarrierOnly",
    "sig": "RECEIVE_RNMD",
    "guard_fn": "E59_guard",
@@ -831,6 +836,23 @@
   },
   {
    "line": 94,
+   "id": "E59",
+   "key": "E59",
+   "kind": "external",
+   "src": "S61",
+   "dst": "S51",
+   "src_n": "S61_AwaitingFirstFrame",
+   "dst_n": "S51_RadiateCarrierOnly",
+   "sig": "RECEIVE_RNMD",
+   "guard_fn": "E59_guard",
+   "effect_fns": [
+    "E59_X_set_3",
+    "E59_WT_set_Carrier_Only_Duration"
+   ],
+   "entry_fn": null
+  },
+  {
+   "line": 95,
    "id": "E60",
    "key": "E60",
    "kind": "external",
@@ -847,7 +869,7 @@
    "entry_fn": null
   },
   {
-   "line": 95,
+   "line": 96,
    "id": "E60",
    "key": "E60",
    "kind": "external",
@@ -864,7 +886,7 @@
    "entry_fn": null
   },
   {
-   "line": 96,
+   "line": 97,
    "id": "E61",
    "key": "E61",
    "kind": "external",
@@ -881,7 +903,7 @@
    "entry_fn": null
   },
   {
-   "line": 97,
+   "line": 98,
    "id": "PA1",
    "key": "PA1_S80",
    "kind": "external",
@@ -904,7 +926,7 @@
    "entry_fn": null
   },
   {
-   "line": 98,
+   "line": 99,
    "id": "PA1",
    "key": "PA1_S2",
    "kind": "external",

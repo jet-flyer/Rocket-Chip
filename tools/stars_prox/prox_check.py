@@ -11,7 +11,8 @@ Inputs  : tools/stars_prox/ProxHalfDuplex.plantuml          the chart (STARS inp
           docs/plans/prox_half_duplex/project_rulings.md    every project reading, addition and choice
                                   + project_rulings_2026-11-28_duke_addendum.md (dated addendum: new rulings, amendments)
                                   + project_rulings_2026-11-28_hailing_default.md (second dated addendum: HC1)
-Checks  :  1. every book row (all 49 chart lines), PA1 (2 lines) and PA2 appear exactly once, keyed by S and E number, with
+                                  + project_rulings_2026-11-28_token_pass_limit.md (third dated addendum: PA4)
+Checks  :  1. every book row (all 49 chart lines), PA1 (2 lines), PA2 and PA4 appear exactly once, keyed by S and E number, with
               the right from-state, to-state, event and kind; a condition on the row means a guard hook, and none means none
            2. every hook the chart calls has a definition with a tag, and every defined hook is called
            3. tag grammar:   // <row>: <text> | <text> ... [ruling <id>: <why>] ...
@@ -40,7 +41,7 @@ CHART = os.path.join(HERE, "ProxHalfDuplex.plantuml")
 CHART_REL = "tools/stars_prox/ProxHalfDuplex.plantuml"
 IMPL = os.path.join(REPO, "src", "starcom_adapt", "prox")
 ROOT = "HalfDuplex"
-KEY_RX = r"(E\d+|PA2|PA1_S80|PA1_S2)"
+KEY_RX = r"(E\d+|PA2|PA4|PA1_S80|PA1_S2)"
 BLANK = "(blank in book)"
 
 
@@ -310,6 +311,11 @@ def check_tags(model, hooks, rows, problems):
         for p, rul in r.comment_pieces:
             pass
     for rid, row, text in model.citations:
+        # A cited assignment ('Set Y = 0', N2 on PA1, N9 on E83 and PA4) must also be a required effect of the row:
+        # the citation alone lets the tag through, so without this a lost action row would go unseen by the oracle.
+        r_cited = model.row_by_key.get(row)
+        if text.startswith("Set ") and bm.piece_assign(text) and r_cited is not None and text not in r_cited.required:
+            problems.append("ruling %s: row %s cites the assignment %r, but no action of the row carries it" % (rid, row, text))
         ok = False
         for t in quoted.get(row, dict(tags=[]))["tags"]:
             if text in t["pieces"] and any(x[0] == rid for x in t["rulings"]):
@@ -382,7 +388,7 @@ def write_outputs(model, states, rows, init, out, chart_hash):
     for pc in ("PC1", "PC2"):
         tr.append((pc, "PC", model.rulings[pc]["text"], "none (project choice, not a book row)", "n/a", model.rulings[pc]["source"]))
     for rid, rl in model.rulings.items():
-        if rid not in ("PA1", "PA2", "PC1", "PC2"):
+        if rid not in ("PA1", "PA2", "PA4", "PC1", "PC2"):
             tr.append((rid, "R", rl["text"], "project_rulings.md (%s)" % rl["kind"], "n/a", rl["source"]))
 
     def cs(x):
@@ -437,7 +443,7 @@ def main():
     if problems:
         print("PROX CHECK FAILED (%d problems):\n  " % len(problems) + "\n  ".join(problems[:60]))
         return 1
-    print("prox check ok: %(book_rows)d book rows and PA1, PA2 in %(chart_lines)d chart lines; %(tags)d tagged hooks; %(rulings)d rulings accounted for" % info)
+    print("prox check ok: %(book_rows)d book rows and PA1, PA2, PA4 in %(chart_lines)d chart lines; %(tags)d tagged hooks; %(rulings)d rulings accounted for" % info)
     return 0
 
 

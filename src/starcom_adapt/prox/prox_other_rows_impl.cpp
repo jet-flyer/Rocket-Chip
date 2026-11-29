@@ -275,6 +275,18 @@ void ProxImpl_E83_TRANSMIT_set_off(ProxImpl* self) {
   mac(self).transmit_on = false;
 }
 
+// E83: Set Y = 0 [ruling N9: project addition: Y := 0 at the token pass limit, as N2 for PA1]
+void ProxImpl_E83_Y_set_0(ProxImpl* self) {
+  mac(self).y = 0;
+  mac(self).comm_change_sends = 0;
+}
+
+// E83: Clear the Comm Value Buffer [ruling N9: project addition: the buffer of the ended COMM_CHANGE, as N2 for PA1]
+void ProxImpl_E83_CVB_set_clear(ProxImpl* self) {
+  mac(self).pending_cv_valid = false;
+  mac(self).pending_cv = sc::MacCommValue{};
+}
+
 // E83: Reconfigure caller’s Transceiver back to initial Hail settings as detailed in the SET TRANSMITTER and SET RECEIVER PARAMETERS directives [ruling HC1: the initial Hail settings are the one Hailing_Channel and Hailing_Data_Rate setting, the row of kDefaultRocketRadioConfig, Nathan + Duke 2026-11-28]
 void ProxImpl_E83_RECONFIGURE_TRANSCEIVER_TO_INITIAL_HAIL_SETTINGS(ProxImpl* self) {
   request(self, "E83_RECONFIGURE_TRANSCEIVER_TO_INITIAL_HAIL_SETTINGS");
@@ -283,6 +295,33 @@ void ProxImpl_E83_RECONFIGURE_TRANSCEIVER_TO_INITIAL_HAIL_SETTINGS(ProxImpl* sel
 // E83: Utilize (do not reset) existing FARM-P and FOP-P variable values
 void ProxImpl_E83_KEEP_FARM_P_AND_FOP_P_VALUES(ProxImpl* self) {
   request(self, "E83_KEEP_FARM_P_AND_FOP_P_VALUES");
+}
+
+// PA4: Reconfigure the transceiver back to the hailing channel and rate [ruling HC1: the one Hailing_Channel and Hailing_Data_Rate setting, the row of kDefaultRocketRadioConfig, Nathan + Duke 2026-11-28]
+void ProxImpl_PA4_SET_TX_RX_TO_HAILING_CHANNEL_AND_RATE(ProxImpl* self) {
+  request(self, "PA4_SET_TX_RX_TO_HAILING_CHANNEL_AND_RATE");
+}
+
+// PA4: Set TRANSMIT = off
+void ProxImpl_PA4_TRANSMIT_set_off(ProxImpl* self) {
+  mac(self).transmit_on = false;
+}
+
+// PA4: Set Y = 0 [ruling N9: project addition: Y := 0 at the token pass limit, as N2 for PA1]
+void ProxImpl_PA4_Y_set_0(ProxImpl* self) {
+  mac(self).y = 0;
+  mac(self).comm_change_sends = 0;
+}
+
+// PA4: Clear the Comm Value Buffer [ruling N9: project addition: the buffer of the ended COMM_CHANGE, as N2 for PA1]
+void ProxImpl_PA4_CVB_set_clear(ProxImpl* self) {
+  mac(self).pending_cv_valid = false;
+  mac(self).pending_cv = sc::MacCommValue{};
+}
+
+// PA4: Utilize (do not reset) existing FARM-P and FOP-P variable values
+void ProxImpl_PA4_KEEP_FARM_P_AND_FOP_P_VALUES(ProxImpl* self) {
+  request(self, "PA4_KEEP_FARM_P_AND_FOP_P_VALUES");
 }
 
 // E84: Set TRANSMIT = on | Implementations may consider alternative values for: Carrier_Only_Duration, Acquisition_Idle_Duration, Tail_Idle_Duration, Hail_Wait_Duration for reconnections. [ruling N4: states an option, not an action]

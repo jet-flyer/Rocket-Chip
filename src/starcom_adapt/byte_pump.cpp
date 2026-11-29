@@ -119,7 +119,9 @@ starcom::ccsds::MacMib flight_mac_mib(starcom::ccsds::Scid local) noexcept {
   m.hail_wait_duration = kHailWaitMs;  // byte_pump.h, one value for all presets
   m.hail_lifetime = 0;  // 211.0 6.2.4.14.2: 0 = no abort
   m.drop_carrier_duration = kDropCarrierMs;
-  m.maximum_failed_token_passes = 4;  // 211.0 table 6-12 E83; 0 = unlimited
+  // 211.0-B-6 Annex C Maximum_Failed_Token_Passes: Optional, no book default; project value 4 (CONFORMANCE). At the
+  // limit: Table 6-10 E83 (caller) or PA4 (responder), and MacNotify::token_pass_limit back to the hail row.
+  m.maximum_failed_token_passes = 4;
   m.comm_change_lifetime = kCommChangeLifetime;
   m.carrier_loss_timer_duration = w.carrier_loss;
   m.plcw_repeat_interval = w.veh_send;

@@ -458,6 +458,7 @@ void test_half_e83_rehail()
   CHECK(s.state == MacState::s50);
   macTick(s, 20);  // E83 not E38
   CHECK(s.state == MacState::s80);
+  CHECK(macPollNotify(s) == MacNotify::token_pass_limit);
   macTick(s, 22);  // E84
   CHECK(s.state == MacState::s11);
   CHECK(s.mode == MacMode::connecting_t);
@@ -481,6 +482,7 @@ void test_half_e83_responder_listens()
   CHECK(s.state == MacState::s2);
   CHECK(s.mode == MacMode::connecting_l);
   CHECK(!s.transmit_on);
+  CHECK(macPollNotify(s) == MacNotify::token_pass_limit);  // PA4
 }
 
 void test_half_rehail_while_active()
@@ -1215,11 +1217,12 @@ void test_half_s50_token_fail_caller_full()
   (void)macPollNotify(s);
   now += s.mib.send_duration;
   macTick(s, now);
+  // Table 6-10 E83: the caller keeps token_fail_n until E84; the notify asks the adapter for the Hail settings.
   check_half_expiry(s, MacState::s80, 0, false, true, true, false, 2, false, true,
-                    s.mib.drop_carrier_duration, MacNotify::none);
+                    s.mib.drop_carrier_duration, MacNotify::token_pass_limit);
 }
 
-// Project behavior: 211.0-B-6 does not define this case.
+// Project addition PA4 (Duke, 2026-11-28): E83's event for the responder, to S2.
 // Setup sets token_fail_n by hand; a real link may not reach this state.
 void test_half_s50_token_fail_responder_full()
 {
@@ -1233,7 +1236,174 @@ void test_half_s50_token_fail_responder_full()
   now += s.mib.send_duration;
   macTick(s, now);
   check_half_expiry(s, MacState::s2, 0, false, true, true, false, 0, false, false, 0,
-                    MacNotify::none);
+                    MacNotify::token_pass_limit);
+}
+
+// The macTick check (S50 with no wait armed) takes the same E83 / PA4 step as the Send_Duration expiry.
+void test_half_s50_token_limit_unarmed_wait()
+{
+  for (const bool caller : {true, false})
+  {
+    MacMib mb = test_mib();
+    mb.maximum_failed_token_passes = 2;
+    MacSession s{};
+    macInit(s, mb, MacDuplex::half, nullptr);
+    Tick now = caller ? half_caller_to_s50(s) : half_responder_to_s50(s);
+    s.token_fail_n = 2;
+    s.wait_armed = false;
+    s.wait_left = 0;
+    (void)macPollNotify(s);
+    macTick(s, now + 1);
+    if (caller)
+    {  // E83
+      CHECK(s.state == MacState::s80);
+      CHECK(s.token_fail_n == 2);
+      CHECK(s.wait_armed);
+      CHECK(s.wait_left == s.mib.drop_carrier_duration);
+    }
+    else
+    {  // PA4
+      CHECK(s.state == MacState::s2);
+      CHECK(s.token_fail_n == 0);
+    }
+    CHECK(!s.transmit_on);
+    CHECK(macPollNotify(s) == MacNotify::token_pass_limit);
+  }
+}
+
+// One limit step per E83 / PA4: one below the limit, no notify (E38 runs as before).
+void test_half_s50_token_limit_one_below_no_notify()
+{
+  for (const bool caller : {true, false})
+  {
+    MacMib mb = test_mib();
+    mb.maximum_failed_token_passes = 2;
+    MacSession s{};
+    macInit(s, mb, MacDuplex::half, nullptr);
+    Tick now = caller ? half_caller_to_s50(s) : half_responder_to_s50(s);
+    s.token_fail_n = 1;
+    (void)macPollNotify(s);
+    now += s.mib.send_duration;
+    macTick(s, now);
+    CHECK(s.state == MacState::s50);
+    CHECK(macPollNotify(s) == MacNotify::none);
+  }
+}
+
+// Annex C, no partner and nothing set by hand: each S62 -> E50 -> S51 return counts one failed token pass, and at
+// Maximum_Failed_Token_Passes the S50 expiry takes E83 (caller, S80) or PA4 (responder, S2), once.
+void run_lost_partner(MacSession& s, Tick now, int& limit_notes, std::uint8_t& max_fail, MacState& end)
+{
+  limit_notes = 0;
+  max_fail = 0;
+  for (Tick t = now + 1; t < now + 400; ++t)
+  {
+    macTick(s, t);
+    if (s.state == MacState::s50 && s.persistence)
+    {
+      s.need_plcw = false;
+      macOnNoFramesPending(s, t);
+    }
+    if (s.state == MacState::s56)
+    {
+      macOnFifoEmpty(s, t);
+    }
+    if (s.token_fail_n > max_fail)
+    {
+      max_fail = s.token_fail_n;
+    }
+    if (macPollNotify(s) == MacNotify::token_pass_limit)
+    {
+      ++limit_notes;
+      end = s.state;
+      if (s.state == MacState::s2)
+      {
+        return;  // the responder now waits for a hail
+      }
+    }
+    if (limit_notes != 0 && s.state == MacState::s11)
+    {
+      end = s.state;  // E84: the caller hails again
+      return;
+    }
+  }
+}
+
+// Project ruling N9 (Duke, 2026-11-28): E83 (caller) and PA4 (responder) set Y := 0 and clear the Comm Value
+// Buffer, also with a COMM_CHANGE in flight. Y = 2: a local COMM_CHANGE taken in S50 (E63), not yet sent. Y = 3: sent, waiting for the response (set by
+// hand, with one send counted). Setup sets token_fail_n by hand; a real link may not reach this state.
+void test_half_s50_token_limit_resets_y_and_cvb()
+{
+  for (const bool caller : {true, false})
+  {
+    for (const std::uint8_t y : {std::uint8_t{2}, std::uint8_t{3}})
+    {
+      MacMib mb = test_mib();
+      mb.maximum_failed_token_passes = 2;
+      MacSession s{};
+      macInit(s, mb, MacDuplex::half, nullptr);
+      Tick now = caller ? half_caller_to_s50(s) : half_responder_to_s50(s);
+      MacCommValue cv{};
+      cv.tx.encoding = kPhyEncodingBypass;
+      cv.rx.encoding = kPhyEncodingBypass;
+      macLoadPendingCommValue(s, cv);
+      macLocalCommChange(s, now);
+      CHECK(s.state == MacState::s50);
+      CHECK(s.y == 2);  // E63: the change is in flight
+      CHECK(s.pending_cv_valid);
+      if (y == 3)
+      {
+        s.y = 3;
+        s.comm_change_sends = 1;
+      }
+      s.token_fail_n = 2;
+      (void)macPollNotify(s);
+      now += s.mib.send_duration;
+      macTick(s, now);
+      CHECK(s.state == (caller ? MacState::s80 : MacState::s2));
+      CHECK(s.y == 0);
+      CHECK(s.comm_change_sends == 0);
+      CHECK(!s.pending_cv_valid);
+      CHECK(!s.transmit_on);
+      CHECK(macPollNotify(s) == MacNotify::token_pass_limit);
+    }
+  }
+}
+
+void test_half_lost_partner_counts_to_limit()
+{
+  {  // responder: PA4
+    MacMib mb = test_mib();
+    mb.maximum_failed_token_passes = 3;
+    MacSession s{};
+    macInit(s, mb, MacDuplex::half, nullptr);
+    const Tick now = half_responder_to_s50(s);
+    int notes = 0;
+    std::uint8_t max_fail = 0;
+    MacState end = MacState::s1;
+    run_lost_partner(s, now, notes, max_fail, end);
+    CHECK(notes == 1);
+    CHECK(max_fail == 3);
+    CHECK(end == MacState::s2);
+    CHECK(s.token_fail_n == 0);
+    CHECK(s.mode == MacMode::connecting_l);
+  }
+  {  // caller: E83, then E84
+    MacMib mb = test_mib();
+    mb.maximum_failed_token_passes = 3;
+    MacSession s{};
+    macInit(s, mb, MacDuplex::half, nullptr);
+    const Tick now = half_caller_to_s50(s);
+    int notes = 0;
+    std::uint8_t max_fail = 0;
+    MacState end = MacState::s1;
+    run_lost_partner(s, now, notes, max_fail, end);
+    CHECK(notes == 1);
+    CHECK(max_fail == 3);
+    CHECK(end == MacState::s11);
+    CHECK(s.token_fail_n == 0);  // E84 starts the count again
+    CHECK(s.mode == MacMode::connecting_t);
+  }
 }
 
 void test_half_s51_e40_and_s52_y0_full()
@@ -1642,6 +1812,10 @@ int run_mac_tests()
   test_half_wait_expired_other_state();
   test_half_s50_token_fail_caller_full();
   test_half_s50_token_fail_responder_full();
+  test_half_s50_token_limit_unarmed_wait();
+  test_half_s50_token_limit_one_below_no_notify();
+  test_half_lost_partner_counts_to_limit();
+  test_half_s50_token_limit_resets_y_and_cvb();
   test_half_s51_e40_and_s52_y0_full();
   test_half_s52_y2_full();
   test_half_s58_full();

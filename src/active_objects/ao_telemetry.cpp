@@ -452,6 +452,28 @@ static void starcom_log_comm_change_air() {
     }
 }
 
+// comm_change_revert (limit false): no E68 inside Comm_Change_Lifetime.
+// token_pass_limit (limit true): 211.0-B-6 Table 6-10 E83 (caller) or
+// project addition PA4 (responder). Both reconfigure the transceiver back
+// to the initial Hail settings (ruling HC1: the boot default). Any hop in
+// flight ends. A PHY change re-inits the session (AO_Telemetry_on_radio_phy_applied):
+// the caller does not wait Reconnect_Wait_Duration, and FARM-P/FOP-P are not kept
+// (starcom/docs/CONFORMANCE.md, "Token pass limit", deviations 1 and 2).
+static void starcom_back_to_hail(bool limit) {
+    g_commChangeArmed = false;
+    g_remoteApplyOnReceive = false;
+    if (limit) {
+        rc::starcom_adapt::pump_cancel_comm_change(g_pump);
+    } else {
+        g_pump.local_comm_change = false;
+    }
+    AO_Radio_apply_config_now(
+        radio_from_catalog(
+            rc::starcom_adapt::pump_hail_catalog_idx(g_pump)));
+    rc::rc_log(limit ? "[SC] token pass limit, back to hail\n"
+                     : "[SC] COMM_CHANGE revert hail\n");
+}
+
 static void starcom_poll_mac_radio() {
     rc::flash_gate_note_mac_poll();  // Measurement only (FSK item 2)
     starcom_log_comm_change_air();
@@ -464,14 +486,9 @@ static void starcom_poll_mac_radio() {
                    static_cast<unsigned>(g_pump.pending_catalog_idx),
                    static_cast<unsigned>(g_commChangePending.bandwidth_khz),
                    static_cast<unsigned>(g_commChangePending.nav_rate_hz));
-    } else if (n == starcom::ccsds::MacNotify::comm_change_revert) {
-        g_commChangeArmed = false;
-        g_remoteApplyOnReceive = false;
-        g_pump.local_comm_change = false;
-        AO_Radio_apply_config_now(
-            radio_from_catalog(
-                rc::starcom_adapt::pump_hail_catalog_idx(g_pump)));
-        rc::rc_log("[SC] COMM_CHANGE revert hail\n");
+    } else if (n == starcom::ccsds::MacNotify::comm_change_revert ||
+               n == starcom::ccsds::MacNotify::token_pass_limit) {
+        starcom_back_to_hail(n == starcom::ccsds::MacNotify::token_pass_limit);
     } else if (n == starcom::ccsds::MacNotify::hail_ok) {
         rc::rc_log("[SC] hail ok\n");
     } else if (n == starcom::ccsds::MacNotify::hail_fail) {

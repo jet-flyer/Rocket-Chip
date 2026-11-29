@@ -1,6 +1,6 @@
 /* GENERATED FILE. DO NOT EDIT BY HAND.
  * Made by tools/stars_prox/prox_check.py from tools/stars_prox/ProxHalfDuplex.plantuml, the book tables and the project rulings
- * input chart sha256 29e0dd59ae3de00d50c211379ab5320f2b65250e18ea3e2a85c548df0eab127b
+ * input chart sha256 9a1f50509ffa0f7f2d8e9c105a6f37e262f7e59aaab31b52472a80c2487d9f84
  * Regenerate: python tools/stars_prox/regenerate.py   Check: python tools/stars_prox/regenerate.py --check
  */
 #include "prox_trace.h"
@@ -69,6 +69,7 @@ const ProxTrace kProxTrace[] = {
     {"E61", "E", "Receive a Local SET MODE Inactive directive", "211.0-B-6 Table 6-12", "6-31", "file lines 4286-4290"},
     {"PA2", "PA", "Receive Local COMM_CHANGE Directive (LCCD) [Y ≠ 0]", "none (project addition, not a book row)", "n/a", "CONFORMANCE C8"},
     {"PA1", "PA", "Comm_Change_Lifetime expires [Y = 2 .OR. Y = 3 .AND. Role = caller]", "none (project addition, not a book row)", "n/a", "CONFORMANCE C5; plan 3.5"},
+    {"PA4", "PA", "Token Pass attempts exceeded (Maximum_Failed_Token_Passes) [Role = responder]", "none (project addition, not a book row)", "n/a", "Duke, 2026-11-28 (room)"},
     {"PC1", "PC", "Project choice: S50 guard order for No Frames Pending: E53 and E55 first (X), then E65 (Y = 2), then E39 (Y = 0). E39 and E65 add X ≠ 1 .AND. X ≠ 4.", "none (project choice, not a book row)", "n/a", "CONFORMANCE C9; Duke D-STATES 10b"},
     {"PC2", "PC", "Project choice: E63 carries the guard Y = 0. It narrows E63 and aligns it with E62, so PA2 handles Y ≠ 0.", "none (project choice, not a book row)", "n/a", "CONFORMANCE C10; Duke D-STATES N3"},
     {"U1", "R", "Undashed lines are comments, not actions. E34 'Hail Radiated'. E38 'Setting PERSISTENCE blocks the transmission of data from data services. …'.", "project_rulings.md (behavior)", "n/a", "Duke D-STATES 1"},
@@ -94,5 +95,6 @@ const ProxTrace kProxTrace[] = {
     {"N8", "R", "E85 reads 'Responder’s CARRIER_LOSS_TIMER expires'. The event exists only for the responder, so the row carries no role condition.", "project_rulings.md (behavior)", "n/a", "Duke, 2026-11-28"},
     {"PA3", "R", "Project ruling for the S56 gap, extending PA2: a local COMM_CHANGE in S56 with Y = 2 (S56 reached by E65 from S50) gets the same 'change in progress' refusal as in S50. It is not held. This is a project ruling, not a book row. In S56 with Y = 0 (reached by E39), the book row E62 applies and the adapter holds the press until S56 ends (CONFORMANCE: 'Local COMM_CHANGE pressed in S56'); that stays.", "project_rulings.md (behavior)", "n/a", "Duke, 2026-11-28 (room)"},
     {"HC1", "R", "The hailing channel and the hailing data rate are the boot default, not a separate number. In 211.0-B-6 Annex C, Hailing_Channel and Hailing_Data_Rate are each one MIB parameter, and Table 6-10 E83 says to reconfigure the transceiver 'back to initial Hail settings'. There is no separate fallback value. 211.0-B-6 6.2.4.15: the hailing channel is the default Physical Layer configuration. 211.1-B-4 3.3.2.3 Note 2: hailing runs at a low data rate. Therefore boot, hailing and the return of E83 and of PA1 (return to hailing) all read one setting: the row of `rc::kRadioConfigTable` that `rc::kDefaultRocketRadioConfig` is. A default that is not a row of the table is a build error (`static_assert` in `src/starcom_adapt/prox/prox_config.h`). No fallback index exists anywhere. The MAC session holds the value (`MacSession::hail_cv`, the S80 revert target); the pump keeps no second copy. This closes the open value 'hailing channel and rate' of the route plan; `Comm_Change_Lifetime` stays open.", "project_rulings.md (value)", "n/a", "Nathan + Duke, 2026-11-28"},
+    {"N9", "R", "E83 (caller) and PA4 (responder) add Y := 0 and the Comm Value Buffer clear, as N2 does for PA1. The book row E83 is silent on Y. If the limit is reached while a COMM_CHANGE is in flight (Y = 1, 2 or 3), the end would otherwise hail with a stale Y, and PA2 would refuse every later local COMM_CHANGE. The buffer still holds the ended change's value, and E64 would run on a later S50 entry against it. A reset that happens only as a side effect of the adapter's radio restart cannot be seen by the chart, the oracle or prox_check, so both are actions of both rows. Labeled as a project addition.", "project_rulings.md (behavior)", "n/a", "Duke, 2026-11-28 (room)"},
 };
-const unsigned kProxTraceCount = 88;
+const unsigned kProxTraceCount = 90;

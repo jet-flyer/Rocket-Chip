@@ -1,6 +1,6 @@
 /* GENERATED FILE. DO NOT EDIT BY HAND.
  * Made by tools/stars_prox/prox_check.py from tools/stars_prox/ProxHalfDuplex.plantuml, the book tables and the project rulings
- * input chart sha256 29e0dd59ae3de00d50c211379ab5320f2b65250e18ea3e2a85c548df0eab127b
+ * input chart sha256 9a1f50509ffa0f7f2d8e9c105a6f37e262f7e59aaab31b52472a80c2487d9f84
  * Regenerate: python tools/stars_prox/regenerate.py   Check: python tools/stars_prox/regenerate.py --check
  */
 
@@ -36,9 +36,11 @@ bool ProxImpl_E65_guard(ProxImpl *self);
 bool ProxImpl_E66_guard(ProxImpl *self);
 bool ProxImpl_E67_guard(ProxImpl *self);
 bool ProxImpl_E68_guard(ProxImpl *self);
+bool ProxImpl_E83_guard(ProxImpl *self);
 bool ProxImpl_PA1_S2_guard(ProxImpl *self);
 bool ProxImpl_PA1_S80_guard(ProxImpl *self);
 bool ProxImpl_PA2_guard(ProxImpl *self);
+bool ProxImpl_PA4_guard(ProxImpl *self);
 
 void ProxImpl_E29_NEED_PLCW_set_true(ProxImpl *self);
 void ProxImpl_E30_NOTIFY_Hail_Notification_C_DH(ProxImpl *self);
@@ -124,10 +126,12 @@ void ProxImpl_E68_SET_TRANSMITTER_PARAMETERS_FROM_CVB(ProxImpl *self);
 void ProxImpl_E68_Y_set_0(ProxImpl *self);
 void ProxImpl_E69_CVB_set_TRANSMITTER_AND_RECEIVER_PARAMETERS(ProxImpl *self);
 void ProxImpl_E69_NEED_PLCW_set_true(ProxImpl *self);
+void ProxImpl_E83_CVB_set_clear(ProxImpl *self);
 void ProxImpl_E83_KEEP_FARM_P_AND_FOP_P_VALUES(ProxImpl *self);
 void ProxImpl_E83_RECONFIGURE_TRANSCEIVER_TO_INITIAL_HAIL_SETTINGS(ProxImpl *self);
 void ProxImpl_E83_TRANSMIT_set_off(ProxImpl *self);
 void ProxImpl_E83_WT_set_Reconnect_Wait_Duration(ProxImpl *self);
+void ProxImpl_E83_Y_set_0(ProxImpl *self);
 void ProxImpl_E84_CVB_set_HAIL_directives(ProxImpl *self);
 void ProxImpl_E84_PERSISTENCE_set_true(ProxImpl *self);
 void ProxImpl_E84_TRANSMIT_set_on(ProxImpl *self);
@@ -150,6 +154,11 @@ void ProxImpl_PA1_S80_TRANSMIT_set_off(ProxImpl *self);
 void ProxImpl_PA1_S80_WT_set_Reconnect_Wait_Duration(ProxImpl *self);
 void ProxImpl_PA1_S80_Y_set_0(ProxImpl *self);
 void ProxImpl_PA2_REPLY_change_in_progress(ProxImpl *self);
+void ProxImpl_PA4_CVB_set_clear(ProxImpl *self);
+void ProxImpl_PA4_KEEP_FARM_P_AND_FOP_P_VALUES(ProxImpl *self);
+void ProxImpl_PA4_SET_TX_RX_TO_HAILING_CHANNEL_AND_RATE(ProxImpl *self);
+void ProxImpl_PA4_TRANSMIT_set_off(ProxImpl *self);
+void ProxImpl_PA4_Y_set_0(ProxImpl *self);
 
 void ProxImpl_E64_entry(ProxImpl *self);
 

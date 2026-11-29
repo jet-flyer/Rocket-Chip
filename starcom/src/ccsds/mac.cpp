@@ -509,26 +509,51 @@ void halfExpiredMiss(MacSession& m, MacNotify miss_notify) noexcept
   }
 }
 
+// 211.0-B-6 Annex C: Maximum_Failed_Token_Passes counts the S50-S56-S58-S62-E50-S51-S52-S50 cycles (++token_fail_n
+// in halfExpiredMiss) "before E83 is triggered". 0 = no limit (the parameter is Optional, no book default).
+bool tokenPassLimitReached(MacSession const& m) noexcept
+{
+  return m.mib.maximum_failed_token_passes != 0 &&
+         m.token_fail_n >= m.mib.maximum_failed_token_passes;
+}
+
+// Token Pass attempts exceeded (Maximum_Failed_Token_Passes), from S50.
+// Caller: Table 6-10 E83: WT = Reconnect_Wait_Duration (drop_carrier_duration), TRANSMIT off, reconfigure the
+// transceiver back to the initial Hail settings, keep the FARM-P and FOP-P values; E84 re-hails from S80.
+// Responder: project addition PA4 (Duke, 2026-11-28): E83's event, to S2 (as PA1_S2 and E85, not S80); reconfigure
+// the transceiver back to the hailing channel and rate (E83), TRANSMIT off and FARM-P/FOP-P kept (E85). The book has
+// no responder row: E85 needs a CARRIER_LOSS_TIMER expiry in S60, which a lost partner never gives.
+// Both roles: Y := 0 and the Comm Value Buffer cleared (project ruling N9, Duke 2026-11-28, as N2 for PA1): a
+// COMM_CHANGE in flight at the limit ends, so the next hail does not start with a stale Y or buffer; its repeat count
+// goes with it.
+// The PHY change is the adapter's: MacNotify::token_pass_limit asks it to apply hail_cv.
+void onTokenPassLimit(MacSession& m) noexcept
+{
+  m.transmit_on = false;
+  m.y = 0;
+  m.comm_change_sends = 0;
+  m.pending_cv_valid = false;
+  m.pending_cv = MacCommValue{};
+  if (m.role == MacRole::caller)
+  {  // E83
+    applyState(m, MacState::s80);
+    loadWait(m, m.mib.drop_carrier_duration);
+  }
+  else
+  {  // PA4
+    applyState(m, MacState::s2);
+    m.need_plcw = true;
+    m.persistence = false;
+    m.token_fail_n = 0;
+  }
+  notify(m, MacNotify::token_pass_limit);
+}
+
 void halfExpiredS50(MacSession& m) noexcept
 {
-  // E83 is the caller's reconnect hail (table 6-10). The responder goes to
-  // S2 here: project step, not E82/E85 (no CARRIER_LOSS_TIMER expiry).
-  if (m.mib.maximum_failed_token_passes != 0 &&
-      m.token_fail_n >= m.mib.maximum_failed_token_passes)
-  {
-    m.transmit_on = false;
-    if (m.role == MacRole::caller)
-    {
-      applyState(m, MacState::s80);
-      loadWait(m, m.mib.drop_carrier_duration);
-    }
-    else
-    {
-      applyState(m, MacState::s2);
-      m.need_plcw = true;
-      m.persistence = false;
-      m.token_fail_n = 0;
-    }
+  if (tokenPassLimitReached(m))
+  {  // E83 (caller) or PA4 (responder)
+    onTokenPassLimit(m);
     return;
   }
   // Table 6-10 E38 sets PERSISTENCE and does not reload Send_Duration.
@@ -1215,23 +1240,9 @@ void macTick(MacSession& m, Tick now) noexcept
   }
   if (!m.wait_armed || m.wait_left == 0)
   {
-    if (m.mib.maximum_failed_token_passes != 0 &&
-        m.token_fail_n >= m.mib.maximum_failed_token_passes &&
-        m.state == MacState::s50)
-    {  // E83 caller only
-      m.transmit_on = false;
-      if (m.role == MacRole::caller)
-      {
-        applyState(m, MacState::s80);
-        loadWait(m, m.mib.drop_carrier_duration);
-      }
-      else
-      {
-        applyState(m, MacState::s2);
-        m.need_plcw = true;
-        m.persistence = false;
-        m.token_fail_n = 0;
-      }
+    if (tokenPassLimitReached(m) && m.state == MacState::s50)
+    {  // E83 (caller) or PA4 (responder)
+      onTokenPassLimit(m);
     }
     return;
   }

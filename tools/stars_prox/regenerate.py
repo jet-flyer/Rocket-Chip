@@ -30,6 +30,7 @@ BOOK = "docs/plans/prox_half_duplex/book_tables.md"
 RULINGS = "docs/plans/prox_half_duplex/project_rulings.md"
 RULINGS_ADDENDUM = "docs/plans/prox_half_duplex/project_rulings_2026-11-28_duke_addendum.md"
 RULINGS_HAILING = "docs/plans/prox_half_duplex/project_rulings_2026-11-28_hailing_default.md"
+RULINGS_TOKEN = "docs/plans/prox_half_duplex/project_rulings_2026-11-28_token_pass_limit.md"
 OUT_TOOLS = "tools/stars_prox/generated"
 OUT_SRC = "src/starcom_adapt/prox_gen"
 OUT_PROBE = "test/stars_prox/gen"
@@ -215,7 +216,8 @@ def record(out, counts, pin, py):
         python=ver,
         pip_freeze_sha256=hashlib.sha256(freeze.encode()).hexdigest(),
         inputs={CHART: sha(os.path.join(REPO, CHART)), BOOK: sha(os.path.join(REPO, BOOK)), RULINGS: sha(os.path.join(REPO, RULINGS)),
-                RULINGS_ADDENDUM: sha(os.path.join(REPO, RULINGS_ADDENDUM)), RULINGS_HAILING: sha(os.path.join(REPO, RULINGS_HAILING))},
+                RULINGS_ADDENDUM: sha(os.path.join(REPO, RULINGS_ADDENDUM)), RULINGS_HAILING: sha(os.path.join(REPO, RULINGS_HAILING)),
+                RULINGS_TOKEN: sha(os.path.join(REPO, RULINGS_TOKEN))},
         counts=counts,
         outputs={k: hashlib.sha256(v.encode("utf-8")).hexdigest() for k, v in sorted(out.items())},
     )

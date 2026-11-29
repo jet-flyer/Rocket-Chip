@@ -28,7 +28,8 @@ def main():
         bad.append("chart changed since the record (%s)" % chart)
     for f in ("docs/plans/prox_half_duplex/book_tables.md", "docs/plans/prox_half_duplex/project_rulings.md",
               "docs/plans/prox_half_duplex/project_rulings_2026-11-28_duke_addendum.md",
-              "docs/plans/prox_half_duplex/project_rulings_2026-11-28_hailing_default.md"):
+              "docs/plans/prox_half_duplex/project_rulings_2026-11-28_hailing_default.md",
+              "docs/plans/prox_half_duplex/project_rulings_2026-11-28_token_pass_limit.md"):
         if sha(f) != rec["inputs"][f]:
             bad.append("%s changed since the record" % os.path.basename(f))
     for f, h in rec["outputs"].items():

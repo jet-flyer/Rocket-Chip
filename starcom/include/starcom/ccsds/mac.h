@@ -91,6 +91,10 @@ enum class MacNotify : std::uint8_t
   // 211.0 4.2.2.5.4-4.2.2.5.5: Comm_Change_Lifetime ran out after a token
   // pass (E49) with no Comm_Change_Response. The activity is aborted.
   comm_change_failed,
+  // 211.0-B-6 Annex C Maximum_Failed_Token_Passes reached in S50. Caller: Table 6-10 E83 (to S80). Responder:
+  // project addition PA4 (to S2). Both reconfigure the transceiver back to the initial Hail settings (hail_cv); the
+  // core does not drive the PHY, so the adapter applies hail_cv on this notify.
+  token_pass_limit,
 };
 
 enum class MacFifoSource : std::uint8_t
@@ -124,7 +128,7 @@ struct MacMib
   Tick plcw_repeat_interval = 0;
   Tick resync_waiting_period = 0;
   Tick resync_lifetime = 0;
-  std::uint8_t maximum_failed_token_passes = 0;  // 0 = unlimited (optional)
+  std::uint8_t maximum_failed_token_passes = 0;  // Annex C, Optional, no book default; 0 = unlimited
   // 211.0 6.2.4.10.2: Comm_Change_Lifetime "may be locally defined in terms
   // of a duration or a maximum number of times this activity is to be
   // repeated before the activity is aborted". Here: the number of repeats.

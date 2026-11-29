@@ -1,7 +1,7 @@
 /* GENERATED FILE. DO NOT EDIT BY HAND.
  * Made by STARS (qf backend, commit b2f356d99f3a35596631adb63ab51d5ba2af9e51, patches 01 to 03 of tools/stars_prox) from
  * tools/stars_prox/ProxHalfDuplex.plantuml (hand-written; checked by tools/stars_prox/prox_check.py)
- * input chart sha256 29e0dd59ae3de00d50c211379ab5320f2b65250e18ea3e2a85c548df0eab127b
+ * input chart sha256 9a1f50509ffa0f7f2d8e9c105a6f37e262f7e59aaab31b52472a80c2487d9f84
  * Regenerate: python tools/stars_prox/regenerate.py   Check: python tools/stars_prox/regenerate.py --check
  */
     
@@ -455,13 +455,29 @@ QState Prox_HalfDuplex_S50_DataServicesSend (Prox *me, QEvent *e) {
 #endif
     
     case TOKEN_PASS_ATTEMPTS_EXCEEDED_MAXIMUM_FAILED_TOKEN_PASSES_SIG:
-            ProxImpl_E83_WT_set_Reconnect_Wait_Duration(me->impl);
-    ProxImpl_E83_TRANSMIT_set_off(me->impl);
-    ProxImpl_E83_RECONFIGURE_TRANSCEIVER_TO_INITIAL_HAIL_SETTINGS(me->impl);
-    ProxImpl_E83_KEEP_FARM_P_AND_FOP_P_VALUES(me->impl);
-    return Q_TRAN(&Prox_HalfDuplex_S80_Reconnect);
+            if ( ProxImpl_E83_guard(me->impl) ) {
+        ProxImpl_E83_WT_set_Reconnect_Wait_Duration(me->impl);
+        ProxImpl_E83_TRANSMIT_set_off(me->impl);
+        ProxImpl_E83_Y_set_0(me->impl);
+        ProxImpl_E83_CVB_set_clear(me->impl);
+        ProxImpl_E83_RECONFIGURE_TRANSCEIVER_TO_INITIAL_HAIL_SETTINGS(me->impl);
+        ProxImpl_E83_KEEP_FARM_P_AND_FOP_P_VALUES(me->impl);
+        return Q_TRAN(&Prox_HalfDuplex_S80_Reconnect);
+    }
+    if ( ProxImpl_PA4_guard(me->impl) ) {
+        ProxImpl_PA4_SET_TX_RX_TO_HAILING_CHANNEL_AND_RATE(me->impl);
+        ProxImpl_PA4_TRANSMIT_set_off(me->impl);
+        ProxImpl_PA4_Y_set_0(me->impl);
+        ProxImpl_PA4_CVB_set_clear(me->impl);
+        ProxImpl_PA4_KEEP_FARM_P_AND_FOP_P_VALUES(me->impl);
+        return Q_TRAN(&Prox_HalfDuplex_S2_WaitingForHail);
+    }
 
-        return Q_HANDLED();
+#ifdef Q_UNHANDLED
+        return Q_UNHANDLED();
+#else
+        break;
+#endif
     
     }
     return Q_SUPER(&Prox_HalfDuplex);

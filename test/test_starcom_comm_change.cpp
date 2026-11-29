@@ -61,6 +61,7 @@ struct Side {
   int cancelled = 0;
   int remote_armed = 0;
   int remote_apply = 0;
+  int token_limit = 0;
 };
 
 void boot(Side& s, sc::Tick t) {
@@ -105,6 +106,13 @@ void poll(Side& s, sc::Tick t) {
     s.remote_on_rx = false;
     s.p.local_comm_change = false;
     ++s.revert;
+    apply(s, sa::pump_hail_catalog_idx(s.p), t);
+  } else if (n == sc::MacNotify::token_pass_limit) {
+    // E83 (caller) or PA4 (responder): back to the initial Hail settings.
+    s.armed = false;
+    s.remote_on_rx = false;
+    sa::pump_cancel_comm_change(s.p);
+    ++s.token_limit;
     apply(s, sa::pump_hail_catalog_idx(s.p), t);
   } else if (n == sc::MacNotify::hail_fail) {
     sa::pump_start_session(s.p, s.station, t);
@@ -1270,4 +1278,143 @@ TEST(StarcomCommChange, SessionWindowsStayConstantAcrossHops) {
   const auto r = run_contact(sim, rc::kRadioConfigTable[kIdx500], 1U);
   EXPECT_TRUE(r.held);
   EXPECT_EQ(r.cause, sa::TurnCause::token);
+}
+
+namespace {
+
+// One end reboots: a new pump, and the radio comes up on the boot default, which is the hail preset (ruling HC1).
+void reboot(Side& s, bool station, sc::Tick t) {
+  s = Side{};
+  s.station = station;
+  s.phy = kIdx250;
+  boot(s, t);
+}
+
+// Steps until both ends are active on the same preset. The ms from t0, or 0 if not within limit_ms.
+sc::Tick relock_ms(Sim& sim, sc::Tick t0, sc::Tick limit_ms) {
+  while (sim.t < t0 + limit_ms) {
+    sim.step();
+    if (sim.veh.phy == sim.stn.phy && sim.stn.p.mac.mode == sc::MacMode::active &&
+        sim.veh.p.mac.mode == sc::MacMode::active) {
+      return sim.t - t0;
+    }
+  }
+  return 0;
+}
+
+// After a relock the link carries frames both ways: each end heard the other within the last 3 s. One half-duplex
+// cycle (vehicle send contact, then the station's) is about 1.4 s at 250/10.
+void expect_link_carries(Sim& sim) {
+  sim.run_until(sim.t + 5000);
+  EXPECT_EQ(sim.stn.p.mac.mode, sc::MacMode::active);
+  EXPECT_EQ(sim.veh.p.mac.mode, sc::MacMode::active);
+  EXPECT_EQ(sim.stn.phy, sim.veh.phy);
+  EXPECT_GE(sim.stn.p.last_air_tick + 3000U, sim.t);
+  EXPECT_GE(sim.veh.p.last_air_tick + 3000U, sim.t);
+}
+
+// One sequence-controlled command from the station (COP-P), then 3 s for the vehicle FARM-P to take it.
+void send_command(Sim& sim, std::uint8_t seq) {
+  std::array<std::byte, 64> pkt{};
+  const auto pn = sa::pump_pack_cmd_packet(sim.stn.p, pkt, rc::CmdSduFields{400, seq, {1.0F, 0.0F, 0.0F, 0.0F, 0.0F}});
+  ASSERT_TRUE(pn.has_value());
+  ASSERT_TRUE(sa::pump_submit_sdu(sim.stn.p, std::span<const std::byte>(pkt.data(), *pn), false).has_value());
+  sim.run_until(sim.t + 3000);
+}
+
+// Before the reboot: three commands, so the station V(S) and the vehicle V(R) are 3, not the reset value 0.
+void commands_before_reboot(Sim& sim) {
+  for (std::uint8_t k = 1; k <= 3; ++k) {
+    send_command(sim, k);
+  }
+  const sc::Tick limit = sim.t + 20000;
+  while (sim.stn.p.copp.fop.sent_n != 0 && sim.t < limit) {
+    sim.step();
+  }
+  ASSERT_EQ(sim.veh.p.copp.farm.v_r, 3U);
+  ASSERT_EQ(sim.stn.p.copp.fop.v_s, 3U);
+}
+
+// After the relock a sequence-controlled command from the station is accepted by the vehicle FARM-P: V(R) moves on
+// by one and equals the station V(S). This is the COP-P half of the relock.
+// One end rebooted (V(S) = V(R) = 0), so the end that did not must not keep V(S) = V(R) = 3: with Synch_Timeout 0
+// there is no COP-P resynchronization, and the command would never be accepted (CONFORMANCE: the FARM-P and FOP-P
+// values at E83 and PA4).
+void expect_command_delivered(Sim& sim) {
+  const std::uint8_t vr0 = sim.veh.p.copp.farm.v_r;
+  send_command(sim, 9);
+  sim.run_until(sim.t + 3000);
+  EXPECT_EQ(sim.veh.p.copp.farm.v_r, static_cast<std::uint8_t>(vr0 + 1U));
+  EXPECT_EQ(sim.stn.p.copp.fop.v_s, sim.veh.p.copp.farm.v_r);
+}
+
+// Session on 500/10, then hop done and settled.
+void session_on_500(Sim& sim) {
+  sim.start();
+  sim.run_until(kSessionUp);
+  ASSERT_TRUE(sim.hop(kIdx500, sc::MacState::s60));
+  ASSERT_EQ(sim.stn.phy, kIdx500);
+  ASSERT_EQ(sim.veh.phy, kIdx500);
+  sim.run_until(sim.t + 3000);
+}
+
+}  // namespace
+
+// Bench a1beaa83 (Buzz, 2026-11-28): a station-only reboot with the session on 500/10 never relocked. The station
+// comes back on the hail preset and hails; the vehicle on 500 hears nothing. 211.0-B-6 Annex C: the failed token
+// passes reach Maximum_Failed_Token_Passes, and the responder takes PA4 (Duke, 2026-11-28; trigger as Table 6-10
+// E83): S2, the transceiver back to the hailing channel and rate (E83), TRANSMIT off. Then E30 on the next hail.
+TEST(StarcomCommChange, StationRebootOn500Relocks) {
+  static Sim sim{};
+  sim = Sim{};
+  session_on_500(sim);
+  commands_before_reboot(sim);
+  reboot(sim.stn, true, sim.t);
+  const sc::Tick ms = relock_ms(sim, sim.t, 30000);
+  EXPECT_NE(ms, 0U);
+  EXPECT_LT(ms, 15000U);
+  EXPECT_EQ(sim.veh.token_limit, 1);  // PA4 on the vehicle
+  EXPECT_EQ(sim.stn.token_limit, 0);
+  EXPECT_EQ(sim.veh.phy, kIdx250);
+  EXPECT_EQ(sim.stn.phy, kIdx250);
+  expect_link_carries(sim);
+  expect_command_delivered(sim);
+}
+
+// The mirror case: the vehicle reboots onto the hail preset and waits for a hail (S2). The station on 500 loses
+// it, the failed token passes reach the limit, and Table 6-10 E83 takes the caller to S80 with the transceiver back
+// to the initial Hail settings. The station then hails on 250 (E84, or the adapter re-init after the PHY change).
+TEST(StarcomCommChange, VehicleRebootOn500Relocks) {
+  static Sim sim{};
+  sim = Sim{};
+  session_on_500(sim);
+  commands_before_reboot(sim);
+  reboot(sim.veh, false, sim.t);
+  const sc::Tick ms = relock_ms(sim, sim.t, 30000);
+  EXPECT_NE(ms, 0U);
+  EXPECT_LT(ms, 15000U);
+  EXPECT_EQ(sim.stn.token_limit, 1);  // E83 on the station
+  EXPECT_EQ(sim.veh.token_limit, 0);
+  EXPECT_EQ(sim.stn.phy, kIdx250);
+  EXPECT_EQ(sim.veh.phy, kIdx250);
+  expect_link_carries(sim);
+  expect_command_delivered(sim);
+}
+
+// Bench a1beaa83: with the session on 250/10 (the hail preset) a station-only reboot relocked in 2.1 s. The vehicle
+// hears the new hail on its own preset, so the token pass limit is not needed.
+TEST(StarcomCommChange, StationRebootOn250RelocksFast) {
+  static Sim sim{};
+  sim = Sim{};
+  sim.start();
+  sim.run_until(kSessionUp + 3000);
+  ASSERT_EQ(sim.stn.p.mac.mode, sc::MacMode::active);
+  ASSERT_EQ(sim.veh.p.mac.mode, sc::MacMode::active);
+  reboot(sim.stn, true, sim.t);
+  const sc::Tick ms = relock_ms(sim, sim.t, 30000);
+  EXPECT_NE(ms, 0U);
+  EXPECT_LE(ms, 2500U);
+  EXPECT_EQ(sim.veh.token_limit, 0);
+  EXPECT_EQ(sim.stn.token_limit, 0);
+  expect_link_carries(sim);
 }

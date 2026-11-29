@@ -6,6 +6,7 @@ Inputs, and nothing else:
   docs/plans/prox_half_duplex/project_rulings.md  every project reading, addition and choice, each with its source
   docs/plans/prox_half_duplex/project_rulings_2026-11-28_duke_addendum.md  the dated addendum (new rulings, amendments)
   docs/plans/prox_half_duplex/project_rulings_2026-11-28_hailing_default.md  the second dated addendum (HC1)
+  docs/plans/prox_half_duplex/project_rulings_2026-11-28_token_pass_limit.md  the third dated addendum (PA4)
 
 It never reads the chart, rows.json or any guard or action code. Everything the project adds to the plain book words
 is looked up in project_rulings.md through ruling_used(), which stops with an error if the (ruling, row) pair is not
@@ -26,7 +27,8 @@ BOOK_MD = os.path.join(PLAN_DIR, "book_tables.md")
 RULINGS_MD = os.path.join(PLAN_DIR, "project_rulings.md")
 RULINGS_ADDENDUM_MD = os.path.join(PLAN_DIR, "project_rulings_2026-11-28_duke_addendum.md")
 RULINGS_HAILING_MD = os.path.join(PLAN_DIR, "project_rulings_2026-11-28_hailing_default.md")
-RULINGS_MDS = [RULINGS_MD, RULINGS_ADDENDUM_MD, RULINGS_HAILING_MD]  # read in this order; the plans folder freezes on commit, so changes are new dated files
+RULINGS_TOKEN_MD = os.path.join(PLAN_DIR, "project_rulings_2026-11-28_token_pass_limit.md")
+RULINGS_MDS = [RULINGS_MD, RULINGS_ADDENDUM_MD, RULINGS_HAILING_MD, RULINGS_TOKEN_MD]  # read in this order; the plans folder freezes on commit, so changes are new dated files
 
 VARS = ("X", "Y", "N", "C", "K")  # X, Y, NEED_PLCW, Carrier Lock (CARRIER_ACQUIRED), K = caller
 VAR_WORD = {"X": "X", "Y": "Y", "N": "NEED_PLCW", "C": "Carrier Lock", "K": "Role"}
@@ -213,6 +215,8 @@ class Model:
         self.choices = [dict(id=r[0], row=r[1], kind=r[2], value=r[3]) for r in T["Project choices (conditions added to a book row, and the order of rows)"]]
         self.project_rows = {r[0]: dict(key=r[0], event=r[1], frm=r[2], to=r[3], cond=r[4], ruling=r[5])
                              for r in T["Project rows (rows that are not in Tables 6-10, 6-11, 6-12)"]}
+        # A piece added to the printed effects of a book row (N9: E83 adds Y := 0). Read from any rulings file.
+        self.added_actions = [(r[0], r[1], r[2]) for r in T.get("Project actions added to a book row", [])]
         self.project_pieces = {}
         for r in T["Project row actions"]:
             self.project_pieces.setdefault(r[0], []).append((r[1], r[2]))
@@ -419,12 +423,25 @@ class Model:
                 a = piece_assign(p)
                 if a:
                     r.assigns.append(a)
+        # ---- project actions added to a book row: a required effect like a printed one, and its assignment
+        for row_id, piece, rid in self.added_actions:
+            row = next((x for x in self.rows if x.id == row_id and not x.project), None)
+            if row is None:
+                fail("added action of %s: %s is not a book row" % (rid, row_id))
+            self.ruling_used(rid, row_id)
+            row.required.append(piece)
+            a = piece_assign(piece)
+            if a:
+                row.assigns.append(a)
+            row.rulings.add(rid)
         # ---- project rows
         for key, pr in self.project_rows.items():
             r = Row()
             r.key, r.id, r.book, r.project, r.entry_only = key, key, None, True, False
             r.sig, _ = self._trigger(pr["event"], key)
-            r.level, r.states, r.excl = "root", None, None
+            # From 'any' is a row of the root state; From one or more states (PA4: S50) is a row of those states.
+            sts = re.findall(r"S\d+", pr["frm"])
+            r.level, r.states, r.excl = ("leaf", sts, None) if sts else ("root", None, None)
             r.to = None if pr["to"] == "no state change" else pr["to"]
             r.kind = "internal" if r.to is None else "external"
             r.cond_book = parse_cond(pr["cond"])

@@ -310,6 +310,34 @@ TEST(StarcomProxRows, Pa1LifetimeExpiry) {
   EXPECT_FALSE(sa::proxDispatch(m, PROX_EV_COMM_CHANGE_LIFETIME_EXPIRES, nullptr).state_changed);
 }
 
+// N9 (Duke, 2026-11-28): the real E83 and PA4 hooks set Y := 0, clear the repeat count and clear the Comm Value
+// Buffer, here with a COMM_CHANGE in flight (Y = 3, buffer loaded). The adapter does not dispatch the token pass limit to the generated machine (mac.cpp owns it,
+// see onTokenPassLimit), so the hooks are called directly on a real MacSession.
+TEST(StarcomProxRows, N9TokenPassLimitHooksResetYAndCvb) {
+  for (const bool caller : {true, false}) {
+    sc::MacSession m = makeSession(sc::MacState::s50, 3);
+    m.role = caller ? sc::MacRole::caller : sc::MacRole::responder;
+    m.comm_change_sends = 1;
+    sc::macLoadPendingCommValue(m, cvFor(kIdxA));
+    ASSERT_TRUE(m.pending_cv_valid);
+    ProxImpl impl{};
+    impl.mac = &m;
+    EXPECT_EQ(ProxImpl_E83_guard(&impl), caller);
+    EXPECT_EQ(ProxImpl_PA4_guard(&impl), !caller);
+    if (caller) {
+      ProxImpl_E83_Y_set_0(&impl);
+      ProxImpl_E83_CVB_set_clear(&impl);
+    } else {
+      ProxImpl_PA4_Y_set_0(&impl);
+      ProxImpl_PA4_CVB_set_clear(&impl);
+    }
+    EXPECT_EQ(m.y, 0);
+    EXPECT_EQ(m.comm_change_sends, 0);
+    EXPECT_FALSE(m.pending_cv_valid);
+    EXPECT_EQ(idxOf(m), idxOf(makeSession(sc::MacState::s50)));  // the value is gone too
+  }
+}
+
 // Book gap (plan ITEM3_STARS_CODEGEN_ROUTE_PLAN_2026-11-28.md section 7): S56 with Y = 1 has no exit. E42 needs
 // Y == 0 and E66 needs Y == 2. The chart reproduces the book, so the generated machine stays in S56.
 TEST(StarcomProxRows, BookGapS56WithY1HasNoExit) {
