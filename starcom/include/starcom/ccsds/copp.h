@@ -159,6 +159,8 @@ struct CoppEndpoint
 void coppInit(CoppEndpoint& e, CoppMib const& mib, Pcid pcid, Scid local,
                Scid remote, PortId port) noexcept;
 void coppReset(CoppEndpoint& e) noexcept;  // 211.0 7.2.3 SE0 / 7.3.1 RE0
+// A received PLCW: project ruling PA5, then FOP-P (7.2.3.3 SE2/SE3).
+void coppOnPlcw(CoppEndpoint& e, Plcw16 const& plcw, bool format_ok) noexcept;
 void coppInitUslp(CoppEndpoint& e, CoppMib const& mib, UslpScid local,
                     UslpScid remote, Vcid vcid, MapId map) noexcept;
 void coppTick(CoppEndpoint& e, Tick now) noexcept;

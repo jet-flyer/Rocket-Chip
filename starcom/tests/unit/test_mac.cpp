@@ -283,6 +283,103 @@ void test_inbound_set_vr()
   CHECK(e.farm.need_plcw);
 }
 
+// A COP-P endpoint mid-session: frame 3 sent and not acknowledged (V(S) = 4,
+// NN(R) = 3, one frame on the Sent queue), FARM-P V(R) = 5.
+void copp_mid_session(MacSession& s, CoppEndpoint& e, CoppMib const& cm)
+{
+  coppInit(e, cm, Pcid{0}, Scid{1}, Scid{2}, PortId{0});
+  macInit(s, test_mib(), MacDuplex::half, &e);
+  e.fop.v_s = 4;
+  e.fop.vv_s = 4;
+  e.fop.nn_r = 3;
+  e.fop.n_r = 3;
+  e.fop.sent[0] = 3;
+  e.fop.sent_n = 1;
+  e.farm.v_r = 5;
+  e.farm.need_plcw = false;
+}
+
+Plcw16 plcw_reporting(CoppEndpoint const& e, std::uint8_t n_r, bool retransmit)
+{
+  Plcw16 w = farmPReport(e.farm, Pcid{0});
+  w.report_value = n_r;
+  w.retransmit = retransmit;
+  return w;
+}
+
+// Ruling PA5: N(R) < NN(R) ('Invalid N(R)-too small', 211.0-B-6 7.2.3.3
+// note 5 b) means the far FARM-P ran RE0, a new session. With Synch_Timeout 0
+// this end starts one too: FOP-P Initialize (7.2.3.1.1) and FARM-P RE0
+// (7.3.1).
+void test_plcw_too_small_starts_new_session()
+{
+  for (const bool resync_local : {true, false})
+  {
+    MacSession s{};
+    CoppEndpoint e{};
+    CoppMib cm{};
+    cm.resync_local = resync_local;
+    copp_mid_session(s, e, cm);
+    macOnPlcw(s, plcw_reporting(e, 0, false), true, 1);
+    CHECK(e.fop.v_s == 0);
+    CHECK(e.fop.vv_s == 0);
+    CHECK(e.fop.nn_r == 0);
+    CHECK(e.fop.sent_n == 0);
+    CHECK(e.fop.state == FopPState::s1_active);
+    CHECK(!e.fop.resync);
+    CHECK(e.farm.v_r == 0);
+    CHECK(!e.farm.r_s);
+    CHECK(e.farm.need_plcw);
+  }
+}
+
+// The same PLCW with R(R) set (the new far FARM-P saw a gap) still starts the
+// new session; then the PLCW is note 5 d and changes nothing more.
+void test_plcw_too_small_retransmit_starts_new_session()
+{
+  MacSession s{};
+  CoppEndpoint e{};
+  copp_mid_session(s, e, CoppMib{});
+  macOnPlcw(s, plcw_reporting(e, 0, true), true, 1);
+  CHECK(e.fop.v_s == 0);
+  CHECK(e.fop.nn_r == 0);
+  CHECK(e.farm.v_r == 0);
+}
+
+// Not PA5: a valid PLCW, 'too large' (note 5 c), a bad format, a running
+// SET V(R) activity, or Synch_Timeout > 0 (SE4 recovers) keep the counters.
+void test_plcw_keeps_counters_unless_too_small()
+{
+  struct Case
+  {
+    std::uint8_t n_r;
+    bool format_ok;
+    bool resync;
+    Tick synch_timeout;
+  };
+  const Case cases[] = {
+      {3, true, false, 0},   // valid: N(R) = NN(R)
+      {5, true, false, 0},   // note 5 c: N(R) > V(S)
+      {0, false, false, 0},  // note 5 a: not a PLCW
+      {0, true, true, 0},    // this FOP-P runs SET V(R)
+      {0, true, false, 50},  // the book SE3/SE4 path is on
+  };
+  for (Case const& c : cases)
+  {
+    MacSession s{};
+    CoppEndpoint e{};
+    CoppMib cm{};
+    cm.synch_timeout = c.synch_timeout;
+    copp_mid_session(s, e, cm);
+    e.fop.resync = c.resync;
+    macOnPlcw(s, plcw_reporting(e, c.n_r, false), c.format_ok, 1);
+    CHECK(e.fop.v_s == 4);
+    CHECK(e.fop.nn_r == 3);
+    CHECK(e.fop.sent_n == 1);
+    CHECK(e.farm.v_r == 5);
+  }
+}
+
 void test_carrier_loss_caller()
 {
   MacSession s{};
@@ -1789,6 +1886,9 @@ int run_mac_tests()
   test_set_duplex_s1_only();
   test_set_vr_persistent();
   test_inbound_set_vr();
+  test_plcw_too_small_starts_new_session();
+  test_plcw_too_small_retransmit_starts_new_session();
+  test_plcw_keeps_counters_unless_too_small();
   test_carrier_loss_caller();
   test_annex_b_codecs();
   test_half_hail_octets();

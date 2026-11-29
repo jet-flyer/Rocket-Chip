@@ -1418,3 +1418,53 @@ TEST(StarcomCommChange, StationRebootOn250RelocksFast) {
   EXPECT_EQ(sim.stn.token_limit, 0);
   expect_link_carries(sim);
 }
+
+// Bench 96e59d5e (Buzz, 2026-11-28): a vehicle-only reboot with the session on 250/10 relocked in 5.4 s, and then
+// DISARM got no ACK. The vehicle came back in S2 on the hail preset and the station's next frames reached it (E30,
+// or E83 and E84 if the station first ran out of token passes). Either way there is no PHY change, so nothing
+// re-initialized the station COP-P: it kept V(S) = 3 while the new vehicle FARM-P came up with V(R) = 0 (211.0-B-6
+// 7.3.1, RE0). With Synch_Timeout 0 nothing resynchronizes (7.2.3.1.3), so every later command was out of sequence.
+// Ruling PA5: the vehicle PLCW reports N(R) < NN(R) ('Invalid N(R)-too small', 7.2.3.3 note 5 b), which in one
+// session cannot happen, so the station takes it as the vehicle's new session and starts one too (FARM-P RE0, 7.3.1;
+// FOP-P Initialize, 7.2.3.1.1). Fails without PA5: the vehicle V(R) stays 0 and the station V(S) stays 3.
+TEST(StarcomCommChange, VehicleRebootOn250CommandDelivered) {
+  static Sim sim{};
+  sim = Sim{};
+  sim.start();
+  sim.run_until(kSessionUp + 3000);
+  ASSERT_EQ(sim.stn.p.mac.mode, sc::MacMode::active);
+  ASSERT_EQ(sim.veh.p.mac.mode, sc::MacMode::active);
+  commands_before_reboot(sim);
+  reboot(sim.veh, false, sim.t);
+  const sc::Tick ms = relock_ms(sim, sim.t, 30000);
+  EXPECT_NE(ms, 0U);
+  EXPECT_LT(ms, 15000U);
+  EXPECT_EQ(sim.veh.token_limit, 0);
+  EXPECT_EQ(sim.stn.phy, kIdx250);
+  EXPECT_EQ(sim.veh.phy, kIdx250);
+  expect_link_carries(sim);
+  expect_command_delivered(sim);
+}
+
+// Why the bench station reboot on 250/10 took DISARM and the sim (with three commands first) did not: a COMM_CHANGE
+// is a PHY change at both ends, and each end re-initializes its pump on a PHY change (AO_Radio_apply_config_now), so
+// a hop to 500 and back leaves V(S) = V(R) = 0 at both ends. A station reboot then meets a vehicle at V(R) = 0, the
+// value the new station FOP-P starts from. PA5 plays no part here.
+TEST(StarcomCommChange, StationRebootOn250AfterHopBackMatchesCounters) {
+  static Sim sim{};
+  sim = Sim{};
+  session_on_500(sim);
+  commands_before_reboot(sim);
+  ASSERT_TRUE(sim.hop(kIdx250, sc::MacState::s60));
+  ASSERT_EQ(sim.stn.phy, kIdx250);
+  ASSERT_EQ(sim.veh.phy, kIdx250);
+  sim.run_until(sim.t + 3000);
+  EXPECT_EQ(sim.veh.p.copp.farm.v_r, 0U);
+  EXPECT_EQ(sim.stn.p.copp.fop.v_s, 0U);
+  reboot(sim.stn, true, sim.t);
+  const sc::Tick ms = relock_ms(sim, sim.t, 30000);
+  EXPECT_NE(ms, 0U);
+  EXPECT_LE(ms, 2500U);
+  expect_link_carries(sim);
+  expect_command_delivered(sim);
+}

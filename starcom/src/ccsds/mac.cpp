@@ -1399,7 +1399,7 @@ void macOnPlcw(MacSession& m, Plcw16 const& w, bool format_ok, Tick now) noexcep
     return;
   }
   const bool resyncing = m.copp->fop.resync;
-  fopPOnPlcw(m.copp->fop, w, format_ok);
+  coppOnPlcw(*m.copp, w, format_ok);
   // 7.2.3.2.1 c / FOP-P SE2 S2: only a *valid* PLCW is Resync_Response.
   if (resyncing && !m.copp->fop.resync)
   {

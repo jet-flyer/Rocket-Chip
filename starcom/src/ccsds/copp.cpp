@@ -237,6 +237,24 @@ void fopPOnPlcw(FopP& f, Plcw16 const& plcw, bool format_ok) noexcept
   }
 }
 
+void coppOnPlcw(CoppEndpoint& e, Plcw16 const& plcw, bool format_ok) noexcept
+{
+  // Project ruling PA5. 'Invalid N(R)-too small' (211.0-B-6 7.2.3.3 note
+  // 5 b): N(R) < NN(R). In one session the far FARM-P V(R) only moves on
+  // (RE4) or is set by this FOP-P (RE2), so the far end ran RE0 (7.3.1): it
+  // started a new session. The book recovers only at SE4 (Resync if
+  // Resync_Local, else the local controller decides: 4.3.3, Annex C), and
+  // with Synch_Timeout 0 SE4 never comes (7.2.3.1.3). So this end starts a
+  // new session too: FARM-P RE0 and FOP-P Initialize (SE7, 7.2.3.1.1).
+  if (format_ok && e.fop.mib.synch_timeout == 0 && !e.fop.resync &&
+      seqLt(plcw.report_value, e.fop.nn_r))
+  {
+    farmPInit(e.farm);
+    fopPReset(e.fop);
+  }
+  fopPOnPlcw(e.fop, plcw, format_ok);
+}
+
 bool fopPTick(FopP& f, Tick now) noexcept
 {
   if (!f.synch_running || f.mib.synch_timeout == 0)
@@ -472,7 +490,7 @@ void coppReceiveUslp(CoppEndpoint& e, PltuView const& pltu) noexcept
       return;
     }
     const auto plcw = decodePlcw(u->tfdz);
-    fopPOnPlcw(e.fop, plcw.has_value() ? *plcw : Plcw16{}, plcw.has_value());
+    coppOnPlcw(e, plcw.has_value() ? *plcw : Plcw16{}, plcw.has_value());
     return;
   }
   const auto fsn = static_cast<std::uint8_t>(u->fields.vcf_count & 0xFFU);
@@ -510,7 +528,7 @@ void coppReceiveV3(CoppEndpoint& e, PltuView const& pltu) noexcept
       return;
     }
     const auto plcw = decodePlcw(v3->data);
-    fopPOnPlcw(e.fop, plcw.has_value() ? *plcw : Plcw16{}, plcw.has_value());
+    coppOnPlcw(e, plcw.has_value() ? *plcw : Plcw16{}, plcw.has_value());
     return;
   }
   if (farmPOnFrame(e.farm, true, v3->fields.qos_expedited, v3->fields.fsn) !=

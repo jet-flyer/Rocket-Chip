@@ -292,7 +292,7 @@ void ProxImpl_E83_RECONFIGURE_TRANSCEIVER_TO_INITIAL_HAIL_SETTINGS(ProxImpl* sel
   request(self, "E83_RECONFIGURE_TRANSCEIVER_TO_INITIAL_HAIL_SETTINGS");
 }
 
-// E83: Utilize (do not reset) existing FARM-P and FOP-P variable values
+// E83: Utilize (do not reset) existing FARM-P and FOP-P variable values [ruling PA5: kept until a PLCW with N(R) < NN(R) shows the far end started a new session; then COP-P starts one here, coppOnPlcw]
 void ProxImpl_E83_KEEP_FARM_P_AND_FOP_P_VALUES(ProxImpl* self) {
   request(self, "E83_KEEP_FARM_P_AND_FOP_P_VALUES");
 }
@@ -319,7 +319,7 @@ void ProxImpl_PA4_CVB_set_clear(ProxImpl* self) {
   mac(self).pending_cv = sc::MacCommValue{};
 }
 
-// PA4: Utilize (do not reset) existing FARM-P and FOP-P variable values
+// PA4: Utilize (do not reset) existing FARM-P and FOP-P variable values [ruling PA5: kept until a PLCW with N(R) < NN(R) shows the far end started a new session; then COP-P starts one here, coppOnPlcw]
 void ProxImpl_PA4_KEEP_FARM_P_AND_FOP_P_VALUES(ProxImpl* self) {
   request(self, "PA4_KEEP_FARM_P_AND_FOP_P_VALUES");
 }
@@ -349,7 +349,7 @@ void ProxImpl_E85_TRANSMIT_set_off(ProxImpl* self) {
   mac(self).transmit_on = false;
 }
 
-// E85: Utilize (do not reset) existing FARM-P and FOP-P variable values
+// E85: Utilize (do not reset) existing FARM-P and FOP-P variable values [ruling PA5: kept until a PLCW with N(R) < NN(R) shows the far end started a new session; then COP-P starts one here, coppOnPlcw]
 void ProxImpl_E85_KEEP_FARM_P_AND_FOP_P_VALUES(ProxImpl* self) {
   request(self, "E85_KEEP_FARM_P_AND_FOP_P_VALUES");
 }
