@@ -242,6 +242,16 @@ What it shows:
 - **A false guard still swallows the event** (section 12.1). The last branch of a chain has no else, so the handler ends with `return Q_HANDLED()`; the return class differs from the oracle in thousands of cases. In V2 this has no visible effect only because the root rows were copied into every leaf. That is the price of the idiom: 359 chart lines instead of 102, with the root rows repeated 18 times.
 - **Patch status.** Patch 01 is still needed (the return value, so that a false guard bubbles, and the grouping for the chart as written; the idiom does not replace the return value). Patch 02 is still needed for the guarded internal rows of the production chart. Patch 03 is still needed as the guard against a silently dropped line (section 12.2), not for parsing. **Plainly: choice points make patch 01's grouping unnecessary for compiling, but they do not make patch 01 or 02 unnecessary for the behavior the book asks for, because they cannot express an internal transition and they swallow the event on a false guard.**
 
+- **The choice chains are the nested form the QP backend allows, and they do not shorten the handlers.** `printTransition` (`qfcoder.py` lines 96 to 128) accepts one guarded branch and an optional else per choice node, so a group of n same-event rows is a chain of n choice nodes, each with one guarded branch and an else that leads to the next node. Both variants are built that way and pristine STARS accepts them (an asserted second guarded branch never occurs). Generated line counts of `Prox.c` (the experiment prints them; same lizard counting: first line to closing brace). The same four handlers stay over 60 in every column; V2 adds more:
+
+| Chart | Pristine STARS | Repository patches 01 to 03 |
+|---|---|---|
+| Production (flat rows) | does not compile; text: S61 98, S60 87, HalfDuplex root 87, S50 79 | S61 **95**, HalfDuplex **91**, S60 **84**, S50 **77** (the numbers in section 7) |
+| V1, literal chains | S61 91, root 85, S60 82, S50 74 (4 over 60) | S61 103, root 97, S60 90, S50 83 (4 over 60) |
+| V2, root rows copied into every leaf | S61 120, S60 111, S50 102, and five more over 60 (8 in all) | longest 140, 18 functions over 60 |
+
+  A chain adds an `if`/`else` per row instead of removing a `case`, and V2 repeats the root rows in 18 leaves. A chart-only restructuring that keeps the book's flat state numbering therefore does not get under 60 here. Splitting the long states into substates would probably shorten them (not tried), but it would break the S numbers of the book. The four handlers are recorded as proposed deviation CG-2 (section 7), awaiting Nathan.
+
 I did not switch the production chart.
 
 ### 12.5 What is not claimed
