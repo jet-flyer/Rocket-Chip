@@ -111,6 +111,27 @@ def variant(chart_path, inline):
     return "\n".join(out), n
 
 
+def lengths(path):
+    """-> (function count, [(length, name)] longest first). The length is lizard's: first line to closing brace, inclusive.
+    STARS output has one function per block: a line at column 0 that ends in '{' opens it, a lone '}' closes it."""
+    out, start, name = [], None, None
+    for n, line in enumerate(open(path, encoding="utf-8").read().split("\n"), 1):
+        line = line.rstrip("\r")
+        if start is None:
+            if re.match(r"^[A-Za-z_][^;]*\)\s*\{\s*$", line):
+                start, name = n, re.search(r"([A-Za-z_]\w*)\s*\(", line).group(1)
+        elif line == "}":
+            out.append((n - start + 1, name))
+            start = None
+    return len(out), sorted(out, reverse=True)
+
+
+def length_note(path):
+    n, fl = lengths(path)
+    over = ["%s %d" % (name.replace("Prox_HalfDuplex_", "").replace("Prox_", ""), l) for l, name in fl if l > 60]
+    return "%d functions, longest %d lines, %d over 60%s" % (n, fl[0][0], len(over), (": " + ", ".join(over)) if over else "")
+
+
 def build_and_run(work, py, cc, tree, chart_text, tag, h):
     out = os.path.join(work, "out_" + tag)
     rg.rmtree(out)
@@ -168,8 +189,10 @@ def main():
             open(os.path.join(a.keep_variants, name + ".plantuml"), "w", encoding="utf-8", newline="\n").write(txt)
     for cname, txt in charts.items():
         for tname, tree in trees.items():
-            res, info = build_and_run(a.work, py, cc, tree, txt, "%s_%s" % (cname, re.sub(r"\W", "", tname)), h)
+            tag = "%s_%s" % (cname, re.sub(r"\W", "", tname))
+            res, info = build_and_run(a.work, py, cc, tree, txt, tag, h)
             print("%-12s %-28s %s" % (cname, tname, res))
+            print("             generated Prox.c: " + length_note(os.path.join(a.work, "out_" + tag, "Prox.c")))
             if info and info["pairs"]:
                 print("             bad pairs: " + "; ".join("%s (%s)" % p for p in info["pairs"][:8]))
 
