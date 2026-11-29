@@ -33,6 +33,8 @@ class Scratch:
         shutil.copy(bm.RULINGS_MD, self.rulings)
         self.addendum = os.path.join(self.d, "project_rulings_addendum.md")
         shutil.copy(bm.RULINGS_ADDENDUM_MD, self.addendum)
+        self.hailing = os.path.join(self.d, "project_rulings_hailing.md")
+        shutil.copy(bm.RULINGS_HAILING_MD, self.hailing)
 
     def sub(self, path, old, new, count=1):
         s = open(path, encoding="utf-8", newline="").read()
@@ -65,7 +67,7 @@ class Scratch:
         raise SystemExit("test setup: hook %s not found" % hook)
 
     def run(self, report=None):
-        return pc.run(self.chart, self.impl, self.book, [self.rulings, self.addendum], None, report)[0]
+        return pc.run(self.chart, self.impl, self.book, [self.rulings, self.addendum, self.hailing], None, report)[0]
 
     def close(self):
         shutil.rmtree(self.d, ignore_errors=True)
@@ -156,6 +158,11 @@ def main():
         case("addendum scope on a row the ruling does not list", "PA3", lambda x: x.sub(x.addendum, "| PA3 | PA2 | S56 | Y = 2 |", "| PA3 | E62 | S56 | Y = 2 |")),
         case("lost ruling citation (PA2, PA3)", "PA3", tag_edit("PA2_guard", lambda l: re.sub(r" \[ruling [^\]]*\]", "", l))),
         case("U3 amendment whose 'was' is not the current list", "U3", lambda x: x.sub(x.addendum, "E59, E60, E62, E63, E64, E66, E67, E68 |", "E59, E60, E62, E63, E64, E67, E68 |")),
+        # ---- the second addendum (HC1: the hailing row is the boot default)
+        case("lost ruling citation (HC1 on the PA1 return to hailing)", "HC1", tag_edit("PA1_S80_SET_TX_RX_TO_HAILING_CHANNEL_AND_RATE", lambda l: re.sub(r" \[ruling [^\]]*\]", "", l))),
+        case("lost ruling citation (HC1 on E83)", "HC1", tag_edit("E83_RECONFIGURE_TRANSCEIVER_TO_INITIAL_HAIL_SETTINGS", lambda l: re.sub(r" \[ruling [^\]]*\]", "", l))),
+        case("HC1 removed from the second addendum", "HC1", lambda x: x.sub(x.hailing, "| HC1 | Nathan + Duke, 2026-11-28 |", "| HC1x | Nathan + Duke, 2026-11-28 |")),
+        case("HC1 lists too few rows (E83 missing)", "HC1", lambda x: x.sub(x.hailing, "| E83, PA1_S80, PA1_S2 |", "| PA1_S80, PA1_S2 |")),
     ]
     # ---- the exercise report
     d = tempfile.mkdtemp(prefix="prox_neg_rep_")

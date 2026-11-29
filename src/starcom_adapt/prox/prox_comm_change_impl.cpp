@@ -180,7 +180,7 @@ void ProxImpl_PA1_S80_CVB_set_clear(ProxImpl* self) {
   mac(self).pending_cv_valid = false;
   mac(self).pending_cv = sc::MacCommValue{};
 }
-// PA1_S80: Reconfigure the transceiver back to the hailing channel and rate
+// PA1_S80: Reconfigure the transceiver back to the hailing channel and rate [ruling HC1: the one Hailing_Channel and Hailing_Data_Rate setting, the row of kDefaultRocketRadioConfig, Nathan + Duke 2026-11-28]
 void ProxImpl_PA1_S80_SET_TX_RX_TO_HAILING_CHANNEL_AND_RATE(ProxImpl* self) {
   request(self, "PA1_SET_TX_RX_TO_HAILING_CHANNEL_AND_RATE");
 }
@@ -209,7 +209,7 @@ void ProxImpl_PA1_S2_CVB_set_clear(ProxImpl* self) {
   mac(self).pending_cv_valid = false;
   mac(self).pending_cv = sc::MacCommValue{};
 }
-// PA1_S2: Reconfigure the transceiver back to the hailing channel and rate
+// PA1_S2: Reconfigure the transceiver back to the hailing channel and rate [ruling HC1: the one Hailing_Channel and Hailing_Data_Rate setting, the row of kDefaultRocketRadioConfig, Nathan + Duke 2026-11-28]
 void ProxImpl_PA1_S2_SET_TX_RX_TO_HAILING_CHANNEL_AND_RATE(ProxImpl* self) {
   request(self, "PA1_SET_TX_RX_TO_HAILING_CHANNEL_AND_RATE");
 }

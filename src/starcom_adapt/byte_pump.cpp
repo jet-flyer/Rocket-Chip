@@ -41,17 +41,9 @@ starcom::ccsds::Tick worst_preset_airtime_ms(std::uint8_t octets) noexcept {
   return worst;
 }
 
-// The boot hail preset as a rate-table row (kRadioConfigTable 250/10 if
-// the default is not in the table).
+// The hailing preset as a rate-table row: the row of the boot default (prox::kHailingCatalogIdx, ruling HC1).
 rc::RadioConfigEntry const& hail_preset() noexcept {
-  const auto& d = rc::kDefaultRocketRadioConfig;
-  std::uint8_t idx = rc::radio_config_catalog_index(
-      d.bandwidth_khz, d.nav_rate_hz, d.spreading_factor, d.coding_rate,
-      d.power_dbm);
-  if (idx >= rc::kRadioConfigTableSize) {
-    idx = 2;
-  }
-  return rc::kRadioConfigTable[idx];
+  return rc::kRadioConfigTable[prox::kHailingCatalogIdx];
 }
 
 // Session-static MAC windows in ms. Annex C: these timers are session
@@ -311,7 +303,7 @@ void on_comm_change_spdu(BytePump& p, starcom::ccsds::Tick now,
     // not E69 COMM_CHANGE. macOnHailReceived moves the responder to S2
     // (project step, not E85/E82: no CARRIER_LOSS_TIMER expiry), then E30.
     if (p.pending_catalog_valid &&
-        p.pending_catalog_idx == p.hail_catalog_idx) {
+        p.pending_catalog_idx == pump_hail_catalog_idx(p)) {
       starcom::ccsds::macOnHailReceived(p.mac, now);
       return;
     }
@@ -324,7 +316,7 @@ void on_comm_change_spdu(BytePump& p, starcom::ccsds::Tick now,
              st == starcom::ccsds::MacState::s51 ||
              st == starcom::ccsds::MacState::s52) {
     if (p.pending_catalog_valid &&
-        p.pending_catalog_idx == p.hail_catalog_idx) {
+        p.pending_catalog_idx == pump_hail_catalog_idx(p)) {
       starcom::ccsds::macOnHailReceived(p.mac, now);
     } else {
       // This side holds the send turn and does not listen. Table 6-11
@@ -464,15 +456,10 @@ void pump_init(BytePump& p, starcom::ccsds::Scid local,
   p.copp.sync_loss_n = sync_loss_n;
   starcom::ccsds::macInit(p.mac, flight_mac_mib(local),
                           starcom::ccsds::MacDuplex::half, &p.copp);
-  const auto& hail = rc::kDefaultRocketRadioConfig;
-  p.hail_catalog_idx = rc::radio_config_catalog_index(
-      hail.bandwidth_khz, hail.nav_rate_hz, hail.spreading_factor,
-      hail.coding_rate, hail.power_dbm);
-  if (p.hail_catalog_idx == rc::kRadioConfigNoIndex) {
-    p.hail_catalog_idx = prox::kHailingCatalogFallbackIdx;  // OPEN (Nathan), see prox_config.h
-  }
+  // The one Hailing_Channel / Hailing_Data_Rate setting (ruling HC1): the row of the boot default. The MAC session
+  // holds it (hail_cv, the S80 revert target); there is no second copy in the pump.
   starcom::ccsds::macLoadHailCommValue(
-      p.mac, pump_comm_value_for_catalog(p.hail_catalog_idx));
+      p.mac, pump_comm_value_for_catalog(prox::kHailingCatalogIdx));
   p.ev_state = p.mac.state;
 }
 
@@ -729,9 +716,9 @@ void pump_cancel_comm_change(BytePump& p) noexcept {
   p.remote_apply_now = false;
   p.pending_catalog_valid = false;
   // Project choice: 211.0 4.2.2.5.4 aborts the activity but does not say
-  // which settings the caller keeps. Keep the session hail value.
+  // which settings the caller keeps. Keep the session hail value (the Hailing setting, ruling HC1).
   starcom::ccsds::macLoadHailCommValue(
-      p.mac, pump_comm_value_for_catalog(p.hail_catalog_idx));
+      p.mac, pump_comm_value_for_catalog(pump_hail_catalog_idx(p)));
 }
 
 starcom::ccsds::Result<std::size_t> pump_take_sdu(
@@ -990,6 +977,11 @@ bool pump_begin_comm_change(BytePump& p, std::uint8_t idx,
 std::uint8_t pump_catalog_from_pl(
     starcom::ccsds::MacPlExt const& pl) noexcept {
   return catalog_from_pl(pl);
+}
+
+std::uint8_t pump_hail_catalog_idx(BytePump const& p) noexcept {
+  return p.mac.hail_cv.has_pl_tx ? catalog_from_pl(p.mac.hail_cv.pl_tx)
+                                 : kNoCatalogIdx;
 }
 
 bool pump_take_event(BytePump& p, PumpEvent& out) noexcept {

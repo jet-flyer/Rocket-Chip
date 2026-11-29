@@ -275,7 +275,7 @@ void ProxImpl_E83_TRANSMIT_set_off(ProxImpl* self) {
   mac(self).transmit_on = false;
 }
 
-// E83: Reconfigure caller’s Transceiver back to initial Hail settings as detailed in the SET TRANSMITTER and SET RECEIVER PARAMETERS directives
+// E83: Reconfigure caller’s Transceiver back to initial Hail settings as detailed in the SET TRANSMITTER and SET RECEIVER PARAMETERS directives [ruling HC1: the initial Hail settings are the one Hailing_Channel and Hailing_Data_Rate setting, the row of kDefaultRocketRadioConfig, Nathan + Duke 2026-11-28]
 void ProxImpl_E83_RECONFIGURE_TRANSCEIVER_TO_INITIAL_HAIL_SETTINGS(ProxImpl* self) {
   request(self, "E83_RECONFIGURE_TRANSCEIVER_TO_INITIAL_HAIL_SETTINGS");
 }

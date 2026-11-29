@@ -91,7 +91,6 @@ void boot(Side& s, sc::Tick t) {
     sa::pump_init(s.p, sc::Scid{1}, sc::Scid{2});
   }
   // boot_starcom_session: the hail catalog is the runtime PHY.
-  s.p.hail_catalog_idx = s.phy;
   sc::macLoadHailCommValue(s.p.mac, sa::pump_comm_value_for_catalog(s.phy));
   s.p.defer_spdu_fifo_empty = true;
   sa::pump_start_session(s.p, s.station, t);
@@ -122,7 +121,7 @@ void poll(Side& s, sc::Tick t) {
     s.remote_on_rx = false;
     s.p.local_comm_change = false;
     ++s.revert;
-    apply(s, s.p.hail_catalog_idx, t);
+    apply(s, sa::pump_hail_catalog_idx(s.p), t);
   } else if (n == sc::MacNotify::hail_fail) {
     sa::pump_start_session(s.p, s.station, t);
   } else if (n == sc::MacNotify::comm_change_failed) {
