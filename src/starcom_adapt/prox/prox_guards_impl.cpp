@@ -75,7 +75,7 @@ bool ProxImpl_E62_guard(ProxImpl* self) {
   return m.state != sc::MacState::s50 && m.y == 0;
 }
 
-// PA2: Y ≠ 0
+// PA2: Y ≠ 0 [ruling PA3: Duke 2026-11-28: the refusal also covers S56 with Y = 2 (the press is not held there)]
 bool ProxImpl_PA2_guard(ProxImpl* self) {
   const sc::MacSession& m = mac(self);
   return m.y != 0;

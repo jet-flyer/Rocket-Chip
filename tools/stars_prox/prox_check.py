@@ -9,6 +9,7 @@ Inputs  : tools/stars_prox/ProxHalfDuplex.plantuml          the chart (STARS inp
           src/starcom_adapt/prox/*.cpp                      the hooks; each carries a tag directly above it
           docs/plans/prox_half_duplex/book_tables.md        the book (via book_model.py, the oracle)
           docs/plans/prox_half_duplex/project_rulings.md    every project reading, addition and choice
+                                  + project_rulings_2026-11-28_duke_addendum.md (dated addendum: new rulings, amendments)
 Checks  :  1. every book row (all 49 chart lines), PA1 (2 lines) and PA2 appear exactly once, keyed by S and E number, with
               the right from-state, to-state, event and kind; a condition on the row means a guard hook, and none means none
            2. every hook the chart calls has a definition with a tag, and every defined hook is called
@@ -403,7 +404,7 @@ def write_outputs(model, states, rows, init, out, chart_hash):
     return len(tr)
 
 
-def run(chart=CHART, impl=IMPL, book=bm.BOOK_MD, rulings=bm.RULINGS_MD, out=None, report=None):
+def run(chart=CHART, impl=IMPL, book=bm.BOOK_MD, rulings=None, out=None, report=None):
     problems = []
     model = bm.Model(book, rulings)
     states, rows, init = parse_chart(chart, problems)
@@ -426,7 +427,7 @@ def main():
     ap.add_argument("--chart", default=CHART)
     ap.add_argument("--impl", default=IMPL)
     ap.add_argument("--book", default=bm.BOOK_MD)
-    ap.add_argument("--rulings", default=bm.RULINGS_MD)
+    ap.add_argument("--rulings", nargs="+", default=bm.RULINGS_MDS, help="the rulings file and its dated addenda, in order")
     ap.add_argument("--out")
     ap.add_argument("--rulings-report")
     a = ap.parse_args()

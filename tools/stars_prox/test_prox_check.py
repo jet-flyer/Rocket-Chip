@@ -31,6 +31,8 @@ class Scratch:
         shutil.copytree(pc.IMPL, self.impl)
         shutil.copy(bm.BOOK_MD, self.book)
         shutil.copy(bm.RULINGS_MD, self.rulings)
+        self.addendum = os.path.join(self.d, "project_rulings_addendum.md")
+        shutil.copy(bm.RULINGS_ADDENDUM_MD, self.addendum)
 
     def sub(self, path, old, new, count=1):
         s = open(path, encoding="utf-8", newline="").read()
@@ -63,7 +65,7 @@ class Scratch:
         raise SystemExit("test setup: hook %s not found" % hook)
 
     def run(self, report=None):
-        return pc.run(self.chart, self.impl, self.book, self.rulings, None, report)[0]
+        return pc.run(self.chart, self.impl, self.book, [self.rulings, self.addendum], None, report)[0]
 
     def close(self):
         shutil.rmtree(self.d, ignore_errors=True)
@@ -148,6 +150,12 @@ def main():
         case("ruling removed (U10 no longer listed)", "U10", lambda x: x.sub(x.rulings, "| U10 | Duke D-STATES 8 | E57, E59, E60 |", "| U10x | Duke D-STATES 8 | E57, E59, E60 |")),
         case("ruling lists too few rows (U9 without E50)", "U9", lambda x: x.sub(x.rulings, "| U9 | Duke D-STATES 7 | E44, E45, E47, E48, E50 |", "| U9 | Duke D-STATES 7 | E44, E45, E47, E48 |")),
         case("comment piece not in the book row", "E34", lambda x: x.sub(x.rulings, "| E34 | Hail Radiated | U1 |", "| E34 | Hail Radiated twice | U1 |")),
+        # ---- the dated addendum (new ruling, amendments, scope)
+        case("addendum amendment with a wrong 'was' (N4)", "N4", lambda x: x.sub(x.addendum, "| N4 | Source | agent, accepted in the D-STATES chart, open for Duke |", "| N4 | Source | Duke, 2026-11-28 |")),
+        case("addendum ruling reuses an id (PA2)", "PA2", lambda x: x.sub(x.addendum, "| PA3 | Duke, 2026-11-28 (room) | PA2 |", "| PA2 | Duke, 2026-11-28 (room) | PA2 |")),
+        case("addendum scope on a row the ruling does not list", "PA3", lambda x: x.sub(x.addendum, "| PA3 | PA2 | S56 | Y = 2 |", "| PA3 | E62 | S56 | Y = 2 |")),
+        case("lost ruling citation (PA2, PA3)", "PA3", tag_edit("PA2_guard", lambda l: re.sub(r" \[ruling [^\]]*\]", "", l))),
+        case("U3 amendment whose 'was' is not the current list", "U3", lambda x: x.sub(x.addendum, "E59, E60, E62, E63, E64, E66, E67, E68 |", "E59, E60, E62, E63, E64, E67, E68 |")),
     ]
     # ---- the exercise report
     d = tempfile.mkdtemp(prefix="prox_neg_rep_")

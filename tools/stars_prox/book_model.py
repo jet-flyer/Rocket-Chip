@@ -4,10 +4,11 @@
 Inputs, and nothing else:
   docs/plans/prox_half_duplex/book_tables.md      the book rows of 211.0-B-6 Tables 6-10, 6-11, 6-12, with the book's own wording
   docs/plans/prox_half_duplex/project_rulings.md  every project reading, addition and choice, each with its source
+  docs/plans/prox_half_duplex/project_rulings_2026-11-28_duke_addendum.md  the dated addendum (new rulings, amendments)
 
 It never reads the chart, rows.json or any guard or action code. Everything the project adds to the plain book words
 is looked up in project_rulings.md through ruling_used(), which stops with an error if the (ruling, row) pair is not
-listed there. Used by prox_check.py (chart and tag checks) and harness/gen_harness.py (the 82,944-case table).
+listed there. Used by prox_check.py (chart and tag checks) and harness/gen_harness.py (the 79,488-case table).
 
 The model: a row has a from-state list (leaf rows) or none (root rows), a trigger signal, a condition (an AND of atoms
 over X, Y, NEED_PLCW, Carrier Lock, Role and, for root rows, the state), a result state, a result assignment, and the
@@ -22,6 +23,8 @@ REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
 PLAN_DIR = os.path.join(REPO, "docs", "plans", "prox_half_duplex")
 BOOK_MD = os.path.join(PLAN_DIR, "book_tables.md")
 RULINGS_MD = os.path.join(PLAN_DIR, "project_rulings.md")
+RULINGS_ADDENDUM_MD = os.path.join(PLAN_DIR, "project_rulings_2026-11-28_duke_addendum.md")
+RULINGS_MDS = [RULINGS_MD, RULINGS_ADDENDUM_MD]  # read in this order; the plans folder freezes on commit, so changes are new dated files
 
 VARS = ("X", "Y", "N", "C", "K")  # X, Y, NEED_PLCW, Carrier Lock (CARRIER_ACQUIRED), K = caller
 VAR_WORD = {"X": "X", "Y": "Y", "N": "NEED_PLCW", "C": "Carrier Lock", "K": "Role"}
@@ -156,8 +159,10 @@ class Row:
 
 
 class Model:
-    def __init__(self, book_md=BOOK_MD, rulings_md=RULINGS_MD):
-        self.book_md, self.rulings_md = book_md, rulings_md
+    def __init__(self, book_md=BOOK_MD, rulings_md=None):
+        rulings_md = RULINGS_MDS if rulings_md is None else rulings_md
+        self.book_md = book_md
+        self.rulings_mds = [rulings_md] if isinstance(rulings_md, str) else list(rulings_md)
         self.used = {}  # ruling id -> set of rows it was applied to while the model was built
         self._load_rulings()
         self._load_book()
@@ -166,10 +171,37 @@ class Model:
 
     # ---- rulings
     def _load_rulings(self):
-        T = md_tables(self.rulings_md)
+        T, amendments = {}, []
+        for i, path in enumerate(self.rulings_mds):
+            part = md_tables(path)
+            dup = [r[0] for r in part.get("Rulings", []) if i and r[0] in {x[0] for x in T.get("Rulings", [])}]
+            if dup:
+                fail("%s: the ruling id %s already exists" % (os.path.basename(path), ", ".join(dup)))
+            amendments += [(os.path.basename(path), a) for a in part.pop("Amendments", [])]
+            for head, rows in part.items():
+                T.setdefault(head, []).extend(rows)
         self.rulings = {}
         for r in T["Rulings"]:
             self.rulings[r[0]] = dict(id=r[0], source=r[1], rows=[x.strip() for x in r[2].split(",")], kind=r[3], text=r[4])
+        for fname, (rid, field, was, now) in amendments:
+            rl = self.rulings.get(rid)
+            if rl is None:
+                fail("%s: amendment of unknown ruling %s" % (fname, rid))
+            if field == "Source":
+                if rl["source"] != was:
+                    fail("%s: amendment of %s Source: it is %r, not %r" % (fname, rid, rl["source"], was))
+                rl["source"] = now
+            elif field == "Applies to":
+                if ", ".join(rl["rows"]) != was:
+                    fail("%s: amendment of %s Applies to: it is %r, not %r" % (fname, rid, ", ".join(rl["rows"]), was))
+                rl["rows"] = [x.strip() for x in now.split(",")]
+            else:
+                fail("%s: amendment of an unknown field %r" % (fname, field))
+        self.scopes = []
+        for rid, row, state, cond in T.get("Ruling scopes", []):
+            if state not in {"S%d" % n for n in range(100)}:
+                fail("ruling scope of %s: %r is not a state" % (rid, state))
+            self.scopes.append((rid, row, state, parse_cond(cond)))
         self.comments = [(r[0], r[1], r[2]) for r in T["Comment pieces (printed lines that are not actions)"]]
         self.corrections = {r[0]: (r[1], r[3]) for r in T["Name corrections (printed name, real name)"]}
         self.readings = [dict(rows=[x.strip() for x in r[0].split(",")], cell=r[1], text=r[2], reading=r[3], ruling=r[4])
@@ -405,8 +437,15 @@ class Model:
             self.ruling_used(pr["ruling"], key)
             self.rows.append(r)
         # which rulings touch which rows (for the exercise report)
+        for rid, row, state, atoms in self.scopes:
+            if not atoms:
+                fail("ruling scope of %s has a condition the oracle cannot read" % rid)
+            self.ruling_used(rid, row)
+        scoped = {x[0] for x in self.scopes}  # a scoped ruling counts only when its scope holds (dispatch)
         self.by_row = {}
         for rid, rl in self.rulings.items():
+            if rid in scoped:
+                continue
             for row in rl["rows"]:
                 self.by_row.setdefault(row, set()).add(rid)
         self.row_by_key = {r.key: r for r in self.rows}
@@ -476,6 +515,9 @@ class Model:
                 if hits is not None:
                     hits.update(r.rulings)
                     hits.update(self.by_row.get(r.key, set()))
+                    for rid, row, state, atoms in self.scopes:
+                        if row == r.key and state == cur and all(a.holds(v, cur) for a in atoms):
+                            hits.add(rid)
                 self.fire(r, v, tokens)
                 if r.kind == "external":
                     cur = r.to

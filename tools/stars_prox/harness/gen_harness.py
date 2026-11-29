@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate the host harness for the STARS output of the Prox chart, with an INDEPENDENT oracle.
 Usage  : gen_harness.py <outdir> [--chart F] [--impl DIR]
-Oracle : tools/stars_prox/book_model.py, built ONLY from book_tables.md and project_rulings.md. The chart, rows.json and the
+Oracle : tools/stars_prox/book_model.py, built ONLY from book_tables.md, project_rulings.md and its dated addendum. The chart, rows.json and the
          guard and action code are never read to decide an expected result.
 Reads  : the chart (hook names, states, signals) and the hook tags (which printed effect a hook claims to do), only to build the
          test-double hooks of the C harness. An expected result is never taken from them.

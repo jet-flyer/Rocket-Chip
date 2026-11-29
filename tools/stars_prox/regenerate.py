@@ -7,7 +7,7 @@
 Steps (see docs/tools/STARS_CODEGEN_APPROACH.md):
   1. venv from requirements.txt (pip --require-hashes), STARS cloned at the pinned commit (verified), both patches applied
   2. prox_check.py (every book row, its from/to/event, every hook tag against the book words; see its header): the hand-written chart
-     tools/stars_prox/ProxHalfDuplex.plantuml + the hook tags + book_tables.md + project_rulings.md -> rows.json, prox_hooks.h, prox_trace.h/.c
+     tools/stars_prox/ProxHalfDuplex.plantuml + the hook tags + book_tables.md + project_rulings.md and its addendum -> rows.json, prox_hooks.h, prox_trace.h/.c
   3. STARS qf backend -> Prox.c, Prox.h, StatechartSignals.h (same for the order probe chart)
   4. row-count check against rows.json (silent truncation guard)
   5. banner with the input chart hash, LF line ends
@@ -28,6 +28,7 @@ REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
 CHART = "tools/stars_prox/ProxHalfDuplex.plantuml"
 BOOK = "docs/plans/prox_half_duplex/book_tables.md"
 RULINGS = "docs/plans/prox_half_duplex/project_rulings.md"
+RULINGS_ADDENDUM = "docs/plans/prox_half_duplex/project_rulings_2026-11-28_duke_addendum.md"
 OUT_TOOLS = "tools/stars_prox/generated"
 OUT_SRC = "src/starcom_adapt/prox_gen"
 OUT_PROBE = "test/stars_prox/gen"
@@ -212,7 +213,8 @@ def record(out, counts, pin, py):
                                                        "evidence/false_guard_experiment.py")},
         python=ver,
         pip_freeze_sha256=hashlib.sha256(freeze.encode()).hexdigest(),
-        inputs={CHART: sha(os.path.join(REPO, CHART)), BOOK: sha(os.path.join(REPO, BOOK)), RULINGS: sha(os.path.join(REPO, RULINGS))},
+        inputs={CHART: sha(os.path.join(REPO, CHART)), BOOK: sha(os.path.join(REPO, BOOK)), RULINGS: sha(os.path.join(REPO, RULINGS)),
+                RULINGS_ADDENDUM: sha(os.path.join(REPO, RULINGS_ADDENDUM))},
         counts=counts,
         outputs={k: hashlib.sha256(v.encode("utf-8")).hexdigest() for k, v in sorted(out.items())},
     )

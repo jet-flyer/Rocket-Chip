@@ -165,7 +165,8 @@ TEST(StarcomProxRows, E63AppliesAtOnceInS50) {
   EXPECT_EQ(idxOf(m), kIdxA);
 }
 
-// PA2: Y != 0 refuses, in every state. The buffer and Y stay as they were.
+// PA2: Y != 0 refuses, in every state. The buffer and Y stay as they were. S56 with Y=2 (the state E65 leaves S50 in)
+// is ruling PA3 (Duke, 2026-11-28).
 TEST(StarcomProxRows, Pa2RefusesWhenAChangeIsInProgress) {
   const sc::MacState states[] = {sc::MacState::s50, sc::MacState::s56, sc::MacState::s60, sc::MacState::s62};
   for (const auto s : states) {
