@@ -1,0 +1,22 @@
+time=2026-12-04 23:31:04
+listed=true
+bytes=2091
+uptime_s=11
+STATUS=TALKING
+--- tail ---
+o time[K
+[33mAir: starcom  COP-P waiting  MAC T/s36[0m[K
+-----------------------...
+[H=== RocketChip Ground Station ===[K
+[33mWaiting for vehicle packets...[0m[K
+MET -:--:--:--  Zulu: --:--:--Z  Local: --:--:--[K
+Stn GPS: no I2C  0 sat  Up: 10s  no time[K
+[33mAir: starcom  COP-P waiting  MAC T/s36[0m[K
+----------------------...
+[H=== RocketChip Ground Station ===[K
+[33mWaiting for vehicle packets...[0m[K
+MET -:--:--:--  Zulu: --:--:--Z  Local: --:--:--[K
+Stn GPS: no I2C  0 sat  Up: 11s  no time[K
+[33mAir: starcom  COP-P waiting  MAC T/s36[0m[K
+----------------------...
+

@@ -8,6 +8,7 @@ This folder is a record. The files in `bench-runs/` and `push7-gate/` are copied
 
 - `HANDOFF.md`: Hamilton's working problem report (draft, last updated during the afternoon runs). It has the symptom, the crash record decode, the cycle 7 decode and the GPS idle-retry hypothesis.
 - `bench-runs/`: per-cycle run logs, probe reads (`*_peek_*`, `*_hang.txt`, `*_postreset*`), cycle scripts (`*_cycle.ps1`), OpenOCD configs and the summary logs listed below.
+- `push9-gate/`: the push 9 gate log (`gate_run.log`), the 9.3 station peek, the 9.4 probe reads of the hang (`94_sta_ocd_read*.txt.err`), the probe reset output and the station peek after the reset, copied unchanged from `%TEMP%\rc-p9-gate`.
 - `push7-gate/`: the push 7 gate runs (`push1.log` to `push4.log`, `gate2_run.log`, flash and record output, station peek).
 
 ## Run order (times CST)
@@ -37,6 +38,14 @@ The station GPS showed `3D 4 sat` at 209 s after the 20:51 replug. That reading 
 - Warm reboots (Buzz, 2026-12-04): every boot that missed the GPS or hung today came right after a `picotool load -f` flash. That resets the RP2350 while the GPS stays powered, so each was a warm reboot on the I2C bus the GPS is on. This covers the morning `9de6ddb0` failures, the rb0b4 C4 hang, the diagq C7 hang and the 19:30 `no i2c` on `c6525f8a`. The only full power cycle of the station and GPS today (the 20:51 replug) came up with the GPS found and passed the gate. One cold boot is not proof; the 40 clean diag boots were also warm reboots.
 - Every boot today was flashed with `picotool load -f` over USB from BOOTSEL. The probe only read memory. The flash path is not a suspect.
 
+## Repeat during the push 9 gate (about 23:28)
+
+- Image: `flight-ce8cb179` (push 9.3, item 3 PA5) on the station. The 9.3 bench passed on this image at about 23:24 (station 4/4, radio 12/12, no retries).
+- GPS state: the station was flashed warm (`picotool load -f`, GPS stays powered) at about 23:21. It showed `no I2C` at 27 s and 37 s up (`push9-gate/93_sta_peek_c.txt`). This is the first hang seen with the GPS known to be in the `no I2C` state. Only in that state does `try_gps_init()` retry every 2 s from the idle loop (`station_idle_tick.cpp`, Goddard). This agrees with the GPS idle-retry hypothesis in `HANDOFF.md` but does not prove it.
+- Symptom: at about 23:28, after about 3 minutes idle, the station did not answer on COM7 and picotool did not see it.
+- Probe read before any reset (non-halting OpenOCD read, `push9-gate/94_sta_ocd_read.txt.err` and `94_sta_ocd_read2.txt.err`): `g_inFaultHandler` = 1 and both cores asleep in the fault handler. Crash record `0xc0defa02 0x4 0 0 0 0 0x80082 0x2`: reason 4 (QP assert), module 2 (`qf_actq`), assert id 130 (post to a full queue with no margin), full-queue priority 3 (AO_Telemetry). The record is the same word for word as the diagq C7 hang on the `9de6ddb0`-based diag build. The AO_Telemetry queue ring held 8 entries, all the same event pointer `0x20020500`.
+- Recovery: one probe MCU reset (warm) at about 23:31. The station came back talking at 11 s up, GPS `no I2C`. It was then flashed warm with `flight-86ab084c` for push 9.4, which passed.
+- Result: a repeat of this open fault, not a new fault from item 3. No fix work started.
 ## Open questions
 
 1. Root cause of the queue overflow. The GPS idle-retry hypothesis in `HANDOFF.md` is not proven.

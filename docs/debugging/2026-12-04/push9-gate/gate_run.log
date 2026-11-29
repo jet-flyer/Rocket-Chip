@@ -1,0 +1,164 @@
+2026-12-04 21:51:29  === push 9 gate: git push origin 583559b6:main (c17cd146..583559b6, 5 commits) ===
+2026-12-04 21:51:29  Times CST. NOTE: worktree Rocket-Chip-restack-v8 HEAD is 753689cd (clean, branch grok/item3-restack-v8, ahead 10 of origin/main), NOT 583559b6; 583559b6 is its 5th commit from origin/main. Pushing the SHA 583559b6 only (the 5 listed commits); the 5 later commits stay unpushed.
+2026-12-04 21:51:29  Fitted: station Fruit Jam COM7 BEC71B8EDC6AEBD1 + GPS PA1010D on STEMMA; probe E663AC91D3487137 on Fruit Jam; vehicle Feather COM5 02FBDDB8E1CA1281 on USB. Boot rule: picotool load -f = WARM (GPS stays powered); unplug = COLD.
+2026-12-04 21:51:29  origin/main=c17cd14694b893147dd5d3d6ea22c207f7ae41fc, fast-forward ok, no stray processes, all USB present.
+2026-12-04 21:51:38  push attempt 1 (push1.log): git push origin 583559b6:main
+2026-12-04 21:52:08  push attempt 1 (push1.log, 21:51:38-21:51:57): gate built 583559b6 ELFs in Rocket-Chip-bench (vehicle 21:51:46, station 21:51:54), RADIO PUSH, 5 commits/5 firmware, bench key 4ccd573ea65f; printed "WARNING [shape-isolate]: agent rule: a safety-critical commit goes in a push with no other firmware commit." then BLOCKED for flash. Per instruction: STOP at shape warning. Nothing flashed, nothing pushed, no record-only.
+2026-12-04 22:30:13  === push 9.1 (2fe28a1a 2fe28a1ac071a0c725afb33d99a340b6dc4a887a) [agent] item 3: hail value is always the boot default; remove the saved-preset override ===
+2026-12-04 22:30:13  pre: origin/main=c17cd14694b893147dd5d3d6ea22c207f7ae41fc parent=c17cd14694b893147dd5d3d6ea22c207f7ae41fc parent_is_main=True count=1 ff=0 dirty_files=0 stray_procs=0 usb=E663AC91D3487137,BEC71B8EDC6AEBD1,02FBDDB8E1CA1281 com=COM3,COM7,COM4,COM5
+2026-12-04 22:30:13  fitted: station Fruit Jam COM7 BEC71B8EDC6AEBD1 + GPS PA1010D on STEMMA; probe E663AC91D3487137 on Fruit Jam; vehicle Feather COM5 02FBDDB8E1CA1281 on USB
+2026-12-04 22:30:17  push 1 attempt a1 started: git push origin 2fe28a1a:main (1_a1.log)
+2026-12-04 22:30:36  push 1 a1 ended exit=1
+2026-12-04 22:30:41  push 1 flash: stray procs=0
+2026-12-04 22:30:41  bench worktree HEAD=2fe28a1a
+2026-12-04 22:30:41  flash veh 02FBDDB8E1CA1281 from build_flight\rocketchip.uf2 (picotool load -f --ser) [WARM: MCU reset only; GPS stays powered]
+2026-12-04 22:30:48  flash veh rc=0 app_mode=True 
+2026-12-04 22:30:51  flash sta BEC71B8EDC6AEBD1 from build_station_flight\rocketchip.uf2 (picotool load -f --ser) [WARM: MCU reset only; GPS stays powered]
+2026-12-04 22:30:57  flash sta rc=0 app_mode=True 
+2026-12-04 22:31:14  banner COM5 vehicle flight 2fe28a1a kmenu
+2026-12-04 22:31:14  banner COM7 station flight 2fe28a1a dashboard
+2026-12-04 22:31:25  station peek a status=TALKING gps='Stn GPS: no I2C  0 sat  Up: 27s  no time'
+2026-12-04 22:31:35  station peek b status=TALKING gps='Stn GPS: no I2C  0 sat  Up: 37s  no time'
+2026-12-04 22:31:35  record-only veh rc=0 : flash record C:/Users/pow-w/Documents/Rocket-Chip-bench/build_flight/rocketchip.elf.flashed.json
+2026-12-04 22:31:35  record-only sta rc=0 : flash record C:/Users/pow-w/Documents/Rocket-Chip-bench/build_station_flight/rocketchip.elf.flashed.json
+2026-12-04 22:31:53  push 1: after WARM station flash (~22:31), station GPS peeks: "no I2C 0 sat Up 27s" and "no I2C Up 37s" -> GPS MISS at boot (fitted PA1010D, GPS stayed powered, MCU-only reset). Treating as the 8:53 rule: take non-halting probe read, then reflash/retry up to 3.
+2026-12-04 22:31:54    CRASH 0x0 0x0 0x0 0x0 0x0 0x0 0x0 0x0
+2026-12-04 22:31:54    INFAULT 0x0
+2026-12-04 22:31:54    CM0_DHCSR 0x1140001
+2026-12-04 22:31:54    CM0_PCSR 0x10000562 0x10000562 0x10000562
+2026-12-04 22:31:54    TELEM_AO 0x10038bfc 0x1001d9f9 0xeffe2606 0x303 0x0 0x2001f37c 0x9030308 0x2 0x26 0x0 0x2000bf70 0x200204e0 0x1 0x1 0x8000 0x101 0x101 0x0 0x0 0x0 0x0 0x0 0x0 0x0
+2026-12-04 22:31:54    TELEM_RING 0x200235c4 0x200235dc 0x200235dc 0x200235dc 0x200235dc 0x200235dc 0x200235dc 0x200235dc
+2026-12-04 22:31:54    CM1_DHCSR 0x140001
+2026-12-04 22:31:54    CM1_PCSR 0x100222e6 0x100222e6 0x100222e6
+2026-12-04 22:32:18  station peek later status=TALKING gps='Stn GPS: no I2C  0 sat  Up: 80s  no time'
+2026-12-04 22:32:18  push 1 station-only reflash r2 - picotool load -f --ser BEC71B8EDC6AEBD1 [WARM: MCU reset only, GPS stays powered]
+2026-12-04 22:32:24  reflash sta rc=0 app_mode=True
+2026-12-04 22:32:47  station peek r2_a status=TALKING gps=''
+2026-12-04 22:32:58  station peek r2_b status=TALKING gps='Stn GPS: no I2C  0 sat  Up: 32s  no time'
+2026-12-04 22:33:09  push 1 station-only reflash r3 - picotool load -f --ser BEC71B8EDC6AEBD1 [WARM: MCU reset only, GPS stays powered]
+2026-12-04 22:33:15  reflash sta rc=0 app_mode=True
+2026-12-04 22:33:38  station peek r3_a status=TALKING gps=''
+2026-12-04 22:33:48  station peek r3_b status=TALKING gps='Stn GPS: no I2C  0 sat  Up: 33s  no time'
+2026-12-04 22:34:14  station peek later status=TALKING gps=''
+2026-12-04 22:34:38  station peek later status=TALKING gps=''
+2026-12-04 22:34:44  station peek later status=TALKING gps='Stn GPS: no I2C  0 sat  Up: 88s  no time'
+2026-12-04 22:34:44  push 1 STOP: station GPS (fitted PA1010D) missed on 3 consecutive WARM boots (initial flash, reflash r2, reflash r3): "no I2C 0 sat" at 27-80 s up each time. Station otherwise alive (probe read: crash record 0, INFAULT 0, CPU sleeping/idle, no QP assert). Not pushing until a full power cycle of the station/GPS. Nothing pushed; --record-only done for both ELFs (2fe28a1a).
+2026-12-04 22:39:40  push 1 summary: 3 WARM station boots on flight-2fe28a1a (initial picotool flash ~22:31, reflash r2, reflash r3; MCU reset only, GPS stayed powered) all showed GPS MISS "no I2C 0 sat" (27-88 s up).
+2026-12-04 22:39:40  ~22:38 (per Nathan): Fruit Jam unplugged and replugged = FULL POWER CYCLE of station + GPS (GPS shares station power). No reflash; station still has recorded flight-2fe28a1a image.
+2026-12-04 22:39:46  post-power-cycle station peek 1 status=TALKING gps='' img=
+2026-12-04 22:39:53  post-power-cycle station peek 2 status=TALKING gps='Stn GPS: 3D      6 sat  Up: 82s' img=
+2026-12-04 22:40:10  post-power-cycle: COM7 + BEC71B8EDC6AEBD1 back; banner COM7 flight-2fe28a1a dashboard; station Up 74s at first peek (no GPS line captured), Stn GPS: 3D 6 sat at Up 82s, 3D 7 sat at Up 90s -> GPS DETECTED (not no I2C). No warm-miss recovery seen earlier (warm boots stayed no I2C to 88s), so detection at boot is likely, first confirmed at 82s.
+2026-12-04 22:40:13  === push 9.1 (2fe28a1a 2fe28a1ac071a0c725afb33d99a340b6dc4a887a) [agent] item 3: hail value is always the boot default; remove the saved-preset override ===
+2026-12-04 22:40:13  pre: origin/main=c17cd14694b893147dd5d3d6ea22c207f7ae41fc parent=c17cd14694b893147dd5d3d6ea22c207f7ae41fc parent_is_main=True count=1 ff=0 dirty_files=0 stray_procs=0 usb=E663AC91D3487137,BEC71B8EDC6AEBD1,02FBDDB8E1CA1281 com=COM3,COM5,COM4,COM7
+2026-12-04 22:40:13  fitted: station Fruit Jam COM7 BEC71B8EDC6AEBD1 + GPS PA1010D on STEMMA; probe E663AC91D3487137 on Fruit Jam; vehicle Feather COM5 02FBDDB8E1CA1281 on USB
+2026-12-04 22:40:13  push 1 attempt b1 started: git push origin 2fe28a1a:main (1_b1.log)
+2026-12-04 22:46:51  push 1 b1 ended exit=1
+2026-12-04 22:47:30  push 1 re-push b1 (1_b1.log, ~22:41-22:47): origin/main parent ok. Gate reused 2fe28a1a images (flash already recorded). vehicle bench_sim 2/2 PASS, station bench 4/4 PASS (Hardware Status etc), radio link bench 9/10 FAIL at STEP transit-250/10 (hop 125/5 -> 250/10, the default preset): "timeout 15s waiting for remote armed/apply/ok; station no echo / revert hail". Gate auto re-run after verified MCU reset (both boards warm, picotool reboot -f by gate script) FAILED identically 9/10 (run 224451) = confirmed fail. All other radio steps PASS incl. hop-500/10, transit-125/2, 250/5, 125/5, round-trip ACK, forced-tx-timeout. Vehicle log: "COMM_CHANGE dropped S51 why=not-S60/S61 ... hail ok"; station: COMM_CHANGE sent try 1/2/3 to 250/10 then "no echo, cancelled". Gate then started bisect: built base c17cd146 in Rocket-Chip-bench and BLOCKED for flash of the base image. STOPPED here per brief (persistent fail): did NOT flash the base, did NOT push, no note.
+2026-12-04 22:47:30  boards now: vehicle+station flight-2fe28a1a warm-reset by gate (picotool reboot -f), GPS was detected after the 22:38 power cycle (3D 6-7 sat). Bench worktree build dirs now hold c17cd146 ELFs (gate bisect build).
+2026-12-04 23:03:46  === NEW push 9.1 (squashed): git push origin a17f61de:main; branch v8 HEAD db4e17e2 (old branch backed up as grok/item3-restack-v8-presquash 753689cd). Files prefix 91_. ===
+2026-12-04 23:03:46  prior state: check A (base c17cd146 direct radio bench 12/12 PASS, transit-250/10 PASS) logged in %TEMP%\rc-p9b-gate\run.log; check B dropped: worktree Rocket-Chip-p9-cpcheck/grok/p9-cpcheck (c17cd146 + clean cherry-pick baf73545 of 6ec5c70f) left in place; host build ok, ctest + flight builds NOT completed (my detached script died with a tool abort at ctest start 23:01:49).
+2026-12-04 23:03:46  Boards now: vehicle+station on base flight-c17cd146 (warm flashed ~22:57, then gate-script mcu-reset ~22:58). Station GPS missed on that warm flash (no I2C).
+2026-12-04 23:03:48  === push 9.91 (a17f61de a17f61de7bfbdd49118a8b7056348209af969624) [agent] item 3: hail value is always the boot default, and tell hail from COMM_CHANGE by state (hop back to the default completes) ===
+2026-12-04 23:03:48  pre: origin/main=c17cd14694b893147dd5d3d6ea22c207f7ae41fc parent=c17cd14694b893147dd5d3d6ea22c207f7ae41fc parent_is_main=True count=1 ff=0 dirty_files=0 stray_procs=0 usb=E663AC91D3487137,BEC71B8EDC6AEBD1,02FBDDB8E1CA1281 com=COM3,COM5,COM4,COM7
+2026-12-04 23:03:48  fitted: station Fruit Jam COM7 BEC71B8EDC6AEBD1 + GPS PA1010D on STEMMA; probe E663AC91D3487137 on Fruit Jam; vehicle Feather COM5 02FBDDB8E1CA1281 on USB
+2026-12-04 23:03:54  push 91 attempt a1 started: git push origin a17f61de:main (91_a1.log)
+2026-12-04 23:04:35  push 91 a1 ended exit=1
+2026-12-04 23:04:43  push 91 flash: stray procs=0
+2026-12-04 23:04:43  bench worktree HEAD=a17f61de
+2026-12-04 23:04:43  flash veh 02FBDDB8E1CA1281 from build_flight\rocketchip.uf2 (picotool load -f --ser) [WARM: MCU reset only; GPS stays powered]
+2026-12-04 23:04:51  flash veh rc=0 app_mode=True 
+2026-12-04 23:04:54  flash sta BEC71B8EDC6AEBD1 from build_station_flight\rocketchip.uf2 (picotool load -f --ser) [WARM: MCU reset only; GPS stays powered]
+2026-12-04 23:05:00  flash sta rc=0 app_mode=True 
+2026-12-04 23:05:17  banner COM5 vehicle flight a17f61de kmenu
+2026-12-04 23:05:17  banner COM7 station flight a17f61de dashboard
+2026-12-04 23:05:27  station peek a status=TALKING gps='Stn GPS:'
+2026-12-04 23:05:38  station peek b status=TALKING gps=''
+2026-12-04 23:05:38  record-only veh rc=0 : flash record C:/Users/pow-w/Documents/Rocket-Chip-bench/build_flight/rocketchip.elf.flashed.json
+2026-12-04 23:05:38  record-only sta rc=0 : flash record C:/Users/pow-w/Documents/Rocket-Chip-bench/build_station_flight/rocketchip.elf.flashed.json
+2026-12-04 23:06:03  9.1 station GPS after warm flash: see peeks 91_sta_peek_a/b/c (c: Stn GPS: no I2C  0 sat  Up: 62s  no time
+2026-12-04 23:06:18  9.1: station GPS MISS on warm flash (no I2C at 27-62 s up; fitted PA1010D, GPS stayed powered). Per latest brief (note and carry on; radio bench does not need GPS) proceeding to re-push. No reflash loop.
+2026-12-04 23:06:18  push 91 attempt b1 started: git push origin a17f61de:main (91_b1.log)
+2026-12-04 23:08:48  push 91 b1 ended exit=0
+2026-12-04 23:09:09  9.1 re-push (91_b1.log ~23:07-23:10): vehicle bench_sim 2/2 PASS, station 4/4 PASS, radio link 12/12 PASS (transit-250/10 PASS), gate wrote note on key 60e88699f0bb; pushed c17cd146..a17f61de -> main. gate mcu-reset of both boards before radio bench = WARM.
+2026-12-04 23:10:00  relock test VEHICLE alone: picotool reboot -f --ser 02FBDDB8E1CA1281 (gate's verified reset method; MCU only, station untouched, station GPS stays powered) at t_reset=1796447400.60089
+2026-12-04 23:10:00  vehicle reset cmd rc=0 done at t_cmd=1796447400.79388
+2026-12-04 23:11:14  relock VEHICLE alone result (91_relock_veh_analysis.txt): reset cmd t0; COM5 gone +0.19s, back +1.82s; last good pre-reset packet t0+~0.3s; station saw link drop (Last 3.0 s, RF not OK) then fresh vehicle telemetry (Veh up 3 s) with RF Link [OK] and COP-P lock at t_reset+3.67s (t_cmd+3.47s); COP-P lock string stayed "lock"; Pkts count rose continuously after (~10 Hz). Station GPS unchanged: no I2C (station not reset).
+2026-12-04 23:11:26  relock test STATION alone: OpenOCD short attach-and-exit probe 'reset run' (E663AC91D3487137, MCU only; vehicle untouched; station GPS stays powered) at t_reset=1796447486.82738 [WARM]
+2026-12-04 23:11:28  station reset cmd (openocd attach-and-exit) rc=0 done at t_cmd=1796447488.01539
+2026-12-04 23:12:45  relock STATION alone result (91_relock_sta_analysis_full.txt): probe reset run; COM7 gone +1.23s back +1.66s; first station dashboard frame with RF Link [OK] + COP-P lock at t_reset+3.88s (t_cmd+2.69s), station Up 2 s, Pkts 4, vehicle Veh up continued (89) so vehicle stayed running; station GPS after this WARM reset: no I2C (Up 2-12 s and still no I2C at end of capture, ~80 s). GPS has been missing on every warm station boot since the 22:38 full power cycle.
+2026-12-04 23:15:51  === pushes 9.2/9.3/9.4 from Rocket-Chip-restack-v8 (tip f5b7c1dc, 8 ahead of main a17f61de). 9.2=a1f64cfc (token pass E83/PA4), 9.3=ce8cb179 (PA5), 9.4=86ab084c (R-38 header, PA6/PA7, book bit order). Files prefix 92_/93_/94_. ===
+2026-12-04 23:15:51  Boards now: both flight-a17f61de, last boot WARM (vehicle picotool reboot ~23:12, station probe reset ~23:14); station GPS no I2C (known warm pattern).
+2026-12-04 23:15:53  === push 9.92 (a1f64cfc a1f64cfc9a58b6f78a932aaa6a37853eaee7b58d) [agent] item 3: token-pass limit handling: caller E83 retune to hail and re-hail, responder PA4 ===
+2026-12-04 23:15:53  pre: origin/main=a17f61de7bfbdd49118a8b7056348209af969624 parent=a17f61de7bfbdd49118a8b7056348209af969624 parent_is_main=True count=1 ff=0 dirty_files=0 stray_procs=0 usb=E663AC91D3487137,BEC71B8EDC6AEBD1,02FBDDB8E1CA1281 com=COM3,COM5,COM4,COM7
+2026-12-04 23:15:53  fitted: station Fruit Jam COM7 BEC71B8EDC6AEBD1 + GPS PA1010D on STEMMA; probe E663AC91D3487137 on Fruit Jam; vehicle Feather COM5 02FBDDB8E1CA1281 on USB
+2026-12-04 23:15:53  push 92 attempt a1 started: git push origin a1f64cfc:main (92_a1.log)
+2026-12-04 23:16:36  push 92 a1 ended exit=1
+2026-12-04 23:16:44  push 92 flash: stray procs=0
+2026-12-04 23:16:44  bench worktree HEAD=a1f64cfc
+2026-12-04 23:16:44  flash veh 02FBDDB8E1CA1281 from build_flight\rocketchip.uf2 (picotool load -f --ser) [WARM: MCU reset only; GPS stays powered]
+2026-12-04 23:16:52  flash veh rc=0 app_mode=True 
+2026-12-04 23:16:55  flash sta BEC71B8EDC6AEBD1 from build_station_flight\rocketchip.uf2 (picotool load -f --ser) [WARM: MCU reset only; GPS stays powered]
+2026-12-04 23:17:01  flash sta rc=0 app_mode=True 
+2026-12-04 23:17:18  banner COM5 vehicle flight a1f64cfc kmenu
+2026-12-04 23:17:18  banner COM7 station flight a1f64cfc dashboard
+2026-12-04 23:17:29  station peek a status=TALKING gps='Stn GPS: no I2C  0 sat  Up: 27s  no time'
+2026-12-04 23:17:39  station peek b status=TALKING gps=''
+2026-12-04 23:17:39  record-only veh rc=0 : flash record C:/Users/pow-w/Documents/Rocket-Chip-bench/build_flight/rocketchip.elf.flashed.json
+2026-12-04 23:17:39  record-only sta rc=0 : flash record C:/Users/pow-w/Documents/Rocket-Chip-bench/build_station_flight/rocketchip.elf.flashed.json
+2026-12-04 23:17:53  9.2 station GPS (WARM flash) peek c: 
+2026-12-04 23:18:00  9.2: station GPS MISS on warm flash (no I2C at 27 s up) = known warm pattern; carry on.
+2026-12-04 23:18:00  push 92 attempt b1 started: git push origin a1f64cfc:main (92_b1.log)
+2026-12-04 23:20:30  push 92 b1 ended exit=0
+2026-12-04 23:20:39  9.2 re-push (92_b1.log): bench_sim 2/2, station 4/4, radio 12/12 PASS (transit-250/10 PASS), gate note key 716b0a9194cf commit 7aea49e7 2026-12-04 23:20:29 -0600; pushed a17f61de..a1f64cfc -> main (a1f64cfc9a58b6f78a932aaa6a37853eaee7b58d	refs/heads/main). gate mcu-reset WARM both. No retries.
+2026-12-04 23:20:41  === push 9.93 (ce8cb179 ce8cb1794841174294a065164797b7bad30f7720) [agent] item 3: PA5: invalid N(R) too small starts a new session (fixes 250 reboot stall) ===
+2026-12-04 23:20:41  pre: origin/main=a1f64cfc9a58b6f78a932aaa6a37853eaee7b58d parent=a1f64cfc9a58b6f78a932aaa6a37853eaee7b58d parent_is_main=True count=1 ff=0 dirty_files=0 stray_procs=0 usb=E663AC91D3487137,BEC71B8EDC6AEBD1,02FBDDB8E1CA1281 com=COM3,COM5,COM4,COM7
+2026-12-04 23:20:41  fitted: station Fruit Jam COM7 BEC71B8EDC6AEBD1 + GPS PA1010D on STEMMA; probe E663AC91D3487137 on Fruit Jam; vehicle Feather COM5 02FBDDB8E1CA1281 on USB
+2026-12-04 23:20:42  push 93 attempt a1 started: git push origin ce8cb179:main (93_a1.log)
+2026-12-04 23:21:28  push 93 a1 ended exit=1
+2026-12-04 23:21:35  push 93 flash: stray procs=0
+2026-12-04 23:21:35  bench worktree HEAD=ce8cb179
+2026-12-04 23:21:35  flash veh 02FBDDB8E1CA1281 from build_flight\rocketchip.uf2 (picotool load -f --ser) [WARM: MCU reset only; GPS stays powered]
+2026-12-04 23:21:43  flash veh rc=0 app_mode=True 
+2026-12-04 23:21:46  flash sta BEC71B8EDC6AEBD1 from build_station_flight\rocketchip.uf2 (picotool load -f --ser) [WARM: MCU reset only; GPS stays powered]
+2026-12-04 23:21:52  flash sta rc=0 app_mode=True 
+2026-12-04 23:22:09  banner COM5 vehicle flight ce8cb179 kmenu
+2026-12-04 23:22:09  banner COM7 station flight ce8cb179 dashboard
+2026-12-04 23:22:20  station peek a status=TALKING gps='Stn GPS: no I2C  0 sat  Up: 27s  no time'
+2026-12-04 23:22:30  station peek b status=TALKING gps='Stn GPS: no I2C  0 sat  Up: 37s  no time'
+2026-12-04 23:22:30  record-only veh rc=0 : flash record C:/Users/pow-w/Documents/Rocket-Chip-bench/build_flight/rocketchip.elf.flashed.json
+2026-12-04 23:22:30  record-only sta rc=0 : flash record C:/Users/pow-w/Documents/Rocket-Chip-bench/build_station_flight/rocketchip.elf.flashed.json
+2026-12-04 23:22:42  9.3 station GPS (WARM flash) peek c: 
+2026-12-04 23:22:48  9.3: station GPS MISS on warm flash (no I2C at 27 s and 37 s up) = known warm pattern; carry on.
+2026-12-04 23:22:49  push 93 attempt b1 started: git push origin ce8cb179:main (93_b1.log)
+2026-12-04 23:25:17  push 93 b1 ended exit=0
+2026-12-04 23:25:24  9.3 PUSHED a1f64cfc..ce8cb179 bench key 95c270c4da03 sim 2/2 stn 4/4 radio 12/12 no retries
+2026-12-04 23:25:26  === push 9.94 (86ab084c 86ab084c766ca41d5e6159a5c37fc27309fa070c) [agent] item 3: SPDU Type 1 header and Format ID parse (R-38), PA6 post-boot wait, PA7 hail-in-S2 session start, book bit order ===
+2026-12-04 23:25:26  pre: origin/main=ce8cb1794841174294a065164797b7bad30f7720 parent=ce8cb1794841174294a065164797b7bad30f7720 parent_is_main=True count=1 ff=0 dirty_files=0 stray_procs=0 usb=E663AC91D3487137,BEC71B8EDC6AEBD1,02FBDDB8E1CA1281 com=COM3,COM5,COM4,COM7
+2026-12-04 23:25:26  fitted: station Fruit Jam COM7 BEC71B8EDC6AEBD1 + GPS PA1010D on STEMMA; probe E663AC91D3487137 on Fruit Jam; vehicle Feather COM5 02FBDDB8E1CA1281 on USB
+2026-12-04 23:25:31  push 94 attempt a1 started: git push origin 86ab084c:main (94_a1.log)
+2026-12-04 23:26:05  push 94 a1 ended exit=1
+2026-12-04 23:26:10  push 94 flash: stray procs=0
+2026-12-04 23:26:10  bench worktree HEAD=86ab084c
+2026-12-04 23:26:10  flash veh 02FBDDB8E1CA1281 from build_flight\rocketchip.uf2 (picotool load -f --ser) [WARM: MCU reset only; GPS stays powered]
+2026-12-04 23:26:20  flash veh rc=0 app_mode=True 
+2026-12-04 23:26:23  flash sta BEC71B8EDC6AEBD1 from build_station_flight\rocketchip.uf2 (picotool load -f --ser) [WARM: MCU reset only; GPS stays powered]
+2026-12-04 23:26:24  flash sta rc=-7 app_mode=False 
+2026-12-04 23:26:44  banner COM5 vehicle flight 86ab084c kmenu
+2026-12-04 23:26:44  banner COM7 unknown unknown None unknown
+2026-12-04 23:28:16  sta peek a TIMEOUT
+2026-12-04 23:28:21  station peek b status=OPEN_FAIL gps=''
+2026-12-04 23:29:07  9.4: vehicle warm flash rc=0 (flight-86ab084c). Station picotool load -f rc=-7 "No accessible RP-series devices in BOOTSEL mode ... serial BEC71B8EDC6AEBD1"; station powered, COM7 present (PnP OK). Retrying station flash once (warm).
+2026-12-04 23:30:58  9.4: STATION (running flight-ce8cb179 from 9.3) unresponsive: COM7 enumerates (powered, PnP OK) but no serial reply (peek timeout) and picotool cannot see it by serial; picotool load -f rc=-7 twice. Non-halting OpenOCD read (94_sta_ocd_read*.txt): g_inFaultHandler=1, g_crash_record magic 0xc0defa02 reason-word 0x4 ... [0x80082 0x2 at words 6,7], both M33 cores DHCSR 0x140001 (sleeping, PCSR 0xfffffffe) => station is parked in its fault handler. 9.3 radio bench had passed on this image ~23:24 so it faulted afterwards (idle ~3 min). Per standing rule: probe reset (MCU only, warm) and recheck.
+2026-12-04 23:31:20  9.4: station alive after probe MCU reset (TALKING, up 11 s, GPS no I2C = warm pattern). Transient so far; noted. Flashing station warm now.
+2026-12-04 23:31:47  9.4: station warm flash rc=0 (flight-86ab084c); station GPS: no I2C at Up 13 s (warm miss = known pattern, carry on). Vehicle flashed warm 23:26.
+2026-12-04 23:31:47  record-only veh rc=0 : flash record C:/Users/pow-w/Documents/Rocket-Chip-bench/build_flight/rocketchip.elf.flashed.json
+2026-12-04 23:31:47  record-only sta rc=0 : flash record C:/Users/pow-w/Documents/Rocket-Chip-bench/build_station_flight/rocketchip.elf.flashed.json
+2026-12-04 23:31:53  push 94 attempt b1 started: git push origin 86ab084c:main (94_b1.log)
+2026-12-04 23:34:26  push 94 b1 ended exit=0
+2026-12-04 23:34:35  9.4 PUSHED ce8cb179..86ab084c bench key 4ccd573ea65f sim 2/2 stn 4/4 radio 12/12. Stopped after 9.4 per instruction.
+2026-12-04 23:37:33  NOTE (Hamilton, 11:3x PM): 9.3-image station crash decoded = QP assert in AO_Telemetry queue, record identical word for word to pre-item-3 image 9de6ddb0. KNOWN OPEN station-hang fault, not caused by this series. Protocol for push 10/11: on station QP-assert crash record: short probe read, compare with known record, one probe MCU reset, carry on; stop on any OTHER failure or a recurring one.
+2026-12-04 23:37:44  === push 9.101 (684ccab4 684ccab4e1b82112bf0faf813467987265091ff7) [agent] item 3: phase 3.2 RFM95 register layer (read-back masks, LDRO, airtime, RegOcp, finish_tx) ===
+2026-12-04 23:37:44  pre: origin/main=86ab084c766ca41d5e6159a5c37fc27309fa070c parent=8aa947cc535c6e089b85537353930c48430ca840 parent_is_main=False count=4 ff=0 dirty_files=0 stray_procs=0 usb=E663AC91D3487137,BEC71B8EDC6AEBD1,02FBDDB8E1CA1281 com=COM3,COM5,COM4,COM7
+2026-12-04 23:37:44  fitted: station Fruit Jam COM7 BEC71B8EDC6AEBD1 + GPS PA1010D on STEMMA; probe E663AC91D3487137 on Fruit Jam; vehicle Feather COM5 02FBDDB8E1CA1281 on USB
+2026-12-04 23:37:44  push 101 attempt a1 started: git push origin 684ccab4:main (101_a1.log)
+2026-12-04 23:38:01  HOLD (parent steer 11:37 PM): push 10 first push (684ccab4:main, 101_a1.log) was killed by a tool abort within seconds, empty log, no git/build processes left. Nothing pushed (main still 86ab084c), nothing flashed, no record-only. Stopped. cpcheck worktree kept.
