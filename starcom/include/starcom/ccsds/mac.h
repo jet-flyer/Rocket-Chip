@@ -145,15 +145,61 @@ struct MacPhy
   bool modulation = false;
 };
 
-// Annex B Type-1 SPDUs, 16 bits. Octet packing matches encodeSetVr:
-// octet[0] = book bits 0-7 (0x01 = bit 0); octet[1] bit 0 = book bit 15.
+// Annex B directives: the 16-bit protocol objects inside a Type 1 SPDU data
+// field (3.2.4.4.2, B1.1.2). 1.5.3: bit 0 is the first bit sent and, in a
+// value, the most significant bit. So octet[0] holds book bits 0-7 and
+// octet[1] bits 8-15, bit k of an octet at 0x80 >> k; a field of several bits
+// holds its value MSB first; the Directive Type (bits 13-15) is the low three
+// bits of octet[1]. The same numbering as encodeSetVr, encodePlcw and the
+// SPDU header.
 inline constexpr std::uint8_t kSetTxDirectiveType = 0x00;
 inline constexpr std::uint8_t kSetControlDirectiveType = 0x01;
 inline constexpr std::uint8_t kSetRxDirectiveType = 0x02;
 inline constexpr std::uint8_t kSetPlExtDirectiveType = 0x06;
 inline constexpr std::uint8_t kPhyEncodingBypass = 0x02;  // Annex B '10'
 inline constexpr std::uint8_t kPhyModeProximity1 = 0x01;
-inline constexpr std::size_t kMacQueueCap = 16;  // 4x 16-bit hail SPDUs
+inline constexpr std::size_t kMacQueueCap = 16;  // 16-bit directives; a hail is 4
+
+// CCSDS 211.0-B-6 3.2.4. Every SPDU names its own format in book bit 0 (the
+// first bit sent, 0x80 of its first octet): the SPDU Format ID.
+// - '1' (3.2.4.2.1, 3.2.4.3.1, table 3-5): a 16-bit fixed-length SPDU. Bit 1
+//   is the SPDU Type Identifier: '0' = PLCW (Type F1), '1' = reserved (F2).
+// - '0' (3.2.4.2.2, 3.2.4.4.1, table 3-6): a variable-length SPDU. Its header
+//   is one octet: bit 0 Format ID, bits 1-3 SPDU Type Identifier ('000' =
+//   Type 1, directives and reports), bits 4-7 Data Field Length, the number
+//   of octets in the data field (0-15, not length minus one). The data field
+//   follows the header.
+// 3.2.4.4.2 and B1.1.2: a Type 1 data field holds zero to seven 16-bit
+// directives or reports, concatenated.
+inline constexpr std::uint8_t kSpduFormatIdBit = 0x80U;     // book bit 0
+inline constexpr std::uint8_t kSpduFixedTypeIdBit = 0x40U;  // book bit 1 (fixed)
+inline constexpr std::uint8_t kSpduVarTypeShift = 4U;       // book bits 1-3 (variable)
+inline constexpr std::uint8_t kSpduVarTypeMask = 0x07U;
+inline constexpr std::uint8_t kSpduVarLengthMask = 0x0FU;   // book bits 4-7 (variable)
+inline constexpr std::uint8_t kSpduType1 = 0x00U;           // '000'
+inline constexpr std::size_t kSpduFixedOctets = 2U;
+inline constexpr std::size_t kSpduObjectOctets = 2U;        // one directive or report
+inline constexpr std::size_t kType1MaxDataOctets = 14U;     // seven 16-bit objects
+// The most octets macCopySpdu writes: the queue plus one header octet for
+// each Type 1 SPDU it needs.
+inline constexpr std::size_t kMacSpduWireCap =
+    kMacQueueCap + ((kMacQueueCap + kType1MaxDataOctets - 1U) / kType1MaxDataOctets);
+
+// One SPDU read from a P-frame data field.
+enum class SpduKind : std::uint8_t
+{
+  plcw,            // fixed, Type Identifier '0' (Type F1)
+  fixed_reserved,  // fixed, Type Identifier '1' (Type F2, reserved)
+  type1,           // variable, '000': directives and reports
+  variable_other,  // variable, Type 2 to Type 8
+};
+
+struct SpduView
+{
+  SpduKind kind = SpduKind::plcw;
+  // Fixed: both octets of the SPDU. Variable: the data field, header removed.
+  std::span<const std::byte> body{};
+};
 
 struct MacPhyParams
 {
@@ -274,14 +320,9 @@ MacFifoSource macFifoSource(MacSession const& m) noexcept;  // table 6-14
 // Annex B1.5 SET V(R): type 011, spare 0, SEQ_CTRL_FSN.
 inline constexpr std::uint8_t kSetVrDirectiveType = 0x03;
 
-// source not found. The swap masks are not printed in CCSDS 211.0-B-6.
-// B1.2.1 says bit 15 is the least significant bit of a Type-1 directive.
-inline constexpr std::uint32_t kRev8NibbleHi = 0xF0U;
-inline constexpr std::uint32_t kRev8NibbleLo = 0x0FU;
-inline constexpr std::uint32_t kRev8PairHi = 0xCCU;
-inline constexpr std::uint32_t kRev8PairLo = 0x33U;
-inline constexpr std::uint32_t kRev8BitHi = 0xAAU;
-inline constexpr std::uint32_t kRev8BitLo = 0x55U;
+// CCSDS 211.0-B-6 B1.1.2: each directive is 16 bits. B1.2.1: bit 15 is the
+// least significant bit, bit 0 the most significant (1.5.3).
+inline constexpr std::uint32_t kDirectiveBits = 16U;
 
 // CCSDS 211.0-B-6 6.2.2.4 and table 6-14.
 inline constexpr std::uint8_t kMacSs0 = 0;
@@ -302,12 +343,13 @@ inline constexpr std::uint8_t kMacYActOnRccd = 5;
 inline constexpr std::uint32_t kSpduTypeMask = 0x07U;
 inline constexpr std::uint32_t kSetVrSpareMask = 0xF8U;
 
-// CCSDS 211.0-B-6 figure B-1. Directive Type occupies bits 13, 14, and 15.
-inline constexpr std::uint32_t kDirTypeLsb = 15U;
-inline constexpr std::uint32_t kDirTypeMid = 14U;
+// CCSDS 211.0-B-6 figure B-1. Directive Type occupies bits 13, 14, and 15;
+// bit 13 is its most significant bit (1.5.3). Width: kSpduTypeMask.
 inline constexpr std::uint32_t kDirTypeMsb = 13U;
 
 // CCSDS 211.0-B-6 figure B-1 and B1.2. SET TRANSMITTER / SET RECEIVER.
+// A *Shift or *Bit name is the field's first book bit (its MSB); a *Mask
+// name is the field's width.
 inline constexpr std::uint32_t kPhyModeMask = 0x07U;
 inline constexpr std::uint32_t kPhyRateMask = 0x0FU;
 inline constexpr std::uint32_t kPhyModBit = 7U;
@@ -340,6 +382,13 @@ inline constexpr std::uint32_t kPlExtRsBit = 12U;
 [[nodiscard]] Result<std::size_t> encodeSetPlExt(std::span<std::byte> out, MacPlExt const& p) noexcept;
 [[nodiscard]] Result<MacPlExt> decodeSetPlExt(std::span<const std::byte> octets) noexcept;
 std::uint8_t spduDirectiveType(std::span<const std::byte> octets) noexcept;
+// 3.2.4: reads the SPDU that starts at data[pos] by its Format ID and moves pos
+// past it. Error::truncated if the SPDU runs past the end of data.
+[[nodiscard]] Result<SpduView> nextSpdu(std::span<const std::byte> data, std::size_t& pos) noexcept;
+// 3.2.4.2.2 and 3.2.4.4.2: puts 16-bit directives behind Type 1 headers, seven
+// at most in each SPDU. Returns the octets written (0 for no directives).
+[[nodiscard]] Result<std::size_t> encodeType1Spdus(std::span<std::byte> out,
+                                                   std::span<const std::byte> directives) noexcept;
 void macOnSetVrDirective(MacSession& m, std::uint8_t seq_ctrl_fsn) noexcept;
 void macDriveSetVr(MacSession& m, Tick now) noexcept;  // 7.2.3.2
 void macOnPlcw(MacSession& m, Plcw16 const& w, bool format_ok, Tick now) noexcept;

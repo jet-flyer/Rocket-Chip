@@ -1396,6 +1396,15 @@ static void boot_starcom_session() {
         g_pump, kCaller, static_cast<starcom::ccsds::Tick>(now_ms()));
 }
 
+// Power-on: the station (caller) stays off the air for the post-boot wait before its first hail (ruling PA6,
+// pump_post_boot_wait_ms). A PHY change (AO_Telemetry_on_radio_phy_applied) restarts at once.
+static void power_on_starcom_session() {
+    rc::starcom_adapt::pump_init_for_this_job(g_pump);
+    constexpr bool kCaller = job::kRadioModeRx;
+    rc::starcom_adapt::pump_power_on_session(
+        g_pump, kCaller, static_cast<starcom::ccsds::Tick>(now_ms()));
+}
+
 void AO_Telemetry_on_radio_phy_applied() {
 #ifndef ROCKETCHIP_HOST_TEST
     g_commChangeArmed = false;
@@ -1680,7 +1689,7 @@ void AO_Telemetry_start(uint8_t prio) {
     g_telemAo.telem_valid = false;
     memset(&g_telemAo.rx_snapshot, 0, sizeof(g_telemAo.rx_snapshot));
     g_telemAo.starcom_nav_sdu = false;
-    boot_starcom_session();
+    power_on_starcom_session();
 
     QActive_start(&g_telemAo.super,
                   Q_PRIO(prio, 0U),

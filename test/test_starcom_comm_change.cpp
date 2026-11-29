@@ -349,9 +349,16 @@ std::size_t station_request(std::uint8_t idx, std::span<std::byte> wire) {
   hdr.pcid = sa::kSoakPcid;
   hdr.scid = sc::Scid{1};
   hdr.destination = true;
+  // 211.0-B-6 3.2.4.2.2: the directives go behind a Type 1 SPDU header.
+  std::array<std::byte, 9> p_data{};
+  const auto dn = sc::encodeType1Spdus(
+      p_data, std::span<const std::byte>(spdu.data(), n));
+  if (!dn) {
+    return 0;
+  }
   std::array<std::byte, 32> frame{};
   const auto vn =
-      sc::encodeV3(frame, hdr, std::span<const std::byte>(spdu.data(), n));
+      sc::encodeV3(frame, hdr, std::span<const std::byte>(p_data.data(), *dn));
   if (!vn) {
     return 0;
   }
@@ -391,6 +398,10 @@ std::size_t token_frame(std::span<std::byte> wire) {
   if (!sc::encodeSetControl(b, cp)) {
     return 0;
   }
+  std::array<std::byte, 3> p_data{};
+  if (!sc::encodeType1Spdus(p_data, b)) {  // 211.0-B-6 3.2.4.2.2
+    return 0;
+  }
   sc::V3Fields hdr{};
   hdr.p_frame = true;
   hdr.qos_expedited = true;
@@ -398,7 +409,7 @@ std::size_t token_frame(std::span<std::byte> wire) {
   hdr.scid = sc::Scid{2};
   hdr.destination = true;
   std::array<std::byte, 16> frame{};
-  const auto vn = sc::encodeV3(frame, hdr, b);
+  const auto vn = sc::encodeV3(frame, hdr, p_data);
   if (!vn) {
     return 0;
   }
@@ -780,8 +791,10 @@ TEST(StarcomCommChange, TokenDoesNotConfirmHop) {
   ctl.pass = true;
   std::array<std::byte, 2> spdu{};
   ASSERT_TRUE(sc::encodeSetControl(spdu, ctl).has_value());
+  std::array<std::byte, 3> p_data{};  // 211.0-B-6 3.2.4.2.2: Type 1 SPDU
+  ASSERT_TRUE(sc::encodeType1Spdus(p_data, spdu).has_value());
   std::array<std::byte, 255> wire{};
-  const auto n = vehicle_frame(true, spdu, wire);
+  const auto n = vehicle_frame(true, p_data, wire);
   ASSERT_GT(n, 0U);
   sa::pump_handle_air(sim.stn.p, std::span<const std::byte>(wire.data(), n));
   EXPECT_FALSE(sim.stn.p.peer_comm_change);
@@ -1290,6 +1303,21 @@ void reboot(Side& s, bool station, sc::Tick t) {
   boot(s, t);
 }
 
+// One end powers on as the firmware does (power_on_starcom_session): the station (caller) stays off the air for the
+// post-boot wait (ruling PA6), then hails. reboot() above starts at once, as a PHY-change re-init does.
+void power_on(Side& s, bool station, sc::Tick t) {
+  s = Side{};
+  s.station = station;
+  s.phy = kIdx250;
+  if (station) {
+    sa::pump_init(s.p, sc::Scid{2}, sc::Scid{1});
+  } else {
+    sa::pump_init(s.p, sc::Scid{1}, sc::Scid{2});
+  }
+  s.p.defer_spdu_fifo_empty = true;
+  sa::pump_power_on_session(s.p, station, t);
+}
+
 // Steps until both ends are active on the same preset. The ms from t0, or 0 if not within limit_ms.
 sc::Tick relock_ms(Sim& sim, sc::Tick t0, sc::Tick limit_ms) {
   while (sim.t < t0 + limit_ms) {
@@ -1336,7 +1364,8 @@ void commands_before_reboot(Sim& sim) {
 }
 
 // After the relock a sequence-controlled command from the station is accepted by the vehicle FARM-P: V(R) moves on
-// by one and equals the station V(S). This is the COP-P half of the relock.
+// by one and equals the station V(S), and the vehicle PLCW acknowledges it (the station Sent queue empties and
+// NN(R) reaches V(S)). This is the COP-P half of the relock.
 // One end rebooted (V(S) = V(R) = 0), so the end that did not must not keep V(S) = V(R) = 3: with Synch_Timeout 0
 // there is no COP-P resynchronization, and the command would never be accepted (CONFORMANCE: the FARM-P and FOP-P
 // values at E83 and PA4).
@@ -1344,8 +1373,51 @@ void expect_command_delivered(Sim& sim) {
   const std::uint8_t vr0 = sim.veh.p.copp.farm.v_r;
   send_command(sim, 9);
   sim.run_until(sim.t + 3000);
+  const sc::Tick limit = sim.t + 20000;
+  while (sim.stn.p.copp.fop.sent_n != 0 && sim.t < limit) {
+    sim.step();
+  }
   EXPECT_EQ(sim.veh.p.copp.farm.v_r, static_cast<std::uint8_t>(vr0 + 1U));
   EXPECT_EQ(sim.stn.p.copp.fop.v_s, sim.veh.p.copp.farm.v_r);
+  EXPECT_EQ(sim.stn.p.copp.fop.sent_n, 0U);
+  EXPECT_EQ(sim.stn.p.copp.fop.nn_r, sim.stn.p.copp.fop.v_s);
+}
+
+// Session on 250/10 (the hail preset, no hop), then k sequence-controlled commands, all acknowledged.
+void session_on_250_with_commands(Sim& sim, std::uint8_t k) {
+  sim.start();
+  sim.run_until(kSessionUp + 3000);
+  ASSERT_EQ(sim.stn.p.mac.mode, sc::MacMode::active);
+  ASSERT_EQ(sim.veh.p.mac.mode, sc::MacMode::active);
+  for (std::uint8_t i = 1; i <= k; ++i) {
+    send_command(sim, i);
+  }
+  const sc::Tick limit = sim.t + 20000;
+  while (sim.stn.p.copp.fop.sent_n != 0 && sim.t < limit) {
+    sim.step();
+  }
+  ASSERT_EQ(sim.veh.p.copp.farm.v_r, k);
+  ASSERT_EQ(sim.stn.p.copp.fop.v_s, k);
+}
+
+// What a station power-on did: the ms from power-on to the relock (0 if none in 30 s), and the vehicle state when
+// the station's post-boot wait ended (its first hail).
+struct PowerOnResult {
+  sc::Tick relock_ms = 0;
+  sc::MacState veh_at_first_hail = sc::MacState::s1;
+};
+
+PowerOnResult station_power_on(Sim& sim) {
+  PowerOnResult r{};
+  const sc::Tick t0 = sim.t;
+  power_on(sim.stn, true, sim.t);
+  while (sim.stn.p.boot_wait && sim.t < t0 + 30000) {
+    sim.step();
+  }
+  r.veh_at_first_hail = sim.veh.p.mac.state;
+  const sc::Tick ms = relock_ms(sim, t0, 30000);
+  r.relock_ms = ms;
+  return r;
 }
 
 // Session on 500/10, then hop done and settled.
@@ -1401,6 +1473,30 @@ TEST(StarcomCommChange, VehicleRebootOn500Relocks) {
   expect_command_delivered(sim);
 }
 
+// Bench a1beaa83 (Buzz, 2026-11-28): the 4th sequence-controlled command hung. After the 3rd command the vehicle
+// PLCW carries Report Value 3. Without a Format ID check (211.0-B-6 3.2.4) the station read it as SET V(R) (directive
+// type '011' in the second octet, B1.5): its FARM-P took V(R) = 128 and its FOP-P never saw N(R) = 3. With SPDUs read
+// by Format ID first, every command is acknowledged and the station FARM-P (no sequence-controlled frames from the
+// vehicle) stays at 0.
+TEST(StarcomCommChange, SequencedCommandsFourAndLaterDelivered) {
+  static Sim sim{};
+  sim = Sim{};
+  sim.start();
+  sim.run_until(kSessionUp + 3000);
+  ASSERT_EQ(sim.stn.p.mac.mode, sc::MacMode::active);
+  ASSERT_EQ(sim.veh.p.mac.mode, sc::MacMode::active);
+  for (std::uint8_t k = 1; k <= 8; ++k) {
+    send_command(sim, k);
+    const sc::Tick limit = sim.t + 20000;
+    while (sim.stn.p.copp.fop.sent_n != 0 && sim.t < limit) {
+      sim.step();
+    }
+    EXPECT_EQ(sim.veh.p.copp.farm.v_r, k) << "command " << static_cast<int>(k);
+    EXPECT_EQ(sim.stn.p.copp.fop.nn_r, k) << "command " << static_cast<int>(k);
+  }
+  EXPECT_EQ(sim.stn.p.copp.farm.v_r, 0U);
+}
+
 // Bench a1beaa83: with the session on 250/10 (the hail preset) a station-only reboot relocked in 2.1 s. The vehicle
 // hears the new hail on its own preset, so the token pass limit is not needed.
 TEST(StarcomCommChange, StationRebootOn250RelocksFast) {
@@ -1450,21 +1546,130 @@ TEST(StarcomCommChange, VehicleRebootOn250CommandDelivered) {
 // is a PHY change at both ends, and each end re-initializes its pump on a PHY change (AO_Radio_apply_config_now), so
 // a hop to 500 and back leaves V(S) = V(R) = 0 at both ends. A station reboot then meets a vehicle at V(R) = 0, the
 // value the new station FOP-P starts from. PA5 plays no part here.
+// R-43: sweep the reboot moment over 150 points 10 ms apart (one vehicle cycle and more). A vehicle in S60/S61 takes
+// the new hail as E69 and echoes it; that directive-only P-frame is the station Hail_Response (E37, S36 to S60). The
+// bound: within one vehicle cycle (Send_Duration, then Receive_Duration) the vehicle either radiates a frame the
+// station hears in S36 or listens long enough to hear a hail and echo it; one Hail_Wait_Duration is the station's
+// own hail cycle.
 TEST(StarcomCommChange, StationRebootOn250AfterHopBackMatchesCounters) {
+  for (sc::Tick k = 0; k < 1500; k += kStep) {
+    SCOPED_TRACE(k);
+    static Sim sim{};
+    sim = Sim{};
+    session_on_500(sim);
+    commands_before_reboot(sim);
+    ASSERT_TRUE(sim.hop(kIdx250, sc::MacState::s60));
+    ASSERT_EQ(sim.stn.phy, kIdx250);
+    ASSERT_EQ(sim.veh.phy, kIdx250);
+    sim.run_until(sim.t + 3000 + k);
+    EXPECT_EQ(sim.veh.p.copp.farm.v_r, 0U);
+    EXPECT_EQ(sim.stn.p.copp.fop.v_s, 0U);
+    reboot(sim.stn, true, sim.t);
+    const sc::Tick bound = sim.veh.p.mac.mib.send_duration + sim.veh.p.mac.mib.receive_duration +
+                           sim.stn.p.mac.mib.hail_wait_duration;
+    const sc::Tick ms = relock_ms(sim, sim.t, 30000);
+    ASSERT_NE(ms, 0U);
+    EXPECT_LE(ms, bound);
+    expect_link_carries(sim);
+    expect_command_delivered(sim);
+  }
+}
+
+// Duke option b (ruling PA6), bench a1beaa83: a station reboot on 250/10 after sequence-controlled commands, with no
+// hop. Without a wait the new station hails at once; the vehicle, still in its session, reads each hail in S60/S61 as
+// a COMM_CHANGE (Table 6-11 E69) and drops it in S50-S52, so a relock depends on timing. With the post-boot wait the
+// station stays off the air until the vehicle gives up (PA4 or E85, to S2); its first hail then meets the vehicle in
+// S2 (Table 6-10 E30). PA4 and E85 keep the vehicle FARM-P values ('Utilize (do not reset)'); ruling PA7 (Duke,
+// 2026-11-28) starts a new COP-P session at that E30 (FARM-P RE0, FOP-P SE0), so the vehicle V(R) is 0 again, the
+// value the new station FOP-P starts from, and the next command is delivered and acknowledged. Fails without PA7:
+// the vehicle keeps V(R) = 3.
+TEST(StarcomCommChange, StationPowerOnOn250AfterCommandsRelocks) {
   static Sim sim{};
   sim = Sim{};
-  session_on_500(sim);
-  commands_before_reboot(sim);
-  ASSERT_TRUE(sim.hop(kIdx250, sc::MacState::s60));
-  ASSERT_EQ(sim.stn.phy, kIdx250);
-  ASSERT_EQ(sim.veh.phy, kIdx250);
-  sim.run_until(sim.t + 3000);
-  EXPECT_EQ(sim.veh.p.copp.farm.v_r, 0U);
-  EXPECT_EQ(sim.stn.p.copp.fop.v_s, 0U);
-  reboot(sim.stn, true, sim.t);
-  const sc::Tick ms = relock_ms(sim, sim.t, 30000);
-  EXPECT_NE(ms, 0U);
-  EXPECT_LE(ms, 2500U);
+  session_on_250_with_commands(sim, 3);
+  const sc::Tick wait = sa::pump_post_boot_wait_ms();
+  const PowerOnResult r = station_power_on(sim);
+  ::testing::Test::RecordProperty("relock_ms", static_cast<int>(r.relock_ms));
+  ::testing::Test::RecordProperty("post_boot_wait_ms", static_cast<int>(wait));
+  EXPECT_EQ(r.veh_at_first_hail, sc::MacState::s2);
+  EXPECT_NE(r.relock_ms, 0U);
+  EXPECT_GE(r.relock_ms, wait);
+  EXPECT_LT(r.relock_ms, wait + 3000U);
+  EXPECT_EQ(sim.stn.phy, kIdx250);
+  EXPECT_EQ(sim.veh.phy, kIdx250);
   expect_link_carries(sim);
   expect_command_delivered(sim);
+}
+
+// The gap ruling PA7 closes (Duke, 2026-11-28): the vehicle is in S60 (Data Services Receive) when the station dies.
+// The vehicle loses the carrier and Table 6-10 E85 (Responder's CARRIER_LOSS_TIMER expires) takes it to S2 with its
+// FARM-P and FOP-P values kept; it never reaches the token pass limit, so PA4 does not run. The station powers on
+// (post-boot wait, PA6) and hails; the hail meets the vehicle in S2 (E30), which starts a new COP-P session, and the
+// next command is delivered and acknowledged. Fails without PA7: the vehicle keeps V(R) = 3.
+// With the project windows the vehicle Receive_Duration (the WT of S60) is shorter than its CARRIER_LOSS_TIMER
+// duration, so a dead station is first seen by E48 (WT expires with no carrier, S60 to S51) and the vehicle reaches
+// S2 by PA4. To reach S2 by E85, as the book row allows, this test gives the vehicle a CARRIER_LOSS_TIMER of 100 ms.
+TEST(StarcomCommChange, StationDiesWhileVehicleInS60E85ThenCommandDelivered) {
+  static Sim sim{};
+  sim = Sim{};
+  session_on_250_with_commands(sim, 3);
+  sim.veh.p.mac.mib.carrier_loss_timer_duration = 100;
+  // A fresh S60 contact, so the timer runs with the new duration.
+  const sc::Tick limit = sim.t + 10000;
+  while (sim.veh.p.mac.state == sc::MacState::s60 && sim.t < limit) {
+    sim.step();
+  }
+  while (sim.veh.p.mac.state != sc::MacState::s60 && sim.t < limit) {
+    sim.step();
+  }
+  ASSERT_EQ(sim.veh.p.mac.state, sc::MacState::s60);
+  const sc::Tick t0 = sim.t;
+  power_on(sim.stn, true, sim.t);
+  bool e85 = false;
+  sc::MacState prev = sim.veh.p.mac.state;
+  while (sim.stn.p.boot_wait && sim.t < t0 + 30000) {
+    sim.step();
+    const sc::MacState now = sim.veh.p.mac.state;
+    if (prev == sc::MacState::s60 && now == sc::MacState::s2) {
+      e85 = true;
+    }
+    prev = now;
+  }
+  EXPECT_TRUE(e85);
+  EXPECT_EQ(sim.veh.p.mac.state, sc::MacState::s2);
+  EXPECT_EQ(sim.veh.token_limit, 0);  // E85, not PA4
+  EXPECT_EQ(sim.veh.p.copp.farm.v_r, 3U);  // E85 keeps the FARM-P values
+  EXPECT_NE(relock_ms(sim, t0, 30000), 0U);
+  EXPECT_EQ(sim.veh.p.copp.farm.v_r, 0U);  // E30, ruling PA7
+  EXPECT_EQ(sim.stn.phy, kIdx250);
+  EXPECT_EQ(sim.veh.phy, kIdx250);
+  expect_link_carries(sim);
+  expect_command_delivered(sim);
+}
+
+// The same at every phase of the vehicle's contact cycle and with 0 to 3 commands first: the timing-dependent
+// no-relock (the station looping S11-S14-S36 while the vehicle reads each hail as a COMM_CHANGE) does not happen,
+// because the vehicle is in S2 when the first hail comes. The phase step is 150 ms over one vehicle token cycle.
+// After each relock the next command is delivered and acknowledged (ruling PA7: the first hail starts a new session
+// at the vehicle, whether it reached S2 by PA4 or by E85).
+TEST(StarcomCommChange, StationPowerOnOn250EveryPhaseRelocks) {
+  static Sim sim{};
+  const sc::Tick wait = sa::pump_post_boot_wait_ms();
+  for (std::uint8_t k = 0; k <= 3; ++k) {
+    for (sc::Tick off = 0; off < 5000U; off += 150U) {
+      SCOPED_TRACE(::testing::Message() << "commands " << static_cast<int>(k) << " phase " << off << " ms");
+      sim = Sim{};
+      session_on_250_with_commands(sim, k);
+      const sc::Tick cycle = sim.veh.p.mac.mib.carrier_loss_timer_duration + sim.veh.p.mac.mib.receive_duration;
+      if (off >= cycle) {
+        break;
+      }
+      sim.run_until(sim.t + off);
+      const PowerOnResult r = station_power_on(sim);
+      EXPECT_EQ(r.veh_at_first_hail, sc::MacState::s2);
+      EXPECT_NE(r.relock_ms, 0U);
+      EXPECT_LT(r.relock_ms, wait + 3000U);
+      expect_command_delivered(sim);
+    }
+  }
 }

@@ -129,6 +129,9 @@ inline constexpr starcom::ccsds::Tick kDropCarrierMs = 20;
 // Comm_Change_Lifetime as a repeat count. The value and its reasoning live in prox/prox_config.h with the other open
 // half-duplex comm-change values.
 inline constexpr std::uint8_t kCommChangeLifetime = prox::kCommChangeLifetime;
+// 211.0-B-6 Annex C Maximum_Failed_Token_Passes: Optional, no book default; project value 4 (CONFORMANCE). At the
+// limit: Table 6-10 E83 (caller) or PA4 (responder), and MacNotify::token_pass_limit back to the hail row.
+inline constexpr std::uint8_t kMaxFailedTokenPasses = 4;
 // ASM 3 + Version-3 header 5 + 2-octet SPDU + CRC-32 4.
 // CCSDS 211.2-B-3 3.2.3 and 3.2.5, and 211.0-B-6 3.2.1.
 inline constexpr std::uint8_t kReportPltuBytes = 14;
@@ -219,6 +222,11 @@ struct BytePump {
   // 211.0 6.3.2.3: FIFO empty after PHY TxDone. Host tests empty at post.
   bool defer_spdu_fifo_empty = false;
   bool spdu_on_air = false;
+  // Ruling PA6: after power-on the caller stays inactive (S1, off the air) for boot_wait_ms from boot_wait_start,
+  // then pump_tick starts the session (Table 6-10 E31). See pump_post_boot_wait_ms.
+  bool boot_wait = false;
+  starcom::ccsds::Tick boot_wait_start = 0;
+  starcom::ccsds::Tick boot_wait_ms = 0;
   // APID 0x001 nav. APID 0x003 is this end only (vehicle ACK or station command).
   SpaceSeqLane seq_nav{};
   SpaceSeqLane seq_cmd{};
@@ -275,6 +283,12 @@ starcom::ccsds::Result<std::size_t> pump_take_sdu(
 void pump_tick(BytePump& p, starcom::ccsds::Tick now) noexcept;
 void pump_start_session(BytePump& p, bool caller,
                         starcom::ccsds::Tick now) noexcept;
+// Power-on (ruling PA6). The responder starts at once (S2). The caller stays off the air for
+// pump_post_boot_wait_ms(), then hails. A PHY change re-init uses pump_start_session, with no wait.
+void pump_power_on_session(BytePump& p, bool caller,
+                           starcom::ccsds::Tick now) noexcept;
+// Ruling PA6 Post-boot wait, in ms: (Maximum_Failed_Token_Passes + 1) failed token cycles of the responder.
+starcom::ccsds::Tick pump_post_boot_wait_ms() noexcept;
 starcom::ccsds::Result<std::size_t> pump_air_to_send(
     BytePump& p, std::span<std::byte> out) noexcept;
 void pump_spdu_air_complete(BytePump& p,

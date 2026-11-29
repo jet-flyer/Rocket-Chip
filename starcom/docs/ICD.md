@@ -248,8 +248,25 @@ Result<std::size_t> encodeSetPlExt(std::span<std::byte>, MacPlExt const&);
 Result<MacPlExt> decodeSetPlExt(std::span<const std::byte>);
 void macLoadHailCommValue(MacSession&, MacCommValue const&);
 void macLoadPendingCommValue(MacSession&, MacCommValue const&);
-Result<std::size_t> macCopySpdu(MacSession const&, std::span<std::byte>);
+Result<std::size_t> macCopySpdu(MacSession const&, std::span<std::byte>);  // Type 1 SPDUs, kMacSpduWireCap max
+Result<std::size_t> encodeType1Spdus(std::span<std::byte>, std::span<const std::byte> directives);
+Result<SpduView> nextSpdu(std::span<const std::byte> data, std::size_t& pos);  // Format ID first
 ```
+
+SPDUs (211.0-B-6 3.2.4): `macCopySpdu` writes the queued 16-bit directives behind Type 1 headers (Format ID '0', type '000', length in octets; seven directives at most per SPDU).
+
+Wire layout (211.0-B-6 1.5.3: bit 0 is the first bit sent and, in a value, the MSB; octet 0 is sent first). Every SPDU, directive and PLCW uses this numbering: in each octet bit k is `0x80 >> k`, and a field holds its value MSB first.
+
+| Object | Octet 0 (bits 0-7) | Octet 1 (bits 8-15) |
+|---|---|---|
+| Type 1 SPDU header (3.2.4.2.2), one octet | Format ID '0' (0x80), SPDU Type '000' (0x70), Data Field Length in octets (0x0F, not length minus one) | (none: the data field follows) |
+| SET TRANSMITTER (B1.2) / SET RECEIVER (B1.4) | Mode bits 0-2 (0xE0), Data Rate bits 3-6 (0x1E), Modulation bit 7 (0x01) | Encoding bits 8-9 (0xC0), Frequency bits 10-12 (0x38), Directive Type bits 13-15 (0x07): '000' TX, '010' RX |
+| SET CONTROL PARAMETERS (B1.3) | Time Sample bits 0-5 (0xFC), Duplex bits 6-7 (0x03) | Duplex bit 8 (0x80), Reserved bits 9-10 (0x60), Remote No More Data bit 11 (0x10), Token bit 12 (0x08), Directive Type '001' |
+| SET V(R) (B1.5) | SEQ_CTRL_FSN | Reserved bits 8-12 (0xF8), Directive Type '011' |
+| SET PL EXTENSIONS (B1.7) | Direction 0x80, Frequency Table 0x40, Rate Table 0x20, Carrier Mod 0x18, Data Mod 0x06, Mode Select bit 7 (0x01) | Mode Select bit 8 (0x80), Scrambler 0x60, Diff. Encoding 0x10, R-S Code 0x08, Directive Type '110' |
+| PLCW (3.2.4.3.2), fixed SPDU | Format ID '1' (0x80), Type Identifier '0' (0x40), Retransmit 0x20, PCID 0x10, spare 0x08, Expedited Frame Counter 0x07 | Report Value (V(R)) |
+
+Example: the test hail (mode Proximity-1, rate '0000', modulation '1', encoding bypass '10', frequency '000') is `04 21 80 21 82`: header, SET TRANSMITTER, SET RECEIVER. Before 2026-11-28 (root changelog 2026-11-28-004) octet 0 of a directive was sent LSB first and fields were packed LSB first (the same test hail was `04 81 40 81 42`); both ends must run the same layout. `nextSpdu` reads one SPDU by its Format ID (book bit 0): `SpduKind::plcw` (fixed, Type Identifier '0', both octets in `body`), `fixed_reserved`, `type1` (the data field in `body`) or `variable_other`. COP-P walks every SPDU of a P-frame this way.
 
 Hail/token/COMM_CHANGE now emit Annex B octets into `mac_queue` (not an empty pending flag). 6-11 confirm is E68 (valid frame on new RX, including S62 receive-wait after E67); timeout with `y==3` notifies `comm_change_revert`. Annex B frequency/PSK/kb/s fields are codec-only; LoRa knobs stay in the consumer Comm Value Buffer / SET PL EXTENSIONS.
 

@@ -234,6 +234,46 @@ void test_canned_pltu_to_plcw()
   CHECK(tx.fop.nn_r == 1);
 }
 
+// A PLCW on the air (211.0-B-6 3.2.4.3.2) for every Report Value. The far
+// FOP-P takes N(R) and acknowledges the one frame it sent (7.2.3.3 SE2); its
+// FARM-P V(R) does not change. Report Value 3 put directive type '011' (SET
+// V(R), B1.5) in the second octet; a receiver that did not read the Format ID
+// first took that PLCW as SET V(R).
+void test_plcw_on_air_every_report_value()
+{
+  for (unsigned r = 0; r < 256U; ++r)
+  {
+    const auto nr = static_cast<std::uint8_t>(r);
+    CoppMib mib{};
+    mib.transmission_window = 4;
+    CoppEndpoint rx{};
+    coppInit(rx, mib, Pcid{0}, Scid{2}, Scid{1}, PortId{1});
+    CoppEndpoint tx{};
+    coppInit(tx, mib, Pcid{0}, Scid{1}, Scid{2}, PortId{1});
+    farmPSetVr(rx.farm, nr);
+    const auto before = static_cast<std::uint8_t>(nr + 100U);
+    tx.farm.v_r = before;
+    tx.farm.need_plcw = false;
+    tx.fop.v_s = nr;
+    tx.fop.vv_s = nr;
+    tx.fop.n_r = static_cast<std::uint8_t>(nr - 1U);
+    tx.fop.nn_r = static_cast<std::uint8_t>(nr - 1U);
+    tx.fop.sent[0] = static_cast<std::uint8_t>(nr - 1U);
+    tx.fop.sent_n = 1;
+    std::array<std::byte, 64> wire{};
+    const auto n = coppBytesToSend(rx, wire);
+    CHECK(n.has_value() && *n > 0U);
+    if (!n.has_value() || *n == 0U)
+    {
+      continue;
+    }
+    coppReceiveBytes(tx, std::span<const std::byte>(wire.data(), *n));
+    CHECK(tx.fop.nn_r == nr);
+    CHECK(tx.fop.sent_n == 0);
+    CHECK(tx.farm.v_r == before);
+  }
+}
+
 void test_uslp_host_loop()
 {
   CoppMib mib{};
@@ -281,8 +321,9 @@ void test_uslp_host_loop()
 // 7.2.2 d) and 7.3.2 a): after the ack, V(S) = N(R) = V(R).
 // 7.2.3.1.3: Synch_Timeout 0 never expires. The timeout here is longer than the loop,
 // so SE4 is not the path that recovers the loss.
-// Report Value 3 is not used. A PLCW with second octet 0x03 matches decodeSetVr,
-// and that decode runs before decodePlcw, so FARM-P would take SET V(R) instead.
+// The base stays at 4 as before. Report Value 3 was skipped while SPDUs went on
+// the air with no Format ID check (a PLCW with second octet 0x03 read as SET
+// V(R)); test_plcw_on_air_every_report_value covers every Report Value now.
 void test_copp_lossy_loop()
 {
   constexpr int kWarm = 2;
@@ -548,6 +589,7 @@ int run_copp_tests()
   test_fop_p_send_and_ack();
   test_fop_p_invalid_plcw_and_timer();
   test_canned_pltu_to_plcw();
+  test_plcw_on_air_every_report_value();
   test_uslp_host_loop();
   test_copp_lossy_loop();
   test_heap();

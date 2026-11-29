@@ -5,6 +5,8 @@
 
 #include "starcom/ccsds/mac.h"
 
+#include <bit>
+
 namespace starcom::ccsds
 {
 namespace
@@ -141,23 +143,32 @@ void queueSetVr(MacSession& m) noexcept
   m.persistence = true;
 }
 
-std::uint8_t rev8(std::uint8_t x) noexcept
+// 211.0-B-6 1.5.3: bit 0 is the first bit sent and, in a value, the MSB. A
+// directive word holds its 16 book bits in that order: book bit k is word bit
+// 15 - k. bookPut places a field that starts at book bit `first` and is as
+// wide as `mask`, MSB first; bookGet reads it back.
+std::uint16_t bookPut(std::uint32_t value, std::uint32_t first, std::uint32_t mask) noexcept
 {
-  x = static_cast<std::uint8_t>(((x & kRev8NibbleHi) >> 4U) | ((x & kRev8NibbleLo) << 4U));
-  x = static_cast<std::uint8_t>(((x & kRev8PairHi) >> 2U) | ((x & kRev8PairLo) << 2U));
-  x = static_cast<std::uint8_t>(((x & kRev8BitHi) >> 1U) | ((x & kRev8BitLo) << 1U));
-  return x;
+  const auto width = static_cast<std::uint32_t>(std::bit_width(mask));
+  return static_cast<std::uint16_t>((value & mask) << (kDirectiveBits - first - width));
 }
 
-// Book bits 0-7 go to octet 0 as is; bits 8-15 to octet 1 bit-reversed.
+std::uint32_t bookGet(std::uint16_t word, std::uint32_t first, std::uint32_t mask) noexcept
+{
+  const auto width = static_cast<std::uint32_t>(std::bit_width(mask));
+  return (static_cast<std::uint32_t>(word) >> (kDirectiveBits - first - width)) & mask;
+}
+
+// Sends the word bit 0 first: octet 0 is book bits 0-7, octet 1 bits 8-15,
+// bit k of an octet at 0x80 >> k.
 [[nodiscard]] Result<std::size_t> writeBook16(std::span<std::byte> out, std::uint16_t book) noexcept
 {
   if (out.size() < 2)
   {
     return tl::unexpected(Error::buffer_too_small);
   }
-  out[0] = std::byte{static_cast<std::uint8_t>(book)};
-  out[1] = std::byte{rev8(static_cast<std::uint8_t>(book >> 8U))};
+  out[0] = std::byte{static_cast<std::uint8_t>(book >> 8U)};
+  out[1] = std::byte{static_cast<std::uint8_t>(book)};
   return std::size_t{2};
 }
 
@@ -167,9 +178,9 @@ std::uint8_t rev8(std::uint8_t x) noexcept
   {
     return tl::unexpected(Error::truncated);
   }
-  const auto lo = std::to_integer<std::uint8_t>(octets[0]);
-  const auto hi = rev8(std::to_integer<std::uint8_t>(octets[1]));
-  return static_cast<std::uint16_t>(lo | (static_cast<std::uint32_t>(hi) << 8U));
+  const auto hi = std::to_integer<std::uint32_t>(octets[0]);
+  const auto lo = std::to_integer<std::uint32_t>(octets[1]);
+  return static_cast<std::uint16_t>((hi << 8U) | lo);
 }
 
 bool appendQueue(MacSession& m, std::span<const std::byte> src) noexcept
@@ -860,6 +871,14 @@ void macOnHailReceived(MacSession& m, Tick now) noexcept
     m.transmit_on = true;
     clearMacQueue(m);
     loadWait(m, m.mib.carrier_only_duration);
+    // Project ruling PA7 (Duke, 2026-11-28): a hail heard in S2 starts a new
+    // session, FARM-P RE0 (7.3.1) and FOP-P SE0 (7.2.3.3 note 1). The hail
+    // alone does not tell a new session from a reconnect, and note 1 only
+    // allows the FOP-P to keep its variables on a reconnect.
+    if (m.copp != nullptr)
+    {
+      coppStartSession(*m.copp);
+    }
     notify(m, MacNotify::hail_ok);
   }
 }
@@ -1423,21 +1442,73 @@ void macLoadPendingCommValue(MacSession& m, MacCommValue const& cv) noexcept
   m.pending_cv_valid = true;
 }
 
+// The queue holds bare 16-bit directives. On the air they go behind a Type 1
+// SPDU header (3.2.4.2.2), so a receiver can tell them from a PLCW by the
+// Format ID (3.2.4.3.1, 3.2.4.4.1).
 [[nodiscard]] Result<std::size_t> macCopySpdu(MacSession const& m, std::span<std::byte> out) noexcept
 {
-  if (m.mac_queue_len == 0)
+  return encodeType1Spdus(out, std::span<const std::byte>(m.mac_queue.data(), m.mac_queue_len));
+}
+
+[[nodiscard]] Result<std::size_t> encodeType1Spdus(std::span<std::byte> out,
+                                                   std::span<const std::byte> directives) noexcept
+{
+  if (directives.size() % kSpduObjectOctets != 0U)
   {
-    return std::size_t{0};
+    return tl::unexpected(Error::truncated);
   }
-  if (out.size() < m.mac_queue_len)
+  std::size_t at = 0;
+  std::size_t in = 0;
+  while (in < directives.size())
   {
-    return tl::unexpected(Error::buffer_too_small);
+    const std::size_t left = directives.size() - in;
+    const std::size_t len = left < kType1MaxDataOctets ? left : kType1MaxDataOctets;
+    if (out.size() - at < 1U + len)
+    {
+      return tl::unexpected(Error::buffer_too_small);
+    }
+    // Header: bit 0 Format ID '0', bits 1-3 '000' (Type 1), bits 4-7 length.
+    out[at] = static_cast<std::byte>((kSpduType1 << kSpduVarTypeShift) | len);
+    for (std::size_t i = 0; i < len; ++i)
+    {
+      out[at + 1U + i] = directives[in + i];
+    }
+    at += 1U + len;
+    in += len;
   }
-  for (std::size_t i = 0; i < m.mac_queue_len; ++i)
+  return at;
+}
+
+[[nodiscard]] Result<SpduView> nextSpdu(std::span<const std::byte> data, std::size_t& pos) noexcept
+{
+  if (pos >= data.size())
   {
-    out[i] = m.mac_queue[i];
+    return tl::unexpected(Error::truncated);
   }
-  return m.mac_queue_len;
+  const auto rest = data.subspan(pos);
+  const auto head = std::to_integer<std::uint8_t>(rest[0]);
+  if ((head & kSpduFormatIdBit) != 0U)
+  {
+    // Format ID '1': 16 bits, Type Identifier in bit 1 (3.2.4.3.1).
+    if (rest.size() < kSpduFixedOctets)
+    {
+      return tl::unexpected(Error::truncated);
+    }
+    pos += kSpduFixedOctets;
+    const bool plcw = (head & kSpduFixedTypeIdBit) == 0U;
+    return SpduView{plcw ? SpduKind::plcw : SpduKind::fixed_reserved,
+                    rest.first(kSpduFixedOctets)};
+  }
+  // Format ID '0': one header octet, then Data Field Length octets (3.2.4.2.2).
+  const std::size_t len = head & kSpduVarLengthMask;
+  if (rest.size() < 1U + len)
+  {
+    return tl::unexpected(Error::truncated);
+  }
+  pos += 1U + len;
+  const auto type = static_cast<std::uint8_t>((head >> kSpduVarTypeShift) & kSpduVarTypeMask);
+  return SpduView{type == kSpduType1 ? SpduKind::type1 : SpduKind::variable_other,
+                  rest.subspan(1, len)};
 }
 
 std::uint8_t spduDirectiveType(std::span<const std::byte> octets) noexcept
@@ -1452,16 +1523,15 @@ std::uint8_t spduDirectiveType(std::span<const std::byte> octets) noexcept
 [[nodiscard]] Result<std::size_t> encodeSetPhy(std::span<std::byte> out, MacPhyParams const& p,
                                   bool transmitter) noexcept
 {
+  // B1.2 and B1.4: mode 0-2, data rate 3-6, modulation 7, encoding 8-9,
+  // frequency 10-12, Directive Type 13-15 ('000' TX, '010' RX).
   std::uint16_t book = 0;
-  book |= static_cast<std::uint16_t>(p.mode & kPhyModeMask);
-  book |= (p.data_rate & kPhyRateMask) << 3U;
-  book |= (p.modulation & 0x01U) << kPhyModBit;
-  book |= (p.encoding & 0x03U) << 8U;
-  book |= (p.frequency & kPhyFreqMask) << kPhyFreqShift;
-  if (!transmitter)
-  {
-    book |= static_cast<std::uint16_t>(1U << kDirTypeMid);  // type 010, LSB at bit 15
-  }
+  book |= bookPut(p.mode, 0U, kPhyModeMask);
+  book |= bookPut(p.data_rate, 3U, kPhyRateMask);
+  book |= bookPut(p.modulation, kPhyModBit, 0x01U);
+  book |= bookPut(p.encoding, 8U, 0x03U);
+  book |= bookPut(p.frequency, kPhyFreqShift, kPhyFreqMask);
+  book |= bookPut(transmitter ? kSetTxDirectiveType : kSetRxDirectiveType, kDirTypeMsb, kSpduTypeMask);
   return writeBook16(out, book);
 }
 
@@ -1474,9 +1544,7 @@ std::uint8_t spduDirectiveType(std::span<const std::byte> octets) noexcept
     return tl::unexpected(book.error());
   }
   const std::uint16_t w = *book;
-  const std::uint32_t type = ((static_cast<std::uint32_t>(w) >> kDirTypeLsb) & 1U) |
-                        (((static_cast<std::uint32_t>(w) >> kDirTypeMid) & 1U) << 1U) |
-                        (((static_cast<std::uint32_t>(w) >> kDirTypeMsb) & 1U) << 2U);
+  const std::uint32_t type = bookGet(w, kDirTypeMsb, kSpduTypeMask);
   if (type != kSetTxDirectiveType && type != kSetRxDirectiveType)
   {
     return tl::unexpected(Error::truncated);
@@ -1486,29 +1554,25 @@ std::uint8_t spduDirectiveType(std::span<const std::byte> octets) noexcept
     *transmitter_out = (type == kSetTxDirectiveType);
   }
   MacPhyParams p{};
-  p.mode = static_cast<std::uint8_t>(w & kPhyModeMask);
-  p.data_rate = static_cast<std::uint8_t>((static_cast<std::uint32_t>(w) >> 3U) & kPhyRateMask);
-  p.modulation = static_cast<std::uint8_t>((static_cast<std::uint32_t>(w) >> kPhyModBit) & 0x01U);
-  p.encoding = static_cast<std::uint8_t>((static_cast<std::uint32_t>(w) >> 8U) & 0x03U);
-  p.frequency = static_cast<std::uint8_t>((static_cast<std::uint32_t>(w) >> kPhyFreqShift) & kPhyFreqMask);
+  p.mode = static_cast<std::uint8_t>(bookGet(w, 0U, kPhyModeMask));
+  p.data_rate = static_cast<std::uint8_t>(bookGet(w, 3U, kPhyRateMask));
+  p.modulation = static_cast<std::uint8_t>(bookGet(w, kPhyModBit, 0x01U));
+  p.encoding = static_cast<std::uint8_t>(bookGet(w, 8U, 0x03U));
+  p.frequency = static_cast<std::uint8_t>(bookGet(w, kPhyFreqShift, kPhyFreqMask));
   return p;
 }
 
 [[nodiscard]] Result<std::size_t> encodeSetControl(std::span<std::byte> out,
                                       MacControlParams const& p) noexcept
 {
+  // Figure B-1, B1.3: time sample 0-5, duplex 6-8, reserved 9-10, Remote No
+  // More Data 11, Token 12, Directive Type 13-15 '001'.
   std::uint16_t book = 0;
-  book |= static_cast<std::uint16_t>(p.time_sample & kCtrlTimeMask);
-  book |= (p.duplex & kCtrlDuplexMask) << kCtrlDuplexShift;
-  if (p.rnmd)
-  {
-    book |= static_cast<std::uint16_t>(1U << kCtrlRnmdBit);
-  }
-  if (p.pass)
-  {
-    book |= static_cast<std::uint16_t>(1U << kCtrlPassBit);
-  }
-  book |= static_cast<std::uint16_t>(1U << kDirTypeLsb);  // type 001
+  book |= bookPut(p.time_sample, 0U, kCtrlTimeMask);
+  book |= bookPut(p.duplex, kCtrlDuplexShift, kCtrlDuplexMask);
+  book |= bookPut(p.rnmd ? 1U : 0U, kCtrlRnmdBit, 0x01U);
+  book |= bookPut(p.pass ? 1U : 0U, kCtrlPassBit, 0x01U);
+  book |= bookPut(kSetControlDirectiveType, kDirTypeMsb, kSpduTypeMask);
   return writeBook16(out, book);
 }
 
@@ -1520,50 +1584,34 @@ std::uint8_t spduDirectiveType(std::span<const std::byte> octets) noexcept
     return tl::unexpected(book.error());
   }
   const std::uint16_t w = *book;
-  const std::uint32_t type = ((static_cast<std::uint32_t>(w) >> kDirTypeLsb) & 1U) |
-                        (((static_cast<std::uint32_t>(w) >> kDirTypeMid) & 1U) << 1U) |
-                        (((static_cast<std::uint32_t>(w) >> kDirTypeMsb) & 1U) << 2U);
-  if (type != kSetControlDirectiveType)
+  if (bookGet(w, kDirTypeMsb, kSpduTypeMask) != kSetControlDirectiveType)
   {
     return tl::unexpected(Error::truncated);
   }
   MacControlParams p{};
-  p.time_sample = static_cast<std::uint8_t>(w & kCtrlTimeMask);
-  p.duplex = static_cast<std::uint8_t>((static_cast<std::uint32_t>(w) >> kCtrlDuplexShift) & kCtrlDuplexMask);
-  p.rnmd = ((static_cast<std::uint32_t>(w) >> kCtrlRnmdBit) & 1U) != 0;
-  p.pass = ((static_cast<std::uint32_t>(w) >> kCtrlPassBit) & 1U) != 0;
+  p.time_sample = static_cast<std::uint8_t>(bookGet(w, 0U, kCtrlTimeMask));
+  p.duplex = static_cast<std::uint8_t>(bookGet(w, kCtrlDuplexShift, kCtrlDuplexMask));
+  p.rnmd = bookGet(w, kCtrlRnmdBit, 0x01U) != 0;
+  p.pass = bookGet(w, kCtrlPassBit, 0x01U) != 0;
   return p;
 }
 
 [[nodiscard]] Result<std::size_t> encodeSetPlExt(std::span<std::byte> out, MacPlExt const& p) noexcept
 {
+  // Figure B-1, B1.7: direction 0, frequency table 1, rate table 2, carrier
+  // modulation 3-4, data modulation 5-6, mode select 7-8, scrambler 9-10,
+  // differential encoding 11, R-S code 12, Directive Type 13-15 '110'.
   std::uint16_t book = 0;
-  if (p.direction)
-  {
-    book |= 1U;
-  }
-  if (p.freq_table)
-  {
-    book |= static_cast<std::uint16_t>(1U << 1U);
-  }
-  if (p.rate_table)
-  {
-    book |= static_cast<std::uint16_t>(1U << 2U);
-  }
-  book |= (p.carrier_mod & 0x03U) << 3U;
-  book |= (p.data_mod & 0x03U) << kPlExtDataShift;
-  book |= (p.mode_select & 0x03U) << kPlExtModeShift;
-  book |= (p.scrambler & 0x03U) << kPlExtScramShift;
-  if (p.diff_mark)
-  {
-    book |= static_cast<std::uint16_t>(1U << kPlExtDiffBit);
-  }
-  if (p.rs_code)
-  {
-    book |= static_cast<std::uint16_t>(1U << kPlExtRsBit);
-  }
-  book |= static_cast<std::uint16_t>(1U << kDirTypeMsb);  // type 110: bit13=1, bit14=1, bit15=0
-  book |= static_cast<std::uint16_t>(1U << kDirTypeMid);
+  book |= bookPut(p.direction ? 1U : 0U, 0U, 0x01U);
+  book |= bookPut(p.freq_table ? 1U : 0U, 1U, 0x01U);
+  book |= bookPut(p.rate_table ? 1U : 0U, 2U, 0x01U);
+  book |= bookPut(p.carrier_mod, 3U, 0x03U);
+  book |= bookPut(p.data_mod, kPlExtDataShift, 0x03U);
+  book |= bookPut(p.mode_select, kPlExtModeShift, 0x03U);
+  book |= bookPut(p.scrambler, kPlExtScramShift, 0x03U);
+  book |= bookPut(p.diff_mark ? 1U : 0U, kPlExtDiffBit, 0x01U);
+  book |= bookPut(p.rs_code ? 1U : 0U, kPlExtRsBit, 0x01U);
+  book |= bookPut(kSetPlExtDirectiveType, kDirTypeMsb, kSpduTypeMask);
   return writeBook16(out, book);
 }
 
@@ -1575,23 +1623,20 @@ std::uint8_t spduDirectiveType(std::span<const std::byte> octets) noexcept
     return tl::unexpected(book.error());
   }
   const std::uint16_t w = *book;
-  const std::uint32_t type = ((static_cast<std::uint32_t>(w) >> kDirTypeLsb) & 1U) |
-                        (((static_cast<std::uint32_t>(w) >> kDirTypeMid) & 1U) << 1U) |
-                        (((static_cast<std::uint32_t>(w) >> kDirTypeMsb) & 1U) << 2U);
-  if (type != kSetPlExtDirectiveType)
+  if (bookGet(w, kDirTypeMsb, kSpduTypeMask) != kSetPlExtDirectiveType)
   {
     return tl::unexpected(Error::truncated);
   }
   MacPlExt p{};
-  p.direction = (w & 1U) != 0;
-  p.freq_table = ((static_cast<std::uint32_t>(w) >> 1U) & 1U) != 0;
-  p.rate_table = ((static_cast<std::uint32_t>(w) >> 2U) & 1U) != 0;
-  p.carrier_mod = static_cast<std::uint8_t>((static_cast<std::uint32_t>(w) >> 3U) & 0x03U);
-  p.data_mod = static_cast<std::uint8_t>((static_cast<std::uint32_t>(w) >> kPlExtDataShift) & 0x03U);
-  p.mode_select = static_cast<std::uint8_t>((static_cast<std::uint32_t>(w) >> kPlExtModeShift) & 0x03U);
-  p.scrambler = static_cast<std::uint8_t>((static_cast<std::uint32_t>(w) >> kPlExtScramShift) & 0x03U);
-  p.diff_mark = ((static_cast<std::uint32_t>(w) >> kPlExtDiffBit) & 1U) != 0;
-  p.rs_code = ((static_cast<std::uint32_t>(w) >> kPlExtRsBit) & 1U) != 0;
+  p.direction = bookGet(w, 0U, 0x01U) != 0;
+  p.freq_table = bookGet(w, 1U, 0x01U) != 0;
+  p.rate_table = bookGet(w, 2U, 0x01U) != 0;
+  p.carrier_mod = static_cast<std::uint8_t>(bookGet(w, 3U, 0x03U));
+  p.data_mod = static_cast<std::uint8_t>(bookGet(w, kPlExtDataShift, 0x03U));
+  p.mode_select = static_cast<std::uint8_t>(bookGet(w, kPlExtModeShift, 0x03U));
+  p.scrambler = static_cast<std::uint8_t>(bookGet(w, kPlExtScramShift, 0x03U));
+  p.diff_mark = bookGet(w, kPlExtDiffBit, 0x01U) != 0;
+  p.rs_code = bookGet(w, kPlExtRsBit, 0x01U) != 0;
   return p;
 }
 

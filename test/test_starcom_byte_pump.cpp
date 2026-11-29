@@ -42,6 +42,14 @@ using rc::starcom_adapt::pump_init;
 using rc::starcom_adapt::pump_init_for_this_job;
 using rc::starcom_adapt::pump_receive_bytes;
 using rc::starcom_adapt::pump_repeat_pltu;
+
+// 211.0-B-6 3.2.4.2.2: directives go on the air behind a Type 1 SPDU header.
+template <std::size_t N>
+std::array<std::byte, N + 1> type1_spdu(std::array<std::byte, N> const& directives) {
+    std::array<std::byte, N + 1> out{};
+    EXPECT_TRUE(starcom::ccsds::encodeType1Spdus(out, directives).has_value());
+    return out;
+}
 using rc::starcom_adapt::pump_submit_sdu;
 using rc::starcom_adapt::pump_take_sdu;
 using rc::starcom_adapt::pump_tick;
@@ -539,7 +547,7 @@ TEST(StarcomBytePump, HailSetTxFirstStillE30) {
     hdr.scid = vehicle.local_scid;
     hdr.destination = true;
     std::array<std::byte, 32> frame{};
-    const auto vn = starcom::ccsds::encodeV3(frame, hdr, spdu);
+    const auto vn = starcom::ccsds::encodeV3(frame, hdr, type1_spdu(spdu));
     ASSERT_TRUE(vn.has_value());
     std::array<std::byte, 255> wire{};
     const auto pn = starcom::ccsds::encodePltu(
@@ -552,8 +560,9 @@ TEST(StarcomBytePump, HailSetTxFirstStillE30) {
 }
 
 // dispatch_p_frame_spdu: a chunk whose type is not SET PL / TX / RX /
-// CONTROL is skipped. The next chunk still runs. A short buffer ends
-// the loop with nothing consumed.
+// CONTROL is skipped. The next chunk still runs. A Type 1 SPDU whose
+// Data Field Length runs past the frame (211.0-B-6 3.2.4.2.2) ends the
+// walk with nothing consumed.
 TEST(StarcomBytePump, DispatchSkipsUnknownChunk) {
     static BytePump vehicle{};
     pump_init(vehicle, starcom::ccsds::Scid{1}, starcom::ccsds::Scid{2});
@@ -561,7 +570,7 @@ TEST(StarcomBytePump, DispatchSkipsUnknownChunk) {
     const auto state_before = vehicle.mac.state;
     EXPECT_FALSE(pump_mac_phy(vehicle).transmit);
 
-    const std::array<std::byte, 1> one{std::byte{0x00}};
+    const std::array<std::byte, 2> one{std::byte{0x02}, std::byte{0x00}};
     starcom::ccsds::V3Fields hdr{};
     hdr.p_frame = true;
     hdr.qos_expedited = true;
@@ -581,7 +590,7 @@ TEST(StarcomBytePump, DispatchSkipsUnknownChunk) {
     EXPECT_FALSE(pump_mac_phy(vehicle).transmit);
 
     const std::array<std::byte, 2> unknown{std::byte{0x00}, std::byte{0x07}};
-    vn = starcom::ccsds::encodeV3(frame, hdr, unknown);
+    vn = starcom::ccsds::encodeV3(frame, hdr, type1_spdu(unknown));
     ASSERT_TRUE(vn.has_value());
     pn = starcom::ccsds::encodePltu(
         wire, std::span<const std::byte>(frame.data(), *vn));
@@ -600,7 +609,7 @@ TEST(StarcomBytePump, DispatchSkipsUnknownChunk) {
     ASSERT_TRUE(starcom::ccsds::encodeSetPhy(
                     std::span<std::byte>(spdu.data() + 2, 2), phy, true)
                     .has_value());
-    vn = starcom::ccsds::encodeV3(frame, hdr, spdu);
+    vn = starcom::ccsds::encodeV3(frame, hdr, type1_spdu(spdu));
     ASSERT_TRUE(vn.has_value());
     pn = starcom::ccsds::encodePltu(
         wire, std::span<const std::byte>(frame.data(), *vn));
@@ -641,7 +650,7 @@ TEST(StarcomBytePump, HailCatalogInS61IsE69) {
     hdr.scid = vehicle.local_scid;
     hdr.destination = true;
     std::array<std::byte, 32> frame{};
-    const auto vn = starcom::ccsds::encodeV3(frame, hdr, pl);
+    const auto vn = starcom::ccsds::encodeV3(frame, hdr, type1_spdu(pl));
     ASSERT_TRUE(vn.has_value());
     std::array<std::byte, 255> wire{};
     const auto pn = starcom::ccsds::encodePltu(
@@ -930,7 +939,7 @@ TEST(StarcomBytePump, TokenInS62IsE49) {
     hdr.scid = vehicle.remote_scid;
     hdr.destination = true;
     std::array<std::byte, 32> frame{};
-    const auto vn = starcom::ccsds::encodeV3(frame, hdr, spdu);
+    const auto vn = starcom::ccsds::encodeV3(frame, hdr, type1_spdu(spdu));
     ASSERT_TRUE(vn.has_value());
     std::array<std::byte, 255> wire{};
     const auto pn = starcom::ccsds::encodePltu(
@@ -1001,10 +1010,17 @@ TEST(StarcomBytePump, TokenPassThenStationSeqAd) {
             return 0xFF;
         }
         const auto v3 = starcom::ccsds::decodeV3(pltu->frame);
-        if (!v3 || !v3->fields.p_frame || v3->data.size() < 2) {
+        if (!v3 || !v3->fields.p_frame) {
             return 0xFF;
         }
-        return starcom::ccsds::spduDirectiveType(v3->data.subspan(0, 2));
+        // The first directive of a Type 1 SPDU (211.0-B-6 3.2.4.4.2).
+        std::size_t pos = 0;
+        const auto s = starcom::ccsds::nextSpdu(v3->data, pos);
+        if (!s || s->kind != starcom::ccsds::SpduKind::type1 ||
+            s->body.size() < 2) {
+            return 0xFF;
+        }
+        return starcom::ccsds::spduDirectiveType(s->body.subspan(0, 2));
     };
 
     for (starcom::ccsds::Tick t = 10; t <= 2500; t += 10) {
@@ -1409,8 +1425,10 @@ TEST(StarcomBytePump, HalfDuplexSessionCmdAck) {
                 if (pltu) {
                     const auto v3 = starcom::ccsds::decodeV3(pltu->frame);
                     if (v3 && v3->fields.p_frame) {
-                        const auto plcw = starcom::ccsds::decodePlcw(v3->data);
-                        if (plcw) {
+                        // A PLCW is a fixed SPDU (211.0-B-6 3.2.4.3.1).
+                        std::size_t pos = 0;
+                        const auto s = starcom::ccsds::nextSpdu(v3->data, pos);
+                        if (s && s->kind == starcom::ccsds::SpduKind::plcw) {
                             first_plcw = true;
                         }
                     }

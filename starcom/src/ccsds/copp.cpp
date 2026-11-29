@@ -249,10 +249,15 @@ void coppOnPlcw(CoppEndpoint& e, Plcw16 const& plcw, bool format_ok) noexcept
   if (format_ok && e.fop.mib.synch_timeout == 0 && !e.fop.resync &&
       seqLt(plcw.report_value, e.fop.nn_r))
   {
-    farmPInit(e.farm);
-    fopPReset(e.fop);
+    coppStartSession(e);
   }
   fopPOnPlcw(e.fop, plcw, format_ok);
+}
+
+void coppStartSession(CoppEndpoint& e) noexcept
+{
+  farmPInit(e.farm);  // RE0
+  fopPReset(e.fop);   // SE0, Initialize
 }
 
 bool fopPTick(FopP& f, Tick now) noexcept
@@ -469,6 +474,56 @@ bool dest_is_local(CoppEndpoint const& e, bool destination,
   return scid == static_cast<std::uint16_t>(e.local_scid);
 }
 
+// 211.0-B-6 3.2.4: a P-frame data field holds SPDUs. Each is read by its
+// Format ID (book bit 0) first. A fixed SPDU with Type Identifier '0' is a
+// PLCW (3.2.4.3.1). A Type 1 SPDU holds 16-bit directives (3.2.4.4.2,
+// B1.1.2); COP-P takes SET V(R) from them (B1.5, 7.2.3.2.2 b) and leaves the
+// others to the MAC. Reserved SPDU types are skipped.
+void coppSpduDirectives(CoppEndpoint& e, std::span<const std::byte> data) noexcept
+{
+  for (std::size_t i = 0; i + kSpduObjectOctets <= data.size(); i += kSpduObjectOctets)
+  {
+    const auto vr = decodeSetVr(data.subspan(i, kSpduObjectOctets), nullptr);
+    if (vr)
+    {
+      farmPSetVr(e.farm, *vr);  // RE2
+    }
+  }
+}
+
+void coppReceiveSpdus(CoppEndpoint& e, std::span<const std::byte> data) noexcept
+{
+  std::size_t pos = 0;
+  while (pos < data.size())
+  {
+    const std::size_t at = pos;
+    const auto s = nextSpdu(data, pos);
+    if (!s)
+    {
+      // A cut-short fixed SPDU is a PLCW that does not match the PLCW format
+      // (7.2.3.3 note 5 a). A cut-short variable SPDU ends the walk.
+      if ((std::to_integer<std::uint8_t>(data[at]) & kSpduFormatIdBit) != 0U)
+      {
+        coppOnPlcw(e, Plcw16{}, false);
+      }
+      return;
+    }
+    if (s->kind == SpduKind::plcw)
+    {
+      const auto plcw = decodePlcw(s->body);
+      coppOnPlcw(e, plcw.has_value() ? *plcw : Plcw16{}, plcw.has_value());
+    }
+    else if (s->kind == SpduKind::type1)
+    {
+      coppSpduDirectives(e, s->body);
+    }
+    else
+    {
+      /* No action: reserved SPDU types (tables 3-5 and 3-6). */
+    }
+  }
+}
+
 void coppReceiveUslp(CoppEndpoint& e, PltuView const& pltu) noexcept
 {
   const auto u = decodeUslp(pltu.frame);
@@ -483,14 +538,7 @@ void coppReceiveUslp(CoppEndpoint& e, PltuView const& pltu) noexcept
   }
   if (u->fields.protocol_control)
   {
-    const auto vr = decodeSetVr(u->tfdz, nullptr);
-    if (vr)
-    {
-      farmPSetVr(e.farm, *vr);
-      return;
-    }
-    const auto plcw = decodePlcw(u->tfdz);
-    coppOnPlcw(e, plcw.has_value() ? *plcw : Plcw16{}, plcw.has_value());
+    coppReceiveSpdus(e, u->tfdz);
     return;
   }
   const auto fsn = static_cast<std::uint8_t>(u->fields.vcf_count & 0xFFU);
@@ -521,14 +569,7 @@ void coppReceiveV3(CoppEndpoint& e, PltuView const& pltu) noexcept
   }
   if (v3->fields.p_frame)
   {
-    const auto vr = decodeSetVr(v3->data, nullptr);
-    if (vr)
-    {
-      farmPSetVr(e.farm, *vr);
-      return;
-    }
-    const auto plcw = decodePlcw(v3->data);
-    coppOnPlcw(e, plcw.has_value() ? *plcw : Plcw16{}, plcw.has_value());
+    coppReceiveSpdus(e, v3->data);
     return;
   }
   if (farmPOnFrame(e.farm, true, v3->fields.qos_expedited, v3->fields.fsn) !=

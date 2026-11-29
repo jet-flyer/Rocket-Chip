@@ -6,7 +6,10 @@
 // IVP increment 13 - Prox-1 211.0 section 6 MAC / DUPLEX + SET V(R) persistent.
 
 #include "heap_trap.h"
+#include "starcom/ccsds/copp.h"
 #include "starcom/ccsds/mac.h"
+#include "starcom/ccsds/pltu.h"
+#include "starcom/ccsds/v3.h"
 
 #include <array>
 #include <cstdio>
@@ -15,6 +18,10 @@
 using starcom::ccsds::CoppEndpoint;
 using starcom::ccsds::CoppMib;
 using starcom::ccsds::coppInit;
+using starcom::ccsds::coppReceiveBytes;
+using starcom::ccsds::encodePltu;
+using starcom::ccsds::encodeV3;
+using starcom::ccsds::V3Fields;
 using starcom::ccsds::decodeSetControl;
 using starcom::ccsds::decodeSetPhy;
 using starcom::ccsds::decodeSetPlExt;
@@ -23,6 +30,9 @@ using starcom::ccsds::encodeSetControl;
 using starcom::ccsds::encodeSetPhy;
 using starcom::ccsds::encodeSetPlExt;
 using starcom::ccsds::encodeSetVr;
+using starcom::ccsds::decodePlcw;
+using starcom::ccsds::encodePlcw;
+using starcom::ccsds::encodeType1Spdus;
 using starcom::ccsds::kPhyEncodingBypass;
 using starcom::ccsds::kSetControlDirectiveType;
 using starcom::ccsds::kSetPlExtDirectiveType;
@@ -283,6 +293,74 @@ void test_inbound_set_vr()
   CHECK(e.farm.need_plcw);
 }
 
+// A Version-3 P-frame PLTU to SCID 2 that carries data (211.0-B-6 3.2.2.3, 211.2-B-3 3.2).
+std::size_t p_frame_to_scid2(std::span<const std::byte> data, std::span<std::byte> wire)
+{
+  V3Fields hdr{};
+  hdr.p_frame = true;
+  hdr.qos_expedited = true;
+  hdr.pcid = Pcid{0};
+  hdr.scid = Scid{2};
+  hdr.destination = true;
+  std::array<std::byte, 64> frame{};
+  const auto vn = encodeV3(frame, hdr, data);
+  if (!vn)
+  {
+    return 0;
+  }
+  const auto pn = encodePltu(wire, std::span<const std::byte>(frame.data(), *vn));
+  return pn ? *pn : 0;
+}
+
+// SET V(R) on the air (211.0-B-6 B1.5) for every SEQ_CTRL_FSN. The SPDU starts
+// with Format ID '0' (book bit 0, 3.2.4.4.1), and the far FARM-P takes the
+// value (RE2) without its FOP-P reading a PLCW. Sent as a bare directive,
+// FSN 128-191 puts '10' in book bits 0-1, which is the PLCW pattern
+// (3.2.4.3.1), so a receiver that reads the Format ID first would take it as
+// a PLCW.
+void test_set_vr_on_air_round_trip()
+{
+  for (unsigned v = 0; v < 256U; ++v)
+  {
+    const auto fsn = static_cast<std::uint8_t>(v);
+    MacSession s{};
+    CoppEndpoint e{};
+    CoppMib cm{};
+    cm.resync_local = true;
+    coppInit(e, cm, Pcid{0}, Scid{1}, Scid{2}, PortId{0});
+    macInit(s, test_mib(), MacDuplex::full, &e);
+    e.fop.nn_r = fsn;
+    e.fop.resync = true;
+    e.fop.state = FopPState::s2_resync;
+    macDriveSetVr(s, 0);
+    std::array<std::byte, 16> spdu{};
+    const auto sn = macCopySpdu(s, spdu);
+    CHECK(sn.has_value() && *sn > 0U);
+    if (!sn.has_value() || *sn == 0U)
+    {
+      continue;
+    }
+    CHECK((std::to_integer<unsigned>(spdu[0]) & 0x80U) == 0U);
+    std::array<std::byte, 128> wire{};
+    const auto wn = p_frame_to_scid2(std::span<const std::byte>(spdu.data(), *sn), wire);
+    CHECK(wn > 0U);
+    CoppEndpoint far{};
+    coppInit(far, CoppMib{}, Pcid{0}, Scid{2}, Scid{1}, PortId{0});
+    far.farm.v_r = static_cast<std::uint8_t>(fsn + 17U);
+    far.farm.need_plcw = false;
+    far.fop.v_s = 9;
+    far.fop.vv_s = 9;
+    far.fop.n_r = 9;
+    far.fop.nn_r = 9;
+    coppReceiveBytes(far, std::span<const std::byte>(wire.data(), wn));
+    CHECK(far.farm.v_r == fsn);
+    CHECK(far.farm.need_plcw);
+    CHECK(far.fop.nn_r == 9);
+    CHECK(far.fop.v_s == 9);
+    CHECK(far.fop.state == FopPState::s1_active);
+  }
+}
+
 // A COP-P endpoint mid-session: frame 3 sent and not acknowledged (V(S) = 4,
 // NN(R) = 3, one frame on the Sent queue), FARM-P V(R) = 5.
 void copp_mid_session(MacSession& s, CoppEndpoint& e, CoppMib const& cm)
@@ -461,7 +539,165 @@ void test_half_hail_octets()
   std::array<std::byte, 16> copy{};
   auto n = macCopySpdu(s, copy);
   CHECK(n.has_value());
-  CHECK(*n == 4);
+  // 211.0-B-6 3.2.4.2.2 and 3.2.4.4.2: the hail is one Type 1 variable-length
+  // SPDU, a one-octet header and then the two 16-bit directives. The old value
+  // 4 encoded the project's headerless deviation, not the book (Duke,
+  // 2026-11-28: 5 is book-correct).
+  // Header: Format ID '0' (bit 0), SPDU Type '000' (bits 1-3), Data Field
+  // Length 4 (bits 4-7, '0100', the real count, not length minus one):
+  // 0000 0100 = 0x04.
+  // test_mib() hails with the MacPhyParams defaults: mode '001' (Proximity-1),
+  // data rate '0000', modulation '1', encoding '10' (bypass), frequency '000'.
+  // SET TRANSMITTER (B1.2, figure B-2), bits 0-15 in sending order (1.5.3):
+  //   bits 0-7  = 001 0000 1      = 0010 0001 = 0x21
+  //   bits 8-15 = 10 000 000(TX)  = 1000 0000 = 0x80
+  // SET RECEIVER (B1.4): the same fields, Directive Type '010':
+  //   bits 8-15 = 10 000 010      = 1000 0010 = 0x82
+  CHECK(*n == 5);
+  CHECK(std::to_integer<unsigned>(copy[0]) == 0x04U);
+  CHECK(std::to_integer<unsigned>(copy[1]) == 0x21U);
+  CHECK(std::to_integer<unsigned>(copy[2]) == 0x80U);
+  CHECK(std::to_integer<unsigned>(copy[3]) == 0x21U);
+  CHECK(std::to_integer<unsigned>(copy[4]) == 0x82U);
+}
+
+bool octetsAre(std::span<const std::byte> got, unsigned o0, unsigned o1)
+{
+  return got.size() >= 2 && std::to_integer<unsigned>(got[0]) == o0 &&
+         std::to_integer<unsigned>(got[1]) == o1;
+}
+
+// On-air octets of every Annex B directive the stack sends, the PLCW and the
+// SPDU header, against octets derived by hand from the book field layouts.
+// 211.0-B-6 1.5.3: bit 0 is the first bit sent and, in a value, the most
+// significant bit; octet 0 is sent first. So in a 16-bit object octet 0 holds
+// bits 0-7 and octet 1 bits 8-15, bit k of an octet at 0x80 >> k, and a field
+// holds its value MSB first. Each field below has a value that differs from
+// its bit-reversed value, so a packer that numbers bits from the LSB fails.
+// test_book_octets_set_phy, _set_control, _set_pl_ext and _set_vr_plcw_header.
+void test_book_octets_set_phy()
+{
+  std::array<std::byte, 2> buf{};
+  // SET TRANSMITTER PARAMETERS (B1.2, figure B-2): mode 0-2 '101', data rate
+  // 3-6 '1100' (16 kb/s, B1.2.6.3), modulation 7 '0', encoding 8-9 '01',
+  // frequency 10-12 '110', Directive Type 13-15 '000'.
+  //   bits 0-7  = 101 1100 0 = 1011 1000 = 0xB8
+  //   bits 8-15 = 01 110 000 = 0111 0000 = 0x70
+  MacPhyParams phy{};
+  phy.mode = 0x05;
+  phy.data_rate = 0x0C;
+  phy.modulation = 0;
+  phy.encoding = 0x01;
+  phy.frequency = 0x06;
+  CHECK(encodeSetPhy(buf, phy, true).has_value());
+  CHECK(octetsAre(buf, 0xB8U, 0x70U));
+  CHECK(spduDirectiveType(buf) == kSetTxDirectiveType);
+  bool is_tx = false;
+  auto back = decodeSetPhy(buf, &is_tx);
+  CHECK(back.has_value() && is_tx);
+  CHECK(back.has_value() && back->mode == 0x05 && back->data_rate == 0x0C &&
+        back->modulation == 0 && back->encoding == 0x01 && back->frequency == 0x06);
+  // SET RECEIVER PARAMETERS (B1.4): the same fields, Directive Type '010'.
+  //   bits 8-15 = 01 110 010 = 0111 0010 = 0x72
+  CHECK(encodeSetPhy(buf, phy, false).has_value());
+  CHECK(octetsAre(buf, 0xB8U, 0x72U));
+  CHECK(spduDirectiveType(buf) == kSetRxDirectiveType);
+  back = decodeSetPhy(buf, &is_tx);
+  CHECK(back.has_value() && !is_tx && back->frequency == 0x06);
+}
+
+void test_book_octets_set_control()
+{
+  std::array<std::byte, 2> buf{};
+  // SET CONTROL PARAMETERS (B1.3, figure B-3): Time Sample 0-5 '100101',
+  // Duplex 6-8 '010' (half, B1.3.6), Reserved 9-10 '00', Remote No More Data
+  // 11 '1', Token 12 '1', Directive Type 13-15 '001'.
+  //   bits 0-7  = 100101 01    = 1001 0101 = 0x95
+  //   bits 8-15 = 0 00 1 1 001 = 0001 1001 = 0x19
+  MacControlParams ctl{};
+  ctl.time_sample = 0x25;
+  ctl.duplex = 0x02;
+  ctl.rnmd = true;
+  ctl.pass = true;
+  CHECK(encodeSetControl(buf, ctl).has_value());
+  CHECK(octetsAre(buf, 0x95U, 0x19U));
+  auto cback = decodeSetControl(buf);
+  CHECK(cback.has_value() && cback->time_sample == 0x25 && cback->duplex == 0x02 &&
+        cback->rnmd && cback->pass);
+  // The token alone (what the half-duplex MAC sends): Token '1', Directive
+  // Type '001'. bits 0-7 all '0'; bits 8-15 = 0 00 0 1 001 = 0x09.
+  CHECK(encodeSetControl(buf, MacControlParams{.time_sample = 0, .duplex = 0, .rnmd = false, .pass = true})
+            .has_value());
+  CHECK(octetsAre(buf, 0x00U, 0x09U));
+}
+
+void test_book_octets_set_pl_ext()
+{
+  std::array<std::byte, 2> buf{};
+  // SET PL EXTENSIONS (B1.7, figure B-7): direction 0 '1', frequency table 1
+  // '0', rate table 2 '1', carrier modulation 3-4 '10', data modulation 5-6
+  // '01', mode select 7-8 '11', scrambler 9-10 '10', differential encoding 11
+  // '0', R-S code 12 '1', Directive Type 13-15 '110'.
+  //   bits 0-7  = 1 0 1 10 01 1   = 1011 0011 = 0xB3
+  //   bits 8-15 = 1 10 0 1 110    = 1100 1110 = 0xCE
+  MacPlExt pl{};
+  pl.direction = true;
+  pl.freq_table = false;
+  pl.rate_table = true;
+  pl.carrier_mod = 0x02;
+  pl.data_mod = 0x01;
+  pl.mode_select = 0x03;
+  pl.scrambler = 0x02;
+  pl.diff_mark = false;
+  pl.rs_code = true;
+  CHECK(encodeSetPlExt(buf, pl).has_value());
+  CHECK(octetsAre(buf, 0xB3U, 0xCEU));
+  CHECK(spduDirectiveType(buf) == kSetPlExtDirectiveType);
+  auto pback = decodeSetPlExt(buf);
+  CHECK(pback.has_value() && pback->direction && !pback->freq_table && pback->rate_table &&
+        pback->carrier_mod == 0x02 && pback->data_mod == 0x01 && pback->mode_select == 0x03 &&
+        pback->scrambler == 0x02 && !pback->diff_mark && pback->rs_code);
+}
+
+void test_book_octets_set_vr_plcw_header()
+{
+  std::array<std::byte, 2> buf{};
+  // SET V(R) (B1.5, figure B-5): SEQ_CTRL_FSN 0-7 = 0xA5 '1010 0101' MSB
+  // first, Reserved 8-12 '00000', Directive Type 13-15 '011'.
+  //   bits 0-7 = 0xA5; bits 8-15 = 00000 011 = 0x03
+  CHECK(encodeSetVr(buf, 0xA5, Pcid{0}).has_value());
+  CHECK(octetsAre(buf, 0xA5U, 0x03U));
+  auto fsn = decodeSetVr(buf, nullptr);
+  CHECK(fsn.has_value() && *fsn == 0xA5);
+
+  // PLCW (3.2.4.3.2, figure 3-5): Format ID 0 '1', Type Identifier 1 '0',
+  // Retransmit 2 '1', PCID 3 '1', spare 4 '0', Expedited Frame Counter 5-7
+  // '101', Report Value 8-15 = 0xA5.
+  //   bits 0-7 = 1 0 1 1 0 101 = 1011 0101 = 0xB5; bits 8-15 = 0xA5
+  Plcw16 w{};
+  w.retransmit = true;
+  w.pcid = Pcid{1};
+  w.expedited_counter = 0x05;
+  w.report_value = 0xA5;
+  CHECK(encodePlcw(buf, w).has_value());
+  CHECK(octetsAre(buf, 0xB5U, 0xA5U));
+  // Counter '011' with the flags off: 1 0 0 0 0 011 = 1000 0011 = 0x83.
+  w.retransmit = false;
+  w.pcid = Pcid{0};
+  w.expedited_counter = 0x03;
+  CHECK(encodePlcw(buf, w).has_value());
+  CHECK(octetsAre(buf, 0x83U, 0xA5U));
+  auto wback = decodePlcw(buf);
+  CHECK(wback.has_value() && !wback->retransmit && wback->expedited_counter == 0x03 &&
+        wback->report_value == 0xA5);
+
+  // Type 1 SPDU header (3.2.4.2.2) for seven directives: Format ID '0', Type
+  // '000', Data Field Length 14 '1110': 0000 1110 = 0x0E.
+  std::array<std::byte, 14> seven{};
+  std::array<std::byte, 15> spdu{};
+  const auto sn = encodeType1Spdus(spdu, seven);
+  CHECK(sn.has_value() && *sn == 15U);
+  CHECK(std::to_integer<unsigned>(spdu[0]) == 0x0EU);
 }
 
 void test_half_e48_e49_carrier()
@@ -602,6 +838,89 @@ void test_half_rehail_while_active()
   CHECK(s.state == MacState::s51);
   CHECK(s.mode == MacMode::active);
   CHECK(macPollNotify(s) == MacNotify::hail_ok);
+}
+
+// COP-P values of an old session: the far end has sent 3 sequence-controlled
+// frames here and this end 2 there, all acknowledged.
+void copp_old_session(CoppEndpoint& e)
+{
+  e.farm.v_r = 3;
+  e.farm.expedited_frame_counter = 2;
+  e.fop.v_s = 2;
+  e.fop.vv_s = 2;
+  e.fop.nn_r = 2;
+  e.fop.n_r = 2;
+}
+
+void check_new_session(CoppEndpoint const& e)
+{
+  CHECK(e.farm.v_r == 0);                      // RE0 (7.3.1)
+  CHECK(e.farm.expedited_frame_counter == 0);  // RE0
+  CHECK(e.fop.v_s == 0);                       // SE0 Initialize (7.2.3.1.1)
+  CHECK(e.fop.vv_s == 0);
+  CHECK(e.fop.nn_r == 0);
+  CHECK(e.fop.n_r == 0);
+}
+
+// Project ruling PA7 (Duke, 2026-11-28): a hail heard in S2 (Table 6-10 E30)
+// starts a new COP-P session, FARM-P RE0 (211.0-B-6 7.3.1) and FOP-P SE0
+// (7.2.3.3 note 1). The responder cannot tell a new session from a reconnect
+// by the hail alone. Full duplex (E3, Table 6-7) is not changed.
+void test_half_e30_starts_cop_p_session()
+{
+  MacSession s{};
+  CoppEndpoint e{};
+  coppInit(e, CoppMib{}, Pcid{0}, Scid{1}, Scid{2}, PortId{0});
+  macInit(s, test_mib(), MacDuplex::half, &e);
+  macSetMode(s, MacMode::connecting_l, 0);
+  CHECK(s.state == MacState::s2);
+  copp_old_session(e);
+  macOnHailReceived(s, 1);
+  CHECK(s.state == MacState::s51);  // E30
+  check_new_session(e);
+
+  MacSession f{};
+  CoppEndpoint fe{};
+  coppInit(fe, CoppMib{}, Pcid{0}, Scid{1}, Scid{2}, PortId{0});
+  macInit(f, test_mib(), MacDuplex::full, &fe);
+  macSetMode(f, MacMode::connecting_l, 0);
+  copp_old_session(fe);
+  macOnHailReceived(f, 1);
+  CHECK(f.state == MacState::s41);  // E3
+  CHECK(fe.farm.v_r == 3);
+  CHECK(fe.fop.v_s == 2);
+}
+
+// The gap PA7 closes (Duke, 2026-11-28): the responder is in S60 when the
+// caller dies. The carrier is lost and E85 (Table 6-10) takes it to S2 with
+// its FARM-P and FOP-P values kept ('Utilize (do not reset)'); it never
+// reaches the token pass limit (PA4). The next hail (E30) starts a new
+// session, so the old V(R) does not meet a new caller V(S) of 0.
+void test_half_e85_then_hail_starts_session()
+{
+  MacSession s{};
+  CoppEndpoint e{};
+  coppInit(e, CoppMib{}, Pcid{0}, Scid{1}, Scid{2}, PortId{0});
+  macInit(s, test_mib(), MacDuplex::half, &e);
+  macSetMode(s, MacMode::connecting_t, 0);
+  macTick(s, 2);
+  macTick(s, 4);
+  macOnFifoEmpty(s, 4);
+  macTick(s, 6);
+  macOnValidFrame(s, 6);
+  CHECK(s.state == MacState::s60);
+  s.role = starcom::ccsds::MacRole::responder;
+  copp_old_session(e);
+  macSetCarrierAcquired(s, true, 6);
+  macSetCarrierAcquired(s, false, 7);
+  macTick(s, 12);
+  CHECK(s.state == MacState::s2);  // E85
+  CHECK(s.token_fail_n == 0);
+  CHECK(e.farm.v_r == 3);  // E85 keeps the values
+  CHECK(e.fop.v_s == 2);
+  macOnHailReceived(s, 13);
+  CHECK(s.state == MacState::s51);  // E30, PA7
+  check_new_session(e);
 }
 
 void test_half_token_octets()
@@ -1874,6 +2193,15 @@ void test_heap()
   CHECK(starcom::test::heapTrapCount() == 0);
 }
 
+// The on-air octet goldens (1.5.3), one test per Annex B directive group.
+void run_book_octet_tests()
+{
+  test_book_octets_set_phy();
+  test_book_octets_set_control();
+  test_book_octets_set_pl_ext();
+  test_book_octets_set_vr_plcw_header();
+}
+
 }  // namespace
 
 int run_mac_tests()
@@ -1886,12 +2214,16 @@ int run_mac_tests()
   test_set_duplex_s1_only();
   test_set_vr_persistent();
   test_inbound_set_vr();
+  test_set_vr_on_air_round_trip();
   test_plcw_too_small_starts_new_session();
   test_plcw_too_small_retransmit_starts_new_session();
   test_plcw_keeps_counters_unless_too_small();
   test_carrier_loss_caller();
   test_annex_b_codecs();
   test_half_hail_octets();
+  run_book_octet_tests();
+  test_half_e30_starts_cop_p_session();
+  test_half_e85_then_hail_starts_session();
   test_half_e48_e49_carrier();
   test_half_e42_tail_e50_counts_miss();
   test_half_e83_rehail();

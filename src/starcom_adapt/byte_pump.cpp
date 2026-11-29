@@ -59,13 +59,17 @@ struct MacWindows {
 
 MacWindows session_windows(starcom::ccsds::Tick nav_ms,
                            starcom::ccsds::Tick turn_ms) noexcept {
-  // PLCW (Fig 3-5) and the E39 SET CONTROL token are each a 2-octet
-  // P-frame. Both leave after Send_Duration (table 6-10 E38 then E39).
-  constexpr unsigned kReportOctets = 2U;
+  // The PLCW is a 2-octet fixed SPDU (211.0-B-6 3.2.4.3.2, Fig 3-5). The E39
+  // SET CONTROL token is one directive in a Type 1 SPDU: a header octet and
+  // 2 octets (3.2.4.2.2, B1.1.2). Both leave after Send_Duration (table 6-10
+  // E38 then E39).
+  constexpr unsigned kReportOctets = starcom::ccsds::kSpduFixedOctets;
   constexpr uint8_t kReportPltuSum = static_cast<uint8_t>(
       starcom::ccsds::kPltuAsmSize + starcom::ccsds::kV3HeaderSize +
       kReportOctets + starcom::ccsds::kPltuCrcSize);
   static_assert(kReportPltuSum == kReportPltuBytes, "report PLTU layout drifted");
+  constexpr uint8_t kTokenPltuSum = static_cast<uint8_t>(
+      kReportPltuSum + 1U);  // + the Type 1 SPDU header octet
   MacWindows w{};
   // 211.0 6.2.4.17: each side's Send_Duration is local. Sized on the hail
   // preset, as before. N = ceil(9 tax / nav), ~90% packing. starcom_adapt/README.md.
@@ -78,7 +82,8 @@ MacWindows session_windows(starcom::ccsds::Tick nav_ms,
   // one frame still on air at E38, and the PLCW and the token.
   const starcom::ccsds::Tick contact_tail =
       turn_ms + worst_preset_airtime_ms(rc::kRadioConfigNavPltuBytes) +
-      (2U * worst_preset_airtime_ms(kReportPltuSum));
+      worst_preset_airtime_ms(kReportPltuSum) +
+      worst_preset_airtime_ms(kTokenPltuSum);
   w.veh_recv = w.stn_send + contact_tail;
   // R-37 hop 12 (bench 2026-11-25). A lost station frame leaves the
   // vehicle without a token. The vehicle waits its Receive_Duration, takes
@@ -119,9 +124,7 @@ starcom::ccsds::MacMib flight_mac_mib(starcom::ccsds::Scid local) noexcept {
   m.hail_wait_duration = kHailWaitMs;  // byte_pump.h, one value for all presets
   m.hail_lifetime = 0;  // 211.0 6.2.4.14.2: 0 = no abort
   m.drop_carrier_duration = kDropCarrierMs;
-  // 211.0-B-6 Annex C Maximum_Failed_Token_Passes: Optional, no book default; project value 4 (CONFORMANCE). At the
-  // limit: Table 6-10 E83 (caller) or PA4 (responder), and MacNotify::token_pass_limit back to the hail row.
-  m.maximum_failed_token_passes = 4;
+  m.maximum_failed_token_passes = kMaxFailedTokenPasses;  // Annex C, project value (byte_pump.h)
   m.comm_change_lifetime = kCommChangeLifetime;
   m.carrier_loss_timer_duration = w.carrier_loss;
   m.plcw_repeat_interval = w.veh_send;
@@ -139,7 +142,7 @@ starcom::ccsds::Result<std::size_t> wrap_mac_p_frame(
   hdr.pcid = kSoakPcid;
   hdr.scid = p.remote_scid;
   hdr.destination = true;
-  std::array<std::byte, 5U + starcom::ccsds::kMacQueueCap> frame{};
+  std::array<std::byte, 5U + starcom::ccsds::kMacSpduWireCap> frame{};
   const auto vn = starcom::ccsds::encodeV3(frame, hdr, spdu);
   if (!vn) {
     return vn;
@@ -351,35 +354,63 @@ void on_comm_change_spdu(BytePump& p, starcom::ccsds::Tick now,
   }
 }
 
-bool p_frame_is_mac_spdu(std::span<const std::byte> data) noexcept {
-  if (data.empty()) {
-    return false;
+// The 16-bit directives of a P-frame, in order. 211.0-B-6 3.2.4: each SPDU is
+// read by its Format ID (book bit 0) first. Only Type 1 SPDUs (3.2.4.4.2)
+// carry directives (B1.1.2). A PLCW (fixed SPDU, 3.2.4.3.1) and the other
+// SPDU types are for COP-P or reserved, so they add nothing here.
+// kMaxFrameDirectives is a local buffer size: four times a hail frame.
+constexpr std::size_t kMaxFrameDirectives = 16;
+
+struct FrameDirectives {
+  std::array<std::span<const std::byte>, kMaxFrameDirectives> d{};
+  std::size_t n = 0;
+};
+
+FrameDirectives frame_directives(std::span<const std::byte> data) noexcept {
+  FrameDirectives out{};
+  std::size_t pos = 0;
+  while (pos < data.size()) {
+    const auto s = starcom::ccsds::nextSpdu(data, pos);
+    if (!s) {
+      break;  // the SPDU runs past the data field; nothing after it is read
+    }
+    if (s->kind != starcom::ccsds::SpduKind::type1) {
+      continue;
+    }
+    const auto body = s->body;
+    for (std::size_t i = 0; i + starcom::ccsds::kSpduObjectOctets <= body.size() &&
+                            out.n < out.d.size();
+         i += starcom::ccsds::kSpduObjectOctets) {
+      out.d[out.n] = body.subspan(i, starcom::ccsds::kSpduObjectOctets);
+      ++out.n;
+    }
   }
-  const unsigned hi = std::to_integer<unsigned>(data[0]);
-  const auto spdu_t = starcom::ccsds::spduDirectiveType(data);
-  // 211.0 Fig 3-5 Format ID 1 (octet0 bit7) + report_value in octet[1]
-  // is PLCW. V(R)=0 looks like SET TX (type 0); V(R)=1 looks like SET
-  // CONTROL (type 001). Annex B Type-1 SET PL/RX also use bit7 as a
-  // field (mode_select / modulation) — those stay MAC.
-  const bool format1 = (hi & 0x80U) != 0U;
-  // 211.0 Fig 3-5 PLCW: V(R) is octet[1], so V(R)&7 collides with Type-1
-  // 0/1/2 (SET TX / CONTROL / RX). SET PL (type 6) stays MAC.
-  if (format1 &&
-      (spdu_t == starcom::ccsds::kSetTxDirectiveType ||
-       spdu_t == starcom::ccsds::kSetControlDirectiveType ||
-       spdu_t == starcom::ccsds::kSetRxDirectiveType)) {
-    return false;
-  }
-  return spdu_t == starcom::ccsds::kSetPlExtDirectiveType ||
-         spdu_t == starcom::ccsds::kSetControlDirectiveType ||
-         spdu_t == starcom::ccsds::kSetRxDirectiveType ||
-         spdu_t == starcom::ccsds::kSetTxDirectiveType;
+  return out;
 }
 
-// The catalog idx of the first SET PL EXTENSIONS SPDU in the frame.
-std::uint8_t frame_catalog_idx(std::span<const std::byte> data) noexcept {
-  for (std::size_t i = 0; i + 2 <= data.size(); i += 2) {
-    const auto chunk = data.subspan(i, 2);
+bool is_mac_directive(std::uint8_t type) noexcept {
+  return type == starcom::ccsds::kSetPlExtDirectiveType ||
+         type == starcom::ccsds::kSetControlDirectiveType ||
+         type == starcom::ccsds::kSetRxDirectiveType ||
+         type == starcom::ccsds::kSetTxDirectiveType;
+}
+
+// True when the frame carries a SET PL EXTENSIONS, SET CONTROL, SET RX or
+// SET TX directive. A PLCW cannot match: it is a fixed SPDU, not Type 1.
+bool p_frame_is_mac_spdu(std::span<const std::byte> data) noexcept {
+  const auto fd = frame_directives(data);
+  for (std::size_t i = 0; i < fd.n; ++i) {
+    if (is_mac_directive(starcom::ccsds::spduDirectiveType(fd.d[i]))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// The catalog idx of the first SET PL EXTENSIONS directive in the frame.
+std::uint8_t frame_catalog_idx(FrameDirectives const& fd) noexcept {
+  for (std::size_t i = 0; i < fd.n; ++i) {
+    const auto chunk = fd.d[i];
     if (starcom::ccsds::spduDirectiveType(chunk) ==
         starcom::ccsds::kSetPlExtDirectiveType) {
       const auto pl = starcom::ccsds::decodeSetPlExt(chunk);
@@ -418,13 +449,14 @@ void dispatch_set_control(BytePump& p, std::span<const std::byte> chunk,
 bool dispatch_p_frame_spdu(BytePump& p, std::span<const std::byte> data,
                            starcom::ccsds::Tick now) noexcept {
   bool consumed = false;
+  const auto fd = frame_directives(data);
   SpduPos at{};
-  at.idx = frame_catalog_idx(data);
-  at.n = static_cast<std::uint8_t>(data.size() / 2U);
-  for (std::size_t i = 0; i + 2 <= data.size(); i += 2) {
-    const auto chunk = data.subspan(i, 2);
+  at.idx = frame_catalog_idx(fd);
+  at.n = static_cast<std::uint8_t>(fd.n);
+  for (std::size_t i = 0; i < fd.n; ++i) {
+    const auto chunk = fd.d[i];
     const auto type = starcom::ccsds::spduDirectiveType(chunk);
-    at.pos = static_cast<std::uint8_t>((i / 2U) + 1U);
+    at.pos = static_cast<std::uint8_t>(i + 1U);
     at.type = type;
     if (type == starcom::ccsds::kSetPlExtDirectiveType) {
       const auto pl = starcom::ccsds::decodeSetPlExt(chunk);
@@ -452,6 +484,7 @@ bool dispatch_p_frame_spdu(BytePump& p, std::span<const std::byte> data,
 
 void pump_init(BytePump& p, starcom::ccsds::Scid local,
                starcom::ccsds::Scid remote) noexcept {
+  p.boot_wait = false;
   p.local_scid = local;
   p.remote_scid = remote;
   p.pending_catalog_valid = false;
@@ -706,10 +739,16 @@ void handle_air_frame(BytePump& p, std::span<const std::byte> octets) noexcept {
       starcom::ccsds::macSetSymbolInlock(p.mac, true, now);
       if (dispatch_p_frame_spdu(p, v3->data, now)) {
         // Reconnect hail (E30 S51) must not run macOnValidFrame (that reset
-        // token_fail and kept active).
-        if ((p.mac.state == starcom::ccsds::MacState::s60 ||
-             p.mac.state == starcom::ccsds::MacState::s61) &&
-            (!waiting || p.peer_comm_change)) {
+        // token_fail and kept active). 211.0-B-6 2.1.4.3: a Transfer Frame
+        // carries user or protocol data (directives, reports), so a
+        // directive-only P-frame is a valid frame. In S36 it is the
+        // Hail_Response (6.2.4.12): table 6-10 E37, S36 to S60. E47 (S62 to
+        // S61) ran above; S61 E46/E68 run here.
+        const auto st = p.mac.state;
+        const bool session_rx = (st == starcom::ccsds::MacState::s60 ||
+                                 st == starcom::ccsds::MacState::s61) &&
+                                (!waiting || p.peer_comm_change);
+        if (session_rx || st == starcom::ccsds::MacState::s36) {
           starcom::ccsds::macOnValidFrame(p.mac, now);
         }
         return;
@@ -779,6 +818,10 @@ static void note_tick_turn(BytePump& p, starcom::ccsds::MacState before,
 }
 
 void pump_tick(BytePump& p, starcom::ccsds::Tick now) noexcept {
+  // Ruling PA6: the post-boot wait is over, so the caller hails (Table 6-10 E31).
+  if (p.boot_wait && (now - p.boot_wait_start) >= p.boot_wait_ms) {
+    pump_start_session(p, true, now);
+  }
   // 211.0 6.5.2: CARRIER_ACQUIRED follows the PHY, not a hold timer.
   if (p.mac.carrier_acquired) {
     const starcom::ccsds::Tick gap =
@@ -808,8 +851,41 @@ void pump_tick(BytePump& p, starcom::ccsds::Tick now) noexcept {
   note_state(p);
 }
 
+// Ruling PA6 (Duke, 2026-11-28, option b): the Post-boot wait. A station (caller) that reboots with no PHY change
+// finds the vehicle (responder) still in its data-services session; the vehicle reads each new hail in S60/S61 as a
+// COMM_CHANGE (Table 6-11 E69) and drops it in S50-S52, so no new session starts. Kept off the air for longer than
+// the responder takes to give up on it, the caller's first hail meets a responder in S2 (Table 6-10 E30), and a new
+// session starts at both ends (7.3.1 RE0). The responder gives up after Maximum_Failed_Token_Passes failed token
+// cycles (Annex C: S50-S56-S58-S62-E50-S51-S52-S50; then PA4 to S2) or a carrier loss in S60 (E85 to S2),
+// whichever comes first. One failed cycle is its Send_Duration, the contact tail and its Receive_Duration, which
+// is its CARRIER_LOSS_TIMER duration (Send_Duration and the contact tail, session_windows) plus its Receive_Duration.
+// One cycle more than the limit is the margin: the cycle in progress when the caller went off the air may end
+// without a counted miss. Like Reconnect_Wait_Duration (Annex C), a value the project sets.
+starcom::ccsds::Tick pump_post_boot_wait_ms() noexcept {
+  const starcom::ccsds::MacMib v = flight_mac_mib(starcom::ccsds::Scid{1});
+  const starcom::ccsds::Tick cycle =
+      v.carrier_loss_timer_duration + v.receive_duration;
+  return (static_cast<starcom::ccsds::Tick>(v.maximum_failed_token_passes) + 1U) *
+         cycle;
+}
+
+void pump_power_on_session(BytePump& p, bool caller,
+                           starcom::ccsds::Tick now) noexcept {
+  if (!caller) {
+    pump_start_session(p, false, now);
+    return;
+  }
+  starcom::ccsds::macSetMode(p.mac, starcom::ccsds::MacMode::inactive, now);
+  starcom::ccsds::coppReset(p.copp);
+  p.boot_wait = true;
+  p.boot_wait_start = now;
+  p.boot_wait_ms = pump_post_boot_wait_ms();
+  note_state(p);
+}
+
 void pump_start_session(BytePump& p, bool caller,
                         starcom::ccsds::Tick now) noexcept {
+  p.boot_wait = false;
   // A new session ends any hop in flight (R-37).
   p.local_comm_change = false;
   p.cc_held = false;
@@ -864,7 +940,7 @@ static starcom::ccsds::Result<std::size_t> air_to_send(
     if (p.spdu_on_air) {
       return std::size_t{0};
     }
-    std::array<std::byte, starcom::ccsds::kMacQueueCap> spdu{};
+    std::array<std::byte, starcom::ccsds::kMacSpduWireCap> spdu{};
     const auto n = starcom::ccsds::macCopySpdu(p.mac, spdu);
     if (!n || *n == 0) {
       return std::size_t{0};
@@ -914,6 +990,9 @@ static starcom::ccsds::Result<std::size_t> air_to_send(
 
 starcom::ccsds::Result<std::size_t> pump_air_to_send(
     BytePump& p, std::span<std::byte> out) noexcept {
+  if (p.boot_wait) {
+    return std::size_t{0};  // ruling PA6: off the air until the post-boot wait ends
+  }
   const auto n = air_to_send(p, out);
   note_state(p);
   return n;
