@@ -611,7 +611,7 @@ TEST(StarcomBytePump, DispatchSkipsUnknownChunk) {
     EXPECT_EQ(vehicle.mac.state, starcom::ccsds::MacState::s51);
 }
 
-TEST(StarcomBytePump, HailCatalogIsNotE69) {
+TEST(StarcomBytePump, HailCatalogInS61IsE69) {
     static BytePump vehicle{};
     pump_init(vehicle, starcom::ccsds::Scid{1}, starcom::ccsds::Scid{2});
     pump_start_session(vehicle, false, 0);
@@ -648,13 +648,14 @@ TEST(StarcomBytePump, HailCatalogIsNotE69) {
         wire, std::span<const std::byte>(frame.data(), *vn));
     ASSERT_TRUE(pn.has_value());
     pump_handle_air(vehicle, std::span<const std::byte>(wire.data(), *pn));
-    // R-37: E47 (S62 to S61) runs before dispatch (211.0 table 6-10). A
-    // hail catalog in S61 is the station reconnect (project step to S2,
-    // not E85/E82; then E30 to S51), not E69 (that would set Y=2 and arm a
-    // remote apply).
-    EXPECT_EQ(pump_poll_mac_notify(vehicle), starcom::ccsds::MacNotify::hail_ok);
-    EXPECT_FALSE(vehicle.remote_apply_now);
-    EXPECT_EQ(vehicle.mac.y, 0u);
+    // R-37: E47 (S62 to S61) runs before dispatch (211.0 table 6-10). The
+    // state decides, not the preset (211.0-B-6 6.3.3.2.1, 6.3.3.1.3; Duke
+    // 2026-11-28): in S61 the directives are table 6-11 E69, even for the
+    // hail preset (the boot default, ruling HC1). Y=2 and a remote apply.
+    EXPECT_NE(pump_poll_mac_notify(vehicle), starcom::ccsds::MacNotify::hail_ok);
+    EXPECT_TRUE(vehicle.remote_apply_now);
+    EXPECT_EQ(vehicle.mac.y, 2u);
+    EXPECT_EQ(vehicle.mac.state, starcom::ccsds::MacState::s51);
 }
 
 TEST(StarcomBytePump, ConnectingTDoesNotLeakSeq) {

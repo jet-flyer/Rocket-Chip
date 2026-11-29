@@ -2,7 +2,7 @@
 // Copyright (c) 2025-2026 Rocket Chip Project
 // R-37: station-started COMM_CHANGE (211.0 table 6-11) through two byte pumps.
 // The Side model copies the ao_telemetry adapter: starcom_poll_mac_radio and
-// AO_Radio_apply_config_now (PHY change = pump re-init and a new hail).
+// AO_Radio_apply_config_now (PHY change = pump re-init; hail stays the boot default, ruling HC1).
 // Each frame stays on air for its preset airtime (radio port query). A side
 // that sends does not receive (half duplex), and does not start a new frame
 // before TxDone (AO_Radio_tx_active). A frame reaches the peer at its end of
@@ -69,8 +69,7 @@ void boot(Side& s, sc::Tick t) {
   } else {
     sa::pump_init(s.p, sc::Scid{1}, sc::Scid{2});
   }
-  // boot_starcom_session: the hail catalog is the runtime PHY.
-  sc::macLoadHailCommValue(s.p.mac, sa::pump_comm_value_for_catalog(s.phy));
+  // boot_starcom_session: pump_init already loaded the boot-default hail value (ruling HC1).
   // pump_init_for_this_job: the firmware runs FIFO-empty at PHY TxDone.
   s.p.defer_spdu_fifo_empty = true;
   sa::pump_start_session(s.p, s.station, t);
@@ -534,16 +533,108 @@ TEST(StarcomCommChange, VehicleInS60TakesStationRequest) {
   EXPECT_EQ(veh.mac.state, sc::MacState::s51);
 }
 
-// A reconnect hail heard in S62 is not E69 (fe197949 behavior kept). E47
-// runs first, then the hail check in S61.
-TEST(StarcomCommChange, HailCatalogInS62IsNotE69) {
+// 211.0-B-6 6.3.3.2.1 and 6.3.3.1.3: the same SET PL / TX / RX directives
+// carry a hail and a COMM_CHANGE, so the state tells them apart, not the
+// preset (Duke, 2026-11-28). The hail value is the boot default (ruling HC1),
+// so a request for that preset in an established session is an ordinary
+// COMM_CHANGE: table 6-11 E69 (load the Comm Value Buffer, NEED_PLCW).
+void expect_e69_to(sa::BytePump const& veh, std::uint8_t idx) {
+  EXPECT_TRUE(veh.remote_apply_now);
+  EXPECT_TRUE(veh.pending_catalog_valid);
+  EXPECT_EQ(veh.pending_catalog_idx, idx);
+  EXPECT_FALSE(veh.peer_comm_change);
+  EXPECT_EQ(veh.mac.state, sc::MacState::s51);  // E69
+  EXPECT_EQ(veh.mac.y, 2);
+  EXPECT_TRUE(veh.mac.need_plcw);
+  EXPECT_EQ(veh.turn_cause, sa::TurnCause::remote_comm_change);
+  EXPECT_EQ(sa::pump_hail_catalog_idx(veh), kIdx250);  // HC1: unchanged
+}
+
+// Heard in S62: E47 (S62 to S61) runs first, then E69 in S61.
+TEST(StarcomCommChange, HailPresetInS62IsE69) {
   static sa::BytePump veh{};
   vehicle_in_s62(veh);
+  ASSERT_EQ(veh.mac.state, sc::MacState::s62);
+  ASSERT_EQ(sa::pump_hail_catalog_idx(veh), kIdx250);
   std::array<std::byte, 255> wire{};
-  const auto n = station_request(sa::pump_hail_catalog_idx(veh), wire);
+  const auto n = station_request(kIdx250, wire);
+  ASSERT_GT(n, 0U);
   sa::pump_handle_air(veh, std::span<const std::byte>(wire.data(), n));
+  expect_e69_to(veh, kIdx250);
+  EXPECT_NE(sa::pump_poll_mac_notify(veh), sc::MacNotify::hail_ok);
+}
+
+// A hop back to the default preset, heard in S60.
+TEST(StarcomCommChange, HopBackToDefaultInS60IsE69) {
+  static sa::BytePump veh{};
+  vehicle_in_s62(veh);
+  sc::macOnValidFrame(veh.mac, veh.mac.last_now);
+  ASSERT_EQ(veh.mac.state, sc::MacState::s60);
+  std::array<std::byte, 255> wire{};
+  const auto n = station_request(kIdx250, wire);
+  ASSERT_GT(n, 0U);
+  sa::pump_handle_air(veh, std::span<const std::byte>(wire.data(), n));
+  expect_e69_to(veh, kIdx250);
+  EXPECT_NE(sa::pump_poll_mac_notify(veh), sc::MacNotify::hail_ok);
+}
+
+// A hop back to the default preset, heard in S61.
+TEST(StarcomCommChange, HopBackToDefaultInS61IsE69) {
+  static sa::BytePump veh{};
+  vehicle_in_s62(veh);
+  sc::macSetCarrierAcquired(veh.mac, true, veh.mac.last_now);  // E47
+  ASSERT_EQ(veh.mac.state, sc::MacState::s61);
+  std::array<std::byte, 255> wire{};
+  const auto n = station_request(kIdx250, wire);
+  ASSERT_GT(n, 0U);
+  sa::pump_handle_air(veh, std::span<const std::byte>(wire.data(), n));
+  expect_e69_to(veh, kIdx250);
+  EXPECT_NE(sa::pump_poll_mac_notify(veh), sc::MacNotify::hail_ok);
+}
+
+// The same directives in S2 Waiting for Hail (MODE connecting-L) are a hail,
+// table 6-10 E30, whatever preset they name. No E69, no remote apply.
+TEST(StarcomCommChange, DirectivesInS2AreHail) {
+  for (const std::uint8_t idx : {kIdx250, kIdx500}) {
+    SCOPED_TRACE(idx);
+    static sa::BytePump veh{};
+    sa::pump_init(veh, sc::Scid{1}, sc::Scid{2});
+    sa::pump_start_session(veh, false, 0);
+    ASSERT_EQ(veh.mac.state, sc::MacState::s2);
+    ASSERT_EQ(veh.mac.mode, sc::MacMode::connecting_l);
+    std::array<std::byte, 255> wire{};
+    const auto n = station_request(idx, wire);
+    ASSERT_GT(n, 0U);
+    sa::pump_handle_air(veh, std::span<const std::byte>(wire.data(), n));
+    EXPECT_EQ(sa::pump_poll_mac_notify(veh), sc::MacNotify::hail_ok);
+    EXPECT_EQ(veh.mac.state, sc::MacState::s51);  // E30
+    EXPECT_EQ(veh.mac.y, 0);
+    EXPECT_FALSE(veh.remote_apply_now);
+    EXPECT_FALSE(veh.pending_catalog_valid);
+    EXPECT_EQ(sa::pump_hail_catalog_idx(veh), kIdx250);
+  }
+}
+
+// In S50 to S52 this side holds the send turn. The directives are neither a
+// hail (only S2) nor E69 (only S60 or S61), even when they name the hail
+// preset: they are dropped and logged, and the session stays as it was.
+TEST(StarcomCommChange, HailPresetInS51IsDropped) {
+  static sa::BytePump veh{};
+  sa::pump_init(veh, sc::Scid{1}, sc::Scid{2});
+  sa::pump_start_session(veh, false, 0);
+  sc::macOnHailReceived(veh.mac, 1);
+  ASSERT_EQ(sa::pump_poll_mac_notify(veh), sc::MacNotify::hail_ok);
+  ASSERT_EQ(veh.mac.state, sc::MacState::s51);
+  const auto drops = veh.cc_drop_n;
+  std::array<std::byte, 255> wire{};
+  const auto n = station_request(kIdx250, wire);
+  ASSERT_GT(n, 0U);
+  sa::pump_handle_air(veh, std::span<const std::byte>(wire.data(), n));
+  EXPECT_NE(sa::pump_poll_mac_notify(veh), sc::MacNotify::hail_ok);
+  EXPECT_EQ(veh.mac.state, sc::MacState::s51);
   EXPECT_FALSE(veh.remote_apply_now);
-  EXPECT_FALSE(veh.peer_comm_change);
+  EXPECT_EQ(veh.cc_drop_why, sa::CommChangeDrop::not_s60_61);
+  EXPECT_EQ(veh.cc_drop_n, drops + 4U);
 }
 
 // Operator `n` while the station receives (the usual case), three hops.
@@ -562,8 +653,8 @@ TEST(StarcomCommChange, StationInitiatedHopEndToEnd) {
     EXPECT_EQ(sim.stn.ok, hops);
     EXPECT_EQ(sim.veh.remote_apply, hops);
     EXPECT_FALSE(sim.stn.armed);
-    EXPECT_EQ(sa::pump_hail_catalog_idx(sim.stn.p), idx);
-    EXPECT_EQ(sa::pump_hail_catalog_idx(sim.veh.p), idx);
+    EXPECT_EQ(sa::pump_hail_catalog_idx(sim.stn.p), kIdx250);
+    EXPECT_EQ(sa::pump_hail_catalog_idx(sim.veh.p), kIdx250);
   }
   EXPECT_EQ(sim.veh_state_at_request, sc::MacState::s62);
   EXPECT_EQ(sim.stn.revert, 0);
@@ -776,10 +867,11 @@ TEST(StarcomCommChange, LostRequestRepeatsWithinLifetime) {
 // It repeats the request on the old PHY inside Comm_Change_Lifetime (2
 // repeats, 211.0-B-6 6.2.4.10), but the vehicle already left. Then it
 // aborts (comm_change_failed, 4.2.2.5.4) and stays on the old PHY.
-// OPEN DEFECT (R-37): the ends split. The vehicle re-inits on the new PHY,
-// so its hail value is the new PHY and no revert brings it back. Each end
-// hails or listens on its own PHY. This test records that end state; change
-// it when the split is fixed.
+// OPEN DEFECT (R-37): the ends split on the working PHY. The vehicle re-inits
+// on the new PHY and stays there. The hail value stays the boot default on
+// both ends (ruling HC1), so a later hail would be on the default, not the
+// vehicle's new working PHY. This test records that end state; change it
+// when the working-PHY split is fixed.
 TEST(StarcomCommChange, LostEchoSplitsPresets) {
   static Sim sim{};
   sim = Sim{};
@@ -794,7 +886,7 @@ TEST(StarcomCommChange, LostEchoSplitsPresets) {
   EXPECT_EQ(sim.stn.phy, kIdx250);
   EXPECT_EQ(sim.veh.phy, kIdx500);
   EXPECT_EQ(sa::pump_hail_catalog_idx(sim.stn.p), kIdx250);
-  EXPECT_EQ(sa::pump_hail_catalog_idx(sim.veh.p), kIdx500);
+  EXPECT_EQ(sa::pump_hail_catalog_idx(sim.veh.p), kIdx250);
   sim.run_until(sim.t + 60000);
   EXPECT_EQ(sim.stn.revert + sim.stn.cancelled, 1);  // one abort
   EXPECT_EQ(sim.stn.phy, kIdx250);

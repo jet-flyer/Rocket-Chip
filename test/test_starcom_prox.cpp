@@ -226,13 +226,16 @@ TEST(StarcomProxRows, E65ToE68Chain) {
   EXPECT_TRUE(hasEffect(r, "E67_SWITCH_TRANSMIT_TO_RECEIVE"));
   m.state = sc::MacState::s61;  // E47 (carrier) is not one of the six events
   m.persistence = true;
+  sc::macLoadHailCommValue(m, cvFor(sa::prox::kHailingCatalogIdx));
+  ASSERT_NE(kIdxA, sa::prox::kHailingCatalogIdx);
   r = sa::proxDispatch(m, PROX_EV_VALID_FRAME, nullptr);  // E68
   ASSERT_EQ(r.state_after, sc::MacState::s60);
   EXPECT_EQ(m.y, 0);
   EXPECT_FALSE(m.persistence);
   EXPECT_EQ(m.notify, sc::MacNotify::comm_change_ok);
-  EXPECT_FALSE(m.pending_cv_valid);  // the CVB became the session value
-  EXPECT_EQ(sa::pump_catalog_from_pl(m.hail_cv.pl_tx), kIdxA);
+  EXPECT_FALSE(m.pending_cv_valid);  // the CVB was used
+  // Ruling HC1: the hail value stays the boot default; the CVB does not become it.
+  EXPECT_EQ(sa::pump_catalog_from_pl(m.hail_cv.pl_tx), sa::prox::kHailingCatalogIdx);
 }
 
 // E68 only at Y == 3. A valid frame at another Y is E46 (no effect).

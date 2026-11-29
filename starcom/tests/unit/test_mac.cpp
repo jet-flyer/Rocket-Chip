@@ -1517,8 +1517,9 @@ void test_valid_frame_s61_e46()
   CHECK(macPollNotify(s) == MacNotify::none);
 }
 
-// E68 from S61 with Y=3. One case copies the pending COMM value.
-// The other leaves hail_cv alone when pending_cv_valid is clear.
+// E68 from S61 with Y=3. Neither case changes hail_cv (Annex C Hailing_*
+// are Session static; E83 returns to the initial Hail settings): one with a
+// pending COMM value that differs from it, one with pending_cv_valid clear.
 void test_valid_frame_s61_e68()
 {
   {
@@ -1535,13 +1536,17 @@ void test_valid_frame_s61_e68()
     CHECK(s.state == MacState::s61);
     CHECK(s.y == 3);
     s.token_fail_n = 2;
+    s.hail_cv.tx.frequency = 7;
+    s.hail_cv.rx.frequency = 7;
+    CHECK(pending.tx.frequency != 7);
+    CHECK(pending.rx.frequency != 7);
     macOnValidFrame(s, now);
     CHECK(s.state == MacState::s60);
     CHECK(s.y == 0);
     CHECK(!s.persistence);
     CHECK(!s.pending_cv_valid);
-    CHECK(s.hail_cv.tx.encoding == pending.tx.encoding);
-    CHECK(s.hail_cv.rx.encoding == pending.rx.encoding);
+    CHECK(s.hail_cv.tx.frequency == 7);
+    CHECK(s.hail_cv.rx.frequency == 7);
     CHECK(s.token_fail_n == 0);
     CHECK(macPollNotify(s) == MacNotify::comm_change_ok);
   }

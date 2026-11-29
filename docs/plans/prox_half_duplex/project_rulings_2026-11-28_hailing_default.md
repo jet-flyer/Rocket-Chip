@@ -17,3 +17,7 @@ Source: Nathan and Duke, 2026-11-28 (the answer to the open value 'hailing chann
 | HC1 | E83 | Reconfigure caller’s Transceiver back to initial Hail settings as detailed in the SET TRANSMITTER and SET RECEIVER PARAMETERS directives |
 | HC1 | PA1_S80 | Reconfigure the transceiver back to the hailing channel and rate |
 | HC1 | PA1_S2 | Reconfigure the transceiver back to the hailing channel and rate |
+
+## Decision (Nathan, 2026-11-28)
+
+Nathan 2026-11-28: saved-preset override removed. The hail value is always the boot default (HC1). Flight `boot_starcom_session` no longer seeds the MAC hail value from a persisted or runtime row. If persistence returns, the restored preset is reached by hailing on the default then COMM_CHANGE, not by changing the hail value. Book basis: 211.0-B-6 §6.2.4.15; 211.1-B-4 §3.3.2.3 Note 3; 211.1-B-4 §3.3.2.3.4; Annex C Hailing_Channel and Hailing_Data_Rate are Session static.

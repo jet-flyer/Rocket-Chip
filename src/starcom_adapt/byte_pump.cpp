@@ -267,65 +267,85 @@ void note_comm_change_drop(BytePump& p, CommChangeDrop why,
   push_event(p, e);
 }
 
+// What one received SET PL / SET TX / SET RX directive is. 211.0-B-6 §6.3.3.2.1 and §6.3.3.1.3: the same
+// directives carry a hail and a COMM_CHANGE, so neither the preset they name nor the frame type tells them apart.
+// The state of this end does (Duke, 2026-11-28). The preset is never compared with the hail value: that value is
+// the boot default (ruling HC1), and a hop back to the default is an ordinary COMM_CHANGE.
+enum class DirectiveRole : std::uint8_t {
+  comm_change_response,  // sender, Y=3 (table 6-11 E67): the answer to this end's own COMM_CHANGE
+  own_hop,               // sender, Y=1 or 2: this end's own COMM_CHANGE is not sent yet
+  hail,                  // receiver in S2 Waiting for Hail, MODE connecting-L: table 6-10 E30
+  comm_change,           // receiver in S60 or S61, MODE active: table 6-11 E69
+  not_listening,         // S50 to S52: this end holds the send turn
+  none,                  // any other state, including a hail sender (MODE connecting-T)
+};
+
+DirectiveRole classify_directive(BytePump const& p) noexcept {
+  using starcom::ccsds::MacState;
+  // Sender side. 211.0 §6.2.3.2: Y is set on the transmit side and reset on the receive side, and Y!=0 is a
+  // COMM_CHANGE of this end's own (table 6-11 E62 to E67). Tell the echo from a new request by Y (R-37).
+  if (p.mac.y == 3) {
+    return DirectiveRole::comm_change_response;
+  }
+  if (p.local_comm_change) {
+    return DirectiveRole::own_hop;
+  }
+  // §6.2.2.1 b: the Hail activity is conducted while MODE is connecting-T (half duplex S11 to S13, entered by
+  // E31 or E84). A hail sender sends the directives; it does not take them as a hail or as E69.
+  if (p.mac.mode == starcom::ccsds::MacMode::connecting_t) {
+    return DirectiveRole::none;
+  }
+  switch (p.mac.state) {
+    case MacState::s2:  // E30: directives that arrive while Waiting for Hail are the hail
+      return DirectiveRole::hail;
+    case MacState::s60:
+    case MacState::s61:  // E69: directives that arrive in an established session are a COMM_CHANGE
+      return DirectiveRole::comm_change;
+    case MacState::s50:
+    case MacState::s51:
+    case MacState::s52:
+      return DirectiveRole::not_listening;
+    default:  // a frame in S62 ran E47 (S62 to S61) before dispatch
+      return DirectiveRole::none;
+  }
+}
+
 void on_comm_change_spdu(BytePump& p, starcom::ccsds::Tick now,
                          bool have_pl, starcom::ccsds::MacPlExt const* pl,
                          SpduPos const& at) noexcept {
-  // 211.0 6.2.3.2: Y is set on the transmit side and reset on the receive
-  // side. Y=3 (table 6-11 E67) means this side sent a COMM_CHANGE and waits
-  // for the response. Tell the echo from a new request by Y, not by the MAC
-  // state (R-37). Only the echo with the catalog this side asked for
-  // confirms the hop (project echo, CONFORMANCE.md "COMM_CHANGE echo").
-  if (p.mac.y == 3) {
-    if (p.local_comm_change && have_pl && pl != nullptr &&
-        p.pending_catalog_valid &&
-        catalog_from_pl(*pl) == p.pending_catalog_idx) {
-      p.peer_comm_change = true;
-    }
-    return;
-  }
-  // This side has a hop of its own that it did not send yet (Y=1 or Y=2).
-  // Do not take a peer request now; the peer hop ends at its lifetime.
-  if (p.local_comm_change) {
-    note_comm_change_drop(p, CommChangeDrop::own_hop, at);
-    return;
-  }
-  const auto st = p.mac.state;
-  if (have_pl && pl != nullptr &&
-      (st == starcom::ccsds::MacState::s60 ||
-       st == starcom::ccsds::MacState::s61)) {
-    load_pending_from_idx(p, catalog_from_pl(*pl));
-  }
-  if (st == starcom::ccsds::MacState::s2) {
-    starcom::ccsds::macOnHailReceived(p.mac, now);
-  } else if (st == starcom::ccsds::MacState::s60 ||
-             st == starcom::ccsds::MacState::s61) {
-    // Same catalog as the session hail is station reconnect (E81/E84),
-    // not E69 COMM_CHANGE. macOnHailReceived moves the responder to S2
-    // (project step, not E85/E82: no CARRIER_LOSS_TIMER expiry), then E30.
-    if (p.pending_catalog_valid &&
-        p.pending_catalog_idx == pump_hail_catalog_idx(p)) {
-      starcom::ccsds::macOnHailReceived(p.mac, now);
-      return;
-    }
-    starcom::ccsds::macOnRemoteCommChange(p.mac, now);
-    if (p.mac.state == starcom::ccsds::MacState::s51) {
-      p.turn_cause = TurnCause::remote_comm_change;
-    }
-    p.remote_apply_now = p.pending_catalog_valid;
-  } else if (st == starcom::ccsds::MacState::s50 ||
-             st == starcom::ccsds::MacState::s51 ||
-             st == starcom::ccsds::MacState::s52) {
-    if (p.pending_catalog_valid &&
-        p.pending_catalog_idx == pump_hail_catalog_idx(p)) {
-      starcom::ccsds::macOnHailReceived(p.mac, now);
-    } else {
-      // This side holds the send turn and does not listen. Table 6-11
-      // E69 starts only in S60 or S61, so the request is lost.
+  switch (classify_directive(p)) {
+    case DirectiveRole::comm_change_response:
+      // Only the echo with the catalog this end asked for confirms the hop (project echo, CONFORMANCE.md
+      // "COMM_CHANGE echo").
+      if (p.local_comm_change && have_pl && pl != nullptr && p.pending_catalog_valid &&
+          catalog_from_pl(*pl) == p.pending_catalog_idx) {
+        p.peer_comm_change = true;
+      }
+      break;
+    case DirectiveRole::own_hop:
+      // Do not take a peer request now; the peer hop ends at its lifetime.
+      note_comm_change_drop(p, CommChangeDrop::own_hop, at);
+      break;
+    case DirectiveRole::hail:
+      starcom::ccsds::macOnHailReceived(p.mac, now);  // E30
+      break;
+    case DirectiveRole::comm_change:
+      // E69: load the Comm Value Buffer, set NEED_PLCW. Any preset, the hail preset too.
+      if (have_pl && pl != nullptr) {
+        load_pending_from_idx(p, catalog_from_pl(*pl));
+      }
+      starcom::ccsds::macOnRemoteCommChange(p.mac, now);
+      if (p.mac.state == starcom::ccsds::MacState::s51) {
+        p.turn_cause = TurnCause::remote_comm_change;
+      }
+      p.remote_apply_now = p.pending_catalog_valid;
+      break;
+    case DirectiveRole::not_listening:
+      // Table 6-11 E69 starts only in S60 or S61, so the request is lost.
       note_comm_change_drop(p, CommChangeDrop::not_s60_61, at);
-    }
-  } else {
-    /* no action: MAC state is not S2, S50, S51, S52, S60 or S61. A frame
-       in S62 ran E47 (S62 to S61) before dispatch. */
+      break;
+    case DirectiveRole::none:
+      break;
   }
 }
 

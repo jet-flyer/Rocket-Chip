@@ -131,13 +131,12 @@ void ProxImpl_E68_PERSISTENCE_set_false(ProxImpl* self) {
 }
 
 // E68: SET TRANSMITTER PARAMETERS from Comm Value Buffer
-// CVB becomes the session value, which is the revert target (project bookkeeping, as in mac.cpp).
+// The adapter retunes the transceiver to the CVB on comm_change_ok. The CVB does not become the hail value: that
+// stays the boot default (ruling HC1; Annex C Hailing_Channel / Hailing_Data_Rate are Session static), and it is the
+// E83 / PA1 return target.
 void ProxImpl_E68_SET_TRANSMITTER_PARAMETERS_FROM_CVB(ProxImpl* self) {
   sc::MacSession& m = mac(self);
-  if (m.pending_cv_valid) {
-    m.hail_cv = m.pending_cv;
-    m.pending_cv_valid = false;
-  }
+  m.pending_cv_valid = false;
   m.notify = sc::MacNotify::comm_change_ok;
 }
 

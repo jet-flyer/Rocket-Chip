@@ -704,11 +704,10 @@ void macOnValidCommChange(MacSession& m) noexcept
   m.y = 0;
   m.persistence = false;
   applyState(m, MacState::s60);
-  if (m.pending_cv_valid)
-  {
-    m.hail_cv = m.pending_cv;
-    m.pending_cv_valid = false;
-  }
+  // The consumer retunes to the Comm Value Buffer on comm_change_ok. hail_cv is not changed: Annex C
+  // Hailing_Channel and Hailing_Data_Rate are Session static, and E83 returns to the initial Hail settings
+  // (Rocket Chip ruling HC1).
+  m.pending_cv_valid = false;
   notify(m, MacNotify::comm_change_ok);
 }
 

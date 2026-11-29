@@ -1373,22 +1373,7 @@ uint8_t AO_Telemetry_cycle_rate() {
 // SET_RADIO_CONFIG → vehicle TX interval. Rate policy is radio_config_table.
 static void boot_starcom_session() {
     rc::starcom_adapt::pump_init_for_this_job(g_pump);
-#ifndef ROCKETCHIP_HOST_TEST
-    const rc::RadioConfig* cfg = AO_Radio_get_runtime_config();
-    if (cfg != nullptr) {
-        const uint8_t idx = rc::radio_config_catalog_index(
-            cfg->bandwidth_khz, cfg->nav_rate_hz, cfg->spreading_factor,
-            cfg->coding_rate, cfg->power_dbm);
-        if (idx != rc::kRadioConfigNoIndex) {
-            // Flight builds only. The session's hail value (the MAC's one Hailing setting, ruling HC1) is seeded from
-            // the persisted runtime row here, not from kDefaultRocketRadioConfig as in pump_init. Open for Nathan
-            // and Duke, see CONFORMANCE 'Hailing channel and rate'.
-            starcom::ccsds::macLoadHailCommValue(
-                g_pump.mac,
-                rc::starcom_adapt::pump_comm_value_for_catalog(idx));
-        }
-    }
-#endif
+    // pump_init already loads the boot-default hail value (ruling HC1). Do not overwrite it.
     constexpr bool kCaller = job::kRadioModeRx;
     rc::starcom_adapt::pump_start_session(
         g_pump, kCaller, static_cast<starcom::ccsds::Tick>(now_ms()));
