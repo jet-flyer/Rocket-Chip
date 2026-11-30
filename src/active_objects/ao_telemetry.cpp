@@ -517,14 +517,22 @@ static void starcom_poll_mac_radio() {
     }
     const auto phy = rc::starcom_adapt::pump_mac_phy(g_pump);
     if (g_remoteApplyOnReceive && phy.receive && !phy.transmit) {
+        const auto idx = g_pump.pending_catalog_idx;  // the re-init below may clear it
         AO_Radio_apply_config_now(g_commChangePending);
         g_remoteApplyOnReceive = false;
         rc::rc_log("[SC] COMM_CHANGE remote apply idx=%u\n",
-                   static_cast<unsigned>(g_pump.pending_catalog_idx));
+                   static_cast<unsigned>(idx));
     }
-    AO_Radio_set_mac_dir(
-        phy.receive, phy.transmit,
-        g_pump.mac.mode == starcom::ccsds::MacMode::active);
+    // Read the MAC again, not phy: any apply above can re-init the session
+    // (AO_Telemetry_on_radio_phy_applied), and the radio must follow that.
+    AO_Radio_set_controls(rc::starcom_adapt::pump_radio_controls(g_pump));
+}
+
+// 3.1 rows C2, C3: the radio's receiver status evidence into the MAC signals.
+static void starcom_take_modem_sample() {
+    rc::starcom_adapt::pump_note_modem_sample(
+        g_pump, AO_Radio_take_modem_sample(),
+        static_cast<starcom::ccsds::Tick>(now_ms()));
 }
 #endif
 
@@ -1245,6 +1253,9 @@ static void starcom_handle_rx(TelemAo* me, const rc::RadioRxEvt* rx_evt) {
         in[i] = std::byte{rx_evt->buf[i]};
     }
     const bool crc_ok = note_starcom_pltu_crc(std::span<const std::byte>(in, n));
+#ifndef ROCKETCHIP_HOST_TEST
+    starcom_take_modem_sample();  // carrier and lock evidence come before the frame
+#endif
     rc::starcom_adapt::pump_handle_air(
         g_pump, std::span<const std::byte>(in, n));
 #ifdef ROCKETCHIP_JOB_STATION
@@ -1322,6 +1333,9 @@ static QState telem_ao_running(TelemAo * const me, QEvt const * const e) {
     switch (e->sig) {
     case SIG_TELEM_TICK: {
 #if !defined(ROCKETCHIP_RADIO_OFF)  // bench build: no Starcom MAC pump
+#ifndef ROCKETCHIP_HOST_TEST
+        starcom_take_modem_sample();
+#endif
         rc::starcom_adapt::pump_tick(g_pump, static_cast<starcom::ccsds::Tick>(now_ms()));
 #ifndef ROCKETCHIP_HOST_TEST
         starcom_poll_mac_radio();
@@ -1409,9 +1423,16 @@ void AO_Telemetry_on_radio_phy_applied() {
 #ifndef ROCKETCHIP_HOST_TEST
     g_commChangeArmed = false;
     g_remoteApplyOnReceive = false;
+    // The radio sampled the old settings before the retune; credit those
+    // counts to the contact that the re-init below ends.
+    starcom_take_modem_sample();
 #endif
     boot_starcom_session();
     rc::rc_log("[SC] COP-P/MAC reinit after radio PHY apply\n");
+    // Per-contact chip counters (ITEM3_P33_SCOPE): what the old settings heard.
+    rc::rc_log("[SC] contact rx hdr=%lu pkt=%lu\n",
+               static_cast<unsigned long>(g_pump.phy.last_contact.headers),
+               static_cast<unsigned long>(g_pump.phy.last_contact.packets));
 }
 
 bool AO_Telemetry_request_comm_change(uint8_t catalog_idx) {

@@ -39,7 +39,7 @@ static constexpr uint32_t kDefaultFreqHz = 915000000U;
 static_assert((kDefaultFreqHz >= 902300000U) && (kDefaultFreqHz <= 927700000U),
               "RC_RADIO_FREQ_HZ outside 902.3-927.7 MHz (902-928 MHz ISM, BW500 edge)");
 
-// SX1276 crystal oscillator frequency (datasheet Section 3)
+// SX1276 32 MHz crystal oscillator, FXOSC (Rev. 4 §5.3.1 p.81)
 static constexpr uint64_t kFxoscHz = 32000000ULL;
 
 // Frequency register shift (2^19 per SX1276 datasheet Section 4.1.4)
@@ -52,12 +52,15 @@ static constexpr uint8_t kModemCfg1Default = 0x72;
 static constexpr uint8_t kModemCfg2Default = 0x74;
 
 // IVP-T11: RegLna (0x0C). LnaGain[7:5]=001 (G1 max), LnaBoostLf[4:3]=00,
-// LnaBoostHf[1:0]=11 (+3 dB on 868/915 MHz HF port). SX1276 datasheet §5.5.3.
+// LnaBoostHf[1:0]=11: boost on, 150% LNA current on the HF port (RFI_HF,
+// 868/915 MHz). RegLna register table, Rev. 4 p.110. The datasheet gives no
+// on-vs-off sensitivity figure; its typical sensitivity tables assume boost on.
 // Matches ArduPilot AP_Radio default since 2018.
 static constexpr uint8_t kLnaDefault = 0x23;
 
 // IVP-T11: RegModemConfig3 (0x26). LowDataRateOptimize[3]=0 (off for SF<=10 at
-// BW>=125), AgcAutoOn[2]=1 (LNA gain set adaptively). SX1276 datasheet §5.4.3.
+// BW>=125), AgcAutoOn[2]=1 (LNA gain set by the internal AGC loop).
+// RegModemConfig3 bit 2, Rev. 4 p.114.
 static constexpr uint8_t kModemCfg3Default = 0x04;
 
 // Init value is +15 dBm. That is at or below +17 dBm, so RegPaDac stays 0x84.
@@ -83,10 +86,62 @@ static constexpr int8_t kSnrDivisor = 4;
 // Internal Helpers
 // ============================================================================
 
+// One 16-bit chip counter, MSB register first. The MSB is read again so a
+// count that carries into the MSB between the two reads is not misread.
+static uint16_t read_counter(uint8_t cs, uint8_t msb_reg, uint8_t lsb_reg) {
+    uint8_t hi = spi_bus_read_reg(cs, msb_reg);
+    uint8_t lo = spi_bus_read_reg(cs, lsb_reg);
+    const uint8_t hi2 = spi_bus_read_reg(cs, msb_reg);
+    if (hi2 != hi) {
+        hi = hi2;
+        lo = spi_bus_read_reg(cs, lsb_reg);
+    }
+    return static_cast<uint16_t>((static_cast<uint16_t>(hi) << 8) | lo);
+}
+
+// Adds the counter change since the base to *_pending. 16-bit subtraction,
+// so one wrap of a chip counter between reads still counts right. Only in
+// RX Continuous: the counters only move there.
+static void fold_rx_counts(rfm95w_t* dev) {
+    if (!dev->initialized || (dev->mode != rfm95w::mode::kRxContinuous)) {
+        return;
+    }
+    const uint16_t hdr = read_counter(dev->cs_pin, rfm95w::reg::kRxHeaderCntMsb,
+                                      rfm95w::reg::kRxHeaderCntLsb);
+    const uint16_t pkt = read_counter(dev->cs_pin, rfm95w::reg::kRxPacketCntMsb,
+                                      rfm95w::reg::kRxPacketCntLsb);
+    dev->rx_hdr_pending = rc::radio_top::sat_add(
+        dev->rx_hdr_pending, static_cast<uint16_t>(hdr - dev->rx_hdr_base));
+    dev->rx_pkt_pending = rc::radio_top::sat_add(
+        dev->rx_pkt_pending, static_cast<uint16_t>(pkt - dev->rx_pkt_base));
+    dev->rx_hdr_base = hdr;
+    dev->rx_pkt_base = pkt;
+}
+
+// New base after a mode write. Entering RX Continuous: read it, since the
+// chip may or may not have cleared the counters on that transition. Sleep
+// clears them (Rev. 4 p.111), so the base is 0.
+static void rebase_rx_counts(rfm95w_t* dev) {
+    if (dev->mode == rfm95w::mode::kSleep) {
+        dev->rx_hdr_base = 0U;
+        dev->rx_pkt_base = 0U;
+        return;
+    }
+    if (!dev->initialized || (dev->mode != rfm95w::mode::kRxContinuous)) {
+        return;
+    }
+    dev->rx_hdr_base = read_counter(dev->cs_pin, rfm95w::reg::kRxHeaderCntMsb,
+                                    rfm95w::reg::kRxHeaderCntLsb);
+    dev->rx_pkt_base = read_counter(dev->cs_pin, rfm95w::reg::kRxPacketCntMsb,
+                                    rfm95w::reg::kRxPacketCntLsb);
+}
+
 static void set_mode(rfm95w_t* dev, uint8_t mode) {
+    fold_rx_counts(dev);  // before leaving RX: a retune or Sleep may clear them
     spi_bus_write_reg(dev->cs_pin, rfm95w::reg::kOpMode,
                       rfm95w::kLoRaMode | mode);
     dev->mode = mode;
+    rebase_rx_counts(dev);
 }
 
 // Configure GPIO pins for CS (output high), RST (output), IRQ (input),
@@ -126,9 +181,9 @@ static void configure_modem(rfm95w_t* dev) {
     // RegModemConfig2: SF7[7:4]=0111, CRC on[2]=1
     spi_bus_write_reg(cs, rfm95w::reg::kModemConfig2, kModemCfg2Default);
 
-    // IVP-T11: RegLna LnaBoostHf=11 (+3 dB sensitivity on 915 MHz HF port).
+    // IVP-T11: RegLna LnaBoostHf=11 (150% LNA current on the HF port).
     spi_bus_write_reg(cs, rfm95w::reg::kLna, kLnaDefault);
-    // IVP-T11: RegModemConfig3 AgcAutoOn=1 (adaptive LNA gain).
+    // IVP-T11: RegModemConfig3 bit 2 AgcAutoOn=1 (adaptive LNA gain).
     spi_bus_write_reg(cs, rfm95w::reg::kModemConfig3, kModemCfg3Default);
 
     spi_bus_write_reg(cs, rfm95w::reg::kPreambleMsb, 0x00);
@@ -160,6 +215,9 @@ void rfm95w_read_audit(rfm95w_t* dev, rfm95w_audit_t* audit) {
 }
 
 bool rfm95w_init(rfm95w_t* dev, uint8_t cs, uint8_t rst, uint8_t irq) {
+    fold_rx_counts(dev);  // the reset below clears the chip counters
+    dev->rx_hdr_base = 0U;
+    dev->rx_pkt_base = 0U;
     dev->cs_pin      = cs;
     dev->rst_pin     = rst;
     dev->irq_pin     = irq;
@@ -485,6 +543,62 @@ void rfm95w_start_rx(rfm95w_t* dev) {
 
     // Set RX Continuous mode
     set_mode(dev, rfm95w::mode::kRxContinuous);
+}
+
+// ============================================================================
+// Top edge, 211.1-B-4 §3.2 (item 3 phase 3.1)
+// ============================================================================
+
+bool rfm95w_set_mode(rfm95w_t* dev, rc::radio_top::Mode mode) {
+    dev->top.mode = mode;
+    return rc::radio_top::lora_supports(dev->top);
+}
+
+bool rfm95w_set_duplex(rfm95w_t* dev, rc::radio_top::Duplex duplex) {
+    dev->top.duplex = duplex;
+    return rc::radio_top::lora_supports(dev->top);
+}
+
+bool rfm95w_set_transmit(rfm95w_t* dev, bool transmit) {
+    dev->top.transmit = transmit;
+    return rc::radio_top::lora_supports(dev->top);
+}
+
+bool rfm95w_set_modulation(rfm95w_t* dev, bool modulation) {
+    dev->top.modulation = modulation;
+    return rc::radio_top::lora_supports(dev->top);
+}
+
+bool rfm95w_receiver_on(const rfm95w_t* dev) {
+    return rc::radio_top::receiver_on(dev->top);
+}
+
+bool rfm95w_transmitter_on(const rfm95w_t* dev) {
+    return rc::radio_top::transmitter_state(dev->top) !=
+           rc::radio_top::TxState::off;
+}
+
+rc::radio_top::ModemSample rfm95w_read_modem_sample(rfm95w_t* dev) {
+    rc::radio_top::ModemSample s{};
+    if (!dev->initialized) {
+        return s;
+    }
+    const uint8_t stat = spi_bus_read_reg(dev->cs_pin, rfm95w::reg::kModemStat);
+    s.carrier_seen = (stat & rfm95w::modem_stat::kSignalDetected) != 0U;
+    s.lock_seen = (stat & rfm95w::modem_stat::kSignalSynchronized) != 0U;
+    const uint8_t irq_flags = spi_bus_read_reg(dev->cs_pin, rfm95w::reg::kIrqFlags);
+    s.header_seen = (irq_flags & rfm95w::irq::kValidHeader) != 0U;
+    if (s.header_seen) {
+        // RegIrqFlags bits clear on write 1. Only ValidHeader is written.
+        spi_bus_write_reg(dev->cs_pin, rfm95w::reg::kIrqFlags,
+                          rfm95w::irq::kValidHeader);
+    }
+    fold_rx_counts(dev);
+    s.header_count = dev->rx_hdr_pending;
+    s.packet_count = dev->rx_pkt_pending;
+    dev->rx_hdr_pending = 0U;
+    dev->rx_pkt_pending = 0U;
+    return s;
 }
 
 void rfm95w_set_tx_timeout_us(rfm95w_t* dev, uint32_t timeout_us) {

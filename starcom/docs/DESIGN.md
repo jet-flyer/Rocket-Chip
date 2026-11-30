@@ -437,6 +437,28 @@ The FSK pivot stays on the SX1276. IRIG 106 Chapter 2 PCM/FM, a peak deviation o
 
 One later option, if a sitting needs a more dedicated FSK modem than the SX1276, is a Microchip AT86RF215 used as an MR-FSK transceiver. Filtered 2-FSK, indexes including 0.5 and 0.75, Gaussian BT of 0.5, 1.0, 1.5, or 2.0, symbol rates 50–400 ksymbol/s. It tunes 915 MHz and a licensed 70 cm channel. SPI control, frames stay on the RP2350. Receive is about 28 mA and transmit about 62 mA at +14 dBm. Some 900 MHz FSK settings need a power backoff to meet the eye diagram. In this option the LVDS I/Q pins stay unused unless a waveform will not fit that FSK core. An S-band IRIG transmitter is a separate one-way radio, and only after a range assigns 2200–2290 MHz.
 
+## Note — 2026-11-29 (Nathan, Duke): re-check the CCSDS profile when the radio changes
+
+Append-only. It does not change the 2026-10-04 option or any earlier note.
+
+When Starcom moves to a dedicated SDR or full PHY, check again which CCSDS profile fits a mostly terrestrial and LEO link. Prox-1 211.x, USLP 732.1, and the 211.1-P-4.2 draft waveforms are written for Mars relay and S-band, so choose by use case and not by book (Duke, 2026-11-29). Nathan asked for this re-check at the radio change, so the choice is made for the new radio and not carried over from the SX1276.
+
+Facts to carry into that check:
+
+- Prox-1 at UHF keeps PCM/PM/Bi-Phase-L for the hail. Source: draft 211.1-P-4.2 §4.1.2.2 (Duke, 2026-11-29).
+- The draft's GMSK (§5.1.6.3, BT 0.25 plus a precoder) is an S-band suppressed-carrier option. It is not a UHF waveform in that draft. An RFM95 FSK or GMSK link therefore stays our own declared UHF waveform, not a 211.1 one (Duke, 2026-11-29).
+- Prox-1 assumes a continuous symbol stream, with the Idle pattern `352EF853` sent between PLTUs (211.2-B-3 §3.2, §3.3.2.2). The SX1276 FSK modem in continuous mode can send that stream. FSK packet mode and LoRa only approximate it: each PLTU goes out as its own packet (Duke, 2026-11-29).
+
+### Duke (2026-11-29): framing, GMSK, and a full-PHY ground end
+
+Append-only. It does not change the 2026-10-04 option, the note above, or any earlier note.
+
+1. **One framing layer.** A modulation never adds framing. Prox-1 framing is always the 211.2-B-3 PLTU: the FAF320 sync marker (§3.2.3.2), then the frame, then a CRC-32 (§3.2.5.1), with Idle data 352EF853 between PLTUs (§3.3). Continuous FSK sends this as written. In packet mode, turn off the chip's CRC, length byte and address filter, and set its sync word to FAF320.
+2. **GMSK is our own waveform at UHF.** The only CCSDS GMSK is in the 211.1-P-4.2 draft. It's specified for S-band and needs the precoder in Figure 5-2, and at UHF the draft keeps PCM/PM/Bi-Phase-L for the hail (§4.1.2.2). The Green Book 413.0-G-3 covers precoded GMSK as background reading.
+3. **Minimum for a full-PHY ground end (211.1-B-4).** Compliance is judged per radio. The smallest two-way category is E2n with the full PCM/PM waveform; E2d still needs a PSK transmitter. Forward link 435-450 MHz, return link 390-405 MHz (§3.3.2.2), RHCP at both ends (§3.3.4). The RFM95 fits none of these categories.
+
+211.2-B-3 (October 2019) is the current issue (Duke, checked ccsds.org 2026-11-29). 211.2-B-4 is only planned: Pink Book 211.2-P-3.2 carries a forthcoming-history row, and 211.0-P-6.2 cites B-4 as forthcoming. Its main change is new LDPC options; the PLTU, FAF320, CRC-32 and Idle clauses cited above are unchanged.
+
 ## Note — 2026-10-05 (Grok 4.7 + Nathan): lunar exciter shelf
 
 Append-only. A research summary of one sitting. It is not a selected radio. It does not rewrite the 2026-10-04 option or the FSK sitting.

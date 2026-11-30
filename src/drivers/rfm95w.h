@@ -17,6 +17,8 @@
 #include <stdint.h>
 #include <stdbool.h>
 
+#include "rocketchip/radio_top_edge.h"
+
 // ============================================================================
 // Register Constants (SX1276 datasheet Table 41)
 // Only registers this driver uses.
@@ -30,7 +32,7 @@ namespace reg {
     constexpr uint8_t kFrMid          = 0x07;
     constexpr uint8_t kFrLsb          = 0x08;
     constexpr uint8_t kPaConfig       = 0x09;
-    constexpr uint8_t kLna            = 0x0C;  // LnaBoostHf +3 dB
+    constexpr uint8_t kLna            = 0x0C;  // LnaBoostHf: 150% LNA current
     constexpr uint8_t kFifoAddrPtr    = 0x0D;
     constexpr uint8_t kFifoTxBase     = 0x0E;
     constexpr uint8_t kFifoRxBase     = 0x0F;
@@ -38,7 +40,13 @@ namespace reg {
     constexpr uint8_t kIrqFlagsMask   = 0x11;
     constexpr uint8_t kIrqFlags       = 0x12;
     constexpr uint8_t kRxNbBytes      = 0x13;
+    // Valid header / valid packet counters, MSB then LSB (Rev. 4 p.111).
+    constexpr uint8_t kRxHeaderCntMsb = 0x14;
+    constexpr uint8_t kRxHeaderCntLsb = 0x15;
+    constexpr uint8_t kRxPacketCntMsb = 0x16;
+    constexpr uint8_t kRxPacketCntLsb = 0x17;
     constexpr uint8_t kPktSnrValue    = 0x19;
+    constexpr uint8_t kModemStat      = 0x18;  // 3.1 top edge (C2, C3)
     constexpr uint8_t kPktRssiValue   = 0x1A;
     constexpr uint8_t kModemConfig1   = 0x1D;
     constexpr uint8_t kModemConfig2   = 0x1E;
@@ -69,9 +77,16 @@ constexpr uint8_t kVersionExpected    = 0x12;
 namespace irq {
     constexpr uint8_t kRxDone         = 0x40;
     constexpr uint8_t kPayloadCrcErr  = 0x20;
+    constexpr uint8_t kValidHeader    = 0x10;  // C3 fallback
     constexpr uint8_t kTxDone         = 0x08;
     constexpr uint8_t kAll            = 0xFF;
 } // namespace irq
+
+// RegModemStat (0x18) bits, SX1276 Rev. 4 register table (LoRa mode).
+namespace modem_stat {
+    constexpr uint8_t kSignalDetected     = 0x01;  // bit 0 (C2)
+    constexpr uint8_t kSignalSynchronized = 0x02;  // bit 1 (C3)
+} // namespace modem_stat
 
 // Max payload size (SX1276 FIFO is 256 bytes total, split TX/RX)
 constexpr uint8_t kMaxPayload         = 128;
@@ -141,6 +156,21 @@ struct rfm95w_t {
     bool force_tx_timeout;   // One poll takes the timeout branch, then clears.
 #endif
     bool     tx_power_allow_20; // +20 dBm PA_DAC opt-in. Off unless set.
+    // 211.1-B-4 §3.2 control variables from the MAC (3.1 top edge).
+    // rfm95w_init does not reset them: they belong to the MAC, not the chip.
+    rc::radio_top::Controls top;
+    // Chip receive counters, RegRxHeaderCnt (0x14/0x15) and RegRxPacketCnt
+    // (0x16/0x17), LoRa mode. Rev. 4 p.111: counts since the last transition
+    // into Rx mode, reset in Sleep. The driver folds the change since the
+    // last read into *_pending before every mode change out of RX Continuous
+    // (send, retune via Standby, Sleep) and takes a new base right after
+    // entering RX Continuous, so no change of mode loses a count.
+    // rfm95w_read_modem_sample hands the pending counts on and clears them.
+    // rfm95w_init does not clear *_pending (TX-fail reinit keeps them).
+    uint16_t rx_hdr_base;
+    uint16_t rx_pkt_base;
+    uint32_t rx_hdr_pending;
+    uint32_t rx_pkt_pending;
 };
 
 // ============================================================================
@@ -369,5 +399,42 @@ void rfm95w_set_tx_timeout_us(rfm95w_t* dev, uint32_t timeout_us);
 uint32_t rfm95w_airtime_us(uint8_t sf, uint16_t bw_khz, uint8_t payload_bytes);
 
 void rfm95w_start_rx(rfm95w_t* dev);
+
+// ============================================================================
+// Top edge, 211.1-B-4 §3.2 (item 3 phase 3.1)
+// ============================================================================
+
+// The four control variables down from the MAC. Each call stores one
+// variable; no SPI. Returns false when the new combination is the Table 3-2
+// carrier-only state, which LoRa cannot radiate (C6). The value is stored
+// either way, so the tables below still report the book state.
+bool rfm95w_set_mode(rfm95w_t* dev, rc::radio_top::Mode mode);
+bool rfm95w_set_duplex(rfm95w_t* dev, rc::radio_top::Duplex duplex);
+bool rfm95w_set_transmit(rfm95w_t* dev, bool transmit);
+bool rfm95w_set_modulation(rfm95w_t* dev, bool modulation);
+
+// Table 3-3 receiver state from the stored controls. No SPI.
+bool rfm95w_receiver_on(const rfm95w_t* dev);
+// Table 3-2: true when the transmitter is on (modulated, or carrier-only,
+// which LoRa runs as on with no frame, C6). No SPI.
+bool rfm95w_transmitter_on(const rfm95w_t* dev);
+
+// One poll of the receiver, mapped onto the modem-neutral ModemSample (the
+// FSK seam; mapping table in rocketchip/radio_top_edge.h). LoRa:
+//   carrier_seen  RegModemStat (0x18) bit 0 'signal detected'     (C2)
+//   lock_seen     RegModemStat bit 1 'signal synchronized'        (C3)
+//   header_seen   RegIrqFlags (0x12) ValidHeader (0x10)  (C3 fallback)
+//   header_count, packet_count: RegRxHeaderCnt / RegRxPacketCnt change
+//                 since the last call, with any counts folded before a
+//                 mode change. The pending counts are cleared.
+// A set ValidHeader flag is cleared (write 1 to that bit only), so each
+// header is seen once and RxDone is left for rfm95w_recv. Clearing the flag
+// does not touch RegRxHeaderCnt, so header_count still counts a header that
+// fell between two polls. packet_ok is always false here: the frame path
+// reports a received packet. Returns an empty sample, with no SPI, when the
+// radio is not initialized.
+// FSK (comment only, not built): carrier_seen = RegIrqFlags1 (0x3E)
+// PreambleDetect (0x02), lock_seen = RegIrqFlags1 SyncAddressMatch (0x01).
+rc::radio_top::ModemSample rfm95w_read_modem_sample(rfm95w_t* dev);
 
 #endif // ROCKETCHIP_RFM95W_H

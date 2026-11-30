@@ -125,7 +125,7 @@ starcom/adapters/rp2350/
 # it replaces the old pyro-deploy and guard lists).
 # PRELIMINARY, to be approved (Nathan 2026-12-01); classification test
 # NASA-STD-8739.8B section 4.2; rationale in standards/SAFETY_CRITICAL_FILES.md.
-# The entries below are exact file paths (230 files), grouped by tier,
+# The entries below are exact file paths (233 files), grouped by tier,
 # plus a few directory and submodule entries (lib/lwgps, lib/mavlink, profiles/,
 # the vendored ETL). Keep them in step with that document. A new source file
 # the flight build compiles must be added here or to [not-safety-critical]
@@ -390,9 +390,11 @@ src/safety/qp_module_id.h
 # Tier 6: radio timeouts and lost-link failsafe
 src/drivers/rfm95w.cpp
 src/drivers/rfm95w.h
+# radio_top_edge.h: radio top-edge types shared by rfm95w.h and byte_pump.h.
+include/rocketchip/radio_top_edge.h
 src/active_objects/ao_radio.cpp
-# rfm95w_airtime.cpp sets the TX timeout (ao_radio.cpp:379-382) and the
-# ACK-retry timeout (ao_radio.cpp:388-395).
+# rfm95w_airtime.cpp sets the TX timeout (ao_radio.cpp:398-401) and the
+# ACK-retry timeout (ao_radio.cpp:407-414).
 src/drivers/rfm95w_airtime.cpp
 starcom/src/ccsds/mac.cpp
 starcom/include/starcom/ccsds/mac.h

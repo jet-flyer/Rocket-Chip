@@ -27,6 +27,7 @@
 #include <cstdint>
 #include <span>
 #include "starcom_adapt/prox/prox_config.h"
+#include "rocketchip/radio_top_edge.h"
 
 namespace rc::starcom_adapt {
 
@@ -219,6 +220,14 @@ struct BytePump {
   std::uint8_t cc_held_idx = 0;
   bool air_heard = false;
   starcom::ccsds::Tick last_air_tick = 0;
+  // 211.1-B-4 §3.2 CARRIER_ACQUIRED and SYMBOL_INLOCK_STATUS (item 3 phase 3.1, rows C2 to C4). Evidence comes from
+  // the radio's receiver status polls (pump_note_modem_sample) and from each decoded frame (pump_handle_air). Carrier
+  // loss is Tail_Idle_Duration with no evidence (C4), checked in pump_tick. phy.contact holds this contact's receive
+  // counts; pump_init ends the contact and keeps its counts in phy.last_contact.
+  rc::radio_top::SignalTracker phy{};
+  // The one clock for phy: the latest time a caller gave (pump_tick, pump_note_modem_sample), never earlier. A decoded
+  // frame carries no time of its own, so it is stamped with this, not with mac.last_now (one tick old).
+  starcom::ccsds::Tick phy_now = 0;
   // 211.0 6.3.2.3: FIFO empty after PHY TxDone. Host tests empty at post.
   bool defer_spdu_fifo_empty = false;
   bool spdu_on_air = false;
@@ -278,6 +287,11 @@ starcom::ccsds::Result<std::size_t> pump_bytes_to_send(
     BytePump& p, std::span<std::byte> out) noexcept;
 void pump_receive_bytes(BytePump& p, std::span<const std::byte> octets) noexcept;
 void pump_handle_air(BytePump& p, std::span<const std::byte> octets) noexcept;
+// 3.1 top edge: one receiver status poll from the radio, as a modem-neutral ModemSample (rows C2, C3). Carrier
+// evidence sets CARRIER_ACQUIRED, lock evidence sets SYMBOL_INLOCK_STATUS (211.1-B-4 §3.2.3.3, §3.2.3.4). Its
+// header and packet counts add to phy.contact.
+void pump_note_modem_sample(BytePump& p, rc::radio_top::ModemSample const& s,
+                            starcom::ccsds::Tick now) noexcept;
 starcom::ccsds::Result<std::size_t> pump_take_sdu(
     BytePump& p, std::span<std::byte> out) noexcept;
 void pump_tick(BytePump& p, starcom::ccsds::Tick now) noexcept;
@@ -294,6 +308,9 @@ starcom::ccsds::Result<std::size_t> pump_air_to_send(
 void pump_spdu_air_complete(BytePump& p,
                             starcom::ccsds::Tick now) noexcept;
 starcom::ccsds::MacPhy pump_mac_phy(BytePump const& p) noexcept;
+// The four 211.1-B-4 §3.2 control variables for the radio (MODE, DUPLEX, TRANSMIT, MODULATION), read from the MAC
+// at the call. Takes the pump, not a saved MacPhy, so a re-init in between (a retune) is always seen.
+rc::radio_top::Controls pump_radio_controls(BytePump const& p) noexcept;
 starcom::ccsds::MacFifoSource pump_fifo_source(BytePump const& p) noexcept;
 starcom::ccsds::MacNotify pump_poll_mac_notify(BytePump& p) noexcept;
 

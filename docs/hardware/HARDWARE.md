@@ -342,6 +342,23 @@ Radio parameters are configured in `src/hal/Radio_RFM95W.cpp`:
 - Table 6: 120 mA typical at +20 dBm, 87 mA typical at +17 dBm.
 - Default over-current trim is 100 mA (p.95).
 
+### RFM95W module and carrier boards: check datasheet figures against them (2026-11-29)
+
+SX1276 datasheet figures describe the bare chip. Rocket Chip uses the HopeRF RFM95W module on two carrier boards: the Adafruit Radio FeatherWing #3231 on the vehicle, and the Adafruit RFM95W breakout #3072 on the station's SPI1 adapter (Buzz, ROOM 2026-11-29). Check each chip figure against the module's fixed RF matching, the PA output it routes, its crystal, and anything the board adds or limits. When a bench result on the real boards differs from a datasheet value, the bench result wins.
+
+Sourced module and board facts:
+
+- Only PA_BOOST reaches the antenna; RFO is not used. Maximum output is +20 dBm. Source: HopeRF RFM95W datasheet (Goddard, ROOM 2026-11-29). So the minimum TX power is 2 dBm, the PA_BOOST floor (Buzz, ROOM 2026-11-29).
+- The crystal is a plain 32 MHz crystal, not a TCXO. Source: HopeRF RFM95W datasheet (Goddard, ROOM 2026-11-29). Its frequency offset limits how narrow the RX bandwidth can go. The B3 crystal-offset test measures that offset on our boards (Buzz, ROOM 2026-11-29).
+- Both boards bring out DIO1 to DIO5 as pads, with DIO0 as the IRQ line, at 3.3 V with no level shifting. So a DIO4 pad exists on the vehicle wing. Sources: [Radio FeatherWing pinouts](https://learn.adafruit.com/radio-featherwing/pinouts) and [#3072 breakout pinouts](https://learn.adafruit.com/adafruit-rfm69hcw-and-rfm96-rfm95-rfm98-lora-packet-padio-breakouts/pinouts) (Goddard, ROOM 2026-11-29).
+
+Still to check:
+
+- Whether a DIO pad (DIO4 included) is wired to an MCU pin on each build. A pad on the board is not a connection.
+- The module's RF matching network and how it changes the chip's sensitivity and output figures at 915 MHz.
+
+S17 has two halves. The board half only checks packet loss. The spectrum-width half needs an SDR or a spectrum analyzer; that is S8, which is blocked at present (Buzz, ROOM 2026-11-29).
+
 ## Market Benchmarks
 
 Comparable rocket flight computers for feature/positioning reference:

@@ -82,8 +82,14 @@ bool AO_Radio_restore_lora_rx();
 bool AO_Radio_tx_active();
 
 // MAC view from macPhy() (211.0 6.5 / 211.1 T3-3). session_active = MacMode::active.
-void AO_Radio_set_mac_dir(bool receive, bool transmit, bool session_active);
-bool AO_Radio_mac_receive();
+// 211.1-B-4 §3.2 control variables from the MAC: MODE, DUPLEX, TRANSMIT,
+// MODULATION (item 3 phase 3.1). While MODE is active the radio follows
+// Table 3-2 (transmitter) and Table 3-3 (receiver). Outside MODE active the
+// radio keeps its earlier rule: receiver on, sends allowed.
+void AO_Radio_set_controls(const rc::radio_top::Controls& c);
+// Receiver evidence and receive counts (modem-neutral ModemSample; rows C2,
+// C3) gathered by the radio since the last call. The call clears it.
+rc::radio_top::ModemSample AO_Radio_take_modem_sample();
 
 // Stage T IVP-T5.5: queue a pending radio config. Applied by AO_Radio
 // after the next TX-poll reports kDone (TxDone IRQ equivalent) — i.e.

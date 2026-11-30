@@ -390,7 +390,8 @@ gtest_discover_tests(test_version)
 add_executable(test_radio_pa_decode test_radio_pa_decode.cpp)
 target_link_libraries(test_radio_pa_decode PRIVATE GTest::gtest_main)
 target_include_directories(test_radio_pa_decode PRIVATE
-    ${CMAKE_SOURCE_DIR}/src)
+    ${CMAKE_SOURCE_DIR}/src
+    ${CMAKE_SOURCE_DIR}/include)  # rfm95w.h includes rocketchip/radio_top_edge.h
 gtest_discover_tests(test_radio_pa_decode)
 
 # Radio HW TX power clamp. Header-only plan. No SPI.
@@ -405,7 +406,8 @@ gtest_discover_tests(test_radio_tx_power_clamp)
 add_executable(test_radio_tx_power_allow20 test_radio_tx_power_allow20.cpp)
 target_link_libraries(test_radio_tx_power_allow20 PRIVATE GTest::gtest_main)
 target_include_directories(test_radio_tx_power_allow20 PRIVATE
-    ${CMAKE_SOURCE_DIR}/src)
+    ${CMAKE_SOURCE_DIR}/src
+    ${CMAKE_SOURCE_DIR}/include)  # rfm95w.h includes rocketchip/radio_top_edge.h
 target_compile_definitions(test_radio_tx_power_allow20 PRIVATE
     RC_RFM95_ALLOW_20DBM=1)
 gtest_discover_tests(test_radio_tx_power_allow20)
@@ -516,6 +518,46 @@ target_include_directories(test_rfm95w_config_standby PRIVATE
     ${CMAKE_SOURCE_DIR}/include)
 target_compile_definitions(test_rfm95w_config_standby PRIVATE ROCKETCHIP_HOST_TEST=1)
 gtest_discover_tests(test_rfm95w_config_standby)
+
+# Item 3 phase 3.1: radio top edge, CCSDS 211.1-B-4 §3.2 (Tables 3-2 / 3-3,
+# CARRIER_ACQUIRED / SYMBOL_INLOCK_STATUS stand-ins, plan rows C2-C4, C6).
+add_executable(test_radio_top_edge test_radio_top_edge.cpp)
+target_link_libraries(test_radio_top_edge PRIVATE GTest::gtest_main)
+target_include_directories(test_radio_top_edge PRIVATE ${CMAKE_SOURCE_DIR}/include)
+gtest_discover_tests(test_radio_top_edge)
+
+# 3.1 driver half: RegModemStat bits 0 and 1, ValidHeader fallback, controls.
+# Real rfm95w.cpp against a register-recording fake of spi_bus.
+add_executable(test_rfm95w_top_edge
+    test_rfm95w_top_edge.cpp
+    ${CMAKE_SOURCE_DIR}/src/drivers/rfm95w.cpp
+    ${CMAKE_SOURCE_DIR}/src/drivers/rfm95w_airtime.cpp)
+target_link_libraries(test_rfm95w_top_edge PRIVATE rc_log GTest::gtest_main)
+target_include_directories(test_rfm95w_top_edge PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/host_stubs
+    ${CMAKE_SOURCE_DIR}/src
+    ${CMAKE_SOURCE_DIR}/include)
+target_compile_definitions(test_rfm95w_top_edge PRIVATE ROCKETCHIP_HOST_TEST=1)
+gtest_discover_tests(test_rfm95w_top_edge)
+
+# 3.1 MAC half: the byte pump consumes the two signals (E47, E45, E50; X31).
+add_executable(test_starcom_top_edge_signals
+    test_starcom_top_edge_signals.cpp
+    ${CMAKE_SOURCE_DIR}/src/starcom_adapt/nav_sdu.cpp
+    ${CMAKE_SOURCE_DIR}/src/starcom_adapt/cmd_sdu.cpp
+    ${CMAKE_SOURCE_DIR}/src/starcom_adapt/byte_pump.cpp
+    ${CMAKE_SOURCE_DIR}/src/drivers/rfm95w_airtime.cpp
+    ${RC_PROX_C_SOURCES}
+    ${RC_PROX_CXX_SOURCES}
+)
+target_link_libraries(test_starcom_top_edge_signals PRIVATE Starcom::starcom qep GTest::gtest_main)
+target_include_directories(test_starcom_top_edge_signals PRIVATE
+    ${RC_PROX_INCLUDE_DIRS}
+    ${RC_VERSION_GENERATED_DIR}
+    ${CMAKE_SOURCE_DIR}/include
+    ${CMAKE_SOURCE_DIR}/src
+)
+gtest_discover_tests(test_starcom_top_edge_signals)
 
 # Diag T=0 [Radio] lines: "fitted=NO" and no read when no radio is fitted.
 add_executable(test_diag_radio_precondition

@@ -165,9 +165,8 @@ static uint8_t g_heldTx[sizeof(rc::RadioTxEvt::buf)];
 static uint8_t g_heldTxLen = 0;
 // Modem payload length of the TX that is on the air. 0 means none.
 static uint8_t g_onairLen = 0;
-static bool g_macReceive = true;
-static bool g_macTransmit = false;
-static bool g_macSessionActive = false;
+// Receiver status evidence since the last AO_Radio_take_modem_sample (3.1).
+static rc::radio_top::ModemSample g_modemSample = {};
 
 #if defined(ROCKETCHIP_DEV_MODE)
 static RadioTxForceLatch g_txForce = {};
@@ -175,6 +174,21 @@ static RadioTxForceLatch g_txForce = {};
 
 // Hail: always-on. Active: 211.0 table 6-12 send then receive; 211.1 T3-3
 // RX off while TX.
+
+// 211.1-B-4 Table 3-3 from the MAC's control variables (item 3 phase 3.1),
+// applied while MODE is active. Outside MODE active (no Prox-1 session yet,
+// relay role, bench tools) the receiver stays on, as before 3.1.
+static bool ao_radio_rx_allowed(const RadioAoState& s) {
+    return (s.radio.top.mode != rc::radio_top::Mode::active) ||
+           rfm95w_receiver_on(&s.radio);
+}
+
+// 211.1-B-4 Table 3-2, on the same terms as ao_radio_rx_allowed. The
+// carrier-only state counts as on with no frame (row C6).
+static bool ao_radio_tx_allowed(const RadioAoState& s) {
+    return (s.radio.top.mode != rc::radio_top::Mode::active) ||
+           rfm95w_transmitter_on(&s.radio);
+}
 
 // SX1276 §4.1.1.6 via rfm95w_airtime_us. That function assumes CR 4/5.
 // bytes is the modem payload length. A timeout does not add.
@@ -219,8 +233,8 @@ static bool radio_start_tx(RadioAoState& s, const uint8_t* buf, uint8_t len) {
 static void handle_tx_event(RadioAo* me, const rc::RadioTxEvt* tx_evt) {
     RadioAoState& s = me->state;
 
-    // 211.0 E43 / 211.1 T3-3: receive contact — do not start a send.
-    if (g_macSessionActive && !g_macTransmit) {
+    // 211.0 E43 / 211.1 T3-2: receive contact — do not start a send.
+    if (!ao_radio_tx_allowed(s)) {
         if (g_heldTxLen == 0 && tx_evt->len > 0) {
             memcpy(g_heldTx, tx_evt->buf, tx_evt->len);
             g_heldTxLen = tx_evt->len;
@@ -278,7 +292,7 @@ static void handle_tx_done(RadioAo* me) {
     if (AO_Telemetry_drain_after_tx()) {
         return;
     }
-    if (g_macSessionActive && g_macTransmit) {
+    if (!ao_radio_rx_allowed(s)) {
         return;
     }
     rfm95w_start_rx(&s.radio);
@@ -313,7 +327,7 @@ static void handle_tx_timeout(RadioAoState& s) {
     if (AO_Telemetry_drain_after_tx()) {
         return;
     }
-    if (g_macSessionActive && g_macTransmit) {
+    if (!ao_radio_rx_allowed(s)) {
         return;
     }
     rfm95w_start_rx(&s.radio);
@@ -350,6 +364,11 @@ static void ao_radio_apply_runtime_config(RadioAoState& s) {
     uint8_t bw_reg = (rc.bandwidth_khz >= 500) ? rfm95w::kBw500 :
                      (rc.bandwidth_khz >= 250) ? rfm95w::kBw250 :
                                                  rfm95w::kBw125;
+    // 3.1: sample the receiver on the old settings before the retune, so
+    // its counts reach the contact that the PHY-apply re-init ends. The
+    // driver also folds its chip counters on every mode change.
+    g_modemSample = rc::radio_top::merge(g_modemSample,
+                                         rfm95w_read_modem_sample(&s.radio));
     // Power LAST inside the driver call — per correctness council edit #3.
     // Store the dBm the driver wrote. CFG and the saved config read it.
     const int8_t applied = rfm95w_apply_modem_config(
@@ -824,17 +843,20 @@ static void handle_radio_tick(RadioAo* me) {
 
     if (s.tx_active) {
         handle_tx_poll(me);
-    } else if (!(g_macSessionActive && g_macTransmit)) {
+    } else if (ao_radio_rx_allowed(s)) {
         // 211.1 Table 3-3: receiver off while TRANSMIT on (send contact).
         if (s.radio.mode != rfm95w::mode::kRxContinuous) {
             rfm95w_start_rx(&s.radio);
         }
+        // 3.1 rows C2, C3: poll the receiver status before RxDone is read
+        // (rfm95w_recv clears every IRQ flag, ValidHeader too).
+        g_modemSample = rc::radio_top::merge(
+            g_modemSample, rfm95w_read_modem_sample(&s.radio));
         handle_rx_poll(me);
         handle_rx_poll(me);
     }
 
-    if (g_heldTxLen > 0 && !s.tx_active &&
-        !(g_macSessionActive && !g_macTransmit)) {
+    if (g_heldTxLen > 0 && !s.tx_active && ao_radio_tx_allowed(s)) {
         const uint8_t n = g_heldTxLen;
         g_heldTxLen = 0;
         (void)radio_start_tx(s, g_heldTx, n);
@@ -931,14 +953,20 @@ void AO_Radio_force_next_tx_timeout() {
 }
 #endif
 
-void AO_Radio_set_mac_dir(bool receive, bool transmit, bool session_active) {
-    g_macReceive = receive;
-    g_macTransmit = transmit;
-    g_macSessionActive = session_active;
+void AO_Radio_set_controls(const rc::radio_top::Controls& c) {
+    rfm95w_t* dev = &g_radioAo.state.radio;
+    // A false return is the Table 3-2 carrier-only state, which LoRa cannot
+    // radiate (row C6). ao_radio_tx_allowed runs it as on with no frame.
+    (void)rfm95w_set_mode(dev, c.mode);
+    (void)rfm95w_set_duplex(dev, c.duplex);
+    (void)rfm95w_set_transmit(dev, c.transmit);
+    (void)rfm95w_set_modulation(dev, c.modulation);
 }
 
-bool AO_Radio_mac_receive() {
-    return g_macReceive;
+rc::radio_top::ModemSample AO_Radio_take_modem_sample() {
+    const rc::radio_top::ModemSample s = g_modemSample;
+    g_modemSample = rc::radio_top::ModemSample{};
+    return s;
 }
 
 // Stage T IVP-T5.5 sub 2b: queue a runtime radio config change.

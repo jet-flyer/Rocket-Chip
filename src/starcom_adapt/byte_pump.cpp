@@ -221,6 +221,51 @@ void push_turn(BytePump& p, TurnEvent turn) noexcept {
   push_event(p, e);
 }
 
+// The one clock for p.phy (BytePump::phy_now). It only moves forward.
+starcom::ccsds::Tick phy_clock(BytePump& p, starcom::ccsds::Tick now) noexcept {
+  if (now > p.phy_now) {
+    p.phy_now = now;
+  }
+  return p.phy_now;
+}
+
+// 211.1-B-4 §3.2 signals to the MAC (item 3 phase 3.1, rows C2, C3). Each new piece of evidence sets the signal
+// true again: Table 6-10 E47 (S62 to S61 on carrier) is checked in macSetCarrierAcquired each time it is set true.
+// Carrier comes before symbol lock. now is on the phy clock.
+void note_phy_evidence(BytePump& p, rc::radio_top::ModemSample const& s,
+                       starcom::ccsds::Tick now) noexcept {
+  rc::radio_top::tracker_note(p.phy, s, now);
+  if (rc::radio_top::carrier_evidence(s)) {
+    starcom::ccsds::macSetCarrierAcquired(p.mac, true, now);
+  }
+  if (rc::radio_top::lock_evidence(s)) {
+    starcom::ccsds::macSetSymbolInlock(p.mac, true, now);
+  }
+}
+
+// A decoded frame is a received packet: the modem had carrier and symbol lock to decode it. Stamped on the phy
+// clock (the newest caller time), the same clock as the polls and the C4 timeout.
+void note_frame_evidence(BytePump& p) noexcept {
+  rc::radio_top::ModemSample s{};
+  s.packet_ok = true;
+  note_phy_evidence(p, s, p.phy_now);
+}
+
+// C4: carrier loss is Tail_Idle_Duration with no evidence (211.1-B-4 §3.2.3.3.2: false when not in lock). Symbol
+// lock goes false first, or with the carrier.
+void tick_phy_signals(BytePump& p, starcom::ccsds::Tick now_in) noexcept {
+  const starcom::ccsds::Tick now = phy_clock(p, now_in);
+  const rc::radio_top::Signals before = p.phy.out;
+  rc::radio_top::tracker_tick(p.phy, now, p.mac.mib.tail_idle_duration);
+  if (before.symbol_inlock && !p.phy.out.symbol_inlock) {
+    starcom::ccsds::macSetSymbolInlock(p.mac, false, now);
+  }
+  if (before.carrier_acquired && !p.phy.out.carrier_acquired) {
+    starcom::ccsds::macSetCarrierAcquired(p.mac, false, now);
+    p.air_heard = false;
+  }
+}
+
 // R-37 logs. Record entry to S50 (send) or S60, S61, S62 (receive).
 void note_state(BytePump& p) noexcept {
   const auto st = p.mac.state;
@@ -431,8 +476,7 @@ void dispatch_set_control(BytePump& p, std::span<const std::byte> chunk,
   consumed = true;
   if (ctl->pass) {
     // Table 6-10 E47 before E49. Other directives still see S62.
-    starcom::ccsds::macSetCarrierAcquired(p.mac, true, now);
-    starcom::ccsds::macSetSymbolInlock(p.mac, true, now);
+    note_frame_evidence(p);
     const auto before = p.mac.state;
     starcom::ccsds::macOnToken(p.mac, now);
     if (before != p.mac.state &&
@@ -494,6 +538,7 @@ void pump_init(BytePump& p, starcom::ccsds::Scid local,
   p.cc_held = false;
   p.air_heard = false;
   p.last_air_tick = 0;
+  rc::radio_top::tracker_close_contact(p.phy);  // macInit below clears the MAC's copy of both signals
   p.defer_spdu_fifo_empty = false;
   p.spdu_on_air = false;
   p.turn_cause = TurnCause::none;
@@ -732,11 +777,10 @@ void handle_air_frame(BytePump& p, std::span<const std::byte> octets) noexcept {
     // 211.0 table 6-10 E30: hail is SET TX/RX/PL chunks, not a whole-P-frame type.
     const bool s2_hail = (p.mac.state == starcom::ccsds::MacState::s2);
     if (s2_hail || p_frame_is_mac_spdu(v3->data)) {
-      // R-37: a received frame means carrier. 211.0 table 6-10 E47 (S62 to
+      // R-37: a received frame means carrier (RxDone, row C2/C3). 211.0 table 6-10 E47 (S62 to
       // S61) runs before the SPDUs, so a COMM_CHANGE request meets E69 in
       // S61 (table 6-11), the same as the token path (E47 before E49).
-      starcom::ccsds::macSetCarrierAcquired(p.mac, true, now);
-      starcom::ccsds::macSetSymbolInlock(p.mac, true, now);
+      note_frame_evidence(p);
       if (dispatch_p_frame_spdu(p, v3->data, now)) {
         // Reconnect hail (E30 S51) must not run macOnValidFrame (that reset
         // token_fail and kept active). 211.0-B-6 2.1.4.3: a Transfer Frame
@@ -758,8 +802,7 @@ void handle_air_frame(BytePump& p, std::span<const std::byte> octets) noexcept {
   if (!waiting) {
     starcom::ccsds::macOnValidFrame(p.mac, now);
   }
-  starcom::ccsds::macSetCarrierAcquired(p.mac, true, now);
-  starcom::ccsds::macSetSymbolInlock(p.mac, true, now);
+  note_frame_evidence(p);
   starcom::ccsds::coppReceiveBytes(p.copp, octets);
 }
 
@@ -767,6 +810,12 @@ void handle_air_frame(BytePump& p, std::span<const std::byte> octets) noexcept {
 
 void pump_handle_air(BytePump& p, std::span<const std::byte> octets) noexcept {
   handle_air_frame(p, octets);
+  note_state(p);
+}
+
+void pump_note_modem_sample(BytePump& p, rc::radio_top::ModemSample const& s,
+                            starcom::ccsds::Tick now) noexcept {
+  note_phy_evidence(p, s, phy_clock(p, now));
   note_state(p);
 }
 
@@ -822,20 +871,8 @@ void pump_tick(BytePump& p, starcom::ccsds::Tick now) noexcept {
   if (p.boot_wait && (now - p.boot_wait_start) >= p.boot_wait_ms) {
     pump_start_session(p, true, now);
   }
-  // 211.0 6.5.2: CARRIER_ACQUIRED follows the PHY, not a hold timer.
-  if (p.mac.carrier_acquired) {
-    const starcom::ccsds::Tick gap =
-        (now > p.last_air_tick) ? (now - p.last_air_tick)
-                                : starcom::ccsds::Tick{0};
-    const starcom::ccsds::Tick hold =
-        (p.mac.mib.tail_idle_duration != 0)
-            ? p.mac.mib.tail_idle_duration
-            : starcom::ccsds::Tick{1};
-    if (gap >= hold) {
-      starcom::ccsds::macSetCarrierAcquired(p.mac, false, now);
-      p.air_heard = false;
-    }
-  }
+  // 211.0 6.5.2: CARRIER_ACQUIRED follows the PHY (211.1-B-4 §3.2, rows C2 to C4).
+  tick_phy_signals(p, now);
   const auto before = p.mac.state;
   const auto notify_before = p.mac.notify;
   starcom::ccsds::macTick(p.mac, now);
@@ -1010,6 +1047,25 @@ void pump_spdu_air_complete(BytePump& p,
 
 starcom::ccsds::MacPhy pump_mac_phy(BytePump const& p) noexcept {
   return starcom::ccsds::macPhy(p.mac);
+}
+
+// 211.1-B-4 §3.2: the MAC's four control variables for the radio top edge (item 3 phase 3.1). The radio_top enums
+// use the MAC's values.
+static_assert(static_cast<int>(rc::radio_top::Mode::active) == static_cast<int>(starcom::ccsds::MacMode::active));
+static_assert(static_cast<int>(rc::radio_top::Mode::connecting_t) ==
+              static_cast<int>(starcom::ccsds::MacMode::connecting_t));
+static_assert(static_cast<int>(rc::radio_top::Duplex::simplex_receive) ==
+              static_cast<int>(starcom::ccsds::MacDuplex::simplex_receive));
+static_assert(static_cast<int>(rc::radio_top::Duplex::half) == static_cast<int>(starcom::ccsds::MacDuplex::half));
+
+rc::radio_top::Controls pump_radio_controls(BytePump const& p) noexcept {
+  const starcom::ccsds::MacPhy phy = starcom::ccsds::macPhy(p.mac);
+  rc::radio_top::Controls c{};
+  c.mode = static_cast<rc::radio_top::Mode>(p.mac.mode);
+  c.duplex = static_cast<rc::radio_top::Duplex>(p.mac.duplex);
+  c.transmit = phy.transmit;
+  c.modulation = phy.modulation;
+  return c;
 }
 
 starcom::ccsds::MacFifoSource pump_fifo_source(BytePump const& p) noexcept {
