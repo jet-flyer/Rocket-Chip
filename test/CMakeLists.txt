@@ -519,6 +519,21 @@ target_include_directories(test_rfm95w_config_standby PRIVATE
 target_compile_definitions(test_rfm95w_config_standby PRIVATE ROCKETCHIP_HOST_TEST=1)
 gtest_discover_tests(test_rfm95w_config_standby)
 
+# Item 3 phase 3.2: register read-back, LDRO, airtime (CR and LDRO), RegOcp.
+# Real rfm95w.cpp against a register-recording fake of spi_bus.
+add_executable(test_rfm95w_register_layer
+    test_rfm95w_register_layer.cpp
+    ${CMAKE_SOURCE_DIR}/src/drivers/rfm95w.cpp
+    ${CMAKE_SOURCE_DIR}/src/drivers/rfm95w_airtime.cpp)
+target_link_libraries(test_rfm95w_register_layer PRIVATE rc_log GTest::gtest_main)
+target_include_directories(test_rfm95w_register_layer PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/host_stubs
+    ${CMAKE_SOURCE_DIR}/src
+    ${CMAKE_SOURCE_DIR}/include)
+target_compile_definitions(test_rfm95w_register_layer PRIVATE ROCKETCHIP_HOST_TEST=1)
+gtest_discover_tests(test_rfm95w_register_layer)
+
+
 # Item 3 phase 3.1: radio top edge, CCSDS 211.1-B-4 §3.2 (Tables 3-2 / 3-3,
 # CARRIER_ACQUIRED / SYMBOL_INLOCK_STATUS stand-ins, plan rows C2-C4, C6).
 add_executable(test_radio_top_edge test_radio_top_edge.cpp)

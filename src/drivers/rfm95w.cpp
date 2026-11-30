@@ -2,9 +2,10 @@
 // Copyright (c) 2025-2026 Rocket Chip Project
 // RFM95W (SX1276) LoRa radio driver implementation
 // Prior Art:
-// - SX1276 datasheet Rev. 4, March 2015
-//   (docs/hardware/datasheets/SX1276-datasheet.pdf).
-//   An older line named Semtech DS_SX1276-7-8-9_W_APP_V7.
+// - SX1276 datasheet Rev 7, May 2020, for item 3 phase 3.2 chip claims
+//   (OCP, LDRO, airtime, +20 dBm conditions). In-tree PDF is still Rev. 4,
+//   March 2015 (docs/hardware/datasheets/SX1276-datasheet.pdf).
+//   2019-07-02 errata is not in the tree; 500 kHz HighBWOptimize is untouched.
 // - RadioHead RH_RF95 (airspayce.com)
 // - Adafruit CircuitPython adafruit_rfm9x
 
@@ -58,15 +59,16 @@ static constexpr uint8_t kModemCfg2Default = 0x74;
 // Matches ArduPilot AP_Radio default since 2018.
 static constexpr uint8_t kLnaDefault = 0x23;
 
-// IVP-T11: RegModemConfig3 (0x26). LowDataRateOptimize[3]=0 (off for SF<=10 at
-// BW>=125), AgcAutoOn[2]=1 (LNA gain set by the internal AGC loop).
-// RegModemConfig3 bit 2, Rev. 4 p.114.
+// IVP-T11: RegModemConfig3 (0x26). AgcAutoOn[2]=1 (LNA gain set by the
+// internal AGC loop). LowDataRateOptimize[3] is computed from SF/BW
+// (Rev 7 §4.1.1.6 p.31, T_sym > 16 ms). Default is off for SF7/BW125.
+// RegModemConfig3, Rev 7 p.114.
 static constexpr uint8_t kModemCfg3Default = 0x04;
 
 // Init value is +15 dBm. That is at or below +17 dBm, so RegPaDac stays 0x84.
 // +20 dBm needs rfm95w_set_tx_high_power or RC_RFM95_ALLOW_20DBM.
 // A value above +17 dBm does not by itself select +20 dBm.
-// The caller keeps +20 dBm at <= 1% duty and VSWR <= 3:1 (Rev. 4 Table 35 p.84).
+// The caller keeps +20 dBm at <= 1% duty and VSWR <= 3:1 (Rev 7 Table 35 p.84).
 // This driver does not enforce those limits.
 static constexpr int8_t kDefaultTxPowerDbm = 15;
 
@@ -85,6 +87,124 @@ static constexpr int8_t kSnrDivisor = 4;
 // ============================================================================
 // Internal Helpers
 // ============================================================================
+
+// Mode-agnostic checked write (LoRa and FSK share this SPI map).
+// Not used for RegIrqFlags (write-1-to-clear; a new flag can rise before
+// the read) or for FIFO burst (the pointer advances).
+//
+// Read-back uses a per-register compare mask so bits the chip owns are
+// not compared. The rule is the SX1276 `rwx` / `rwt` marking (p.108:
+// t = trigger), or a note that a read returns live state, on registers
+// this driver writes. RegLna LnaGain is `rwx` and is masked below.
+// RegOpMode Mode[2:0] is `rwt` (LoRa map, Rev 7 p.108) and is not
+// compared here: write_reg redirects 0x01 to write_opmode, which polls
+// until Mode and LongRangeMode match. Detection still uses a raw read
+// of RegVersion (0x42), never this path.
+//
+// RegLna (0x0C) bits 7:5 LnaGain: LoRa register map, SX1276 Rev 7
+// p.110, marked `rwx` (LnaBoostLf / reserved / LnaBoostHf are `rw`).
+// FSK/OOK map, Rev 7 p.95, marks the same field `rw` but notes:
+// "Reading this address always returns the current LNA gain (which
+// may be different from what had been previously selected if AGC
+// is enabled." Mask bits 7:5 unconditionally (compare 4:0 only), not
+// only when AgcAutoOn is set. The `rwx` wording is LoRa-map; the
+// field is the same in both modes.
+//
+// Audit of every other register written at init or apply (Frf,
+// PaConfig, Ocp, FifoAddrPtr, FifoTx/RxBase, ModemConfig1/2/3,
+// Preamble, PayloadLength, SyncWord, DioMapping1, PaDac): none is
+// marked `rwx` and none is documented as reading live state.
+// RegOpMode Mode[2:0] is `rwt` (LoRa map p.108), not immediate `rw`.
+// write_reg(0x01) is redirected to write_opmode. RegIrqFlags is
+// already excluded (write-1-to-clear).
+//
+// AgcAutoOn (RegModemConfig3 bit 2, Rev 7 p.114) selects LnaGain vs
+// the AGC loop. Section 5.5.3 (p.85 in this pagination) is FSK/OOK
+// AGC performance; it does not say what LnaGain reads in LoRa
+// standby. The LoRa table lists 000 as "not used" (p.110). The 000
+// read after writing 001 (wrote 0x23, read 0x03) is observed board
+// behavior from Buzz's bench 2026-11-29. Page numbers follow the
+// Goddard / claims audit Rev 7 cites; the in-tree PDF is Rev 4 with
+// the same pagination and wording on these tables.
+static void note_write_mismatch(uint8_t reg, uint8_t wrote, uint8_t got) {
+    rc::rc_log("RADIO: register read-back mismatch reg=0x%02x wrote=0x%02x read=0x%02x\n",
+               static_cast<unsigned>(reg), static_cast<unsigned>(wrote),
+               static_cast<unsigned>(got));
+}
+
+static uint8_t readback_compare_mask(uint8_t reg) {
+    if (reg == rfm95w::reg::kLna) {
+        return rfm95w::kLnaReadbackMask;
+    }
+    return 0xFF;
+}
+
+static void begin_writes(rfm95w_t* dev) {
+    dev->reg_write_ok = true;
+}
+
+static bool fail_config_readback() {
+    rc::rc_log("RADIO: config read-back failed\n");
+    return false;
+}
+
+// LongRangeMode (bit 7) plus Mode (bits 2:0). AccessSharedReg, reserved,
+// and LowFrequencyModeOn are not compared (we write them as 0; LF reset
+// is 1). LoRa map, SX1276 Rev 7 p.108: Mode is `rwt` (t = trigger).
+// Sleep->Standby is bounded by TS_OSC typ 250 us (Rev 7 Table 7,
+// section 2.5.2 p.14). No max is given; typ depends on the crystal
+// (section 5.3.1 p.81). 1 ms is a short bounded spin (4x typ), used in
+// init and in flight (send/RX/apply). Host time_us_64 is stuck at 0, so
+// kOpModePollMax is the host bound. Compare is not a full-byte match:
+// a tight 8-read spin of the full byte was too short on Buzz's
+// 2026-11-29 a2ba0336 bench (wrote 0x81, read 0x80).
+static constexpr uint8_t kOpModeCompareMask = 0x87;
+static constexpr uint8_t kOpModePollMax = 64;
+static constexpr uint32_t kOpModePollUs = 1000;
+
+static bool write_opmode(rfm95w_t* dev, uint8_t val) {
+    spi_bus_write_reg(dev->cs_pin, rfm95w::reg::kOpMode, val);
+    const uint64_t t0 = time_us_64();
+    uint8_t got = 0;
+    for (uint8_t i = 0; i < kOpModePollMax; ++i) {
+        got = spi_bus_read_reg(dev->cs_pin, rfm95w::reg::kOpMode);
+        if ((got & kOpModeCompareMask) == (val & kOpModeCompareMask)) {
+            return true;
+        }
+        if ((time_us_64() - t0) >= kOpModePollUs) {
+            break;
+        }
+    }
+    note_write_mismatch(rfm95w::reg::kOpMode, val, got);
+    dev->reg_write_ok = false;
+    return false;
+}
+
+static bool write_reg(rfm95w_t* dev, uint8_t reg, uint8_t val) {
+    // Every RegOpMode write polls; an immediate compare sees the old
+    // Mode bits during a transition (a2ba0336: wrote 0x81, read 0x80).
+    if (reg == rfm95w::reg::kOpMode) {
+        return write_opmode(dev, val);
+    }
+    spi_bus_write_reg(dev->cs_pin, reg, val);
+    const uint8_t got = spi_bus_read_reg(dev->cs_pin, reg);
+    const uint8_t mask = readback_compare_mask(reg);
+    if ((got & mask) != (val & mask)) {
+        note_write_mismatch(reg, val, got);
+        dev->reg_write_ok = false;
+        return false;
+    }
+    return true;
+}
+
+// Write-1-to-clear. LoRa RegIrqFlags (0x12). FSK uses 0x3E/0x3F.
+static void write_irq_flags(uint8_t cs, uint8_t mask) {
+    spi_bus_write_reg(cs, rfm95w::reg::kIrqFlags, mask);
+}
+
+static int8_t program_tx_power(rfm95w_t* dev, int8_t dbm);
+static bool write_frf(rfm95w_t* dev, uint32_t freq_hz);
+static bool start_rx_core(rfm95w_t* dev);
 
 // One 16-bit chip counter, MSB register first. The MSB is read again so a
 // count that carries into the MSB between the two reads is not misread.
@@ -136,12 +256,39 @@ static void rebase_rx_counts(rfm95w_t* dev) {
                                     rfm95w::reg::kRxPacketCntLsb);
 }
 
-static void set_mode(rfm95w_t* dev, uint8_t mode) {
+static bool set_mode(rfm95w_t* dev, uint8_t mode) {
     fold_rx_counts(dev);  // before leaving RX: a retune or Sleep may clear them
-    spi_bus_write_reg(dev->cs_pin, rfm95w::reg::kOpMode,
-                      rfm95w::kLoRaMode | mode);
+    if (!write_opmode(dev, static_cast<uint8_t>(rfm95w::kLoRaMode | mode))) {
+        return false;
+    }
     dev->mode = mode;
     rebase_rx_counts(dev);
+    return true;
+}
+
+// LoRa-only: RegModemConfig3 LowDataRateOptimize (bit 3). AgcAutoOn (bit 2)
+// is kept. FSK has no LDRO bit.
+static bool apply_ldro(rfm95w_t* dev) {
+    const uint8_t cfg1 = spi_bus_read_reg(dev->cs_pin, rfm95w::reg::kModemConfig1);
+    const uint8_t cfg2 = spi_bus_read_reg(dev->cs_pin, rfm95w::reg::kModemConfig2);
+    const uint8_t sf = static_cast<uint8_t>(cfg2 >> 4);
+    const uint16_t bw_khz = rfm95w::bw_reg_to_khz(static_cast<uint8_t>(cfg1 >> 4));
+    uint8_t cfg3 = spi_bus_read_reg(dev->cs_pin, rfm95w::reg::kModemConfig3);
+    if (rfm95w::ldro_required(sf, bw_khz)) {
+        cfg3 = static_cast<uint8_t>(cfg3 | 0x08U);
+    } else {
+        cfg3 = static_cast<uint8_t>(cfg3 & static_cast<uint8_t>(~0x08U));
+    }
+    cfg3 = static_cast<uint8_t>(cfg3 | 0x04U);  // keep AgcAutoOn
+    return write_reg(dev, rfm95w::reg::kModemConfig3, cfg3);
+}
+
+// One TX-complete cleanup (TxDone and TX-timeout were copies of this).
+static bool finish_tx(rfm95w_t* dev) {
+    write_irq_flags(dev->cs_pin, rfm95w::irq::kAll);
+    const bool dio_ok = write_reg(dev, rfm95w::reg::kDioMapping1, 0x00);
+    const bool mode_ok = set_mode(dev, rfm95w::mode::kStandby);
+    return dio_ok && mode_ok;
 }
 
 // Configure GPIO pins for CS (output high), RST (output), IRQ (input),
@@ -167,31 +314,33 @@ static void init_gpio_and_reset(uint8_t cs, uint8_t rst, uint8_t irq) {
 
 // Configure LoRa modem parameters: SF7, BW 125kHz, CR 4/5, CRC on,
 // preamble 8, sync word 0x12, kDefaultTxPowerDbm on PA_BOOST, 915 MHz.
-static void configure_modem(rfm95w_t* dev) {
-    uint8_t cs = dev->cs_pin;
-
-    rfm95w_set_frequency(dev, kDefaultFreqHz);
+static bool configure_modem(rfm95w_t* dev) {
+    bool ok = write_frf(dev, kDefaultFreqHz);
 
     // FIFO base addresses: TX at 0x80, RX at 0x00 (RadioHead default)
-    spi_bus_write_reg(cs, rfm95w::reg::kFifoTxBase, 0x80);
-    spi_bus_write_reg(cs, rfm95w::reg::kFifoRxBase, 0x00);
+    ok = write_reg(dev, rfm95w::reg::kFifoTxBase, 0x80) && ok;
+    ok = write_reg(dev, rfm95w::reg::kFifoRxBase, 0x00) && ok;
 
     // RegModemConfig1: BW[7:4]=0111 (125kHz), CR[3:1]=001 (4/5), ImplicitHeader=0
-    spi_bus_write_reg(cs, rfm95w::reg::kModemConfig1, kModemCfg1Default);
+    ok = write_reg(dev, rfm95w::reg::kModemConfig1, kModemCfg1Default) && ok;
     // RegModemConfig2: SF7[7:4]=0111, CRC on[2]=1
-    spi_bus_write_reg(cs, rfm95w::reg::kModemConfig2, kModemCfg2Default);
+    ok = write_reg(dev, rfm95w::reg::kModemConfig2, kModemCfg2Default) && ok;
 
     // IVP-T11: RegLna LnaBoostHf=11 (150% LNA current on the HF port).
-    spi_bus_write_reg(cs, rfm95w::reg::kLna, kLnaDefault);
-    // IVP-T11: RegModemConfig3 bit 2 AgcAutoOn=1 (adaptive LNA gain).
-    spi_bus_write_reg(cs, rfm95w::reg::kModemConfig3, kModemCfg3Default);
+    ok = write_reg(dev, rfm95w::reg::kLna, kLnaDefault) && ok;
+    // IVP-T11: RegModemConfig3 bit 2 AgcAutoOn=1; LDRO off at SF7/BW125.
+    ok = write_reg(dev, rfm95w::reg::kModemConfig3, kModemCfg3Default) && ok;
+    ok = apply_ldro(dev) && ok;
 
-    spi_bus_write_reg(cs, rfm95w::reg::kPreambleMsb, 0x00);
-    spi_bus_write_reg(cs, rfm95w::reg::kPreambleLsb, 0x08);
+    ok = write_reg(dev, rfm95w::reg::kPreambleMsb, 0x00) && ok;
+    ok = write_reg(dev, rfm95w::reg::kPreambleLsb, 0x08) && ok;
 
-    rfm95w_set_tx_power(dev, kDefaultTxPowerDbm);
-    spi_bus_write_reg(cs, rfm95w::reg::kSyncWord, kSyncWordDefault);
-    spi_bus_write_reg(cs, rfm95w::reg::kDioMapping1, 0x00);
+    if (program_tx_power(dev, kDefaultTxPowerDbm) < 0) {
+        ok = false;
+    }
+    ok = write_reg(dev, rfm95w::reg::kSyncWord, kSyncWordDefault) && ok;
+    ok = write_reg(dev, rfm95w::reg::kDioMapping1, 0x00) && ok;
+    return ok;
 }
 
 // ============================================================================
@@ -229,6 +378,8 @@ bool rfm95w_init(rfm95w_t* dev, uint8_t cs, uint8_t rst, uint8_t irq) {
     dev->crc_err_rssi = 0;
     dev->crc_err_snr  = 0;
     dev->tx_power_allow_20 = kRfm95Allow20DbmDefault;
+    dev->reg_write_ok = true;
+    dev->chip_present = false;
 #if defined(ROCKETCHIP_DEV_MODE)
     dev->force_tx_timeout = false;
 #endif
@@ -241,15 +392,28 @@ bool rfm95w_init(rfm95w_t* dev, uint8_t cs, uint8_t rst, uint8_t irq) {
     if (version != rfm95w::kVersionExpected) {
         return false;
     }
+    dev->chip_present = true;
 
     // Enter Sleep → LoRa mode (must set LoRa bit while in Sleep)
-    spi_bus_write_reg(cs, rfm95w::reg::kOpMode, rfm95w::mode::kSleep);
+    begin_writes(dev);
+    if (!write_opmode(dev, rfm95w::mode::kSleep)) {
+        return fail_config_readback();
+    }
     sleep_ms(kModeSettleMs);
-    set_mode(dev, rfm95w::mode::kSleep);
+    if (!set_mode(dev, rfm95w::mode::kSleep)) {
+        return fail_config_readback();
+    }
     sleep_ms(kModeSettleMs);
 
-    configure_modem(dev);
-    set_mode(dev, rfm95w::mode::kStandby);
+    if (!configure_modem(dev)) {
+        return fail_config_readback();
+    }
+    if (!set_mode(dev, rfm95w::mode::kStandby)) {
+        return fail_config_readback();
+    }
+    if (!dev->reg_write_ok) {
+        return fail_config_readback();
+    }
 
     dev->initialized = true;
     return true;
@@ -264,32 +428,42 @@ bool rfm95w_send_start(rfm95w_t* dev, const uint8_t* data, uint8_t len) {
         return false;
     }
 
+    begin_writes(dev);
     // Set Standby before writing FIFO
-    set_mode(dev, rfm95w::mode::kStandby);
+    if (!set_mode(dev, rfm95w::mode::kStandby)) {
+        return false;
+    }
 
     // Council #4: Set FIFO pointer to TX base before every write
     uint8_t tx_base = spi_bus_read_reg(dev->cs_pin, rfm95w::reg::kFifoTxBase);
-    spi_bus_write_reg(dev->cs_pin, rfm95w::reg::kFifoAddrPtr, tx_base);
+    if (!write_reg(dev, rfm95w::reg::kFifoAddrPtr, tx_base)) {
+        return false;
+    }
 
-    // Write payload to FIFO
+    // FIFO burst: pointer advances; not a checked register write.
     spi_bus_write_burst(dev->cs_pin, rfm95w::reg::kFifo, data, len);
 
-    // Set payload length
-    spi_bus_write_reg(dev->cs_pin, rfm95w::reg::kPayloadLength, len);
+    if (!write_reg(dev, rfm95w::reg::kPayloadLength, len)) {
+        return false;
+    }
 
-    // Clear all IRQ flags before TX
-    spi_bus_write_reg(dev->cs_pin, rfm95w::reg::kIrqFlags, rfm95w::irq::kAll);
+    // Clear all IRQ flags before TX (W1C, not read-back checked)
+    write_irq_flags(dev->cs_pin, rfm95w::irq::kAll);
 
-    // Map DIO0 to TxDone (bits [7:6] = 01)
-    spi_bus_write_reg(dev->cs_pin, rfm95w::reg::kDioMapping1, 0x40);
+    // Map DIO0 to TxDone (bits [7:6] = 01). LoRa DIO map.
+    if (!write_reg(dev, rfm95w::reg::kDioMapping1, 0x40)) {
+        return false;
+    }
 
     // Record start time for timeout detection in send_poll()
     dev->tx_start_us = time_us_64();
 
     // Set TX mode — returns immediately, radio transmits autonomously
-    set_mode(dev, rfm95w::mode::kTx);
+    if (!set_mode(dev, rfm95w::mode::kTx)) {
+        return false;
+    }
 
-    return true;
+    return dev->reg_write_ok;
 }
 
 TxPollResult rfm95w_send_poll(rfm95w_t* dev) {
@@ -311,10 +485,8 @@ TxPollResult rfm95w_send_poll(rfm95w_t* dev) {
 #else
     if (irq_flags & rfm95w::irq::kTxDone) {
 #endif
-        // TX complete — clear flags, restore DIO0 mapping, return to Standby
-        spi_bus_write_reg(dev->cs_pin, rfm95w::reg::kIrqFlags, rfm95w::irq::kAll);
-        spi_bus_write_reg(dev->cs_pin, rfm95w::reg::kDioMapping1, 0x00);
-        set_mode(dev, rfm95w::mode::kStandby);
+        // TX complete — one cleanup path (also used on timeout).
+        (void)finish_tx(dev);
         return TxPollResult::kDone;
     }
 
@@ -327,10 +499,8 @@ TxPollResult rfm95w_send_poll(rfm95w_t* dev) {
 #else
     if ((time_us_64() - dev->tx_start_us) > threshold) {
 #endif
-        // Timeout — clear flags, restore DIO0 mapping, return to Standby
-        spi_bus_write_reg(dev->cs_pin, rfm95w::reg::kIrqFlags, rfm95w::irq::kAll);
-        spi_bus_write_reg(dev->cs_pin, rfm95w::reg::kDioMapping1, 0x00);
-        set_mode(dev, rfm95w::mode::kStandby);
+        // Timeout — same cleanup as TxDone.
+        (void)finish_tx(dev);
         return TxPollResult::kTimeout;
     }
 
@@ -366,8 +536,8 @@ uint8_t rfm95w_recv(rfm95w_t* dev, uint8_t* buf, uint8_t max_len) {
     // Read IRQ flags
     uint8_t irq_flags = spi_bus_read_reg(dev->cs_pin, rfm95w::reg::kIrqFlags);
 
-    // Clear all IRQ flags
-    spi_bus_write_reg(dev->cs_pin, rfm95w::reg::kIrqFlags, rfm95w::irq::kAll);
+    // Clear all IRQ flags (W1C, not read-back checked)
+    write_irq_flags(dev->cs_pin, rfm95w::irq::kAll);
 
     // Check for CRC error. The packet RSSI/SNR registers hold the values
     // of this packet (SX1276 5.5.5); read them for the CRC-fail stats.
@@ -391,7 +561,7 @@ uint8_t rfm95w_recv(rfm95w_t* dev, uint8_t* buf, uint8_t max_len) {
     // Set FIFO pointer to current RX address
     uint8_t rx_addr = spi_bus_read_reg(dev->cs_pin,
                                        rfm95w::reg::kFifoRxCurrent);
-    spi_bus_write_reg(dev->cs_pin, rfm95w::reg::kFifoAddrPtr, rx_addr);
+    (void)write_reg(dev, rfm95w::reg::kFifoAddrPtr, rx_addr);
 
     // Read payload from FIFO
     spi_bus_read_burst(dev->cs_pin, rfm95w::reg::kFifo, buf, nb_bytes);
@@ -428,35 +598,30 @@ bool rfm95w_poll_irq(rfm95w_t* dev) {
     return gpio_get(dev->irq_pin) != 0;
 }
 
-void rfm95w_set_frequency(rfm95w_t* dev, uint32_t freq_hz) {
+static bool write_frf(rfm95w_t* dev, uint32_t freq_hz) {
     // Out-of-band values are operator/legal, not clamped here. RF_COMPLIANCE.md.
     // 64-bit: 32-bit overflows at 915 MHz. Frf = (freq_hz * 2^19) / F_XOSC.
     uint64_t frf = (static_cast<uint64_t>(freq_hz) << kFreqRegShift) / kFxoscHz;
 
-    spi_bus_write_reg(dev->cs_pin, rfm95w::reg::kFrMsb,
-                      static_cast<uint8_t>((frf >> 16) & 0xFF));
-    spi_bus_write_reg(dev->cs_pin, rfm95w::reg::kFrMid,
-                      static_cast<uint8_t>((frf >> 8) & 0xFF));
-    spi_bus_write_reg(dev->cs_pin, rfm95w::reg::kFrLsb,
-                      static_cast<uint8_t>(frf & 0xFF));
+    bool ok = write_reg(dev, rfm95w::reg::kFrMsb,
+                        static_cast<uint8_t>((frf >> 16) & 0xFF));
+    ok = write_reg(dev, rfm95w::reg::kFrMid,
+                   static_cast<uint8_t>((frf >> 8) & 0xFF)) && ok;
+    ok = write_reg(dev, rfm95w::reg::kFrLsb,
+                   static_cast<uint8_t>(frf & 0xFF)) && ok;
+    return ok;
+}
+
+bool rfm95w_set_frequency(rfm95w_t* dev, uint32_t freq_hz) {
+    begin_writes(dev);
+    return write_frf(dev, freq_hz);
 }
 
 int8_t rfm95w_set_tx_power(rfm95w_t* dev, int8_t dbm) {
     // Cap is +17 dBm unless the +20 dBm opt-in is on. RF_COMPLIANCE.md.
     // A value above +17 dBm does not by itself select +20 dBm.
-    // TODO: RegOcp (0x0B) is not written. A bench supply-current check
-    // comes first. Rev. 4 §5.4.2 p.83: set OcpTrim for the highest power.
-    // Register table p.109. Reset value is 0x2B (100 mA).
-    const rfm95w_tx_power_prog prog =
-        rfm95w_plan_tx_power(dbm, dev->tx_power_allow_20);
-    spi_bus_write_reg(dev->cs_pin, rfm95w::reg::kPaDac, prog.pa_dac);
-    spi_bus_write_reg(dev->cs_pin, rfm95w::reg::kPaConfig, prog.pa_config);
-    if (prog.clamped) {
-        rc::rc_log("RADIO: TX power clamp %d -> %d dBm\n",
-                   static_cast<int>(prog.requested_dbm),
-                   static_cast<int>(prog.applied_dbm));
-    }
-    return prog.applied_dbm;
+    begin_writes(dev);
+    return program_tx_power(dev, dbm);
 }
 
 void rfm95w_set_tx_high_power(rfm95w_t* dev, bool enable) {
@@ -469,6 +634,18 @@ int8_t rfm95w_read_tx_power_dbm(const rfm95w_t* dev) {
     return rfm95w_decode_tx_power_dbm(pa_config, pa_dac);
 }
 
+uint8_t rfm95w_read_ocp_reg(const rfm95w_t* dev) {
+    return spi_bus_read_reg(dev->cs_pin, rfm95w::reg::kOcp);
+}
+
+bool rfm95w_reg_writes_ok(const rfm95w_t* dev) {
+    return dev->reg_write_ok;
+}
+
+bool rfm95w_chip_present(const rfm95w_t* dev) {
+    return dev->chip_present;
+}
+
 uint32_t rfm95w_carrier_hz() {
     return kDefaultFreqHz;
 }
@@ -477,72 +654,132 @@ int16_t rfm95w_rssi(const rfm95w_t* dev) {
     return dev->last_rssi;
 }
 
-void rfm95w_set_bandwidth(rfm95w_t* dev, uint8_t bw) {
-    if (!dev->initialized) { return; }
-
-    // Read current RegModemConfig1, replace BW bits [7:4], preserve CR and header bits
-    uint8_t cfg1 = spi_bus_read_reg(dev->cs_pin, rfm95w::reg::kModemConfig1);
-    cfg1 = static_cast<uint8_t>((cfg1 & kBwLowerNibbleMask) | (bw << 4));
-    spi_bus_write_reg(dev->cs_pin, rfm95w::reg::kModemConfig1, cfg1);
+// One validation layer for the three LoRa modem fields. Clamps SF and CR
+// to the chip ranges this driver programs. BW is the RegModemConfig1[7:4]
+// encoding (7/8/9). Catalog policy stays in radio_config_sx1276_legal.
+static void clamp_modem_fields(uint8_t& bw, uint8_t& sf, uint8_t& cr) {
+    if (bw < rfm95w::kBw125) { bw = rfm95w::kBw125; }
+    if (bw > rfm95w::kBw500) { bw = rfm95w::kBw500; }
+    if (sf < 6U) { sf = 6U; }
+    if (sf > 12U) { sf = 12U; }
+    if (cr < 5U) { cr = 5U; }
+    if (cr > 8U) { cr = 8U; }
 }
 
-void rfm95w_set_spreading_factor(rfm95w_t* dev, uint8_t sf) {
-    if (!dev->initialized) { return; }
-    if (sf < 6) { sf = 6; }
-    if (sf > 12) { sf = 12; }
+bool rfm95w_set_bandwidth(rfm95w_t* dev, uint8_t bw) {
+    if (!dev->initialized) { return false; }
+    begin_writes(dev);
+    uint8_t sf = 7U;
+    uint8_t cr = 5U;
+    clamp_modem_fields(bw, sf, cr);
+    uint8_t cfg1 = spi_bus_read_reg(dev->cs_pin, rfm95w::reg::kModemConfig1);
+    cfg1 = static_cast<uint8_t>((cfg1 & kBwLowerNibbleMask) | (bw << 4));
+    bool ok = write_reg(dev, rfm95w::reg::kModemConfig1, cfg1);
+    return apply_ldro(dev) && ok;
+}
+
+bool rfm95w_set_spreading_factor(rfm95w_t* dev, uint8_t sf) {
+    if (!dev->initialized) { return false; }
+    begin_writes(dev);
+    uint8_t bw = rfm95w::kBw125;
+    uint8_t cr = 5U;
+    clamp_modem_fields(bw, sf, cr);
 
     // RegModemConfig2[7:4] = SF, preserve CRC and other bits [3:0]
     uint8_t cfg2 = spi_bus_read_reg(dev->cs_pin, rfm95w::reg::kModemConfig2);
     cfg2 = static_cast<uint8_t>((cfg2 & 0x0F) | (sf << 4));
-    spi_bus_write_reg(dev->cs_pin, rfm95w::reg::kModemConfig2, cfg2);
+    bool ok = write_reg(dev, rfm95w::reg::kModemConfig2, cfg2);
+    return apply_ldro(dev) && ok;
 }
 
-void rfm95w_set_coding_rate(rfm95w_t* dev, uint8_t cr) {
-    if (!dev->initialized) { return; }
-    // cr = denominator: 5-8 (CR 4/5 through 4/8)
-    if (cr < 5) { cr = 5; }
-    if (cr > 8) { cr = 8; }
+bool rfm95w_set_coding_rate(rfm95w_t* dev, uint8_t cr) {
+    if (!dev->initialized) { return false; }
+    begin_writes(dev);
+    uint8_t bw = rfm95w::kBw125;
+    uint8_t sf = 7U;
+    clamp_modem_fields(bw, sf, cr);
 
     // RegModemConfig1[3:1] = CR (1=4/5, 2=4/6, 3=4/7, 4=4/8)
-    // Encoding: register value = cr - 4
     uint8_t cr_bits = static_cast<uint8_t>(cr - 4);
     uint8_t cfg1 = spi_bus_read_reg(dev->cs_pin, rfm95w::reg::kModemConfig1);
     cfg1 = static_cast<uint8_t>((cfg1 & 0xF1) | (cr_bits << 1));
-    spi_bus_write_reg(dev->cs_pin, rfm95w::reg::kModemConfig1, cfg1);
+    return write_reg(dev, rfm95w::reg::kModemConfig1, cfg1);
+}
+
+static int8_t program_tx_power(rfm95w_t* dev, int8_t dbm) {
+    const rfm95w_tx_power_prog prog =
+        rfm95w_plan_tx_power(dbm, dev->tx_power_allow_20);
+    // OcpTrim 17 (0x31, Imax 140 mA) for the highest PA_BOOST power.
+    // Rev 7 Table 37 p.85, typ +20 dBm 120 mA (Table 6 p.14). See header.
+    bool ok = write_reg(dev, rfm95w::reg::kOcp, rfm95w::kOcpRegFor20dBm);
+    ok = write_reg(dev, rfm95w::reg::kPaDac, prog.pa_dac) && ok;
+    ok = write_reg(dev, rfm95w::reg::kPaConfig, prog.pa_config) && ok;
+    if (!ok) {
+        return -1;
+    }
+    if (prog.clamped) {
+        rc::rc_log("RADIO: TX power clamp %d -> %d dBm\n",
+                   static_cast<int>(prog.requested_dbm),
+                   static_cast<int>(prog.applied_dbm));
+    }
+    return prog.applied_dbm;
 }
 
 int8_t rfm95w_apply_modem_config(rfm95w_t* dev, uint8_t bw, uint8_t sf,
                                  uint8_t cr, int8_t power_dbm) {
-    // R-35: no config write while in RX (SX1276 Rev. 4 p.38).
+    // R-35: no config write while in RX (SX1276 Rev 7, same rule as Rev. 4 p.38).
+    begin_writes(dev);
     const bool resume_rx = dev->initialized &&
                            (dev->mode == rfm95w::mode::kRxContinuous);
     if (resume_rx) {
-        set_mode(dev, rfm95w::mode::kStandby);
+        if (!set_mode(dev, rfm95w::mode::kStandby)) {
+            return -1;
+        }
     }
-    rfm95w_set_bandwidth(dev, bw);
-    rfm95w_set_spreading_factor(dev, sf);
-    rfm95w_set_coding_rate(dev, cr);
-    const int8_t applied = rfm95w_set_tx_power(dev, power_dbm);
+    clamp_modem_fields(bw, sf, cr);
+    if (dev->initialized) {
+        uint8_t cfg1 = spi_bus_read_reg(dev->cs_pin, rfm95w::reg::kModemConfig1);
+        cfg1 = static_cast<uint8_t>((cfg1 & kBwLowerNibbleMask) | (bw << 4));
+        const uint8_t cr_bits = static_cast<uint8_t>(cr - 4);
+        cfg1 = static_cast<uint8_t>((cfg1 & 0xF1) | (cr_bits << 1));
+        uint8_t cfg2 = spi_bus_read_reg(dev->cs_pin, rfm95w::reg::kModemConfig2);
+        cfg2 = static_cast<uint8_t>((cfg2 & 0x0F) | (sf << 4));
+        (void)write_reg(dev, rfm95w::reg::kModemConfig1, cfg1);
+        (void)write_reg(dev, rfm95w::reg::kModemConfig2, cfg2);
+        (void)apply_ldro(dev);
+    }
+    const int8_t applied = program_tx_power(dev, power_dbm);
     if (resume_rx) {
-        rfm95w_start_rx(dev);
+        if (!start_rx_core(dev)) {
+            return -1;
+        }
+    }
+    if (!dev->reg_write_ok || (applied < 0)) {
+        return -1;
     }
     return applied;
 }
 
-void rfm95w_start_rx(rfm95w_t* dev) {
-    if (!dev->initialized) {
-        return;
+static bool start_rx_core(rfm95w_t* dev) {
+    write_irq_flags(dev->cs_pin, rfm95w::irq::kAll);
+
+    uint8_t rx_base = spi_bus_read_reg(dev->cs_pin, rfm95w::reg::kFifoRxBase);
+    if (!write_reg(dev, rfm95w::reg::kFifoAddrPtr, rx_base)) {
+        return false;
     }
 
-    // Clear all IRQ flags
-    spi_bus_write_reg(dev->cs_pin, rfm95w::reg::kIrqFlags, rfm95w::irq::kAll);
+    if (!set_mode(dev, rfm95w::mode::kRxContinuous)) {
+        return false;
+    }
+    return dev->reg_write_ok;
+}
 
-    // Set FIFO pointer to RX base
-    uint8_t rx_base = spi_bus_read_reg(dev->cs_pin, rfm95w::reg::kFifoRxBase);
-    spi_bus_write_reg(dev->cs_pin, rfm95w::reg::kFifoAddrPtr, rx_base);
-
-    // Set RX Continuous mode
-    set_mode(dev, rfm95w::mode::kRxContinuous);
+bool rfm95w_start_rx(rfm95w_t* dev) {
+    if (!dev->initialized) {
+        return false;
+    }
+    begin_writes(dev);
+    return start_rx_core(dev);
 }
 
 // ============================================================================
@@ -594,8 +831,7 @@ rc::radio_top::ModemSample rfm95w_read_modem_sample(rfm95w_t* dev) {
     // ValidHeader is left for rfm95w_recv, which clears all flags.
     if (s.header_seen && ((irq_flags & rfm95w::irq::kRxDone) == 0U)) {
         // RegIrqFlags bits clear on write 1. Only ValidHeader is written.
-        spi_bus_write_reg(dev->cs_pin, rfm95w::reg::kIrqFlags,
-                          rfm95w::irq::kValidHeader);
+        write_irq_flags(dev->cs_pin, rfm95w::irq::kValidHeader);
     }
     fold_rx_counts(dev);
     s.header_count = dev->rx_hdr_pending;

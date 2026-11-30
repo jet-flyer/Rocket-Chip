@@ -6,8 +6,10 @@
 // Register addresses and init sequence from the SX1276 datasheet
 // and RadioHead RH_RF95.
 // The PDF in docs/hardware/datasheets/SX1276-datasheet.pdf is Rev. 4,
-// March 2015. An older header named Semtech DS_SX1276-7-8-9_W_APP_V7.
-// Section cites in this file follow that Rev. 4 PDF.
+// March 2015. Item 3 phase 3.2 chip claims cite SX1276 Rev 7, May 2020
+// (Goddard / claims audit 2026-11-29). The 2019-07-02 errata PDF is not
+// in the tree; Rev 7 flags HighBWOptimize for 500 kHz LoRa (around p.107)
+// as "see errata." That path is not changed here.
 // Optional peripheral — absent FeatherWing detected at init time
 // via RegVersion read (returns 0x00/0xFF when not present).
 
@@ -32,6 +34,7 @@ namespace reg {
     constexpr uint8_t kFrMid          = 0x07;
     constexpr uint8_t kFrLsb          = 0x08;
     constexpr uint8_t kPaConfig       = 0x09;
+    constexpr uint8_t kOcp           = 0x0B;  // OcpOn / OcpTrim (Rev 7 p.109)
     constexpr uint8_t kLna            = 0x0C;  // LnaBoostHf: 150% LNA current
     constexpr uint8_t kFifoAddrPtr    = 0x0D;
     constexpr uint8_t kFifoTxBase     = 0x0E;
@@ -74,6 +77,16 @@ constexpr uint8_t kLoRaMode           = 0x80;
 // Expected RegVersion value for SX1276
 constexpr uint8_t kVersionExpected    = 0x12;
 
+// RegLna (0x0C) read-back compare mask: bits 4:0 only. LnaGain 7:5 is
+// `rwx` on the LoRa map (SX1276 Rev 7 p.110); other RegLna fields are
+// `rw`. The FSK/OOK map (Rev 7 p.95) marks LnaGain `rw` but notes that
+// a read always returns the current LNA gain, which may differ from the
+// value written if AGC is enabled. Mask unconditionally, not only when
+// AgcAutoOn is set. The exact 000 (LoRa table: "not used") read in
+// standby is observed board behavior (Buzz 2026-11-29), not explained
+// by the datasheet or by AgcAutoOn (RegModemConfig3, Rev 7 p.114).
+constexpr uint8_t kLnaReadbackMask    = 0x1F;
+
 namespace irq {
     constexpr uint8_t kRxDone         = 0x40;
     constexpr uint8_t kPayloadCrcErr  = 0x20;
@@ -100,6 +113,46 @@ constexpr uint8_t kBw125  = 0x07;    // 125 kHz
 constexpr uint8_t kBw250  = 0x08;    // 250 kHz
 constexpr uint8_t kBw500  = 0x09;    // 500 kHz
 
+// LoRa-only: map RegModemConfig1[7:4] to kHz. FSK has no these bits.
+inline constexpr uint16_t bw_reg_to_khz(uint8_t bw_reg) {
+    if (bw_reg == kBw500) { return 500; }
+    if (bw_reg == kBw250) { return 250; }
+    return 125;
+}
+
+// LoRa-only (SX1276 Rev 7 §4.1.1.6 p.31, RegModemConfig3 p.114):
+// LowDataRateOptimize is required when T_sym > 16 ms. FSK has no LDRO.
+inline constexpr bool ldro_required(uint8_t sf, uint16_t bw_khz) {
+    if (bw_khz == 0U) { bw_khz = 125; }
+    if (sf < 6U) { sf = 6U; }
+    if (sf > 12U) { sf = 12U; }
+    const uint32_t t_sym_us =
+        (static_cast<uint32_t>(1U) << sf) * 1000U / bw_khz;
+    return t_sym_us > 16000U;
+}
+
+// RegOcp (0x0B). Mode-agnostic: same register in LoRa and FSK.
+// Rev 7 Table 37 p.85 and register map p.109: OcpOn bit 5, OcpTrim bits 4-0.
+// Imax = 45 + 5*OcpTrim mA (0-15), or -30 + 10*OcpTrim mA (16-27).
+// Reset is 0x2B (OcpOn, OcpTrim 11, Imax 100 mA).
+constexpr uint8_t kOcpOnBit = 0x20;
+// Plan 3.2d: OcpTrim 17 -> Imax 140 mA, covers typ +20 dBm 120 mA (Table 6
+// p.14) plus IDDFS typ 5.8 mA. Not a board measurement; see set_tx_power.
+constexpr uint8_t kOcpTrimFor20dBm = 17;
+constexpr uint8_t kOcpRegFor20dBm =
+    static_cast<uint8_t>(kOcpOnBit | kOcpTrimFor20dBm);  // 0x31
+
+inline constexpr uint16_t ocp_imax_ma(uint8_t ocp_reg) {
+    const uint8_t trim = static_cast<uint8_t>(ocp_reg & 0x1F);
+    if (trim <= 15U) {
+        return static_cast<uint16_t>(45U + (5U * trim));
+    }
+    if (trim <= 27U) {
+        return static_cast<uint16_t>((10U * trim) - 30U);
+    }
+    return 240;
+}
+
 } // namespace rfm95w
 
 // ============================================================================
@@ -110,14 +163,14 @@ constexpr uint8_t kBw500  = 0x09;    // 500 kHz
 struct rfm95w_audit_t {
     uint8_t invert_iq;        // RegInvertIQ (0x33) — expect 0x27 (non-inverted)
     uint8_t modem_config2;    // RegModemConfig2 — bit 2 (RxPayloadCrcOn) must be 1
-    uint8_t lna;              // RegLna (0x0C) — post-T11 expect 0x23
+    uint8_t lna;              // RegLna (0x0C) — written 0x23; compare bits 4:0
     uint8_t modem_config3;    // RegModemConfig3 (0x26) — post-T11 expect 0x04
 };
 
 // Expected values (for caller's compare-and-log).
 constexpr uint8_t kAuditInvertIqExpected     = 0x27;
 constexpr uint8_t kAuditModemCfg2CrcBitMask  = 0x04;   // RxPayloadCrcOn
-constexpr uint8_t kAuditLnaExpected          = 0x23;
+constexpr uint8_t kAuditLnaExpected          = 0x23;  // written value
 constexpr uint8_t kAuditModemCfg3Expected    = 0x04;
 
 // ============================================================================
@@ -156,6 +209,8 @@ struct rfm95w_t {
     bool force_tx_timeout;   // One poll takes the timeout branch, then clears.
 #endif
     bool     tx_power_allow_20; // +20 dBm PA_DAC opt-in. Off unless set.
+    bool     reg_write_ok;      // false after a register read-back mismatch
+    bool     chip_present;      // RegVersion was 0x12 on the last init
     // 211.1-B-4 §3.2 control variables from the MAC (3.1 top edge).
     // rfm95w_init does not reset them: they belong to the MAC, not the chip.
     rc::radio_top::Controls top;
@@ -179,8 +234,11 @@ struct rfm95w_t {
 
 // Performs hardware reset, checks RegVersion (0x12 expected), configures
 // LoRa SF7 / BW125 / CR 4/5 / +15 dBm PA_BOOST. Freq/power: RF_COMPLIANCE.md.
-// If the FeatherWing is not stacked (RegVersion reads 0x00 or 0xFF),
-// returns false and boot continues normally (Council #3: optional peripheral).
+// If the FeatherWing is not stacked (RegVersion != 0x12), returns false,
+// chip_present is false, and the caller logs 'not detected' (Council #3:
+// optional peripheral). If version matches but a checked register write
+// does not read back (masked compare), returns false, chip_present is
+// true, and the driver logs 'RADIO: config read-back failed'.
 bool rfm95w_init(rfm95w_t* dev, uint8_t cs, uint8_t rst, uint8_t irq);
 
 // GDB-callable diagnostic helper (IVP-132a.4 re-eval). Reads RegVersion
@@ -238,7 +296,7 @@ bool rfm95w_available(rfm95w_t* dev);
 bool rfm95w_poll_irq(rfm95w_t* dev);
 
 // 64-bit Frf so 915 MHz does not overflow.
-void rfm95w_set_frequency(rfm95w_t* dev, uint32_t freq_hz);
+bool rfm95w_set_frequency(rfm95w_t* dev, uint32_t freq_hz);
 
 // PA_BOOST continuous range is +2 to +17 dBm (SX1276 datasheet §5.4.2).
 // Pout = OutputPower + 2 with RegPaDac 0x84.
@@ -319,16 +377,22 @@ inline rfm95w_tx_power_prog rfm95w_plan_tx_power(int8_t requested_dbm,
 // 18 dBm and 19 dBm step to +17 dBm. Only +20 dBm uses RegPaDac 0x87.
 // A request above the cap is clamped and logged.
 // A request below +2 dBm is raised to +2 dBm. That raise is quiet.
-// Returns the dBm written.
-// TODO: RegOcp (0x0B) is not written. A bench supply-current check comes first.
-// Rev. 4 §5.4.2 p.83: set OcpTrim for the highest power. Register table p.109.
+// Returns the dBm written, or -1 if a register write did not read back.
+// Writes RegOcp (0x0B) to OcpTrim 17, OcpOn (0x31, Imax 140 mA) for the
+// highest PA_BOOST power. SX1276 Rev 7 §3.4.2 / Table 37 p.85, register
+// map p.109: set OcpTrim for the highest power. Typ +20 dBm is 120 mA
+// (Table 6 p.14); Imax is PA-only, so Imax 140 mA covers 120 mA + typ
+// IDDFS 5.8 mA with margin. Plan 3.2d value, not a Nathan decision.
+// Board note (Goddard 2026-11-29): #3231 Feather 3.3 V is 500 mA peak;
+// #3072 Vin is specified to supply 150 mA. Neither is a measured board
+// current. Whether the reset 100 mA limit was clipping is still unmeasured.
 int8_t rfm95w_set_tx_power(rfm95w_t* dev, int8_t dbm);
 
 // Arms or clears the +20 dBm opt-in. Does not write the PA registers.
 // The next rfm95w_set_tx_power call uses the flag.
 // RC_RFM95_ALLOW_20DBM sets the flag in rfm95w_init.
 // +20 dBm requires the caller to keep duty cycle <= 1% and VSWR <= 3:1
-// (SX1276 Rev. 4 §5.4.3 p.84 Table 35). This driver does not enforce that.
+// (SX1276 Rev 7 §3.4.3 p.84 Table 35). This driver does not enforce that.
 void rfm95w_set_tx_high_power(rfm95w_t* dev, bool enable);
 
 // RegPaConfig + RegPaDac -> dBm. No SPI. PaDac is bits 2-0 (mask 0x07).
@@ -362,6 +426,16 @@ inline int8_t rfm95w_decode_tx_power_dbm(uint8_t pa_config, uint8_t pa_dac) {
 // Read RegPaConfig and RegPaDac on the radio HW, then decode. SPI is in the .cpp.
 int8_t rfm95w_read_tx_power_dbm(const rfm95w_t* dev);
 
+// Read RegOcp (0x0B). No decode. Use rfm95w::ocp_imax_ma for Imax.
+uint8_t rfm95w_read_ocp_reg(const rfm95w_t* dev);
+
+// True if the last public write API had every checked register read back.
+bool rfm95w_reg_writes_ok(const rfm95w_t* dev);
+
+// True if the last rfm95w_init saw RegVersion 0x12. Independent of
+// whether later config writes read back. Detection stays on 0x42 only.
+bool rfm95w_chip_present(const rfm95w_t* dev);
+
 // RSSI in dBm (negative value, e.g., -80)
 int16_t rfm95w_rssi(const rfm95w_t* dev);
 
@@ -371,34 +445,37 @@ uint32_t rfm95w_carrier_hz();
 
 // Modifies RegModemConfig1[7:4]. Must be called while in Standby or Sleep.
 // Both TX and RX must use the same bandwidth to communicate.
-void rfm95w_set_bandwidth(rfm95w_t* dev, uint8_t bw);
+bool rfm95w_set_bandwidth(rfm95w_t* dev, uint8_t bw);
 
 // Modifies RegModemConfig2[7:4]. Must be called while in Standby or Sleep.
 // Both TX and RX must use the same SF to communicate.
-void rfm95w_set_spreading_factor(rfm95w_t* dev, uint8_t sf);
+bool rfm95w_set_spreading_factor(rfm95w_t* dev, uint8_t sf);
 
 // Modifies RegModemConfig1[3:1]. Must be called while in Standby or Sleep.
-void rfm95w_set_coding_rate(rfm95w_t* dev, uint8_t cr);
+bool rfm95w_set_coding_rate(rfm95w_t* dev, uint8_t cr);
 
-// R-35: writes BW, SF, CR, then TX power (power last). SX1276 Rev. 4
-// p.38: config writes need Sleep, Standby or FSTX. From RX Continuous
-// this goes to Standby first and starts RX Continuous again after the
-// writes. From Sleep or Standby the mode does not change (boot, reinit,
-// after TxDone). TX mode is not changed: callers defer while TX is active.
-// Returns the dBm that rfm95w_set_tx_power() wrote.
+// R-35: writes BW, SF, CR, LDRO, then TX power and RegOcp (power last).
+// SX1276 Rev 7: config writes need Sleep, Standby or FSTX (same rule as
+// Rev. 4 p.38; R-35). From RX Continuous this goes to Standby first and
+// starts RX Continuous again after the writes. From Sleep or Standby the
+// mode does not change (boot, reinit, after TxDone). TX mode is not
+// changed: callers defer while TX is active.
+// Returns the dBm written, or -1 if a register write did not read back.
 int8_t rfm95w_apply_modem_config(rfm95w_t* dev, uint8_t bw, uint8_t sf,
                                  uint8_t cr, int8_t power_dbm);
 
 // Caller sets ~2× max packet airtime at current {SF, BW, CR, payload}.
 void rfm95w_set_tx_timeout_us(rfm95w_t* dev, uint32_t timeout_us);
 
-// Implements SX1276 datasheet §4.1.1.6 formula: T_preamble + T_payload.
-// Returns microseconds. Used by callers to set TX timeout and ACK-window
-// budgets. Assumes explicit header, CRC on, 8-symbol preamble, CR 4/5.
+// Implements SX1276 Rev 7 §4.1.1.6 p.31: T_preamble + T_payload.
+// Returns microseconds. Explicit header, CRC on, 8-symbol preamble.
+// cr is the denominator (5 = 4/5 ... 8 = 4/8). LDRO (DE) is taken from
+// T_sym > 16 ms (same rule as ldro_required). LoRa-only.
 // Defined in rfm95w_airtime.cpp (no SPI or SDK calls; host tests link it).
-uint32_t rfm95w_airtime_us(uint8_t sf, uint16_t bw_khz, uint8_t payload_bytes);
+uint32_t rfm95w_airtime_us(uint8_t sf, uint16_t bw_khz, uint8_t payload_bytes,
+                           uint8_t cr = 5);
 
-void rfm95w_start_rx(rfm95w_t* dev);
+bool rfm95w_start_rx(rfm95w_t* dev);
 
 // ============================================================================
 // Top edge, 211.1-B-4 §3.2 (item 3 phase 3.1)

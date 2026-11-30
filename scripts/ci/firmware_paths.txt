@@ -393,8 +393,8 @@ src/drivers/rfm95w.h
 # radio_top_edge.h: radio top-edge types shared by rfm95w.h and byte_pump.h.
 include/rocketchip/radio_top_edge.h
 src/active_objects/ao_radio.cpp
-# rfm95w_airtime.cpp sets the TX timeout (ao_radio.cpp:398-401) and the
-# ACK-retry timeout (ao_radio.cpp:407-414).
+# rfm95w_airtime.cpp sets the TX timeout (ao_radio.cpp:399-403) and the
+# ACK-retry timeout (ao_radio.cpp:409-417).
 src/drivers/rfm95w_airtime.cpp
 starcom/src/ccsds/mac.cpp
 starcom/include/starcom/ccsds/mac.h

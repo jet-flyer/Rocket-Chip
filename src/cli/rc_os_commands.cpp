@@ -823,6 +823,35 @@ static void print_radio_disabled_by_build() {
 }
 #endif
 
+static void print_pa_ocp(const rfm95w_t* radio) {
+    const int8_t pa_dbm = rfm95w_read_tx_power_dbm(radio);
+    const uint8_t ocp = rfm95w_read_ocp_reg(radio);
+    const unsigned imax = static_cast<unsigned>(rfm95w::ocp_imax_ma(ocp));
+    if (pa_dbm == -1) {
+        rc::rc_log("PA: unread  OCP=0x%02x Imax=%u mA\n",
+                   static_cast<unsigned>(ocp), imax);
+    } else if (pa_dbm == -2) {
+        rc::rc_log("PA: unverified  OCP=0x%02x Imax=%u mA\n",
+                   static_cast<unsigned>(ocp), imax);
+    } else {
+        rc::rc_log("PA: %d dBm (reg)  OCP=0x%02x Imax=%u mA\n",
+                   static_cast<int>(pa_dbm),
+                   static_cast<unsigned>(ocp), imax);
+    }
+}
+
+static void print_radio_boot_line(const rfm95w_t* radio) {
+    const int8_t pa_dbm = rfm95w_read_tx_power_dbm(radio);
+    const uint8_t ocp = rfm95w_read_ocp_reg(radio);
+    rc::rc_log("[PASS] Radio: RFM95W LoRa %lu kHz SF7 %d dBm (reg) OCP=0x%02x Imax=%u mA (CS=%d RST=%d IRQ=%d)\n",
+               static_cast<unsigned long>(rfm95w_carrier_hz() / 1000U),
+               static_cast<int>(pa_dbm),
+               static_cast<unsigned>(ocp),
+               static_cast<unsigned>(rfm95w::ocp_imax_ma(ocp)),
+               board::kRadioCsPin, board::kRadioRstPin,
+               board::kRadioIrqPin);
+}
+
 void cli_print_hw_status() {
     rc::rc_log("\n=== Hardware Status ===\n");
     rc::rc_log("  Build: %s %s %s (%s %s)\n",
@@ -851,10 +880,7 @@ void cli_print_hw_status() {
     print_radio_disabled_by_build();
 #else
     if (AO_Radio_get_state()->initialized) {
-        rc::rc_log("[PASS] Radio: RFM95W LoRa %lu kHz SF7 20dBm (CS=%d RST=%d IRQ=%d)\n",
-               static_cast<unsigned long>(rfm95w_carrier_hz() / 1000U),
-               board::kRadioCsPin, board::kRadioRstPin,
-               board::kRadioIrqPin);
+        print_radio_boot_line(&AO_Radio_get_state()->radio);
         if constexpr (job::kRadioModeRx) {
             auto mode = AO_RCOS_get_output_mode();
             const char* mode_name = (mode == StationOutputMode::kAnsi) ? "ANSI dashboard" :
@@ -866,7 +892,12 @@ void cli_print_hw_status() {
                    AO_Telemetry_get_mavlink_output() ? " + USB MAVLink" : "");
         }
     } else if (g_spiInitialized) {
-        rc::rc_log("[----] Radio: not detected (module unpopulated?)\n");
+        const rfm95w_t* radio = &AO_Radio_get_state()->radio;
+        if (rfm95w_chip_present(radio) && !rfm95w_reg_writes_ok(radio)) {
+            rc::rc_log("[----] Radio: config read-back failed\n");
+        } else {
+            rc::rc_log("[----] Radio: not detected (module unpopulated?)\n");
+        }
     }
 #endif
 
@@ -1505,23 +1536,15 @@ void cmd_radio_status() {
            static_cast<unsigned>(rs->runtime_config.power_dbm));
 
     rc::rc_log("ID: flight-%s tree=%s\n", kGitHash, kFirmwareTreeId);
-    {
-        const int8_t pa_dbm = rfm95w_read_tx_power_dbm(&rs->radio);
-        if (pa_dbm == -1) {
-            rc::rc_log("PA: unread\n");
-        } else if (pa_dbm == -2) {
-            rc::rc_log("PA: unverified\n");
-        } else {
-            rc::rc_log("PA: %d dBm (reg)\n", static_cast<int>(pa_dbm));
-        }
-    }
+    print_pa_ocp(&rs->radio);
 
     // Boot-register audit on every `t` (InvertIQ / CRC / LNA / CFG3).
     if (rs->boot_audit_valid) {
         const rfm95w_audit_t& a = rs->boot_audit;
         bool iq_ok   = (a.invert_iq == kAuditInvertIqExpected);
         bool crc_ok  = (a.modem_config2 & kAuditModemCfg2CrcBitMask) != 0;
-        bool lna_ok  = (a.lna == kAuditLnaExpected);
+        bool lna_ok  = ((a.lna & rfm95w::kLnaReadbackMask) ==
+                        (kAuditLnaExpected & rfm95w::kLnaReadbackMask));
         bool cfg3_ok = (a.modem_config3 == kAuditModemCfg3Expected);
         rc::rc_log("Audit: IQ=0x%02x(%s) CFG2=0x%02x CRC=%s LNA=0x%02x(%s) CFG3=0x%02x(%s)\n",
                a.invert_iq,     iq_ok   ? "OK" : "MISMATCH",

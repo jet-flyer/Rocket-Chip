@@ -190,7 +190,7 @@ static bool ao_radio_tx_allowed(const RadioAoState& s) {
            rfm95w_transmitter_on(&s.radio);
 }
 
-// SX1276 §4.1.1.6 via rfm95w_airtime_us. That function assumes CR 4/5.
+// SX1276 Rev 7 §4.1.1.6 via rfm95w_airtime_us (CR and LDRO included).
 // bytes is the modem payload length. A timeout does not add.
 static void note_completed_air(const RadioAoState& s) {
     const uint8_t len = g_onairLen;
@@ -201,7 +201,8 @@ static void note_completed_air(const RadioAoState& s) {
     const uint32_t us = rfm95w_airtime_us(
         s.runtime_config.spreading_factor,
         s.runtime_config.bandwidth_khz,
-        len);
+        len,
+        s.runtime_config.coding_rate);
     link_baseline_note_air(us, len);
 }
 
@@ -397,7 +398,8 @@ static void ao_radio_apply_runtime_config(RadioAoState& s) {
     // SF7/BW125/128B: ~270ms * 2 = 540ms.
     uint32_t airtime_worst_us = rfm95w_airtime_us(rc.spreading_factor,
                                                    rc.bandwidth_khz,
-                                                   rfm95w::kMaxPayload);
+                                                   rfm95w::kMaxPayload,
+                                                   rc.coding_rate);
     rfm95w_set_tx_timeout_us(&s.radio, airtime_worst_us * 2U);
     // Also inform AO_Telemetry so its ACK-retry timeout scales with airtime.
     // ACK-retry should be ≥ 2× round-trip worst case. With current 22 B ACK
@@ -406,7 +408,8 @@ static void ao_radio_apply_runtime_config(RadioAoState& s) {
     // 200 ms floor (for short airtimes) and 1000 ms ceiling (for SF12 edge).
     uint32_t single_airtime_us = rfm95w_airtime_us(rc.spreading_factor,
                                                     rc.bandwidth_khz,
-                                                    rfm95w::kMaxPayload);
+                                                    rfm95w::kMaxPayload,
+                                                    rc.coding_rate);
     uint32_t ack_retry_ms = (single_airtime_us * 4U) / 1000U + 50U;
     if (ack_retry_ms < 200U)  { ack_retry_ms = 200U; }
     if (ack_retry_ms > 1000U) { ack_retry_ms = 1000U; }
@@ -658,6 +661,19 @@ static void ao_radio_boot_seed_runtime_config(RadioAoState& s) {
 #endif
 }
 
+static void radio_ao_log_init_idle(const rfm95w_t* radio) {
+#if defined(ROCKETCHIP_RADIO_OFF)
+    (void)radio;
+    DBG_PRINT("RADIO: OFF (ROCKETCHIP_RADIO_OFF bench build) — AO_Radio idle");
+#else
+    if (rfm95w_chip_present(radio) && !rfm95w_reg_writes_ok(radio)) {
+        DBG_PRINT("RADIO: config read-back failed — AO_Radio idle");
+    } else {
+        DBG_PRINT("RADIO: not detected — AO_Radio idle");
+    }
+#endif
+}
+
 static QState radio_ao_initial(RadioAo * const me, QEvt const * const e) {
     (void)e;
     RadioAoState& s = me->state;
@@ -700,11 +716,7 @@ static QState radio_ao_initial(RadioAo * const me, QEvt const * const e) {
     } else {
         s.initialized = false;
         s.tx_active = false;
-#if defined(ROCKETCHIP_RADIO_OFF)
-        DBG_PRINT("RADIO: OFF (ROCKETCHIP_RADIO_OFF bench build) — AO_Radio idle");
-#else
-        DBG_PRINT("RADIO: not detected — AO_Radio idle");
-#endif
+        radio_ao_log_init_idle(&s.radio);
     }
 
     // Subscribe to SIG_RADIO_TX from AO_Telemetry

@@ -342,7 +342,7 @@ Boot order, Core 1 launch, QF tick, QV scheduler, watchdog, build logic, and all
 | `src/drivers/spi_bus.h` | Companion header of `spi_bus.cpp` | H5 | safety-critical | 1 | interface of `spi_bus.cpp` |
 | `src/logging/psram_init.cpp` | H5 timing reach on Core 0 (eval F3): writes the shared QMI flash interface with interrupts off. Moved from "out" | H5 | safety-critical | 1 | eval doc F3 |
 | `src/logging/psram_init.h` | Companion header of `psram_init.cpp` | H5 | safety-critical | 1 | interface of `psram_init.cpp` |
-| `src/cli/rc_os_commands.cpp` | H5 timing reach on Core 0 (eval F3): log flush pauses Core 1 and runs `flash_safe_execute` with no phase check | H5 | safety-critical | 1 | `rc_os_commands.cpp:1207–1262` |
+| `src/cli/rc_os_commands.cpp` | H5 timing reach on Core 0 (eval F3): log flush pauses Core 1 and runs `flash_safe_execute` with no phase check | H5 | safety-critical | 1 | `rc_os_commands.cpp:1238–1293` |
 | `src/cli/rc_os_commands.h` | Companion header of `rc_os_commands.cpp` | H5 | safety-critical | 1 | interface of `rc_os_commands.cpp` |
 | `src/drivers/mcu_temp.cpp` | Beyond the 2026-12-02 list (audit): `mcu_temp_read_c` does a blocking `adc_read` in the Core 1 loop (H5 timing reach); the result sets `kHealthCriticalMcu` | H5 | safety-critical | 1 | `mcu_temp.cpp:56`; `sensor_core1.cpp:587`; `health_monitor.cpp:242–256`, `:491–494` |
 | `src/drivers/mcu_temp.h` | Beyond the 2026-12-02 list (audit): companion header of `mcu_temp.cpp` | H5 | safety-critical | 1 | interface of `mcu_temp.cpp` |
@@ -402,9 +402,9 @@ TX hard timeout, token-pass failure limit, and the forced-ACQ lost-link action. 
 |---|---|---|---|---|---|
 | `src/drivers/rfm95w.cpp` | hard TX timeout poll | H5, H7 | safety-critical | 2 | `src/drivers/rfm95w.cpp:266` |
 | `src/drivers/rfm95w.h` | TX timeout constant | H5, H7 | safety-critical | 2 | `src/drivers/rfm95w.h:80` |
-| `include/rocketchip/radio_top_edge.h` | Companion header of `rfm95w.h` and `byte_pump.h`: the radio top-edge types (MODE, TRANSMIT, MODULATION, carrier and lock signals) that both include | H5, H7 | safety-critical | 2 | included by `src/drivers/rfm95w.h:20` and `src/starcom_adapt/byte_pump.h:29` |
-| `src/active_objects/ao_radio.cpp` | TX timeout handling | H5, H7 | safety-critical | 2 | `src/active_objects/ao_radio.cpp:301` |
-| `src/drivers/rfm95w_airtime.cpp` | airtime that sets the TX timeout and the ACK-retry timeout | H5, H7 | safety-critical | 2 | `ao_radio.cpp:398–401` (TX timeout), `:407–414` (ACK-retry timeout) |
+| `include/rocketchip/radio_top_edge.h` | Companion header of `rfm95w.h` and `byte_pump.h`: the radio top-edge types (MODE, TRANSMIT, MODULATION, carrier and lock signals) that both include | H5, H7 | safety-critical | 2 | included by `src/drivers/rfm95w.h:22` and `src/starcom_adapt/byte_pump.h:29` |
+| `src/active_objects/ao_radio.cpp` | TX timeout handling | H5, H7 | safety-critical | 2 | `src/active_objects/ao_radio.cpp:302` |
+| `src/drivers/rfm95w_airtime.cpp` | airtime that sets the TX timeout and the ACK-retry timeout | H5, H7 | safety-critical | 2 | `ao_radio.cpp:399–403` (TX timeout), `:409–417` (ACK-retry timeout) |
 | `starcom/src/ccsds/mac.cpp` | token pass (turnaround) failures: `maximum_failed_token_passes` | H7 | safety-critical | 2 | `starcom/src/ccsds/mac.cpp:516` |
 | `starcom/include/starcom/ccsds/mac.h` | `maximum_failed_token_passes` | H7 | safety-critical | 2 | `starcom/include/starcom/ccsds/mac.h:127` |
 | `src/safety/rf_link_health.h` | forced-ACQ / `rf_next_state` (the acting lost-link failsafe). `rf_deadman_fired` at 202 is test-only and is not the flight caller | H7 | safety-critical | 2 | `rf_next_state` at 148; `handle_tick` uses it at `ao_rf_manager.cpp:249` |

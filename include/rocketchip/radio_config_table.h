@@ -122,31 +122,50 @@ static_assert(radio_config_sx1276_legal(250, 10, 7, 5, 17),
               "17 dBm stays legal");
 
 // Nav PLTU on air: ASM+V-3+Space Packet+CRC = 18 + kNavSduUserBytes (51).
-// Source: test_starcom_byte_pump encode_nav. Same formula as rfm95w_airtime_us
-// (SX1276 §4.1.1.6, explicit header, CRC on, 8-sym preamble, CR 4/5).
+// Source: test_starcom_byte_pump encode_nav. LoRa ToA is SX1276 Rev 7
+// §4.1.1.6 p.31 (explicit header, CRC on, 8-sym preamble). LDRO (DE)
+// is on when T_sym > 16 ms. cr is the denominator (5 = 4/5 ... 8 = 4/8).
 inline constexpr uint8_t kRadioConfigNavPltuBytes = 69;
 static_assert(18U + sizeof(TelemetryState) == kRadioConfigNavPltuBytes,
               "nav airtime byte count drifted from the SDU");
 inline constexpr uint8_t kRadioConfigNoIndex = 0xFF;
 
-inline constexpr uint32_t radio_config_nav_airtime_us(uint8_t sf, uint16_t bw_khz,
-                                                      uint8_t payload_bytes) {
+// LoRa-only airtime. An FSK port does not use this helper.
+inline constexpr uint32_t radio_config_lora_airtime_us(uint8_t sf, uint16_t bw_khz,
+                                                       uint8_t payload_bytes,
+                                                       uint8_t cr = 5) {
     if (bw_khz == 0) { bw_khz = 125; }
     if (sf < 7) { sf = 7; }
     if (sf > 12) { sf = 12; }
+    if (cr < 5) { cr = 5; }
+    if (cr > 8) { cr = 8; }
     const uint32_t t_sym_us =
         (static_cast<uint32_t>(1U) << sf) * 1000U / bw_khz;
+    const bool ldro = t_sym_us > 16000U;
     const uint32_t t_preamble_us = (t_sym_us * 49U) / 4U;
     const int32_t numerator = static_cast<int32_t>(8U * payload_bytes)
                               - static_cast<int32_t>(4U * sf) + 44;
-    const int32_t denominator = static_cast<int32_t>(4U * sf);
+    const int32_t de = ldro ? 2 : 0;
+    const int32_t denominator = static_cast<int32_t>(4U * (static_cast<int32_t>(sf) - de));
     int32_t chunks = 0;
     if (numerator > 0) {
         chunks = (numerator + denominator - 1) / denominator;
     }
-    const uint32_t n_payload = 8U + static_cast<uint32_t>(chunks) * 5U;
+    const uint32_t n_payload = 8U + static_cast<uint32_t>(chunks) * static_cast<uint32_t>(cr);
     return t_preamble_us + n_payload * t_sym_us;
 }
+
+// 3-argument form kept for existing callers. CR 4/5, LDRO from SF/BW.
+inline constexpr uint32_t radio_config_nav_airtime_us(uint8_t sf, uint16_t bw_khz,
+                                                      uint8_t payload_bytes) {
+    return radio_config_lora_airtime_us(sf, bw_khz, payload_bytes, 5);
+}
+
+// Existing goldens (CR 4/5, SF7, LDRO off) must not move.
+static_assert(radio_config_lora_airtime_us(7, 125, 69, 5) == 128256U, "SF7/125/69 CR4/5");
+static_assert(radio_config_lora_airtime_us(7, 250, 69, 5) == 64128U, "SF7/250/69 CR4/5");
+static_assert(radio_config_lora_airtime_us(7, 500, 69, 5) == 32064U, "SF7/500/69 CR4/5");
+static_assert(radio_config_lora_airtime_us(7, 125, 14, 5) == 46336U, "SF7/125/14 CR4/5");
 
 inline constexpr bool radio_config_nav_fits_hz(uint16_t bw_khz, uint8_t nav_hz,
                                                uint8_t sf,

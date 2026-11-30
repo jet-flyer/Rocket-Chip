@@ -37,6 +37,8 @@ constexpr uint8_t kOpModeRx = rfm95w::kLoRaMode | rfm95w::mode::kRxContinuous;
 bool is_config_reg(uint8_t reg) {
     return reg == rfm95w::reg::kModemConfig1 ||
            reg == rfm95w::reg::kModemConfig2 ||
+           reg == rfm95w::reg::kModemConfig3 ||
+           reg == rfm95w::reg::kOcp ||
            reg == rfm95w::reg::kPaDac ||
            reg == rfm95w::reg::kPaConfig;
 }
@@ -109,14 +111,17 @@ TEST(Rfm95wConfigStandby, FromRxWritesStandbyFirstThenRestoresRx) {
             ++config_writes;
         }
     }
-    // BW, SF, CR, then PaDac + PaConfig.
-    EXPECT_EQ(config_writes, 5U);
+    // cfg1 (BW+CR), cfg2 (SF), cfg3 (LDRO), OCP, PaDac, PaConfig.
+    EXPECT_EQ(config_writes, 6U);
 
     EXPECT_EQ(dev.mode, rfm95w::mode::kRxContinuous);
     EXPECT_EQ(g_regs[rfm95w::reg::kModemConfig1] >> 4, rfm95w::kBw500);
     EXPECT_EQ((g_regs[rfm95w::reg::kModemConfig1] >> 1) & 0x07, 2);
     EXPECT_EQ(g_regs[rfm95w::reg::kModemConfig2] >> 4, 9);
     EXPECT_EQ(applied, 10);
+    EXPECT_TRUE(rfm95w_reg_writes_ok(&dev));
+    EXPECT_EQ(g_regs[rfm95w::reg::kOcp], rfm95w::kOcpRegFor20dBm);
+    EXPECT_EQ((g_regs[rfm95w::reg::kModemConfig3] & 0x08U), 0U);  // SF9/BW500, LDRO off
 }
 
 // Boot, reinit and the pending apply after TxDone are already in Standby.
@@ -131,7 +136,7 @@ TEST(Rfm95wConfigStandby, FromStandbyLeavesModeAlone) {
         EXPECT_NE(w.reg, rfm95w::reg::kOpMode);
         if (is_config_reg(w.reg)) { ++config_writes; }
     }
-    EXPECT_EQ(config_writes, 5U);
+    EXPECT_EQ(config_writes, 6U);
     EXPECT_EQ(dev.mode, rfm95w::mode::kStandby);
 }
 
