@@ -60,10 +60,13 @@ using starcom::ccsds::macOnValidFrame;
 using starcom::ccsds::macPhy;
 using starcom::ccsds::macPollNotify;
 using starcom::ccsds::macSetCarrierAcquired;
+using starcom::ccsds::macSetChartDispatch;
 using starcom::ccsds::macSetDuplex;
 using starcom::ccsds::macSetInitializeMode;
 using starcom::ccsds::macSetMode;
 using starcom::ccsds::macTick;
+using starcom::ccsds::MacChartEvent;
+using starcom::ccsds::MacChartOutcome;
 using starcom::ccsds::MacCommValue;
 using starcom::ccsds::MacControlParams;
 using starcom::ccsds::MacDuplex;
@@ -2159,6 +2162,50 @@ void test_valid_frame_s61_e68()
 
 // S62 with Y not 3. A valid frame goes to S60 and does not notify.
 // Project behavior: 211.0-B-6 has no row for a valid frame in S62 with Y not 3.
+// No dispatcher: a valid frame in S62 at Y=3 still runs E47 then E68
+// (carrier lock, then comm_change_ok in S60). Same order as the bound
+// chart path. No direct S62 to S60 jump: carrier_acquired is set by E47.
+void test_valid_frame_s62_y3_e47_then_e68()
+{
+  MacSession s{};
+  Tick now = half_comm_change_to_s62(s, test_mib());
+  CHECK(s.state == MacState::s62);
+  CHECK(s.y == 3);
+  CHECK(s.chart_dispatch == nullptr);
+  s.carrier_acquired = false;
+  (void)macPollNotify(s);
+  macOnValidFrame(s, now);
+  CHECK(s.state == MacState::s60);
+  CHECK(s.y == 0);
+  CHECK(!s.persistence);
+  CHECK(!s.pending_cv_valid);
+  CHECK(s.carrier_acquired);  // E47
+  CHECK(macPollNotify(s) == MacNotify::comm_change_ok);  // E68
+}
+
+// Bound dispatcher that declines every event: the core still runs
+// E47 then E68. The frame is not swallowed.
+void test_valid_frame_s62_y3_bound_decline_falls_back()
+{
+  MacSession s{};
+  Tick now = half_comm_change_to_s62(s, test_mib());
+  CHECK(s.state == MacState::s62);
+  CHECK(s.y == 3);
+  s.carrier_acquired = false;
+  auto decline = [](MacSession&, MacChartEvent) -> MacChartOutcome {
+    return {};
+  };
+  macSetChartDispatch(s, +decline);
+  (void)macPollNotify(s);
+  macOnValidFrame(s, now);
+  CHECK(s.state == MacState::s60);
+  CHECK(s.y == 0);
+  CHECK(!s.persistence);
+  CHECK(!s.pending_cv_valid);
+  CHECK(s.carrier_acquired);  // E47 fallback
+  CHECK(macPollNotify(s) == MacNotify::comm_change_ok);  // E68 fallback
+}
+
 void test_valid_frame_s62_y0()
 {
   MacSession s{};
@@ -2260,6 +2307,8 @@ int run_mac_tests()
   test_valid_frame_s48_e17();
   test_valid_frame_s61_e46();
   test_valid_frame_s61_e68();
+  test_valid_frame_s62_y3_e47_then_e68();
+  test_valid_frame_s62_y3_bound_decline_falls_back();
   test_valid_frame_s62_y0();
   test_heap();
   return g_fails;

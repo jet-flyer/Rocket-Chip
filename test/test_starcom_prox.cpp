@@ -13,6 +13,7 @@
 
 #include <cstring>
 #include <string>
+#include <vector>
 
 #include "starcom/ccsds/mac.h"
 #include "starcom_adapt/byte_pump.h"
@@ -347,6 +348,121 @@ TEST(StarcomProxRows, BookGapS56WithY1HasNoExit) {
   const sa::ProxResult r = sa::proxDispatch(m, PROX_EV_NO_FRAMES_PENDING, nullptr);
   EXPECT_FALSE(r.state_changed);
   EXPECT_EQ(r.state_after, sc::MacState::s56);
+}
+
+namespace {
+
+struct S62FrameLog {
+  std::vector<sc::MacChartEvent> evs;
+  std::vector<sc::MacState> before;
+  std::vector<sc::MacState> after;
+  std::vector<const char*> hooks;
+};
+
+S62FrameLog g_s62_frame_log;
+
+}  // namespace
+
+// A valid frame in S62 at Y=3 must take the chart rows E47 then E68
+// (S62 to S61, then S61 to S60). Hook call order is recorded. No
+// non-book S62 to S60 transition.
+TEST(StarcomProxRows, ValidFrameInS62Y3IsE47ThenE68) {
+  g_s62_frame_log = S62FrameLog{};
+
+  sc::MacSession m = makeSession(sc::MacState::s62, 3);
+  m.persistence = true;
+  m.pending_cv_valid = true;
+  m.pending_cv = cvFor(kIdxA);
+  m.carrier_acquired = false;
+  m.mode = sc::MacMode::active;
+
+  auto dispatch = [](sc::MacSession& session,
+                     sc::MacChartEvent ev) -> sc::MacChartOutcome {
+    const sc::MacState before = session.state;
+    ProxEvent pe{};
+    switch (ev) {
+      case sc::MacChartEvent::carrier_lock_true:
+        pe = PROX_EV_CARRIER_LOCK_TRUE;
+        break;
+      case sc::MacChartEvent::valid_frame:
+        pe = PROX_EV_VALID_FRAME;
+        break;
+      default:
+        return {};
+    }
+    const sa::ProxResult r = sa::proxDispatch(session, pe, nullptr);
+    g_s62_frame_log.evs.push_back(ev);
+    g_s62_frame_log.before.push_back(before);
+    g_s62_frame_log.after.push_back(r.state_after);
+    for (std::uint8_t i = 0; i < r.hook_n; ++i) {
+      g_s62_frame_log.hooks.push_back(r.hooks[i]);
+    }
+    sc::MacChartOutcome o{};
+    o.handled = r.taken;
+    o.state_changed = r.state_changed;
+    o.state_after = r.state_after;
+    return o;
+  };
+  sc::macSetChartDispatch(m, +dispatch);
+
+  sc::macOnValidFrame(m, 10);
+
+  ASSERT_EQ(g_s62_frame_log.evs.size(), 2U);
+  EXPECT_EQ(g_s62_frame_log.evs[0], sc::MacChartEvent::carrier_lock_true);
+  EXPECT_EQ(g_s62_frame_log.before[0], sc::MacState::s62);
+  EXPECT_EQ(g_s62_frame_log.after[0], sc::MacState::s61);
+  EXPECT_EQ(g_s62_frame_log.evs[1], sc::MacChartEvent::valid_frame);
+  EXPECT_EQ(g_s62_frame_log.before[1], sc::MacState::s61);
+  EXPECT_EQ(g_s62_frame_log.after[1], sc::MacState::s60);
+  for (std::size_t i = 0; i < g_s62_frame_log.before.size(); ++i) {
+    EXPECT_FALSE(g_s62_frame_log.before[i] == sc::MacState::s62 &&
+                 g_s62_frame_log.after[i] == sc::MacState::s60);
+  }
+  ASSERT_EQ(g_s62_frame_log.hooks.size(), 4U);
+  EXPECT_STREQ(g_s62_frame_log.hooks[0], "E47_no_effect");
+  EXPECT_STREQ(g_s62_frame_log.hooks[1], "E68_SET_TRANSMITTER_PARAMETERS_FROM_CVB");
+  EXPECT_STREQ(g_s62_frame_log.hooks[2], "E68_Y_set_0");
+  EXPECT_STREQ(g_s62_frame_log.hooks[3], "E68_PERSISTENCE_set_false");
+  EXPECT_EQ(m.state, sc::MacState::s60);
+  EXPECT_EQ(m.y, 0);
+  EXPECT_FALSE(m.persistence);
+  EXPECT_FALSE(m.pending_cv_valid);
+  EXPECT_TRUE(m.carrier_acquired);
+  EXPECT_EQ(sc::macPollNotify(m), sc::MacNotify::comm_change_ok);
+}
+
+// Production bind, no polled carrier first: a valid frame in S62 at
+// Y=3 still takes E47 then E68 and notifies comm_change_ok. The
+// frame is not swallowed when the chart is bound.
+TEST(StarcomProxRows, ValidFrameInS62Y3BoundBeforePolledCarrier) {
+  sc::MacSession m = makeSession(sc::MacState::s62, 3);
+  m.persistence = true;
+  m.pending_cv_valid = true;
+  m.pending_cv = cvFor(kIdxA);
+  m.carrier_acquired = false;
+  m.mode = sc::MacMode::active;
+  sa::proxBindMacChart(m);
+
+  sc::macOnValidFrame(m, 10);
+
+  EXPECT_EQ(m.state, sc::MacState::s60);
+  EXPECT_EQ(m.y, 0);
+  EXPECT_FALSE(m.persistence);
+  EXPECT_FALSE(m.pending_cv_valid);
+  EXPECT_TRUE(m.carrier_acquired);
+  EXPECT_EQ(sc::macPollNotify(m), sc::MacNotify::comm_change_ok);
+}
+
+// A known leaf that has no row for this event is routed, but not taken.
+TEST(StarcomProxRows, ChartDeclineIsNotHandledWithoutARow) {
+  sc::MacSession m = makeSession(sc::MacState::s50, 0);
+  const sa::ProxResult r = sa::proxDispatch(m, PROX_EV_CARRIER_LOCK_TRUE, nullptr);
+  EXPECT_TRUE(r.routed);
+  EXPECT_FALSE(r.taken);
+  EXPECT_FALSE(r.state_changed);
+  EXPECT_FALSE(r.refused);
+  EXPECT_EQ(r.hook_n, 0);
+  EXPECT_EQ(r.effect_n, 0);
 }
 
 TEST(StarcomProxRows, EffectRecordStaysInsideItsCap) {

@@ -533,6 +533,20 @@ target_include_directories(test_rfm95w_register_layer PRIVATE
 target_compile_definitions(test_rfm95w_register_layer PRIVATE ROCKETCHIP_HOST_TEST=1)
 gtest_discover_tests(test_rfm95w_register_layer)
 
+# Item 3 phase 3.3 step 1: AO_Radio QEP states and split RX/TX settings.
+# Real rfm95w.cpp against a register-recording fake of spi_bus.
+add_executable(test_ao_radio_states
+    test_ao_radio_states.cpp
+    ${CMAKE_SOURCE_DIR}/src/drivers/rfm95w.cpp
+    ${CMAKE_SOURCE_DIR}/src/drivers/rfm95w_airtime.cpp)
+target_link_libraries(test_ao_radio_states PRIVATE rc_log GTest::gtest_main)
+target_include_directories(test_ao_radio_states PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/host_stubs
+    ${CMAKE_SOURCE_DIR}/src
+    ${CMAKE_SOURCE_DIR}/include)
+target_compile_definitions(test_ao_radio_states PRIVATE ROCKETCHIP_HOST_TEST=1)
+gtest_discover_tests(test_ao_radio_states)
+
 
 # Item 3 phase 3.1: radio top edge, CCSDS 211.1-B-4 §3.2 (Tables 3-2 / 3-3,
 # CARRIER_ACQUIRED / SYMBOL_INLOCK_STATUS stand-ins, plan rows C2-C4, C6).

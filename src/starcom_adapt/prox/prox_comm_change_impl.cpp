@@ -127,6 +127,7 @@ void ProxImpl_E67_Y_set_3(ProxImpl* self) {
 
 // E68: PERSISTENCE = false
 void ProxImpl_E68_PERSISTENCE_set_false(ProxImpl* self) {
+  ProxImpl_note_hook(self, "E68_PERSISTENCE_set_false");
   mac(self).persistence = false;
 }
 
@@ -135,6 +136,7 @@ void ProxImpl_E68_PERSISTENCE_set_false(ProxImpl* self) {
 // stays the boot default (ruling HC1; Annex C Hailing_Channel / Hailing_Data_Rate are Session static), and it is the
 // E83 / PA1 return target.
 void ProxImpl_E68_SET_TRANSMITTER_PARAMETERS_FROM_CVB(ProxImpl* self) {
+  ProxImpl_note_hook(self, "E68_SET_TRANSMITTER_PARAMETERS_FROM_CVB");
   sc::MacSession& m = mac(self);
   m.pending_cv_valid = false;
   m.notify = sc::MacNotify::comm_change_ok;
@@ -142,6 +144,7 @@ void ProxImpl_E68_SET_TRANSMITTER_PARAMETERS_FROM_CVB(ProxImpl* self) {
 
 // E68: Set Y = 0
 void ProxImpl_E68_Y_set_0(ProxImpl* self) {
+  ProxImpl_note_hook(self, "E68_Y_set_0");
   mac(self).y = 0;
 }
 

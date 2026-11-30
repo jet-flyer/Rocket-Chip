@@ -46,8 +46,11 @@
 // ============================================================================
 
 enum : uint16_t {
-    SIG_RADIO_TICK = rc::SIG_AO_MAX + 10
+    SIG_RADIO_TICK = rc::SIG_AO_MAX + 10,
+    SIG_RADIO_FOLLOW = rc::SIG_AO_MAX + 11
 };
+
+static QEvt const g_followEvt = QEVT_INITIALIZER(SIG_RADIO_FOLLOW);
 
 // ============================================================================
 // TX failure escalation thresholds
@@ -102,7 +105,13 @@ static bool     g_persistRequested = false;
 
 // Forward declarations
 static QState radio_ao_initial(RadioAo * const me, QEvt const * const e);
-static QState radio_ao_running(RadioAo * const me, QEvt const * const e);
+static QState radio_ao_active(RadioAo * const me, QEvt const * const e);
+static QState radio_ao_idle(RadioAo * const me, QEvt const * const e);
+static QState radio_ao_tx(RadioAo * const me, QEvt const * const e);
+static QState radio_ao_rx(RadioAo * const me, QEvt const * const e);
+static QState radio_ao_retune(RadioAo * const me, QEvt const * const e);
+static QState radio_ao_follow(RadioAo * const me);
+static void enter_receive(RadioAoState& s);
 static void ao_radio_apply_runtime_config(RadioAoState& s);
 static void ao_radio_commit_pending_config(RadioAoState& s);      // T5.5 sub 2b
 static void handle_rx_poll(RadioAo* me);
@@ -296,7 +305,7 @@ static void handle_tx_done(RadioAo* me) {
     if (!ao_radio_rx_allowed(s)) {
         return;
     }
-    rfm95w_start_rx(&s.radio);
+    // 3.3: start_rx happens in radio_ao_rx / radio_ao_retune entry.
 }
 
 static void handle_tx_timeout(RadioAoState& s) {
@@ -331,7 +340,7 @@ static void handle_tx_timeout(RadioAoState& s) {
     if (!ao_radio_rx_allowed(s)) {
         return;
     }
-    rfm95w_start_rx(&s.radio);
+    // 3.3: start_rx happens in radio_ao_rx / radio_ao_retune entry.
 }
 
 static void handle_tx_poll(RadioAo* me) {
@@ -705,7 +714,6 @@ static QState radio_ao_initial(RadioAo * const me, QEvt const * const e) {
         s.boot_audit_valid = true;
 
         s.tx_active = false;
-        rfm95w_start_rx(&s.radio);
         if constexpr (job::kRole == job::DeviceRole::kRelay) {
             DBG_PRINT("RADIO: AO_Radio RX (relay)");
         } else if constexpr (job::kRadioModeRx) {
@@ -725,7 +733,10 @@ static QState radio_ao_initial(RadioAo * const me, QEvt const * const e) {
     // 100Hz tick (every 1 tick at 100Hz base) [C3-R1]
     QTimeEvt_armX(&me->tick_timer, 1U, 1U);
 
-    return Q_TRAN(&radio_ao_running);
+    if (s.initialized) {
+        return Q_TRAN(&radio_ao_rx);
+    }
+    return Q_TRAN(&radio_ao_idle);
 }
 
 static void handle_link_quality(RadioAo* me) {
@@ -889,23 +900,96 @@ static void handle_radio_tick(RadioAo* me) {
 #endif
 }
 
-static QState radio_ao_running(RadioAo * const me, QEvt const * const e) {
+static void enter_receive(RadioAoState& s) {
+    if (!s.initialized || s.tx_active || !ao_radio_rx_allowed(s)) {
+        return;
+    }
+    if ((s.radio.mode == rfm95w::mode::kRxContinuous) &&
+        !rfm95w_rx_write_pending(&s.radio)) {
+        return;
+    }
+    (void)rfm95w_start_rx(&s.radio);
+}
+
+static QState radio_ao_follow(RadioAo * const me) {
+    RadioAoState& s = me->state;
+    const RadioAoQState next = radio_ao_next_qstate(
+        s.initialized, s.tx_active, ao_radio_rx_allowed(s),
+        rfm95w_rx_write_pending(&s.radio));
+    QStateHandler target = Q_STATE_CAST(&radio_ao_idle);
+    switch (next) {
+    case RadioAoQState::tx:
+        target = Q_STATE_CAST(&radio_ao_tx);
+        break;
+    case RadioAoQState::rx:
+        target = Q_STATE_CAST(&radio_ao_rx);
+        break;
+    case RadioAoQState::retune_in_progress:
+        target = Q_STATE_CAST(&radio_ao_retune);
+        break;
+    case RadioAoQState::idle:
+    default:
+        target = Q_STATE_CAST(&radio_ao_idle);
+        break;
+    }
+    if (QHsm_state(Q_HSM_UPCAST(&me->super)) != target) {
+        return Q_TRAN(target);
+    }
+    return Q_HANDLED();
+}
+
+static QState radio_ao_active(RadioAo * const me, QEvt const * const e) {
     switch (e->sig) {
     case SIG_RADIO_TICK: {
         handle_radio_tick(me);
-        return Q_HANDLED();
+        return radio_ao_follow(me);
     }
-
     case rc::SIG_RADIO_TX: {
         const auto* tx_evt = rc::evt_cast<rc::RadioTxEvt>(e);
         handle_tx_event(me, tx_evt);
-        return Q_HANDLED();
+        return radio_ao_follow(me);
     }
-
+    case SIG_RADIO_FOLLOW:
+        return radio_ao_follow(me);
     default:
         break;
     }
     return Q_SUPER(&QHsm_top);
+}
+
+static QState radio_ao_idle(RadioAo * const me, QEvt const * const e) {
+    (void)me;
+    (void)e;
+    return Q_SUPER(&radio_ao_active);
+}
+
+static QState radio_ao_tx(RadioAo * const me, QEvt const * const e) {
+    (void)me;
+    (void)e;
+    return Q_SUPER(&radio_ao_active);
+}
+
+static QState radio_ao_rx(RadioAo * const me, QEvt const * const e) {
+    switch (e->sig) {
+    case Q_ENTRY_SIG:
+        enter_receive(me->state);
+        return Q_HANDLED();
+    default:
+        break;
+    }
+    return Q_SUPER(&radio_ao_active);
+}
+
+static QState radio_ao_retune(RadioAo * const me, QEvt const * const e) {
+    switch (e->sig) {
+    case Q_ENTRY_SIG:
+        enter_receive(me->state);
+        QACTIVE_POST_LIFO(&me->super, &g_followEvt);
+        return Q_HANDLED();
+    default:
+        break;
+    }
+    return Q_SUPER(&radio_ao_active);
 }
 
 // ============================================================================
@@ -1013,6 +1097,25 @@ void AO_Radio_apply_config_now(const rc::RadioConfig& cfg) {
     if (phy_changed) {
         AO_Telemetry_on_radio_phy_applied();
     }
+}
+
+void AO_Radio_load_rx_config(const rc::RadioConfig& cfg) {
+    RadioAoState& s = g_radioAo.state;
+    const uint8_t bw_reg = (cfg.bandwidth_khz >= 500) ? rfm95w::kBw500 :
+                           (cfg.bandwidth_khz >= 250) ? rfm95w::kBw250 :
+                                                       rfm95w::kBw125;
+    // Pending only: the active RX hold and the chip stay on the old
+    // settings through the next tx->rx turnaround (same as 3.2).
+    rfm95w_stage_pending_rx_settings(&s.radio, bw_reg, cfg.spreading_factor,
+                                     cfg.coding_rate,
+                                     static_cast<int8_t>(cfg.power_dbm));
+}
+
+RadioAoQState AO_Radio_qstate() {
+    const RadioAoState& s = g_radioAo.state;
+    return radio_ao_next_qstate(s.initialized, s.tx_active,
+                                ao_radio_rx_allowed(s),
+                                rfm95w_rx_write_pending(&s.radio));
 }
 
 const rc::RadioConfig* AO_Radio_get_runtime_config() {

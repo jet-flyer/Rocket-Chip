@@ -243,6 +243,36 @@ struct MacCommValue
   bool has_pl_rx = false;
 };
 
+// Core event seam for the STARS-generated half-duplex machine
+// (item 3 phase 3.3). No RC or QP types. Events E64-E68 and E69
+// (not PA1) may be dispatched through this hook. A valid frame
+// heard in S62 at Y=3 first posts carrier_lock_true (Table 6-10
+// E47) so valid_frame (E68) is taken only from S61.
+enum class MacChartEvent : std::uint8_t
+{
+  receive_comm_change = 0,           // E69
+  no_frames_pending,                 // E65, E66
+  wt_timeout_tail_idle,              // E67
+  valid_frame,                       // E68
+  wt_timeout_acquisition_idle,       // E41; E64 is the guarded entry of S50
+  carrier_lock_true,                 // E47: S62 to S61
+};
+
+struct MacSession;
+
+struct MacChartOutcome
+{
+  bool handled = false;       // a chart row fired; the core must not also run the row
+  bool state_changed = false; // an external row ran
+  MacState state_after = MacState::s1;
+};
+
+// Seeded from session.state. The hooks write public MacSession fields
+// (Y, CVB, PERSISTENCE, notify, ...). The dispatcher does not itself
+// change session.state; the core applies state_after (and the timers).
+using MacChartDispatch = MacChartOutcome (*)(MacSession& session,
+                                             MacChartEvent ev);
+
 struct MacSession
 {
   MacMib mib{};
@@ -282,6 +312,12 @@ struct MacSession
   bool pending_cv_valid = false;
   MacNotify notify = MacNotify::none;
   CoppEndpoint* copp = nullptr;  // caller-owned; null = no COP this sitting
+  // Core event seam (item 3 phase 3.3). Sans-I/O, no RC or QP types. The
+  // adapter may register a dispatcher that runs the STARS-generated
+  // half-duplex machine, seeded from state on each call (one source of
+  // truth). Null: the core runs the same rows itself (starcom.unit).
+  // PA1 is not sent through this seam (route plan, phase 3.5).
+  MacChartDispatch chart_dispatch = nullptr;
 };
 
 void macInit(MacSession& m, MacMib const& mib, MacDuplex duplex,
@@ -310,6 +346,7 @@ void macOnNoFramesPending(MacSession& m, Tick now) noexcept;
 void macSetSduPending(MacSession& m, bool pending) noexcept;
 void macLoadHailCommValue(MacSession& m, MacCommValue const& cv) noexcept;
 void macLoadPendingCommValue(MacSession& m, MacCommValue const& cv) noexcept;
+void macSetChartDispatch(MacSession& m, MacChartDispatch fn) noexcept;
 [[nodiscard]] Result<std::size_t> macCopySpdu(MacSession const& m, std::span<std::byte> out) noexcept;
 
 void macTick(MacSession& m, Tick now) noexcept;

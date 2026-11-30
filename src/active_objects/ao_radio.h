@@ -16,6 +16,7 @@ extern "C" {
 
 #include "rocketchip/radio_config.h"
 #include "drivers/rfm95w.h"
+#include "active_objects/ao_radio_qstate.h"
 
 extern QActive * const AO_Radio;
 
@@ -99,7 +100,16 @@ rc::radio_top::ModemSample AO_Radio_take_modem_sample();
 // Caller is responsible for validating the config BEFORE calling this.
 void AO_Radio_set_pending_config(const rc::RadioConfig& cfg);
 // 6-11 receive-wait / revert: retune now. Does not reinit COP-P/MAC.
+// Updates both RX and TX holds, then writes the set for the current direction.
 void AO_Radio_apply_config_now(const rc::RadioConfig& cfg);
+
+// E63/E64: fill only a pending stored RX settings set. Does not change
+// the active RX or TX hold, and does not write the chip. The caller
+// keeps receiving on the old settings; both holds switch when the echo
+// arrives (AO_Radio_apply_config_now). Live RX retune is step 4.
+void AO_Radio_load_rx_config(const rc::RadioConfig& cfg);
+
+RadioAoQState AO_Radio_qstate();
 
 // Stage T IVP-T5.5: read-only access to the AO's current runtime config.
 const rc::RadioConfig* AO_Radio_get_runtime_config();

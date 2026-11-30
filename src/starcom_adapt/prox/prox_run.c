@@ -60,6 +60,8 @@ static int signalOf(ProxEvent ev) {
       return COMM_CHANGE_LIFETIME_EXPIRES_SIG;
     case PROX_EV_WT_TIMEOUT_ACQUISITION_IDLE:
       return WT_TIMEOUT_ACQUISITION_IDLE_DURATION_SIG;
+    case PROX_EV_CARRIER_LOCK_TRUE:
+      return CARRIER_LOCK_TRUE_SIG;
     case PROX_EV_COUNT:
     default:
       return Q_EMPTY_SIG;
@@ -98,6 +100,10 @@ ProxLeaf prox_run(ProxLeaf from, ProxEvent ev, void *mac, void const *request, P
     out->effects_lost = impl.effects_lost;
     for (uint8_t i = 0; i < impl.effect_n; ++i) {
       out->effects[i] = impl.effects[i];
+    }
+    out->hook_n = impl.hook_n;
+    for (uint8_t i = 0; i < impl.hook_n; ++i) {
+      out->hooks[i] = impl.hooks[i];
     }
   }
   return after;

@@ -14,7 +14,7 @@
 
 **Allowed use.** The generated machine is the half-duplex rule table for the rows of the chart. It may not hold state of its own between calls, allocate, recurse, block, or include RC types. The Starcom core does not include any generated file (it is sans-I/O). The machine therefore lives on the Rocket Chip side, in `src/starcom_adapt/prox_gen/` (generated) and `src/starcom_adapt/prox/` (hand-written). The choice of side is the core's no-RC-types rule (`starcom/DESIGN.md`).
 
-**Live today.** A local COMM_CHANGE in half duplex (E62, E63, PA2) runs through the generated machine. E64 to E68, E69 and PA1 have hooks and table tests but stay live in `starcom/src/ccsds/mac.cpp`, because their triggers sit inside core timers and shared core calls. Moving them needs an event seam in the core (plan, phase 3.5). Section 9 lists this as a known limit.
+**Live today.** A local COMM_CHANGE in half duplex (E62, E63, PA2) runs through the generated machine. A core event seam in `mac.cpp` (item 3 phase 3.3) posts E64 to E68 and E69 to the adapter, which seeds the generated machine from `MacSession::state` on each dispatch. The Starcom core includes no generated file. The project echo (Y:=2, PERSISTENCE, `comm_change_sends` reset) is applied in `macOnRemoteCommChange` beside the book E69 hook until step 4. PA1 stays live in `mac.cpp` (route plan, phase 3.5).
 
 ## 2. Generator identity (under configuration control)
 
@@ -132,7 +132,7 @@ Traceability in the other direction: `starcom/docs/CONFORMANCE.md` rows C1, C5, 
 - **E64's guard is in its hook.** STARS `Entry:` takes no guard, so the guard (Y is 1 or 3) and both effects of E64 are in `ProxImpl_E64_entry`. The chart row and the hook comment say so.
 - **E47 has a named no-op hook.** E47 (S62 to S61, Carrier Lock true) has no guard and no action in the book. The chart row has the hook `E47_no_effect` (tag `(blank in book)`), so the generated code carries the number.
 - **The diagram is less readable alone.** A reader sees the hook names in the chart, not the condition text. The book words are in the tags in the hook files and in `prox_trace.c`. This is the tradeoff of decision B (section 13).
-- **Live wiring is partial.** Only LOCAL_COMM_CHANGE is live through the machine. E64 to E68, E69 and PA1 are live in `mac.cpp`. E69 stays there because the project echo (y=2 at the responder) would otherwise be lost. PA1 needs an event seam in the core.
+- **Live wiring (phase 3.3 seam).** LOCAL_COMM_CHANGE (E62, E63, PA2) and, through the `mac.cpp` event seam, E64 to E68 and E69, run through the generated machine. The project echo stays beside the book E69 hook until step 4, so it is not lost. PA1 stays live in `mac.cpp` (phase 3.5).
 - **Book gap, S56 with Y=1.** Table 6-10 E42 needs Y=0 and Table 6-11 E66 needs Y=2, so no row leaves S56 with Y=1. The chart reproduces the book, and the table test confirms it (`BookGapS56WithY1HasNoExit`). The adapter holds a press made in S56 until S56 ends.
 - **STARS input is narrow.** The parser accepts one subset of PlantUML. A line outside it is an error (patch 03). Entry rows take no guard. Comments are dropped.
 - **The generated code uses the QP 4.x API.** A compatibility shim (`src/starcom_adapt/prox/compat/`) maps it to the vendored QP/C 8.1.3.

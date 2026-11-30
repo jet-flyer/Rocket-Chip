@@ -12,7 +12,7 @@
 
 - The list is classified by what the code does, not by folder. The files are in 7 ranked tiers.
 - Each row cites a line of code as the reason. Each path was checked against the repo tree on 2026-12-01. New and contested lines were read on 2026-12-01.
-- 237 entries are on the list: 230 in Tiers 1-7 and 7 in the two "listed until" tables below. By tier: Tier 1 74, Tier 2 62, Tier 3 49, Tier 4 17, Tier 5 5, Tier 6 13, Tier 7 10. Also listed: 6 DEV_MODE inject files (until a link-time check exists) and `src/cli/cli_menus.h` (until the debug-menu move). `lib/lwgps`, `lib/mavlink`, `profiles/` and `EXTERNAL/etl-20.47.1/` are one entry each. `firmware_paths.txt` has 237 entries in `[isolate:safety-critical]`: the 233 exact files plus those four. 103 compiled files are in `[not-safety-critical]` (table at the end). Added 2026-12-02: 65 entries. These follow the list's own rules and need no review from Nathan.
+- 238 entries are on the list: 231 in Tiers 1-7 and 7 in the two "listed until" tables below. By tier: Tier 1 74, Tier 2 62, Tier 3 49, Tier 4 17, Tier 5 5, Tier 6 14, Tier 7 10. Also listed: 6 DEV_MODE inject files (until a link-time check exists) and `src/cli/cli_menus.h` (until the debug-menu move). `lib/lwgps`, `lib/mavlink`, `profiles/` and `EXTERNAL/etl-20.47.1/` are one entry each. `firmware_paths.txt` has 238 entries in `[isolate:safety-critical]`: the 234 exact files plus those four. 103 compiled files are in `[not-safety-critical]` (table at the end). Added 2026-12-02: 66 entries. These follow the list's own rules and need no review from Nathan.
 - MIL-STD-882E control category over the 230 rows in Tiers 1-7: 154 are 1 Autonomous and 76 are 2 Semi-Autonomous. The 7 rows in the two "listed until" tables are not counted here.
 - A file is out only when it fails the NASA section 4.2 test, and each out group says why. An 882E control category alone never puts a file out: Table V gives category 4 an SwCI of 3 or 4, and only category 5 gets SwCI 5. Mission-critical logging that cannot stall the tick is out.
 - Push-alone scope (A12, PROPOSED, not built): narrow `[isolate:safety-critical]` push-alone to an SwCI 1 core. SwCI needs the severities above, so an interim core would be Tier 1, Tier 2 ARM and pyro files, and the DEV_MODE inject files; Tiers 3-7 would still get the bench and review. `pre_push_gate.py` today isolates every file in the class.
@@ -92,17 +92,17 @@ Radio and vehicle USB MAVLink ARM, DISARM, and flight termination call `AO_Fligh
 
 Verified lines in `src/active_objects/ao_telemetry.cpp`:
 
-- `dispatch_command` at 810–824: ARM/DISARM at 813–817 and `MAV_CMD_DO_FLIGHTTERMINATION` at 822–823 call `AO_FlightDirector_dispatch_signal`.
-- `starcom_handle_cmd_sdu` at 1121–1146 unpacks the command SDU and calls `dispatch_command` at 1144.
-- Vehicle USB MAVLink path at 1638–1650 (`if constexpr (!job::kRadioModeRx)`), same dispatch for ARM/DISARM and abort.
+- `dispatch_command` at 839–853: ARM/DISARM at 842–846 and `MAV_CMD_DO_FLIGHTTERMINATION` at 851–852 call `AO_FlightDirector_dispatch_signal`.
+- `starcom_handle_cmd_sdu` at 1150–1175 unpacks the command SDU and calls `dispatch_command` at 1173.
+- Vehicle USB MAVLink path at 1674–1686 (`if constexpr (!job::kRadioModeRx)`), same dispatch for ARM/DISARM and abort.
 
 `src/flight_director/flight_director.cpp`: the comment at 373 says "Accepts: SIG_ARM → ARMED". The actual transition is `case SIG_ARM: return Q_TRAN(&state_armed);` at **392–393** (IDLE).
 
-The command SDU unpack is `unpack_cmd_sdu_user` in `src/starcom_adapt/cmd_sdu.cpp:26`. It stores `f.seq = in[2]` at line 32. `starcom_handle_cmd_sdu` copies that into `cmd.confirmation` (1135) and dispatches. There is no last-sequence or duplicate guard on that receive path. FARM-P will discard an already-received Sequence Controlled frame (RE6 in `farmPOnFrame`, `copp.cpp:125`), but a COP-P resync can still deliver a duplicate (CCSDS 211.0-B-6, Proximity-1 Space Link Protocol, Data Link Layer, section 4.3.2.2). The application still needs its own guard.
+The command SDU unpack is `unpack_cmd_sdu_user` in `src/starcom_adapt/cmd_sdu.cpp:26`. It stores `f.seq = in[2]` at line 32. `starcom_handle_cmd_sdu` copies that into `cmd.confirmation` (1164) and dispatches. There is no last-sequence or duplicate guard on that receive path. FARM-P will discard an already-received Sequence Controlled frame (RE6 in `farmPOnFrame`, `copp.cpp:125`), but a COP-P resync can still deliver a duplicate (CCSDS 211.0-B-6, Proximity-1 Space Link Protocol, Data Link Layer, section 4.3.2.2). The application still needs its own guard.
 
 A proposed fix (a later firmware step) is to route radio and USB ARM/DISARM/abort through `command_handler_validate` and add a duplicate check on the command sequence number.
 
-Other effects of the same split (Fact, read 2026-12-02): the Mahony startup end (`eskf_runner_end_mahony_startup()`, `ao_flight_director.cpp:300`) runs only on a CLI ARM, so a radio or USB ARM leaves Mahony startup running. The vehicle USB ARM_DISARM command is answered UNSUPPORTED by `gcs_mavlink.cpp:241` while `ao_telemetry.cpp:1646` arms.
+Other effects of the same split (Fact, read 2026-12-02): the Mahony startup end (`eskf_runner_end_mahony_startup()`, `ao_flight_director.cpp:300`) runs only on a CLI ARM, so a radio or USB ARM leaves Mahony startup running. The vehicle USB ARM_DISARM command is answered UNSUPPORTED by `gcs_mavlink.cpp:241` while `ao_telemetry.cpp:1682` arms.
 
 ## OPEN BUG: PIO backup deploy timer (not fixed yet; fix HELD; `docs/PROBLEM_REPORTS.md` R-39)
 
@@ -116,25 +116,25 @@ Every compiled translation unit runs in one memory domain on the RP2350. The tie
 
 **Answer: Sequence Controlled, not Expedited.**
 
-The station command send path is `AO_Telemetry_send_tracked_command` in `src/active_objects/ao_telemetry.cpp:1528`. Station CLI and pad code call it (`src/cli/rc_os.cpp:340`, `src/cli/cli_actions.cpp:224`, `src/cli/rc_os_commands.cpp`, `src/active_objects/ao_rcos.cpp:291`). After packing with `pump_pack_cmd_packet`, it submits with:
+The station command send path is `AO_Telemetry_send_tracked_command` in `src/active_objects/ao_telemetry.cpp:1564`. Station CLI and pad code call it (`src/cli/rc_os.cpp:340`, `src/cli/cli_actions.cpp:224`, `src/cli/rc_os_commands.cpp`, `src/active_objects/ao_rcos.cpp:291`). After packing with `pump_pack_cmd_packet`, it submits with:
 
-`ao_telemetry.cpp:1548–1549`: `pump_submit_sdu(g_pump, span, false);`
+`ao_telemetry.cpp:1584–1585`: `pump_submit_sdu(g_pump, span, false);`
 
-`false` means not expedited. That function is `src/starcom_adapt/byte_pump.cpp:630–632`, which calls `coppSubmitSdu(p.copp, packet, expedited)`. The comment at `ao_telemetry.cpp:1535` is "211.0 7.2.3 SE1: resend the Sent-queue; do not mint a new N(S)," which is the Sequence Controlled / FOP-P path.
+`false` means not expedited. That function is `src/starcom_adapt/byte_pump.cpp:734–736`, which calls `coppSubmitSdu(p.copp, packet, expedited)`. The comment at `ao_telemetry.cpp:1571` is "211.0 7.2.3 SE1: resend the Sent-queue; do not mint a new N(S)," which is the Sequence Controlled / FOP-P path.
 
-By contrast, ACK SDUs submit with `true` (expedited) at `ao_telemetry.cpp:586–587`, and nav SDUs submit with `true` at 690–691.
+By contrast, ACK SDUs submit with `true` (expedited) at `ao_telemetry.cpp:615–616`, and nav SDUs submit with `true` at 719–720.
 
-`byte_pump.cpp:135` (`hdr.qos_expedited = true`) is **not** the command-SDU service. It is inside `wrap_mac_p_frame` (line 130), which builds a MAC P-frame.
+`byte_pump.cpp:141` (`hdr.qos_expedited = true`) is **not** the command-SDU service. It is inside `wrap_mac_p_frame` (line 136), which builds a MAC P-frame.
 
-Because uplink commands use Sequence Controlled service, the FARM-P accept check is in Tier 2: `farmPOnFrame` in `starcom/src/ccsds/copp.cpp:99` (RE4 accept, RE5 gap discard, RE6 already-received discard). The vehicle apply sites are `copp.cpp:516–519` (V3) and `copp.cpp:479–482` (USLP).
+Because uplink commands use Sequence Controlled service, the FARM-P accept check is in Tier 2: `farmPOnFrame` in `starcom/src/ccsds/copp.cpp:99` (RE4 accept, RE5 gap discard, RE6 already-received discard). The vehicle apply sites are `copp.cpp:575–578` (V3) and `copp.cpp:545–548` (USLP).
 
 ## Line corrections (cited lines that were wrong or imprecise)
 
 1. `flight_director.cpp:373` is a comment. The SIG_ARM transition is at 392–393.
-2. `byte_pump.cpp:135` is MAC P-frame QoS, not the command SDU service. The command submit flag is `ao_telemetry.cpp:1548–1549` (`false` = Sequence Controlled).
+2. `byte_pump.cpp:141` is MAC P-frame QoS, not the command SDU service. The command submit flag is `ao_telemetry.cpp:1584–1585` (`false` = Sequence Controlled).
 3. `rf_deadman_fired` at `rf_link_health.h:202` has no firmware caller. The only uses are in `test/test_rf_link_health.cpp`. The lost-link action on the 10 Hz tick is `rf_next_state` plus `transition_to_acq` in `ao_rf_manager.cpp` `handle_tick` (217–251), using the forced-ACQ rules in `rf_link_health.h:148`.
 4. `radio_link_bench.py:713` is a prompt-check error string ("vehicle is not at the [main] prompt; will not send q or o"), not the DEV_MODE note. The DEV_MODE sentence is at line 752. `CMakePresets.json` does not set `ROCKETCHIP_DEV_MODE`. `CMakeLists.txt:14–16` defaults the option to **ON**, so gate presets inherit DEV_MODE unless they pass OFF. Field images must pass `-DROCKETCHIP_DEV_MODE=OFF`.
-5. The q-menu item labeled "flash stall" (`w`, `kDebugFlashStall`) is a read-only dump (`flash_gate_dump` in `cli_actions.cpp:376–378`). It does not stall flash. The mutator is the scratch loop (`f`, `kDebugFlashScratch`), already behind `ROCKETCHIP_FLASH_STALL_SCRATCH` (CMake default OFF, `CMakeLists.txt:20–22`).
+5. The q-menu item labeled "flash stall" (`w`, `kDebugFlashStall`) is a read-only dump (`flash_gate_dump` in `cli_actions.cpp:378–380`). It does not stall flash. The mutator is the scratch loop (`f`, `kDebugFlashScratch`), already behind `ROCKETCHIP_FLASH_STALL_SCRATCH` (CMake default OFF, `CMakeLists.txt:20–22`).
 
 ## Tier 1. Flight estimate and flight decisions
 
@@ -253,20 +253,20 @@ Every way to ARM, Go/No-Go, usb_arm_inhibit, backup deploy timer, pyro, health-m
 | `src/safety/pyro_edge_logger.h` | interface | H1, H2 | safety-critical | 1 | `src/safety/pyro_edge_logger.h:2` |
 | `starcom/src/ccsds/copp.cpp` | FARM-P accept/discard for Sequence Controlled uplink frames | H4 | safety-critical | 2 | `farmPOnFrame` at 99–125; apply at 516–519 (V3) and 479–482 (USLP) |
 | `starcom/include/starcom/ccsds/copp.h` | FARM-P / COP-P types | H4 | safety-critical | 2 | `FarmPDisposition` and `farmPOnFrame` decls around 47–62 |
-| `lib/mavlink` | MAVLink C library (submodule). Its parser is the USB MAVLink ARM parser. A submodule, listed as the gitlink path | H3, H4, H6 | safety-critical | 2 | `ao_telemetry.cpp:1626` `mavlink_parse_char` |
+| `lib/mavlink` | MAVLink C library (submodule). Its parser is the USB MAVLink ARM parser. A submodule, listed as the gitlink path | H3, H4, H6 | safety-critical | 2 | `ao_telemetry.cpp:1662` `mavlink_parse_char` |
 | `src/cli/rc_os.cpp` | CLI engine: USB lockout and the type-ARM confirm | H3 | safety-critical | 2 | `src/cli/rc_os.cpp:320–350` |
 | `src/cli/rc_os.h` | companion header of `rc_os.cpp` (ARM confirm state) | H3 | safety-critical | 2 | `src/cli/rc_os.h:56` |
-| `src/cli/cli_engine.h` | CLI key dispatch to the ARM action | H3 | safety-critical | 2 | `src/cli/cli_engine.h:96–99` |
+| `src/cli/cli_engine.h` | CLI key dispatch to the ARM action | H3 | safety-critical | 2 | `src/cli/cli_engine.h:98–101` |
 | `src/cli/cli_catalog.h` | Holds the `USB_ARM_INH` setting that allows or refuses USB ARM | H3 | safety-critical | 2 | `src/cli/cli_catalog.h:50` |
 | `src/active_objects/ao_rcos.h` | Companion header of `ao_rcos.cpp` | H3, H6 | safety-critical | 2 | interface of `ao_rcos.cpp` |
 | `src/active_objects/ao_telemetry.h` | Companion header of `ao_telemetry.cpp` | H3, H4, H6 | safety-critical | 2 | interface of `ao_telemetry.cpp` |
-| `src/starcom_adapt/byte_pump.cpp` | uplink receive path: decodes the PLTU and passes the bytes to COP-P | H3, H4 | safety-critical | 2 | `byte_pump.cpp:654–702` `handle_air_frame` |
-| `src/starcom_adapt/byte_pump.h` | Declares `kCmdApid`, the command APID | H3, H4 | safety-critical | 2 | `byte_pump.h:53` |
+| `src/starcom_adapt/byte_pump.cpp` | uplink receive path: decodes the PLTU and passes the bytes to COP-P | H3, H4 | safety-critical | 2 | `byte_pump.cpp:758–810` `handle_air_frame` |
+| `src/starcom_adapt/byte_pump.h` | Declares `kCmdApid`, the command APID | H3, H4 | safety-critical | 2 | `byte_pump.h:98` |
 | `starcom/src/ccsds/pltu.cpp` | PLTU decode: the CRC-32 gate on every uplink frame | H3, H4 | safety-critical | 2 | `pltu.cpp:152–155` |
 | `starcom/include/starcom/ccsds/pltu.h` | Receive-path header of `pltu.cpp` | H3, H4 | safety-critical | 2 | interface of `pltu.cpp` |
 | `starcom/src/ccsds/crc32.cpp` | CRC-32 used by the PLTU gate | H3, H4 | safety-critical | 2 | `starcom/src/ccsds/crc32.cpp:16` |
 | `starcom/include/starcom/ccsds/crc.h` | CRC interface | H3, H4 | safety-critical | 2 | interface of `crc32.cpp` |
-| `starcom/src/ccsds/v3.cpp` | V3 frame header decode before FARM-P | H3, H4 | safety-critical | 2 | `copp.cpp:489` `decodeV3` |
+| `starcom/src/ccsds/v3.cpp` | V3 frame header decode before FARM-P | H3, H4 | safety-critical | 2 | `copp.cpp:555` `decodeV3` |
 | `starcom/include/starcom/ccsds/v3.h` | Receive-path header of `v3.cpp` | H3, H4 | safety-critical | 2 | interface of `v3.cpp` |
 | `starcom/src/ccsds/space_packet.cpp` | space packet decode: telecommand bit and APID routing of a command | H3, H4 | safety-critical | 2 | `space_packet.cpp:35–39` |
 | `starcom/include/starcom/ccsds/space_packet.h` | Receive-path header of `space_packet.cpp` | H3, H4 | safety-critical | 2 | interface of `space_packet.cpp` |
@@ -285,14 +285,14 @@ Every way to ARM, Go/No-Go, usb_arm_inhibit, backup deploy timer, pyro, health-m
 | `src/cli/rc_os_dashboard.cpp` | ARM-state display (H3 cause c, 882E Table IV category 2): the phase field | H3 | safety-critical | 2 | eval doc section C cause c |
 | `src/cli/rc_os_dashboard.h` | Companion header of `rc_os_dashboard.cpp` | H3 | safety-critical | 2 | interface of `rc_os_dashboard.cpp` |
 | `src/cli/rc_os_dashboard_format.h` | Formats the phase field the dashboard prints | H3 | safety-critical | 2 | used by `rc_os_dashboard.cpp` |
-| `src/station/gcs_mavlink.cpp` | ARM-state display (H3 cause c, 882E Table IV category 2): the ARM ACK to the GCS | H3 | safety-critical | 2 | `gcs_mavlink.cpp:241` sends UNSUPPORTED while `ao_telemetry.cpp:1646` arms |
+| `src/station/gcs_mavlink.cpp` | ARM-state display (H3 cause c, 882E Table IV category 2): the ARM ACK to the GCS | H3 | safety-critical | 2 | `gcs_mavlink.cpp:241` sends UNSUPPORTED while `ao_telemetry.cpp:1682` arms |
 | `src/station/gcs_mavlink.h` | Companion header of `gcs_mavlink.cpp` | H3 | safety-critical | 2 | interface of `gcs_mavlink.cpp` |
 | `src/telemetry/telemetry_encoder.cpp` | ARM-state display (H3 cause c, 882E Table IV category 2): the ARM flag and state in the MAVLink heartbeat. Its phase map is out of date (flag review 2026-12-02). The fix is a separate, later step | H3 | safety-critical | 2 | `telemetry_encoder.cpp:171–172` against `flight_state.h:39–48` |
 | `include/rocketchip/telemetry_encoder.h` | Companion header of `telemetry_encoder.cpp` | H3 | safety-critical | 2 | interface of `telemetry_encoder.cpp` |
 
-`byte_pump.cpp` and `byte_pump.h` are listed whole (2026-12-02). They hold the receive hand-off, the PLTU decode and the command APID. The receive path from the air to FARM-P is `byte_pump.cpp` `handle_air_frame` (654–702), then `pltu.cpp` (CRC-32 at 152–155), `v3.cpp`, `copp.cpp` `coppReceiveBytes` (526–544), and `space_packet.cpp` (APID). The CRC-32 is the only software integrity check on an uplink ARM. The SX1276 hardware payload CRC-16 may be a second check, but that is not verified: the init writes the shared modem config `kModemCfg2Default` (0x74, RxPayloadCrcOn) to RegModemConfig2 at `rfm95w.cpp:127` (the comment above it is at :126), and `rfm95w_recv` drops a CRC-error packet at `rfm95w.cpp:314–325` (`rfm95w.cpp` is Tier 6). The RX-side check in explicit-header mode (the receiver may follow the CRC flag in the received header instead) is unverified against the SX1276 datasheet. It is LoRa only; the FSK packet CRC is future work. There is no command-level CRC, no authentication and no duplicate guard (`cmd_sdu.cpp:26–39` checks only the length).
+`byte_pump.cpp` and `byte_pump.h` are listed whole (2026-12-02). They hold the receive hand-off, the PLTU decode and the command APID. The receive path from the air to FARM-P is `byte_pump.cpp` `handle_air_frame` (758–810), then `pltu.cpp` (CRC-32 at 152–155), `v3.cpp`, `copp.cpp` `coppReceiveBytes` (585–603), and `space_packet.cpp` (APID). The CRC-32 is the only software integrity check on an uplink ARM. The SX1276 hardware payload CRC-16 may be a second check, but that is not verified: the init writes the shared modem config `kModemCfg2Default` (0x74, RxPayloadCrcOn) to RegModemConfig2 at `rfm95w.cpp:334` (the comment above it is at :333), and `rfm95w_recv` drops a CRC-error packet at `rfm95w.cpp:561–572` (`rfm95w.cpp` is Tier 6). The RX-side check in explicit-header mode (the receiver may follow the CRC flag in the received header instead) is unverified against the SX1276 datasheet. It is LoRa only; the FSK packet CRC is future work. There is no command-level CRC, no authentication and no duplicate guard (`cmd_sdu.cpp:26–39` checks only the length).
 
-`uslp.cpp` is compiled into the uplink path: `copp.cpp:538–540` runs `coppReceiveUslp` when `e.uslp` is set. It is off today only because firmware never sets `e.uslp`: it calls `coppInit` (`byte_pump.cpp:453`) and never `coppInitUslp` (`copp.cpp:302`, sets `e.uslp` at :306). Enabling it needs an edit to `byte_pump.cpp` (Tier 2), and `uslp.cpp` joins Tier 2 at that point. `space_packet_service.*` is included by no firmware file; it joins Tier 2 if that changes.
+`uslp.cpp` is compiled into the uplink path: `copp.cpp:597–599` runs `coppReceiveUslp` when `e.uslp` is set. It is off today only because firmware never sets `e.uslp`: it calls `coppInit` (`byte_pump.cpp:554`) and never `coppInitUslp` (`copp.cpp:325`, sets `e.uslp` at :329). Enabling it needs an edit to `byte_pump.cpp` (Tier 2), and `uslp.cpp` joins Tier 2 at that point. `space_packet_service.*` is included by no firmware file; it joins Tier 2 if that changes.
 
 `inject_arm_gate.*` is in the inject table below, and it stays on the list after a link-time check exists: `command_handler.cpp:43` uses it to refuse ARM, and `CMakeLists.txt:478` has no guard (Tier 2, permanent). `fused_state.h`, `isa_atmosphere.h` and `ao_logger` are in Tier 1; `tick_skip.*` is in Tier 3.
 
@@ -400,17 +400,18 @@ TX hard timeout, token-pass failure limit, and the forced-ACQ lost-link action. 
 
 | File | Why (what it does) | Hazard | Tag | 882E | Evidence |
 |---|---|---|---|---|---|
-| `src/drivers/rfm95w.cpp` | hard TX timeout poll | H5, H7 | safety-critical | 2 | `src/drivers/rfm95w.cpp:266` |
-| `src/drivers/rfm95w.h` | TX timeout constant | H5, H7 | safety-critical | 2 | `src/drivers/rfm95w.h:80` |
-| `include/rocketchip/radio_top_edge.h` | Companion header of `rfm95w.h` and `byte_pump.h`: the radio top-edge types (MODE, TRANSMIT, MODULATION, carrier and lock signals) that both include | H5, H7 | safety-critical | 2 | included by `src/drivers/rfm95w.h:22` and `src/starcom_adapt/byte_pump.h:29` |
-| `src/active_objects/ao_radio.cpp` | TX timeout handling | H5, H7 | safety-critical | 2 | `src/active_objects/ao_radio.cpp:302` |
-| `src/drivers/rfm95w_airtime.cpp` | airtime that sets the TX timeout and the ACK-retry timeout | H5, H7 | safety-critical | 2 | `ao_radio.cpp:399–403` (TX timeout), `:409–417` (ACK-retry timeout) |
-| `starcom/src/ccsds/mac.cpp` | token pass (turnaround) failures: `maximum_failed_token_passes` | H7 | safety-critical | 2 | `starcom/src/ccsds/mac.cpp:516` |
-| `starcom/include/starcom/ccsds/mac.h` | `maximum_failed_token_passes` | H7 | safety-critical | 2 | `starcom/include/starcom/ccsds/mac.h:127` |
+| `src/drivers/rfm95w.cpp` | hard TX timeout poll | H5, H7 | safety-critical | 2 | `src/drivers/rfm95w.cpp:515` |
+| `src/drivers/rfm95w.h` | TX timeout constant | H5, H7 | safety-critical | 2 | `src/drivers/rfm95w.h:111` |
+| `include/rocketchip/radio_top_edge.h` | Companion header of `rfm95w.h` and `byte_pump.h`: the radio top-edge types (MODE, TRANSMIT, MODULATION, carrier and lock signals) that both include | H5, H7 | safety-critical | 2 | included by `src/drivers/rfm95w.h:22` and `src/starcom_adapt/byte_pump.h:30` |
+| `src/active_objects/ao_radio.cpp` | TX timeout handling | H5, H7 | safety-critical | 2 | `src/active_objects/ao_radio.cpp:311` |
+| `src/drivers/rfm95w_airtime.cpp` | airtime that sets the TX timeout and the ACK-retry timeout | H5, H7 | safety-critical | 2 | `ao_radio.cpp:408–412` (TX timeout), `:418–426` (ACK-retry timeout) |
+| `starcom/src/ccsds/mac.cpp` | token pass (turnaround) failures: `maximum_failed_token_passes` | H7 | safety-critical | 2 | `starcom/src/ccsds/mac.cpp:549` |
+| `starcom/include/starcom/ccsds/mac.h` | `maximum_failed_token_passes` | H7 | safety-critical | 2 | `starcom/include/starcom/ccsds/mac.h:131` |
 | `src/safety/rf_link_health.h` | forced-ACQ / `rf_next_state` (the acting lost-link failsafe). `rf_deadman_fired` at 202 is test-only and is not the flight caller | H7 | safety-critical | 2 | `rf_next_state` at 148; `handle_tick` uses it at `ao_rf_manager.cpp:249` |
-| `src/active_objects/ao_rf_manager.cpp` | 10 Hz tick: `rf_charge_miss_slot`, `rf_next_state`, `transition_to_acq(..., "forced")` | H7 | safety-critical | 2 | `handle_tick` at 217–251; tick armed at 278–279 |
+| `src/active_objects/ao_rf_manager.cpp` | 10 Hz tick: `rf_charge_miss_slot`, `rf_next_state`, `transition_to_acq(..., "forced")` | H7 | safety-critical | 2 | `handle_tick` at 217–251; tick armed at 271 and dispatched at 278–279 |
 | `src/active_objects/ao_rf_manager.h` | RF manager interface | H7 | safety-critical | 2 | interface for the tick and state |
 | `src/active_objects/ao_radio.h` | Companion header of `ao_radio.cpp` | H5, H7 | safety-critical | 2 | interface of `ao_radio.cpp` |
+| `src/active_objects/ao_radio_qstate.h` | Companion header of `ao_radio.h`: the AO_Radio QEP state enum (`RadioAoQState`) and the follow table (`radio_ao_next_qstate`) that decide idle, tx, rx or retune | H5, H7 | safety-critical | 2 | included by `src/active_objects/ao_radio.h:19` |
 | `include/rocketchip/radio_config.h` | Radio settings the TX path reads | H7 | safety-critical | 2 | eval doc G3 |
 | `include/rocketchip/radio_config_table.h` | Rate table the TX timeouts use | H7 | safety-critical | 2 | eval doc G3 |
 
@@ -465,15 +466,15 @@ Until that move, these field-image mutators stay listed (the files are already i
 | Item (key) | What it does now | Already under DEV_MODE? | Until moved |
 |---|---|---|---|
 | I2C quiesce+reboot (`k`) | `i2c_master_quiesce` then `watchdog_reboot` (`cli_actions.cpp:341–354`) | yes (2026-12-02) | moved |
-| I2C park (`u`) | `tud_disconnect` then `i2c_master_park` (WFI until reset) (`cli_actions.cpp:356–359`) | yes (2026-12-02) | moved |
+| I2C park (`u`) | `tud_disconnect` then `i2c_master_park` (WFI until reset) (`cli_actions.cpp:357–360`) | yes (2026-12-02) | moved |
 
-DIO1/DIO2 jumper (`j`), Q31 FIFO (`n`), and force TX timeout (`o`) are already under `ROCKETCHIP_DEV_MODE`. The scratch loop (`f`) is already under `ROCKETCHIP_FLASH_STALL_SCRATCH` (default OFF). The item labeled "flash stall" (`w`) is a read-only dump; it calls `flash_gate_dump` and `AO_Radio_rx_quality_dump` (`cli_actions.cpp:376–378`). It still should move as a debug readout, but it does not change the board. The full keep or move table for the debug menu goes in with that later firmware step.
+DIO1/DIO2 jumper (`j`), Q31 FIFO (`n`), and force TX timeout (`o`) are already under `ROCKETCHIP_DEV_MODE`. The scratch loop (`f`) is already under `ROCKETCHIP_FLASH_STALL_SCRATCH` (default OFF). The item labeled "flash stall" (`w`) is a read-only dump; it calls `flash_gate_dump` and `AO_Radio_rx_quality_dump` (`cli_actions.cpp:378–380`). It still should move as a debug readout, but it does not change the board. The full keep or move table for the debug menu goes in with that later firmware step.
 
 After the move, the debug menu drops off the safety list, because its action items will not be in field images.
 
 | File | Why | Hazard | Tag | 882E | Evidence |
 |---|---|---|---|---|---|
-| `src/cli/cli_menus.h` | live vehicle and station `kDebug` tables (q-menu items) | H5, H7 | safety-critical (until moved) | 1 | vehicle debug table starts at line 69; `k` at 73, `u` at 74 |
+| `src/cli/cli_menus.h` | live vehicle and station `kDebug` tables (q-menu items) | H5, H7 | safety-critical (until moved) | 1 | vehicle debug table starts at line 69; `k` at 76, `u` at 77 |
 
 `src/cli/rc_os_debug.cpp` (ESKF live readout only) is out. `src/cli/cli_keymap.h` is not the live table (only `test/test_cli_keymap.cpp` includes it).
 
@@ -511,9 +512,9 @@ After the move, the debug menu drops off the safety list, because its action ite
 | `src/diag/*` except `tick_skip` and `qf_tick` | Read-only counters and bench probes. | |
 | `src/logging/*` payload and tooling, `pcm_frame.h`, `psram_check_policy.h` | Mission-critical, cannot fire a pyro or stall the tick. `flash_scratch` is a test affordance compiled out by default. | `psram_check_policy.h` decides whether the PSRAM check counts toward Go/No-Go; review |
 | `telemetry_state.h`, `time_sync.h`, `vehicle_met.h`, `radio_config_airtime.h` | Carry or display information on the downlink or the display; none of them arms, deploys or aborts. | `telemetry_encoder.*` moved to Tier 2 and `rfm95w_airtime.cpp` to Tier 6 (2026-12-02) |
-| `mavlink_rx.cpp`, `mavlink_rx.h` | ARM, DISARM and abort do not reach these files. `mavlink_rx_feed_byte` (`mavlink_rx.cpp:293`) has no caller in `src/` (only `test/test_mavlink_rx.cpp`). `ao_telemetry.cpp:18` includes the header and `:1292` calls `mavlink_rx_init` only. `gcs_mavlink.cpp:108–113` and `:250–253` read only the parameter table. | Not Tier 2 (traced 2026-12-02). In the stand-in audit (eval F5). Re-check if a caller of `mavlink_rx_feed_byte` is added |
+| `mavlink_rx.cpp`, `mavlink_rx.h` | ARM, DISARM and abort do not reach these files. `mavlink_rx_feed_byte` (`mavlink_rx.cpp:293`) has no caller in `src/` (only `test/test_mavlink_rx.cpp`). `ao_telemetry.cpp:18` includes the header and `:1324` calls `mavlink_rx_init` only. `gcs_mavlink.cpp:108–113` and `:250–253` read only the parameter table. | Not Tier 2 (traced 2026-12-02). In the stand-in audit (eval F5). Re-check if a caller of `mavlink_rx_feed_byte` is added |
 | `starcom_adapt` Prox-1 files, `nav_sdu.*`, `sc_air.h` | Link state; bookkeeping that does not command. | |
-| Starcom COP-P/USLP framing, FEC, adapters, `expected.hpp` | Framing and coding that do not command. `uslp.cpp` is compiled into the uplink path (`copp.cpp:538–540`) but off while firmware never calls `coppInitUslp`; `space_packet_service.*` is included by no firmware file. | `uslp.cpp` joins Tier 2 if enabled (that needs an edit to `byte_pump.cpp:453`, Tier 2) |
+| Starcom COP-P/USLP framing, FEC, adapters, `expected.hpp` | Framing and coding that do not command. `uslp.cpp` is compiled into the uplink path (`copp.cpp:597–599`) but off while firmware never calls `coppInitUslp`; `space_packet_service.*` is included by no firmware file. | `uslp.cpp` joins Tier 2 if enabled (that needs an edit to `byte_pump.cpp:554`, Tier 2) |
 | Display helpers (`notify_backend_audio.cpp`, `prearm_fail_ticks.h`, `station_bar_mode.h`) | They animate or name patterns for the ARM-display files in Tier 2 (`status_led.*`, `notify_resolver.h`, `notify_intents.h` and `rgb_led_animate.h` moved to Tier 2 on 2026-12-02). | Review: re-review `notify_backend_audio.cpp` when audio gets built (its ARMED tones are `[[maybe_unused]]` today) |
 | `baro_dps310_limits.h` | Test-only, not in the flight image: no flight build includes it (`ninja -t deps` of both flight builds, 2026-12-02). Only `test/test_sensor_logger.cpp:27` and the scratch tool `tools/scratch/tiny2350_bringup/tiny2350_bringup.cpp:36` include it; `test_baro_poll.cpp:253` and `dps310_poll.h:23` are comments. | Open question: the flight baro path has no plausibility limits (eval F4, `SAFETY_CRITICAL_FILES_EVAL.md:173–175`). It was a Tier 1 row until 2026-12-02 |
 | Station idle poll and output mode, `rc_os_debug.*`, `rc_debug.h`, `linker_symbols.h`, `station_phy_scan.h` | Station-only, debug, or toolchain names. | |

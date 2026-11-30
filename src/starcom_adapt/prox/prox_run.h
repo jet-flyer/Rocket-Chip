@@ -49,6 +49,7 @@ typedef enum ProxEvent {
   PROX_EV_VALID_FRAME,                // E37, E46, E68
   PROX_EV_COMM_CHANGE_LIFETIME_EXPIRES,  // PA1
   PROX_EV_WT_TIMEOUT_ACQUISITION_IDLE,   // E41: S52 to S50, where the E64 entry action runs
+  PROX_EV_CARRIER_LOCK_TRUE,             // E47: S62 to S61
   PROX_EV_COUNT
 } ProxEvent;
 
@@ -58,6 +59,8 @@ typedef struct ProxRunResult {
   uint8_t effect_n;
   uint8_t effects_lost;
   const char *effects[PROX_EFFECT_CAP];  // mechanical effects the hooks asked for, in order
+  uint8_t hook_n;
+  const char *hooks[PROX_EFFECT_CAP];  // hook names, in call order
 } ProxRunResult;
 
 // mac: starcom::ccsds::MacSession * (read and written by the hooks). request: starcom::ccsds::MacCommValue const *

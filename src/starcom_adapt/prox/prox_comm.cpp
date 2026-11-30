@@ -57,12 +57,61 @@ ProxResult proxDispatch(starcom::ccsds::MacSession& m, ProxEvent ev,
   for (std::uint8_t i = 0; i < out.effect_n; ++i) {
     r.effects[i] = out.effects[i];
   }
+  r.hook_n = out.hook_n;
+  for (std::uint8_t i = 0; i < out.hook_n; ++i) {
+    r.hooks[i] = out.hooks[i];
+  }
+  // handled at the core seam: a row fired, not merely that this state is a leaf.
+  r.taken = r.state_changed || r.refused || r.hook_n > 0 || r.effect_n > 0;
   return r;
 }
 
 ProxResult proxLocalCommChange(starcom::ccsds::MacSession& m,
                                starcom::ccsds::MacCommValue const& cv) noexcept {
   return proxDispatch(m, PROX_EV_LOCAL_COMM_CHANGE, &cv);
+}
+
+namespace {
+
+starcom::ccsds::MacChartOutcome macChartDispatch(starcom::ccsds::MacSession& m,
+                                                 starcom::ccsds::MacChartEvent ev) {
+  ProxEvent pe{};
+  switch (ev) {
+    case starcom::ccsds::MacChartEvent::receive_comm_change:
+      pe = PROX_EV_RECEIVE_COMM_CHANGE;
+      break;
+    case starcom::ccsds::MacChartEvent::no_frames_pending:
+      pe = PROX_EV_NO_FRAMES_PENDING;
+      break;
+    case starcom::ccsds::MacChartEvent::wt_timeout_tail_idle:
+      pe = PROX_EV_WT_TIMEOUT_TAIL_IDLE;
+      break;
+    case starcom::ccsds::MacChartEvent::valid_frame:
+      pe = PROX_EV_VALID_FRAME;
+      break;
+    case starcom::ccsds::MacChartEvent::wt_timeout_acquisition_idle:
+      pe = PROX_EV_WT_TIMEOUT_ACQUISITION_IDLE;
+      break;
+    case starcom::ccsds::MacChartEvent::carrier_lock_true:
+      pe = PROX_EV_CARRIER_LOCK_TRUE;
+      break;
+    default:
+      return {};
+  }
+  // E69: the adapter already loaded the CVB (on_comm_change_spdu) before
+  // macOnRemoteCommChange, so the request pointer is not needed here.
+  const ProxResult r = proxDispatch(m, pe, nullptr);
+  starcom::ccsds::MacChartOutcome o{};
+  o.handled = r.taken;
+  o.state_changed = r.state_changed;
+  o.state_after = r.state_after;
+  return o;
+}
+
+}  // namespace
+
+void proxBindMacChart(starcom::ccsds::MacSession& m) noexcept {
+  starcom::ccsds::macSetChartDispatch(m, &macChartDispatch);
 }
 
 }  // namespace rc::starcom_adapt

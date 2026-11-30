@@ -556,6 +556,9 @@ void pump_init(BytePump& p, starcom::ccsds::Scid local,
   p.copp.sync_loss_n = sync_loss_n;
   starcom::ccsds::macInit(p.mac, flight_mac_mib(local),
                           starcom::ccsds::MacDuplex::half, &p.copp);
+  // E64-E68 and E69 go through the generated machine (MacSession is the
+  // source of truth). macInit clears the hook, so bind every time.
+  proxBindMacChart(p.mac);
   // The one Hailing_Channel / Hailing_Data_Rate setting (ruling HC1): the row of the boot default. The MAC session
   // holds it (hail_cv, the S80 revert target); there is no second copy in the pump.
   starcom::ccsds::macLoadHailCommValue(

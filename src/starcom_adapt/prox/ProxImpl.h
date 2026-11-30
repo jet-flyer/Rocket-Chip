@@ -30,10 +30,21 @@ typedef struct ProxImpl {
   const char *effects[PROX_EFFECT_CAP];  // requested mechanical effects (hook names)
   uint8_t effect_n;
   uint8_t effects_lost;
+  const char *hooks[PROX_EFFECT_CAP];  // hook names, in call order
+  uint8_t hook_n;
   bool refused;  // PA2 reply "change in progress" was given
 } ProxImpl;
 
 void ProxImpl_set_qactive(ProxImpl *self, QActive *active);
+
+static inline void ProxImpl_note_hook(ProxImpl *self, const char *name) {
+  if ((self == NULL) || (name == NULL)) {
+    return;
+  }
+  if (self->hook_n < PROX_EFFECT_CAP) {
+    self->hooks[self->hook_n++] = name;
+  }
+}
 
 #ifdef __cplusplus
 }

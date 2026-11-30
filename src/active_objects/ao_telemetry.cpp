@@ -482,6 +482,10 @@ static void starcom_poll_mac_radio() {
         g_pump.pending_catalog_valid) {
         g_commChangePending = radio_from_catalog(g_pump.pending_catalog_idx);
         g_commChangeArmed = true;
+        // E63/E64: stage a pending RX set only. The chip and the active
+        // holds stay on the old settings until the echo (comm_change_ok
+        // -> apply_config_now), same as 3.2. Live RX retune is step 4.
+        AO_Radio_load_rx_config(g_commChangePending);
         rc::rc_log("[SC] COMM_CHANGE RX armed idx=%u BW=%u nav=%u\n",
                    static_cast<unsigned>(g_pump.pending_catalog_idx),
                    static_cast<unsigned>(g_commChangePending.bandwidth_khz),

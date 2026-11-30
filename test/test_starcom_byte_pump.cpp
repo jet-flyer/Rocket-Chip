@@ -667,6 +667,52 @@ TEST(StarcomBytePump, HailCatalogInS61IsE69) {
     EXPECT_EQ(vehicle.mac.state, starcom::ccsds::MacState::s51);
 }
 
+// After a PHY-apply reinit (pump_init + pump_start_session, as
+// boot_starcom_session does), the responder is in S2. The first
+// boot-catalog hail (HC1, catalog idx of the hail preset) is Table
+// 6-10 E30, not Table 6-11 E69.
+TEST(StarcomBytePump, HailCatalogInS2AfterPhyReinitIsE30) {
+    static BytePump vehicle{};
+    pump_init(vehicle, starcom::ccsds::Scid{1}, starcom::ccsds::Scid{2});
+    pump_start_session(vehicle, false, 0);
+    starcom::ccsds::macOnHailReceived(vehicle.mac, 1);
+    ASSERT_EQ(pump_poll_mac_notify(vehicle), starcom::ccsds::MacNotify::hail_ok);
+
+    pump_init(vehicle, starcom::ccsds::Scid{1}, starcom::ccsds::Scid{2});
+    pump_start_session(vehicle, false, 0);
+    ASSERT_EQ(vehicle.mac.state, starcom::ccsds::MacState::s2);
+    ASSERT_EQ(vehicle.mac.mode, starcom::ccsds::MacMode::connecting_l);
+    EXPECT_FALSE(vehicle.remote_apply_now);
+    EXPECT_EQ(vehicle.mac.y, 0u);
+
+    const auto hail_idx = rc::starcom_adapt::pump_hail_catalog_idx(vehicle);
+    EXPECT_EQ(hail_idx, rc::starcom_adapt::prox::kHailingCatalogIdx);
+    std::array<std::byte, 2> pl{};
+    ASSERT_TRUE(starcom::ccsds::encodeSetPlExt(
+                    pl, rc::starcom_adapt::pump_comm_value_for_catalog(hail_idx)
+                            .pl_tx)
+                    .has_value());
+    starcom::ccsds::V3Fields hdr{};
+    hdr.p_frame = true;
+    hdr.qos_expedited = true;
+    hdr.pcid = rc::starcom_adapt::kSoakPcid;
+    hdr.scid = vehicle.local_scid;
+    hdr.destination = true;
+    std::array<std::byte, 32> frame{};
+    const auto vn = starcom::ccsds::encodeV3(frame, hdr, type1_spdu(pl));
+    ASSERT_TRUE(vn.has_value());
+    std::array<std::byte, 255> wire{};
+    const auto pn = starcom::ccsds::encodePltu(
+        wire, std::span<const std::byte>(frame.data(), *vn));
+    ASSERT_TRUE(pn.has_value());
+    pump_handle_air(vehicle, std::span<const std::byte>(wire.data(), *pn));
+    EXPECT_EQ(pump_poll_mac_notify(vehicle), starcom::ccsds::MacNotify::hail_ok);
+    EXPECT_FALSE(vehicle.remote_apply_now);
+    EXPECT_NE(vehicle.mac.y, 2u);
+    EXPECT_EQ(vehicle.mac.state, starcom::ccsds::MacState::s51);
+    EXPECT_TRUE(pump_mac_phy(vehicle).transmit);
+}
+
 TEST(StarcomBytePump, ConnectingTDoesNotLeakSeq) {
     static BytePump station{};
     pump_init(station, starcom::ccsds::Scid{2}, starcom::ccsds::Scid{1});

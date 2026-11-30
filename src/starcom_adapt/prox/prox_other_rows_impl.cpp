@@ -467,7 +467,7 @@ void ProxImpl_E61_NOTIFY_end_of_session_octets_received(ProxImpl* self) {
 // E47: (blank in book) | Carrier Lock = true [ruling U9: Carrier Lock means CARRIER_ACQUIRED, 211.0-B-6 6.5.2]
 // Table 6-10 E47 draws a transition and prints no effect. This hook keeps the row number on the chart line.
 void ProxImpl_E47_no_effect(ProxImpl* self) {
-  (void)self;
+  ProxImpl_note_hook(self, "E47_no_effect");
 }
 
 }  // extern "C"

@@ -314,6 +314,13 @@ static void init_gpio_and_reset(uint8_t cs, uint8_t rst, uint8_t irq) {
 
 // Configure LoRa modem parameters: SF7, BW 125kHz, CR 4/5, CRC on,
 // preamble 8, sync word 0x12, kDefaultTxPowerDbm on PA_BOOST, 915 MHz.
+static void assign_modem_set(rfm95w_modem_set* set, uint8_t bw, uint8_t sf,
+                             uint8_t cr, int8_t power_dbm);
+static void assign_modem_set_at(rfm95w_t* dev, rfm95w_modem_set* set, uint8_t bw,
+                                uint8_t sf, uint8_t cr, int8_t power_dbm);
+static bool write_held_set(rfm95w_t* dev, const rfm95w_modem_set& set,
+                           bool resume_rx);
+
 static bool configure_modem(rfm95w_t* dev) {
     bool ok = write_frf(dev, kDefaultFreqHz);
 
@@ -340,6 +347,12 @@ static bool configure_modem(rfm95w_t* dev) {
     }
     ok = write_reg(dev, rfm95w::reg::kSyncWord, kSyncWordDefault) && ok;
     ok = write_reg(dev, rfm95w::reg::kDioMapping1, 0x00) && ok;
+    if (ok) {
+        assign_modem_set_at(dev, &dev->rx_set, rfm95w::kBw125, 7U, 5U,
+                            kDefaultTxPowerDbm);
+        dev->tx_set = dev->rx_set;
+        dev->chip_set = dev->rx_set;
+    }
     return ok;
 }
 
@@ -431,6 +444,12 @@ bool rfm95w_send_start(rfm95w_t* dev, const uint8_t* data, uint8_t len) {
     begin_writes(dev);
     // Set Standby before writing FIFO
     if (!set_mode(dev, rfm95w::mode::kStandby)) {
+        return false;
+    }
+
+    // 3.3 step 1: write the held TX set before the FIFO. A pending RX hold
+    // is left intact (E63/E64 may have loaded new RX during this send).
+    if (!write_held_set(dev, dev->tx_set, false)) {
         return false;
     }
 
@@ -609,6 +628,9 @@ static bool write_frf(rfm95w_t* dev, uint32_t freq_hz) {
                    static_cast<uint8_t>((frf >> 8) & 0xFF)) && ok;
     ok = write_reg(dev, rfm95w::reg::kFrLsb,
                    static_cast<uint8_t>(frf & 0xFF)) && ok;
+    if (ok) {
+        dev->freq_hz = freq_hz;
+    }
     return ok;
 }
 
@@ -725,15 +747,67 @@ static int8_t program_tx_power(rfm95w_t* dev, int8_t dbm) {
     return prog.applied_dbm;
 }
 
-int8_t rfm95w_apply_modem_config(rfm95w_t* dev, uint8_t bw, uint8_t sf,
-                                 uint8_t cr, int8_t power_dbm) {
-    // R-35: no config write while in RX (SX1276 Rev 7, same rule as Rev. 4 p.38).
-    begin_writes(dev);
-    const bool resume_rx = dev->initialized &&
-                           (dev->mode == rfm95w::mode::kRxContinuous);
-    if (resume_rx) {
+static bool start_rx_core(rfm95w_t* dev);
+
+
+static uint32_t device_freq_hz(const rfm95w_t* dev) {
+    return (dev->freq_hz != 0U) ? dev->freq_hz : kDefaultFreqHz;
+}
+
+// Semtech SX1276/77/78 Errata Note Rev 1 §2.1. Bandwidth dependence is
+// Buzz's room note (2026-11-29).
+static void fill_errata(rfm95w_modem_set* set, uint32_t freq_hz) {
+    const bool bw500_hf = (set->bw == rfm95w::kBw500) &&
+                          (freq_hz >= 862000000U) && (freq_hz <= 1020000000U);
+    if (bw500_hf) {
+        set->errata_0x36 = 0x02U;
+        set->errata_0x3A = 0x64U;
+    } else {
+        set->errata_0x36 = 0x03U;
+        set->errata_0x3A = 0U;
+    }
+}
+
+static void assign_modem_set(rfm95w_modem_set* set, uint8_t bw, uint8_t sf,
+                             uint8_t cr, int8_t power_dbm) {
+    set->bw = bw;
+    set->sf = sf;
+    set->cr = cr;
+    set->power_dbm = power_dbm;
+    set->held = true;
+}
+
+static void assign_modem_set_at(rfm95w_t* dev, rfm95w_modem_set* set, uint8_t bw,
+                                uint8_t sf, uint8_t cr, int8_t power_dbm) {
+    assign_modem_set(set, bw, sf, cr, power_dbm);
+    fill_errata(set, device_freq_hz(dev));
+}
+
+static bool modem_sets_equal(const rfm95w_modem_set& a,
+                             const rfm95w_modem_set& b) {
+    return a.held && b.held && (a.bw == b.bw) && (a.sf == b.sf) &&
+           (a.cr == b.cr) && (a.power_dbm == b.power_dbm) &&
+           (a.errata_0x36 == b.errata_0x36) && (a.errata_0x3A == b.errata_0x3A);
+}
+
+// Write one held set if it differs from chip_set. Does not call begin_writes.
+// If the chip is in RX Continuous, go to Standby for the writes (R-35).
+// The TX/RX switch goes via Standby, never Sleep: Sleep clears
+// RegRxHeaderCnt / RegRxPacketCnt (0x14-0x17).
+// resume_rx returns to RX Continuous when we left it.
+static bool write_held_set(rfm95w_t* dev, const rfm95w_modem_set& set,
+                           bool resume_rx) {
+    if (!set.held || modem_sets_equal(set, dev->chip_set)) {
+        return true;
+    }
+    uint8_t bw = set.bw;
+    uint8_t sf = set.sf;
+    uint8_t cr = set.cr;
+    const bool was_rx = dev->initialized &&
+                        (dev->mode == rfm95w::mode::kRxContinuous);
+    if (was_rx) {
         if (!set_mode(dev, rfm95w::mode::kStandby)) {
-            return -1;
+            return false;
         }
     }
     clamp_modem_fields(bw, sf, cr);
@@ -747,30 +821,136 @@ int8_t rfm95w_apply_modem_config(rfm95w_t* dev, uint8_t bw, uint8_t sf,
         (void)write_reg(dev, rfm95w::reg::kModemConfig1, cfg1);
         (void)write_reg(dev, rfm95w::reg::kModemConfig2, cfg2);
         (void)apply_ldro(dev);
+        // Semtech SX1276/77/78 Errata Note Rev 1 §2.1; written at every switch.
+        (void)write_reg(dev, rfm95w::reg::kErrataDetectOptimize, set.errata_0x36);
+        if (set.errata_0x36 == 0x02U) {
+            (void)write_reg(dev, rfm95w::reg::kErrataIfFreq2, set.errata_0x3A);
+        }
     }
-    const int8_t applied = program_tx_power(dev, power_dbm);
-    if (resume_rx) {
+    const int8_t applied = program_tx_power(dev, set.power_dbm);
+    if (resume_rx && was_rx) {
         if (!start_rx_core(dev)) {
-            return -1;
+            return false;
         }
     }
     if (!dev->reg_write_ok || (applied < 0)) {
-        return -1;
+        return false;
     }
-    return applied;
+    assign_modem_set_at(dev, &dev->chip_set, bw, sf, cr, applied);
+    return true;
 }
 
+int8_t rfm95w_apply_modem_config(rfm95w_t* dev, uint8_t bw, uint8_t sf,
+                                 uint8_t cr, int8_t power_dbm) {
+    // R-35: no config write while in RX (SX1276 Rev 7, same rule as Rev. 4 p.38).
+    begin_writes(dev);
+    clamp_modem_fields(bw, sf, cr);
+    rfm95w_modem_set want{};
+    assign_modem_set_at(dev, &want, bw, sf, cr, power_dbm);
+    if (!write_held_set(dev, want, true)) {
+        return -1;
+    }
+    dev->rx_set = dev->chip_set;
+    dev->tx_set = dev->chip_set;
+    dev->pending_rx_valid = false;
+    return dev->chip_set.power_dbm;
+}
+
+void rfm95w_hold_rx_settings(rfm95w_t* dev, uint8_t bw, uint8_t sf,
+                             uint8_t cr, int8_t power_dbm) {
+    clamp_modem_fields(bw, sf, cr);
+    assign_modem_set_at(dev, &dev->rx_set, bw, sf, cr, power_dbm);
+}
+
+void rfm95w_hold_tx_settings(rfm95w_t* dev, uint8_t bw, uint8_t sf,
+                             uint8_t cr, int8_t power_dbm) {
+    clamp_modem_fields(bw, sf, cr);
+    assign_modem_set_at(dev, &dev->tx_set, bw, sf, cr, power_dbm);
+}
+
+void rfm95w_stage_pending_rx_settings(rfm95w_t* dev, uint8_t bw, uint8_t sf,
+                                      uint8_t cr, int8_t power_dbm) {
+    clamp_modem_fields(bw, sf, cr);
+    assign_modem_set_at(dev, &dev->pending_rx_set, bw, sf, cr, power_dbm);
+    dev->pending_rx_valid = true;
+}
+
+const rfm95w_modem_set* rfm95w_rx_settings(const rfm95w_t* dev) {
+    return &dev->rx_set;
+}
+
+const rfm95w_modem_set* rfm95w_tx_settings(const rfm95w_t* dev) {
+    return &dev->tx_set;
+}
+
+const rfm95w_modem_set* rfm95w_chip_settings(const rfm95w_t* dev) {
+    return &dev->chip_set;
+}
+
+const rfm95w_modem_set* rfm95w_pending_rx_settings(const rfm95w_t* dev) {
+    return (dev != nullptr && dev->pending_rx_valid) ? &dev->pending_rx_set
+                                                     : nullptr;
+}
+
+bool rfm95w_pending_rx_valid(const rfm95w_t* dev) {
+    return dev != nullptr && dev->pending_rx_valid;
+}
+
+bool rfm95w_rx_write_pending(const rfm95w_t* dev) {
+    return dev->rx_set.held && !modem_sets_equal(dev->rx_set, dev->chip_set);
+}
+
+bool rfm95w_tx_write_pending(const rfm95w_t* dev) {
+    return dev->tx_set.held && !modem_sets_equal(dev->tx_set, dev->chip_set);
+}
+
+#if defined(ROCKETCHIP_DEV_MODE)
+// Raw RegRxHeaderCnt / RegRxPacketCnt (0x14-0x17), no wait. Compiled
+// out of field images. Used only around an actual RX entry.
+static void read_rx_cnt_raw(const rfm95w_t* dev, uint8_t out[4]) {
+    const uint8_t cs = dev->cs_pin;
+    out[0] = spi_bus_read_reg(cs, rfm95w::reg::kRxHeaderCntMsb);
+    out[1] = spi_bus_read_reg(cs, rfm95w::reg::kRxHeaderCntLsb);
+    out[2] = spi_bus_read_reg(cs, rfm95w::reg::kRxPacketCntMsb);
+    out[3] = spi_bus_read_reg(cs, rfm95w::reg::kRxPacketCntLsb);
+}
+
+static void log_rx_entry_counts(const uint8_t before[4], const uint8_t after[4]) {
+    rc::rc_log("RADIO: rx-entry 0x14-0x17 before=%02x %02x %02x %02x "
+               "after=%02x %02x %02x %02x\n",
+               before[0], before[1], before[2], before[3],
+               after[0], after[1], after[2], after[3]);
+}
+#endif
+
 static bool start_rx_core(rfm95w_t* dev) {
+#if defined(ROCKETCHIP_DEV_MODE)
+    uint8_t before[4] = {};
+    uint8_t after[4] = {};
+    read_rx_cnt_raw(dev, before);
+#endif
     write_irq_flags(dev->cs_pin, rfm95w::irq::kAll);
 
     uint8_t rx_base = spi_bus_read_reg(dev->cs_pin, rfm95w::reg::kFifoRxBase);
     if (!write_reg(dev, rfm95w::reg::kFifoAddrPtr, rx_base)) {
+#if defined(ROCKETCHIP_DEV_MODE)
+        read_rx_cnt_raw(dev, after);
+        log_rx_entry_counts(before, after);
+#endif
         return false;
     }
 
     if (!set_mode(dev, rfm95w::mode::kRxContinuous)) {
+#if defined(ROCKETCHIP_DEV_MODE)
+        read_rx_cnt_raw(dev, after);
+        log_rx_entry_counts(before, after);
+#endif
         return false;
     }
+#if defined(ROCKETCHIP_DEV_MODE)
+    read_rx_cnt_raw(dev, after);
+    log_rx_entry_counts(before, after);
+#endif
     return dev->reg_write_ok;
 }
 
@@ -779,6 +959,9 @@ bool rfm95w_start_rx(rfm95w_t* dev) {
         return false;
     }
     begin_writes(dev);
+    if (!write_held_set(dev, dev->rx_set, false)) {
+        return false;
+    }
     return start_rx_core(dev);
 }
 

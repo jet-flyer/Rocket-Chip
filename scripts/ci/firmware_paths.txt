@@ -125,7 +125,7 @@ starcom/adapters/rp2350/
 # it replaces the old pyro-deploy and guard lists).
 # PRELIMINARY, to be approved (Nathan 2026-12-01); classification test
 # NASA-STD-8739.8B section 4.2; rationale in standards/SAFETY_CRITICAL_FILES.md.
-# The entries below are exact file paths (233 files), grouped by tier,
+# The entries below are exact file paths (234 files), grouped by tier,
 # plus a few directory and submodule entries (lib/lwgps, lib/mavlink, profiles/,
 # the vendored ETL). Keep them in step with that document. A new source file
 # the flight build compiles must be added here or to [not-safety-critical]
@@ -393,8 +393,8 @@ src/drivers/rfm95w.h
 # radio_top_edge.h: radio top-edge types shared by rfm95w.h and byte_pump.h.
 include/rocketchip/radio_top_edge.h
 src/active_objects/ao_radio.cpp
-# rfm95w_airtime.cpp sets the TX timeout (ao_radio.cpp:399-403) and the
-# ACK-retry timeout (ao_radio.cpp:409-417).
+# rfm95w_airtime.cpp sets the TX timeout (ao_radio.cpp:408-412) and the
+# ACK-retry timeout (ao_radio.cpp:418-426).
 src/drivers/rfm95w_airtime.cpp
 starcom/src/ccsds/mac.cpp
 starcom/include/starcom/ccsds/mac.h
@@ -402,6 +402,8 @@ src/safety/rf_link_health.h
 src/active_objects/ao_rf_manager.cpp
 src/active_objects/ao_rf_manager.h
 src/active_objects/ao_radio.h
+# ao_radio_qstate.h: AO_Radio QEP state enum and follow table, included by ao_radio.h.
+src/active_objects/ao_radio_qstate.h
 include/rocketchip/radio_config.h
 include/rocketchip/radio_config_table.h
 
@@ -498,7 +500,7 @@ src/logging/ring_buffer.h
 # Telemetry state, mission clock, USB MAVLink stand-in: they carry or display
 # information and do not command. mavlink_rx.*: ARM, DISARM and abort do not
 # reach it. mavlink_rx_feed_byte (mavlink_rx.cpp:293) has no caller in src/ (only
-# test/test_mavlink_rx.cpp); ao_telemetry.cpp:18 includes the header and :1292
+# test/test_mavlink_rx.cpp); ao_telemetry.cpp:18 includes the header and :1324
 # calls mavlink_rx_init only; gcs_mavlink.cpp:108-113 and :250-253 read only the
 # parameter table. Re-check this if a caller of mavlink_rx_feed_byte is added.
 include/rocketchip/mavlink_rx.h
@@ -537,9 +539,9 @@ src/starcom_adapt/sc_air.h
 # COP-P/USLP framing, FEC, Starcom adapters and the vendored expected<> header:
 # framing and coding that do not command. The receive-path files that feed a
 # command to ARM (pltu, crc, v3, space_packet, byte_pump) are in Tier 2.
-# uslp.cpp IS compiled into the uplink path (copp.cpp:538-540: if (e.uslp)
+# uslp.cpp IS compiled into the uplink path (copp.cpp:597-599: if (e.uslp)
 # coppReceiveUslp). It is off only because firmware never sets e.uslp: it calls
-# coppInit (byte_pump.cpp:453) and never coppInitUslp (copp.cpp:302). Enabling it
+# coppInit (byte_pump.cpp:554) and never coppInitUslp (copp.cpp:325). Enabling it
 # needs an edit to byte_pump.cpp (Tier 2), and uslp.cpp then joins Tier 2.
 # space_packet_service.* is included by no firmware file.
 starcom/adapters/rp2350/phy.cpp

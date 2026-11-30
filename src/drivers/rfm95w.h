@@ -58,6 +58,9 @@ namespace reg {
     constexpr uint8_t kPayloadLength  = 0x22;
     constexpr uint8_t kModemConfig3   = 0x26;  // AgcAutoOn adaptive LNA
     constexpr uint8_t kSyncWord       = 0x39;
+    // Semtech SX1276/77/78 Errata Note Rev 1 §2.1 (500 kHz HighBWOptimize).
+    constexpr uint8_t kErrataDetectOptimize = 0x36;
+    constexpr uint8_t kErrataIfFreq2        = 0x3A;
     constexpr uint8_t kInvertIQ       = 0x33;  // boot-time audit only
     constexpr uint8_t kDioMapping1    = 0x40;
     constexpr uint8_t kVersion        = 0x42;
@@ -187,6 +190,22 @@ enum class TxPollResult : uint8_t {
 // Device Handle
 // ============================================================================
 
+// One LoRa modem setting held for a half-duplex direction (3.3 step 1).
+// bw is the SX1276 RegModemConfig1 BW field (kBw125 / kBw250 / kBw500).
+struct rfm95w_modem_set {
+    uint8_t bw;
+    uint8_t sf;
+    uint8_t cr;
+    int8_t  power_dbm;
+    bool    held;
+    // Semtech SX1276/77/78 Errata Note Rev 1 §2.1. Stored in each hold and
+    // written at every TX/RX switch. Bandwidth dependence is Buzz's room
+    // note (2026-11-29): at 862-1020 MHz, BW500 uses 0x36=0x02, 0x3A=0x64;
+    // any other BW uses 0x36=0x03.
+    uint8_t errata_0x36;
+    uint8_t errata_0x3A;  // written only when errata_0x36 == 0x02
+};
+
 struct rfm95w_t {
     uint8_t  cs_pin;
     uint8_t  rst_pin;
@@ -226,6 +245,17 @@ struct rfm95w_t {
     uint16_t rx_pkt_base;
     uint32_t rx_hdr_pending;
     uint32_t rx_pkt_pending;
+    // 3.3 step 1: RX and TX modem settings are held separately. The chip
+    // can store only one set; start_rx / send_start write the matching hold.
+    rfm95w_modem_set rx_set;
+    rfm95w_modem_set tx_set;
+    rfm95w_modem_set chip_set;
+    // E63/E64: pending RX set only. Not written at turnaround. Both
+    // active holds switch when apply_modem_config runs (the echo).
+    rfm95w_modem_set pending_rx_set;
+    bool pending_rx_valid;
+    // Last frequency programmed (write_frf). 0: use the build default.
+    uint32_t freq_hz;
 };
 
 // ============================================================================
@@ -461,6 +491,26 @@ bool rfm95w_set_coding_rate(rfm95w_t* dev, uint8_t cr);
 // mode does not change (boot, reinit, after TxDone). TX mode is not
 // changed: callers defer while TX is active.
 // Returns the dBm written, or -1 if a register write did not read back.
+// Hold the active RX or TX settings without writing the chip. The next
+// start_rx / send_start writes the matching active hold. E63/E64 use
+// rfm95w_stage_pending_rx_settings instead, so turnaround still writes
+// the old RX set until the echo applies both holds.
+void rfm95w_hold_rx_settings(rfm95w_t* dev, uint8_t bw, uint8_t sf,
+                             uint8_t cr, int8_t power_dbm);
+void rfm95w_hold_tx_settings(rfm95w_t* dev, uint8_t bw, uint8_t sf,
+                             uint8_t cr, int8_t power_dbm);
+// E63/E64: store a pending RX set only. Does not change the active RX
+// hold or the chip. Cleared when apply_modem_config seeds both holds.
+void rfm95w_stage_pending_rx_settings(rfm95w_t* dev, uint8_t bw, uint8_t sf,
+                                      uint8_t cr, int8_t power_dbm);
+const rfm95w_modem_set* rfm95w_rx_settings(const rfm95w_t* dev);
+const rfm95w_modem_set* rfm95w_tx_settings(const rfm95w_t* dev);
+const rfm95w_modem_set* rfm95w_chip_settings(const rfm95w_t* dev);
+const rfm95w_modem_set* rfm95w_pending_rx_settings(const rfm95w_t* dev);
+bool rfm95w_pending_rx_valid(const rfm95w_t* dev);
+bool rfm95w_rx_write_pending(const rfm95w_t* dev);
+bool rfm95w_tx_write_pending(const rfm95w_t* dev);
+
 int8_t rfm95w_apply_modem_config(rfm95w_t* dev, uint8_t bw, uint8_t sf,
                                  uint8_t cr, int8_t power_dbm);
 

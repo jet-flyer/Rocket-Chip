@@ -491,6 +491,28 @@ bool commChangeLifetimeLeft(MacSession const& m) noexcept
   return m.comm_change_sends <= m.mib.comm_change_lifetime;
 }
 
+// Run one event through the registered STARS dispatcher, seeded from m.state.
+// False: no dispatcher, or the chart declined (no row fired). The core then
+// runs its fallback. On true, an external row has already been applied via
+// applyState.
+bool runChart(MacSession& m, MacChartEvent ev) noexcept
+{
+  if (m.chart_dispatch == nullptr)
+  {
+    return false;
+  }
+  MacChartOutcome const o = m.chart_dispatch(m, ev);
+  if (!o.handled)
+  {
+    return false;
+  }
+  if (o.state_changed)
+  {
+    applyState(m, o.state_after);
+  }
+  return true;
+}
+
 // 211.0 4.2.2.5.4: no Comm_Change_Response within Comm_Change_Lifetime, so
 // the activity is aborted. 4.2.2.5.5: notify, then PERSISTENCE false.
 void abortCommChange(MacSession& m, MacNotify failure) noexcept
@@ -576,44 +598,66 @@ void halfExpiredS50(MacSession& m) noexcept
   }
 }
 
+void halfExpiredS52ApplyE64E65(MacSession& m) noexcept
+{
+  // Table 6-11 E65: NoFramesPending in S50 Y=2. Queue this contact
+  // rather than waiting out Send_Duration (E38 does not apply at Y=2).
+  if (m.y == 2)
+  {
+    if (!runChart(m, MacChartEvent::no_frames_pending))
+    {
+      applyState(m, MacState::s56);
+    }
+    queueCommChangeSpdus(m);
+  }
+}
+
 void halfExpiredS52(MacSession& m) noexcept
 {
-  applyState(m, MacState::s50);
-  loadWait(m, m.mib.send_duration);
   // Y=3 here: E49 took the token in S61 and no response came. Repeat only
   // inside Comm_Change_Lifetime (211.0 6.2.4.10.1, 4.2.2.5.4). Project
   // case, not a table 6-11 row: in the book any valid frame at Y=3 is E68.
   // It happens because the Rocket Chip adapter echo gate blocks E68 for
   // non-echo frames (CONFORMANCE.md "COMM_CHANGE echo").
+  // Abort before E64: the abort sets Y=0 so E64 and E65 must not run.
   if (m.y == 3 && !commChangeLifetimeLeft(m))
   {
+    applyState(m, MacState::s50);
+    loadWait(m, m.mib.send_duration);
     abortCommChange(m, MacNotify::comm_change_failed);
+    return;
   }
+  // E41 (S52 to S50). E64 is the guarded entry action of S50 (Y is 1 or 3).
+  if (runChart(m, MacChartEvent::wt_timeout_acquisition_idle))
+  {
+    loadWait(m, m.mib.send_duration);
+    halfExpiredS52ApplyE64E65(m);
+    return;
+  }
+  applyState(m, MacState::s50);
+  loadWait(m, m.mib.send_duration);
   if (m.y == 1 || m.y == 3)
   {  // E64
     m.y = 2;
     m.persistence = true;
     notify(m, MacNotify::comm_change_apply_rx);
   }
-  // Table 6-11 E65: NoFramesPending in S50 Y=2. Queue this contact
-  // rather than waiting out Send_Duration (E38 does not apply at Y=2).
-  if (m.y == 2)
-  {
-    applyState(m, MacState::s56);
-    queueCommChangeSpdus(m);
-  }
+  halfExpiredS52ApplyE64E65(m);
 }
 
 void halfExpiredS58(MacSession& m) noexcept
 {
   if (m.y == 2)
   {  // E67
-    m.y = 3;
-    if (commChangeLifetimeLeft(m))
-    {  // the count stops at the lifetime
-      ++m.comm_change_sends;
+    if (!runChart(m, MacChartEvent::wt_timeout_tail_idle))
+    {
+      m.y = 3;
+      if (commChangeLifetimeLeft(m))
+      {  // the count stops at the lifetime
+        ++m.comm_change_sends;
+      }
+      applyState(m, MacState::s62);
     }
-    applyState(m, MacState::s62);
     loadWait(m, m.mib.receive_duration);
   }
   else
@@ -734,9 +778,38 @@ void macOnValidS48(MacSession& m) noexcept
   notify(m, MacNotify::comm_change_ok);
 }
 
+// Table 6-10 E47 (S62 to S61). A valid frame proves the carrier is
+// locked even if the polled flag lags. False: still in S62, so E68
+// must not run (no non-book S62 to S60 row).
+bool runE47FromValidFrame(MacSession& m) noexcept
+{
+  m.carrier_acquired = true;
+  m.carrier_loss_left = 0;
+  if (runChart(m, MacChartEvent::carrier_lock_true))
+  {
+    return m.state != MacState::s62;
+  }
+  // No dispatcher, or the chart declined. Core E47: S62 to S61.
+  applyState(m, MacState::s61);
+  return true;
+}
+
 void macOnValidCommChange(MacSession& m) noexcept
 {
-  // E68. S62 is the receive wait after E67.
+  // Table 6-11 E68 is from S61 only. In S62, E47 first, then E68.
+  if (m.state == MacState::s62)
+  {
+    if (!runE47FromValidFrame(m))
+    {
+      return;
+    }
+  }
+  if (runChart(m, MacChartEvent::valid_frame))
+  {
+    return;
+  }
+  // No dispatcher, or the chart declined. E68 from S61 (E47 already
+  // ran if we started in S62). Do not jump S62 to S60.
   m.y = 0;
   m.persistence = false;
   applyState(m, MacState::s60);
@@ -921,7 +994,7 @@ void macOnValidFrame(MacSession& m, Tick now) noexcept
   }
   if ((m.state == MacState::s61 || m.state == MacState::s62) &&
       m.y == 3)
-  {  // E68
+  {  // E68, from S61 only. S62 first runs E47 (carrier lock).
     macOnValidCommChange(m);
     return;
   }
@@ -959,7 +1032,10 @@ void macOnFifoEmpty(MacSession& m, Tick now) noexcept
     m.mac_queue_len = 0;
     if (m.y == 2)
     {  // E66
-      applyState(m, MacState::s58);
+      if (!runChart(m, MacChartEvent::no_frames_pending))
+      {
+        applyState(m, MacState::s58);
+      }
       loadWait(m, m.mib.tail_idle_duration);
       return;
     }
@@ -1023,13 +1099,19 @@ void macOnNoFramesPending(MacSession& m, Tick now) noexcept
   }
   if (m.state == MacState::s50 && m.y == 2)
   {  // E65
-    applyState(m, MacState::s56);
+    if (!runChart(m, MacChartEvent::no_frames_pending))
+    {
+      applyState(m, MacState::s56);
+    }
     queueCommChangeSpdus(m);
     return;
   }
   if (m.state == MacState::s56 && m.y == 2)
   {  // E66
-    applyState(m, MacState::s58);
+    if (!runChart(m, MacChartEvent::no_frames_pending))
+    {
+      applyState(m, MacState::s58);
+    }
     loadWait(m, m.mib.tail_idle_duration);
     return;
   }
@@ -1177,13 +1259,17 @@ void macOnRemoteCommChange(MacSession& m, Tick now) noexcept
   if (m.duplex == MacDuplex::half &&
       (m.state == MacState::s60 || m.state == MacState::s61))
   {  // E69
-    applyState(m, MacState::s51);
+    if (!runChart(m, MacChartEvent::receive_comm_change))
+    {
+      applyState(m, MacState::s51);
+      m.need_plcw = true;
+    }
     // Project echo, not in the E69 row: Y=2 makes the responder send the
     // COMM_CHANGE back (E65). See CONFORMANCE.md, "COMM_CHANGE echo".
+    // Unchanged in step 1 (removed in step 4).
     m.y = 2;
     m.comm_change_sends = 0;
     m.persistence = true;
-    m.need_plcw = true;
     loadWait(m, m.mib.carrier_only_duration);
   }
 }
@@ -1434,6 +1520,11 @@ void macOnPlcw(MacSession& m, Plcw16 const& w, bool format_ok, Tick now) noexcep
 void macLoadHailCommValue(MacSession& m, MacCommValue const& cv) noexcept
 {
   m.hail_cv = cv;
+}
+
+void macSetChartDispatch(MacSession& m, MacChartDispatch fn) noexcept
+{
+  m.chart_dispatch = fn;
 }
 
 void macLoadPendingCommValue(MacSession& m, MacCommValue const& cv) noexcept
