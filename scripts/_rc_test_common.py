@@ -1060,8 +1060,10 @@ def tree_matches_elf_error(repo: Path, expected: ExpectedImage,
     """ELF must be built from this firmware tree (firmware-tree hash).
 
     commit=None  (working-tree mode, manual / canary runs): the ELF's
-                 kFirmwareTreeId must equal HEAD's firmware-tree hash, and
-                 any uncommitted firmware file must be older than the ELF.
+                 kFirmwareTreeId must equal the STAGED tree's firmware-tree
+                 hash (firmware_tree.staged_tree_id; the build stamps the
+                 index, not HEAD), and any unstaged or untracked firmware
+                 file must be older than the ELF.
     commit=<sha> (pre-push mode): the ELF must be a clean build whose
                  kFirmwareTreeId equals that commit's firmware-tree hash.
                  Docs-only commits after the build do not change the hash.
@@ -1074,9 +1076,10 @@ def tree_matches_elf_error(repo: Path, expected: ExpectedImage,
             f'scripts/ci/firmware_paths.txt), flash, then retry'
         )
     base, _, tag = elf_id.partition('-')
-    rev = commit or 'HEAD'
+    rev = commit or 'staged tree'
     try:
-        want = firmware_tree.elf_tree_id(repo, rev)
+        want = (firmware_tree.elf_tree_id(repo, commit) if commit
+                else firmware_tree.staged_tree_id(repo))
     except firmware_tree.FirmwareTreeError as exc:
         return f'cannot compute the firmware-tree hash of {rev}: {exc}'
     if base != want:
@@ -1095,13 +1098,13 @@ def tree_matches_elf_error(repo: Path, expected: ExpectedImage,
             )
         return None
     try:
-        dirty = firmware_tree.dirty_firmware_paths(repo)
+        dirty = firmware_tree.unstaged_firmware_paths(repo)
     except firmware_tree.FirmwareTreeError as exc:
         return f'git status failed: {exc}'
     if not dirty:
         if tag:
             return (
-                'ELF was built from uncommitted firmware edits that are no '
+                'ELF was built from unstaged firmware edits that are no '
                 'longer in the tree - rebuild, flash, then retry'
             )
         return None

@@ -5,9 +5,12 @@
 #   - scripts/firmware_tree.py        all    -> build-ID gate, bench-note key
 #   - scripts/ci/pre_commit_matrix.py all    -> pre-commit build trigger,
 #                                               pre-push bench trigger
-#   - scripts/ci/check_elf_paths.py   [elf]  -> list-completeness check: every
+#   - scripts/ci/check_elf_paths.py   [elf], [isolate:safety-critical],
+#                                     [not-safety-critical]
+#                                            -> list-completeness check: every
 #                                               repo file a flight build used
-#                                               must be in [elf]
+#                                               must be in [elf] and in exactly
+#                                               one of the two safety classes
 #
 # Entry forms:
 #   dir/       every path under dir/
@@ -114,17 +117,469 @@ starcom/src/
 starcom/third_party/
 starcom/adapters/rp2350/
 
-# Isolation classes: a commit that touches one of these goes in a push with
-# no other firmware commit. (Lists are a first draft - owner to confirm.)
-[isolate:pyro-deploy]
-src/flight_director/action_executor*
-src/flight_director/flight_actions*
-src/active_objects/ao_flight_director*
-src/safety/pyro_edge_logger*
-pio/backup_timer.pio
+# Isolation classes (SESSION_CHECKLIST 6b). A commit that touches
+# [isolate:safety-critical] goes in a push with no other firmware commit
+# (pre_push_gate.py ISOLATE_ALONE). Commits in the other [isolate:*] classes
+# may share a push (at most 5 firmware commits); the gate names them.
+# safety-critical = safety-critical changes in general (Nathan 2026-11-30;
+# it replaces the old pyro-deploy and guard lists).
+# PRELIMINARY, to be approved (Nathan 2026-12-01); classification test
+# NASA-STD-8739.8B section 4.2; rationale in standards/SAFETY_CRITICAL_FILES.md.
+# The entries below are exact file paths (230 files), grouped by tier,
+# plus a few directory and submodule entries (lib/lwgps, lib/mavlink, profiles/,
+# the vendored ETL). Keep them in step with that document. A new source file
+# the flight build compiles must be added here or to [not-safety-critical]
+# below; pre-commit Gate 4 (check_elf_paths.py) blocks a commit that leaves it
+# in neither or in both.
+[isolate:safety-critical]
+# Tier 1: flight estimate and flight decisions (ESKF, detectors, phase machine,
+# Core 1 sensor loop, IMU/baro/I2C drivers, calibration apply path, WMM, GPS path)
+src/fusion/eskf.cpp
+src/fusion/eskf.h
+src/fusion/eskf_codegen.cpp
+src/fusion/eskf_codegen.h
+src/fusion/eskf_state.h
+src/fusion/eskf_runner.cpp
+src/fusion/eskf_runner.h
+src/fusion/ud_factor.cpp
+src/fusion/ud_factor.h
+src/fusion/innovation_monitor.cpp
+src/fusion/innovation_monitor.h
+src/fusion/confidence_gate.cpp
+src/fusion/confidence_gate.h
+src/fusion/mahony_ahrs.cpp
+src/fusion/mahony_ahrs.h
+src/fusion/phase_qr.h
+src/fusion/wmm_tables.cpp
+src/fusion/wmm_tables.h
+src/fusion/wmm_persist.h
+src/math/vec3.cpp
+src/math/vec3.h
+src/math/quat.cpp
+src/math/quat.h
+src/math/mat.h
+src/flight_director/flight_director.cpp
+src/flight_director/flight_director.h
+src/flight_director/flight_state.h
+src/flight_director/guard_functions.cpp
+src/flight_director/guard_functions.h
+src/flight_director/guard_evaluator.cpp
+src/flight_director/guard_evaluator.h
+src/flight_director/guard_combinator.cpp
+src/flight_director/guard_combinator.h
+src/flight_director/action_executor.cpp
+src/flight_director/action_executor.h
+src/flight_director/flight_actions.h
+src/core1/sensor_core1.cpp
+src/core1/sensor_core1.h
+src/core1/imu_recover_policy.h
+src/shared_state.cpp
+include/rocketchip/shared_state.h
+include/rocketchip/sensor_seqlock.h
+src/drivers/icm20948.cpp
+src/drivers/icm20948.h
+src/drivers/icm20948_fs.h
+src/drivers/icm20948_regs.h
+src/drivers/baro_dps310.cpp
+src/drivers/baro_dps310.h
+src/drivers/baro_sample.h
+src/drivers/dps310_poll.h
+src/drivers/i2c_master.cpp
+src/drivers/i2c_master.h
+src/drivers/i2c_timing.h
+src/calibration/calibration_manager.cpp
+src/calibration/calibration_manager.h
+src/calibration/calibration_data.cpp
+src/calibration/calibration_data.h
+src/calibration/cal_hooks.cpp
+src/calibration/cal_hooks.h
+src/calibration/lm_solver.cpp
+src/calibration/lm_solver.h
+src/drivers/gps.h
+src/drivers/gps_uart.cpp
+src/drivers/gps_uart.h
+src/drivers/gps_pa1010d.cpp
+src/drivers/gps_pa1010d.h
+src/drivers/lwgps_opts.h
+# lwgps.c (NMEA parser) is in the lib/lwgps submodule. The superproject sees
+# a change there only as the gitlink path, so the entry is the submodule.
+lib/lwgps
+# Added 2026-12-02 (classification pass)
+include/rocketchip/fused_state.h
+include/rocketchip/isa_atmosphere.h
+# ao_logger builds FusedState for the deploy guards (Tier 1, H1/H2), and its
+# flush timing is Tier 4 (H5). One entry covers both.
+src/active_objects/ao_logger.cpp
+src/active_objects/ao_logger.h
+# Mission profile data and the generator that writes mission_profile_data.h
+profiles/
+scripts/generate_profile.py
 
-[isolate:guard]
-src/flight_director/guard_*
+# Tier 2: ARM path and what ARM starts (every way to ARM, Go/No-Go, backup
+# deploy timer, pyro edge logger, command SDU unpack, FARM-P accept check)
+src/cli/cli_actions.cpp
+src/cli/cli_actions.h
+src/flight_director/command_handler.cpp
+src/flight_director/command_handler.h
+src/flight_director/go_nogo_checks.cpp
+src/flight_director/go_nogo_checks.h
+src/flight_director/mission_profile.h
+src/flight_director/mission_profile_data.h
+src/active_objects/ao_flight_director.cpp
+src/active_objects/ao_flight_director.h
+src/active_objects/ao_telemetry.cpp
+src/starcom_adapt/cmd_sdu.cpp
+src/starcom_adapt/cmd_sdu.h
+src/active_objects/ao_rcos.cpp
+src/active_objects/ao_rcos.h
+src/active_objects/ao_telemetry.h
+include/rocketchip/ao_signals.h
+src/safety/health_monitor.cpp
+src/safety/health_monitor.h
+src/active_objects/ao_health_monitor.cpp
+src/active_objects/ao_health_monitor.h
+src/safety/pio_backup_timer.cpp
+src/safety/pio_backup_timer.h
+pio/backup_timer.pio
+src/safety/pyro_edge_logger.cpp
+src/safety/pyro_edge_logger.h
+starcom/src/ccsds/copp.cpp
+starcom/include/starcom/ccsds/copp.h
+# USB MAVLink parser (ARM, DISARM and abort reach the flight director from it)
+lib/mavlink
+# CLI engine and USB ARM-confirm path (cli_catalog.h holds USB_ARM_INH)
+src/cli/rc_os.cpp
+src/cli/rc_os.h
+src/cli/cli_engine.h
+src/cli/cli_catalog.h
+# Uplink receive path: byte pump, PLTU, CRC, V3 frame, space packet
+src/starcom_adapt/byte_pump.cpp
+src/starcom_adapt/byte_pump.h
+starcom/src/ccsds/pltu.cpp
+starcom/include/starcom/ccsds/pltu.h
+starcom/src/ccsds/crc32.cpp
+starcom/include/starcom/ccsds/crc.h
+starcom/src/ccsds/v3.cpp
+starcom/include/starcom/ccsds/v3.h
+starcom/src/ccsds/space_packet.cpp
+starcom/include/starcom/ccsds/space_packet.h
+# ARM-state display (H3 cause c: the pad crew reads the vehicle state from
+# these; MIL-STD-882E Table IV category 2)
+src/active_objects/ao_notify.cpp
+src/active_objects/ao_notify.h
+src/notify/notify_backend_led.cpp
+include/rocketchip/led_patterns.h
+src/drivers/ws2812_status.cpp
+src/drivers/ws2812_status.h
+src/cli/rc_os_dashboard.cpp
+src/cli/rc_os_dashboard.h
+src/cli/rc_os_dashboard_format.h
+src/station/gcs_mavlink.cpp
+src/station/gcs_mavlink.h
+# LED mode dispatch and the fault decode for the ARM indication (audit
+# 2026-12-02). status_led_set_mode picks the LED backend and sets the mode
+# (status_led.cpp:126-134; called by ao_led_engine.cpp:95); status_led_policy.h
+# selects the backend kind; decode_health_faults (notify_resolver.h:44) turns
+# the health bytes into the fault shown (called at ao_notify.cpp:283).
+src/drivers/status_led.cpp
+src/drivers/status_led.h
+include/rocketchip/status_led_policy.h
+src/notify/notify_resolver.h
+# rgb_led_animate.h computes the output color and PWM levels
+# (rgb_led_animate.h:86, :150-196); included by status_led.cpp:9.
+# The FaultIntent order in notify_intents.h:80-87 decides which fault is
+# shown, through decode_health_faults (notify_resolver.h:44-70).
+include/rocketchip/rgb_led_animate.h
+include/rocketchip/notify_intents.h
+
+# Tier 3: timing and scheduling (boot order, QF tick, QV scheduler, all
+# compiled QP files, watchdog, build logic)
+src/main.cpp
+src/diag/qf_tick.cpp
+src/diag/qf_tick.h
+lib/qep/bsp_qv.c
+lib/qep/qv.c
+lib/qep/qv.h
+lib/qep/qf_time.c
+lib/qep/qf_actq.c
+lib/qep/qep_hsm.c
+lib/qep/qp_port.h
+lib/qep/qp_config.h
+lib/qep/qf_act.c
+lib/qep/qf_defer.c
+lib/qep/qf_dyn.c
+lib/qep/qf_mem.c
+lib/qep/qf_ps.c
+lib/qep/qf_qact.c
+lib/qep/qf_qeq.c
+lib/qep/qp_app.c
+lib/qep/qp.h
+lib/qep/qp_pkg.h
+lib/qep/qequeue.h
+lib/qep/qmpool.h
+lib/qep/qsafe.h
+lib/qep/qs_dummy.h
+src/safety/pio_watchdog.cpp
+src/safety/pio_watchdog.h
+pio/heartbeat_watchdog.pio
+CMakeLists.txt
+CMakePresets.json
+pico_sdk_import.cmake
+starcom/CMakeLists.txt
+starcom/adapters/rp2350/CMakeLists.txt
+starcom/cmake/CompilerWarnings.cmake
+# Core 0 code with the same timing reach (H5): tick skip, LED engine, the
+# notify AO, log output, the radio SPI bus, PSRAM init, CLI commands (log flush)
+src/diag/tick_skip.cpp
+src/diag/tick_skip.h
+src/active_objects/ao_led_engine.cpp
+src/active_objects/ao_led_engine.h
+src/log/rc_log.cpp
+include/rocketchip/rc_log.h
+src/drivers/spi_bus.cpp
+src/drivers/spi_bus.h
+src/logging/psram_init.cpp
+src/logging/psram_init.h
+src/cli/rc_os_commands.cpp
+src/cli/rc_os_commands.h
+# MCU temperature (H5, timing reach; audit 2026-12-02). mcu_temp_read_c does a
+# blocking adc_read (mcu_temp.cpp:56) in the Core 1 loop (sensor_core1.cpp:587).
+# health_monitor.cpp:242-256 and :491-494 use the result (kHealthCriticalMcu).
+src/drivers/mcu_temp.cpp
+src/drivers/mcu_temp.h
+# Vendored ETL: compiled into rc_log.cpp and most flight files, so a change
+# reaches the flight tick and shared RAM (QP precedent).
+EXTERNAL/etl-20.47.1/
+
+# Tier 4: flash writers, log-writer timing, crash record (a stall can cause a
+# flight tick overrun). ao_logger.cpp is in Tier 1 (it is Tier 4 as well).
+include/rocketchip/flash_layout.h
+src/logging/flash_flush.cpp
+src/logging/flash_flush.h
+src/logging/flash_job_plan.cpp
+src/logging/flash_job_plan.h
+src/logging/flight_log_layout.h
+src/calibration/calibration_storage.cpp
+src/calibration/calibration_storage.h
+src/calibration/cal_persist_gate.h
+src/logging/radio_config_storage.cpp
+src/logging/radio_config_storage.h
+src/logging/crc32.h
+src/logging/crc16_ccitt.h
+src/logging/flash_gate.cpp
+src/logging/flash_gate.h
+src/safety/crash_record.cpp
+src/safety/crash_record.h
+
+# Tier 5: reset cause and fault handling
+src/safety/anomalous_boot.cpp
+src/safety/anomalous_boot.h
+src/safety/fault_protection.cpp
+src/safety/fault_protection.h
+src/safety/qp_module_id.h
+
+# Tier 6: radio timeouts and lost-link failsafe
+src/drivers/rfm95w.cpp
+src/drivers/rfm95w.h
+src/active_objects/ao_radio.cpp
+src/active_objects/radio_tx_force.h
+starcom/src/ccsds/mac.cpp
+starcom/include/starcom/ccsds/mac.h
+src/safety/rf_link_health.h
+src/active_objects/ao_rf_manager.cpp
+src/active_objects/ao_rf_manager.h
+src/active_objects/ao_radio.h
+include/rocketchip/radio_config.h
+include/rocketchip/radio_config_table.h
+
+# Tier 7: board and role selection (pins, including pyro pins; job headers)
+include/rocketchip/board.h
+include/rocketchip/board_feather_rp2350.h
+include/rocketchip/board_fruit_jam.h
+# board_pico2.h and job_relay.h: no current image (eval F4).
+# ninja -t deps of all four builds, 2026-12-02: 0 hits each.
+include/rocketchip/board_pico2.h
+include/rocketchip/board_tiny_2350.h
+include/rocketchip/i2c_strap.h
+include/rocketchip/job.h
+include/rocketchip/job_vehicle.h
+include/rocketchip/job_station.h
+include/rocketchip/job_relay.h
+
+# Listed until a link-time check proves these are absent from field images:
+# DEV_MODE inject code (Nathan 2026-12-01)
+src/safety/fault_inject.cpp
+src/safety/fault_inject.h
+src/safety/station_fault_inject.cpp
+src/safety/station_fault_inject.h
+src/safety/inject_arm_gate.cpp
+src/safety/inject_arm_gate.h
+# inject_arm_gate.* stays on the list after a link-time check exists: the
+# command handler links it into every image (Tier 2, permanent). The first
+# four files above are the ones the check would release.
+# Work on the check: AGENT_WHITEBOARD.md, "First-flight prod strip of
+# test/inject (2026-08-23)".
+
+# Listed until the debug-menu (q-menu) board-changing items move behind
+# ROCKETCHIP_DEV_MODE (a later firmware step)
+src/cli/cli_menus.h
+
+[not-safety-critical]
+# Files the flight build compiles that are NOT safety-critical. Every repo file
+# in [elf] that a flight build uses must be in exactly one of
+# [isolate:safety-critical] and this section (scripts/ci/check_elf_paths.py;
+# pre-commit Gate 4). PRELIMINARY (Nathan 2026-12-02). Exact paths, so a new
+# file is not classified until its author puts it in one section. The reason
+# for each group is in standards/SAFETY_CRITICAL_FILES.md. This section does
+# not isolate a push; firmware_tree.py reads it only as a class name.
+
+# Build identity and version stamping. No flight function. The build ID and
+# the bench key already hash these through [elf].
+RC_VERSION
+cmake/rc_version.cmake
+include/rocketchip/host_build.h.in
+include/rocketchip/version.h.in
+starcom/STARCOM_VERSION
+starcom/cmake/starcom_version.cmake
+starcom/include/starcom/version.h.in
+
+# Diagnostics: read-only counters and bench probes. They report, they do not
+# decide or command.
+src/diag/diag_radio_precondition.cpp
+src/diag/diag_radio_precondition.h
+src/diag/diag_stats.cpp
+src/diag/diag_stats.h
+src/diag/flash_stall_stats.cpp
+src/diag/flash_stall_stats.h
+src/diag/link_baseline.cpp
+src/diag/link_baseline.h
+src/diag/radio_rate_counters.cpp
+src/diag/radio_rate_counters.h
+src/diag/rx_quality_stats.cpp
+src/diag/rx_quality_stats.h
+src/diag/station_dio_bench.cpp
+src/diag/station_dio_bench.h
+src/diag/station_dio_eval.h
+src/diag/station_dio_pending.h
+
+# Flight-log payload and flash-log tooling: mission-critical, not safety-critical
+# (the Tier 4 flash writers and psram_init are listed above).
+include/rocketchip/pcm_frame.h
+include/rocketchip/psram_check_policy.h
+src/logging/data_convert.cpp
+src/logging/data_convert.h
+src/logging/flash_scratch.cpp
+src/logging/flash_scratch.h
+src/logging/flight_download.cpp
+src/logging/flight_download.h
+src/logging/flight_table.cpp
+src/logging/flight_table.h
+src/logging/log_decimator.cpp
+src/logging/log_decimator.h
+src/logging/pcm_frame.cpp
+src/logging/ring_buffer.cpp
+src/logging/ring_buffer.h
+
+# Telemetry encoding, mission clock, USB MAVLink stand-in: they carry or display
+# information and do not command. mavlink_rx.*: ARM, DISARM and abort do not
+# reach it. mavlink_rx_feed_byte (mavlink_rx.cpp:293) has no caller in src/ (only
+# test/test_mavlink_rx.cpp); ao_telemetry.cpp:18 includes the header and :1292
+# calls mavlink_rx_init only; gcs_mavlink.cpp:108-113 and :250-253 read only the
+# parameter table. Re-check this if a caller of mavlink_rx_feed_byte is added.
+include/rocketchip/mavlink_rx.h
+include/rocketchip/radio_config_airtime.h
+include/rocketchip/telemetry_encoder.h
+include/rocketchip/telemetry_state.h
+include/rocketchip/time_sync.h
+include/rocketchip/vehicle_met.h
+src/drivers/rfm95w_airtime.cpp
+src/telemetry/mavlink_rx.cpp
+src/telemetry/telemetry_encoder.cpp
+
+# Link state and Prox-1 (Starcom link layer): bookkeeping that does not command.
+src/starcom_adapt/nav_sdu.cpp
+src/starcom_adapt/nav_sdu.h
+src/starcom_adapt/prox/ProxImpl.h
+src/starcom_adapt/prox/compat/qassert.h
+src/starcom_adapt/prox/compat/qf_port.h
+src/starcom_adapt/prox/prox_comm.cpp
+src/starcom_adapt/prox/prox_comm.h
+src/starcom_adapt/prox/prox_comm_change_impl.cpp
+src/starcom_adapt/prox/prox_config.h
+src/starcom_adapt/prox/prox_guards_impl.cpp
+src/starcom_adapt/prox/prox_other_rows_impl.cpp
+src/starcom_adapt/prox/prox_run.c
+src/starcom_adapt/prox/prox_run.h
+src/starcom_adapt/prox_gen/Prox.c
+src/starcom_adapt/prox_gen/Prox.h
+src/starcom_adapt/prox_gen/StatechartSignals.h
+src/starcom_adapt/prox_gen/prox_hooks.h
+src/starcom_adapt/prox_gen/prox_trace.c
+src/starcom_adapt/prox_gen/prox_trace.h
+src/starcom_adapt/sc_air.h
+
+# COP-P/USLP framing, FEC, Starcom adapters and the vendored expected<> header:
+# framing and coding that do not command. The receive-path files that feed a
+# command to ARM (pltu, crc, v3, space_packet, byte_pump) are in Tier 2.
+# uslp.cpp IS compiled into the uplink path (copp.cpp:538-540: if (e.uslp)
+# coppReceiveUslp). It is off only because firmware never sets e.uslp: it calls
+# coppInit (byte_pump.cpp:453) and never coppInitUslp (copp.cpp:302). Enabling it
+# needs an edit to byte_pump.cpp (Tier 2), and uslp.cpp then joins Tier 2.
+# space_packet_service.* is included by no firmware file.
+starcom/adapters/rp2350/phy.cpp
+starcom/adapters/rp2350/pio_port.cpp
+starcom/adapters/rp2350/radio_bus.cpp
+starcom/include/starcom/adapters/loopback.h
+starcom/include/starcom/adapters/phy.h
+starcom/include/starcom/adapters/pio_port.h
+starcom/include/starcom/adapters/radio_bus.h
+starcom/include/starcom/adapters/radio_port.h
+starcom/include/starcom/ccsds/clcw.h
+starcom/include/starcom/ccsds/conv.h
+starcom/include/starcom/ccsds/cop1.h
+starcom/include/starcom/ccsds/ldpc.h
+starcom/include/starcom/ccsds/plcw.h
+starcom/include/starcom/ccsds/space_packet_service.h
+starcom/include/starcom/ccsds/types.h
+starcom/include/starcom/ccsds/uslp.h
+starcom/include/starcom/error.h
+starcom/include/starcom/result.h
+starcom/src/ccsds/clcw.cpp
+starcom/src/ccsds/conv.cpp
+starcom/src/ccsds/cop1.cpp
+starcom/src/ccsds/ldpc.cpp
+starcom/src/ccsds/plcw.cpp
+starcom/src/ccsds/space_packet_service.cpp
+starcom/src/ccsds/uslp.cpp
+starcom/third_party/tl/expected.hpp
+
+# Display helpers that only animate or name patterns. The files that dispatch,
+# decode or compute the ARM indication (cause c of H3) are in Tier 2, including
+# status_led.*, notify_resolver.h, notify_intents.h and rgb_led_animate.h.
+include/rocketchip/prearm_fail_ticks.h
+src/active_objects/station_bar_mode.h
+# notify_backend_audio.cpp holds the ARMED/DISARMED tones ([[maybe_unused]]
+# today). Audio is not built yet: re-review this file when audio gets built.
+src/notify/notify_backend_audio.cpp
+
+# Station-only idle poll and output mode; CLI debug; debug macros; toolchain
+# symbols; sensor-adjacent diagnostics; reference not compiled on the vehicle.
+include/rocketchip/linker_symbols.h
+include/rocketchip/rc_debug.h
+include/rocketchip/station_output_mode.h
+src/cli/rc_os_debug.cpp
+src/cli/rc_os_debug.h
+src/safety/station_phy_scan.h
+src/station/station_idle_tick.cpp
+src/station/station_idle_tick.h
+
+# Test-only, not in the flight image (audit 2026-12-02): no flight build
+# includes baro_dps310_limits.h (ninja -t deps of both flight builds: 0 hits).
+# Only test/test_sensor_logger.cpp:27 and the scratch tool
+# tools/scratch/tiny2350_bringup/tiny2350_bringup.cpp:36 include it
+# (test_baro_poll.cpp:253 and dps310_poll.h:23 are comments). The flight baro
+# path has no plausibility limits today (eval F4, SAFETY_CRITICAL_FILES_EVAL.md:173-175).
+src/drivers/baro_dps310_limits.h
 
 [isolate:radio-adapter]
 src/starcom_adapt/

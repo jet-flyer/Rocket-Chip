@@ -1195,6 +1195,73 @@ def test_firmware_tree_identity_gate() -> None:
 # main
 # ---------------------------------------------------------------------------
 
+def test_working_tree_mode_uses_staged_tree() -> None:
+    """Without --commit, the ELF must carry the STAGED tree id (the build
+    stamps the index, cmake/rc_version.cmake), not HEAD's (2026-11-30)."""
+    print('test_working_tree_mode_uses_staged_tree')
+    import tempfile
+    from pathlib import Path
+    from _rc_test_common import tree_matches_elf_error
+    import firmware_tree
+
+    def g(repo: Path, *args: str) -> str:
+        return subprocess.run(['git', *args], cwd=str(repo), check=True,
+                              capture_output=True, text=True,
+                              env=firmware_tree.clean_git_env()).stdout.strip()
+
+    # The pre-commit hook exports GIT_DIR/GIT_INDEX_FILE for the real repo.
+    # firmware_tree honours them on purpose (a hook must read the index git
+    # commits), so drop them here, or the throwaway repo reads the real index.
+    saved = {n: os.environ.pop(n) for n in firmware_tree.GIT_REPO_ENV_VARS
+             if n in os.environ}
+    try:
+        _working_tree_mode_checks(g, tree_matches_elf_error, firmware_tree)
+    finally:
+        os.environ.update(saved)
+
+
+def _working_tree_mode_checks(g, tree_matches_elf_error, firmware_tree) -> None:
+    import tempfile
+    from pathlib import Path
+    with tempfile.TemporaryDirectory() as td:
+        repo = Path(td) / 'repo'
+        (repo / 'scripts' / 'ci').mkdir(parents=True)
+        (repo / 'src').mkdir()
+        (repo / 'scripts' / 'ci' / 'firmware_paths.txt').write_text(
+            '!**/*.md\n[elf]\nsrc/\n', encoding='utf-8')
+        (repo / 'src' / 'a.cpp').write_text('int a;\n', encoding='utf-8')
+        g(repo, 'init', '-q')
+        g(repo, 'config', 'user.name', 't')
+        g(repo, 'config', 'user.email', 't@example.invalid')
+        g(repo, 'config', 'core.hooksPath', str(Path(td) / 'nohooks'))
+        g(repo, 'add', '-A')
+        g(repo, 'commit', '-q', '-m', 'base')
+        head_id = firmware_tree.elf_tree_id(repo, 'HEAD')
+        (repo / 'src' / 'a.cpp').write_text('int b;\n', encoding='utf-8')
+        g(repo, 'add', 'src/a.cpp')
+        staged = firmware_tree.staged_tree_id(repo)
+        elf = Path(td) / 'rocketchip.elf'
+        elf.write_bytes(b'image')
+
+        def img(tree_id: str) -> ExpectedImage:
+            return ExpectedImage(
+                role='vehicle', elf=elf,
+                version_header=Path(td) / 'version.h',
+                git_hash='deadbe', build_identity='x',
+                sha256=elf_sha256(elf), firmware_tree_id=tree_id)
+
+        check('staged tree differs from HEAD', staged != head_id)
+        check('working-tree mode: ELF of the staged tree passes',
+              tree_matches_elf_error(repo, img(staged)) is None,
+              repr(tree_matches_elf_error(repo, img(staged))))
+        err = tree_matches_elf_error(repo, img(head_id + '-dirty'))
+        check('working-tree mode: HEAD-dirty ELF of a staged change refused',
+              err is not None and 'staged tree' in err, repr(err))
+        err = tree_matches_elf_error(repo, img(staged + '-dirty'))
+        check('working-tree mode: -dirty ELF with nothing unstaged refused',
+              err is not None and 'unstaged' in err, repr(err))
+
+
 def main() -> int:
     tests = [
         test_classify_vehicle_flight,
@@ -1225,6 +1292,7 @@ def main() -> int:
         test_pre_commit_matrix_triggers,
         test_banner_refuses_leftover_git_hash,
         test_firmware_tree_identity_gate,
+        test_working_tree_mode_uses_staged_tree,
         test_flash_stamp_refuses_rebuilt_elf,
     ]
 

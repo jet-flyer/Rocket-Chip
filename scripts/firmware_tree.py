@@ -19,6 +19,14 @@ NOT change for a docs-only commit or for an excluded file (for example
 (``--no-filters``, same git options, same exclude filter), so
 ``kFirmwareTreeId`` in version.h can be compared with it.
 
+The build stamps the STAGED tree, not HEAD (``staged_tree_id``): the same
+listing, made from the index (``git ls-files -s``, rewritten to the
+``ls-tree`` line shape). With nothing staged it equals the HEAD id, and a
+commit of the staged tree keeps it. ``-dirty`` means a non-excluded
+``[elf]`` path in the working tree differs from the index (unstaged edit or
+untracked file), so the image holds bytes that are in no staged tree
+(``unstaged_firmware_paths``).
+
 Bench key (format ``rc-bench-key v2``)
 -------------------------------------
 A blob id over this text, in this order:
@@ -614,6 +622,67 @@ def bench_key(repo: Path, rev: str, presets: Mapping[str, str],
     return _hash(repo, data, write=write)
 
 
+def _index_listing(repo: Path, entries: Iterable[str],
+                   excludes: Iterable[str] = ()) -> bytes:
+    """The ``ls-tree -r`` listing of the index: ``git ls-files -s`` lines
+    (``<mode> <sha> <stage>\t<path>``) rewritten to ``<mode> <type>
+    <sha>\t<path>``. Index order is recursive tree order, so a clean index
+    gives the same bytes as ``ls-tree -r HEAD``. An unmerged entry (stage
+    1-3) has no tree: fail closed."""
+    data = _git(repo, '--literal-pathspecs', 'ls-files', '-s', '--', *entries)
+    out: List[bytes] = []
+    for line in data.splitlines(keepends=True):
+        head, tab, rest = line.partition(b'\t')
+        parts = head.split(b' ')
+        if not tab or len(parts) != 3:
+            raise FirmwareTreeError(f'unexpected ls-files line: {line!r}')
+        mode, sha, stage = parts
+        if stage != b'0':
+            raise FirmwareTreeError('the index has an unmerged firmware path: '
+                                    + _ls_tree_path(b'x\t' + rest))
+        kind = b'commit' if mode == b'160000' else b'blob'
+        out.append(mode + b' ' + kind + b' ' + sha + b'\t' + rest)
+    return _filter_listing(b''.join(out), excludes)
+
+
+def staged_tree_id(repo: Path,
+                   sections: Optional[Dict[str, List[str]]] = None) -> str:
+    """Firmware-tree hash of the INDEX (the tree a commit would record).
+    This is the id cmake/rc_version.cmake stamps into kFirmwareTreeId.
+    ``sections`` defaults to the working-tree list (what CMake reads).
+    Equals ``elf_tree_id(repo, 'HEAD')`` when no firmware path is staged."""
+    repo = Path(repo)
+    if sections is None:
+        sections = load(repo)
+    return _hash(repo, _index_listing(repo, sections['elf'],
+                                      sections.get(EXCLUDE_KEY, ())), write=False)
+
+
+def unstaged_firmware_paths(repo: Path) -> List[str]:
+    """Working-tree firmware paths that differ from the INDEX: unstaged
+    edits and untracked files. These make a build ``-dirty``. A staged-only
+    change is not here: the staged tree id already names it."""
+    repo = Path(repo)
+    sections = load(repo)
+    out = _git(repo, 'status', '--porcelain=v1', '-z', '--untracked-files=all',
+               '--', *sections['elf'])
+    paths: List[str] = []
+    fields = out.decode('utf-8', 'replace').split('\0')
+    i = 0
+    while i < len(fields):
+        rec = fields[i]
+        i += 1
+        if len(rec) < 4:
+            continue
+        status, path = rec[:2], rec[3:]
+        if 'R' in status or 'C' in status:
+            i += 1  # skip the rename/copy source field
+        if status[1] != ' ':
+            paths.append(path)
+    ex = sections.get(EXCLUDE_KEY, ())
+    return [p for p in paths if not _excluded(p, ex)]
+
+
 def dirty_firmware_paths(repo: Path) -> List[str]:
     """Working-tree firmware paths that differ from HEAD (incl. untracked)."""
     repo = Path(repo)
@@ -642,7 +711,8 @@ __all__ = [
     'entry_matches', 'in_section', 'classes', 'elf_tree_id', 'cache_value',
     'tool_from_cache', 'resolve_tool', 'tool_version', 'sdk_path',
     'normalize_submodules', 'sdk_inputs', 'tool_versions', 'key_input_header',
-    'bench_key', 'dirty_firmware_paths',
+    'bench_key', 'dirty_firmware_paths', 'staged_tree_id',
+    'unstaged_firmware_paths',
 ]
 
 

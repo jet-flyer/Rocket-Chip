@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""List-completeness check: every repo file a flight build used is in [elf].
+"""List-completeness check: every repo file a flight build used is in [elf]
+and is classified safety-critical or not safety-critical.
 
-UNTESTED ON HARDWARE (it needs no board). Draft 2026-10-08.
+UNTESTED ON HARDWARE (it needs no board). Draft 2026-10-08. The
+classification part is PRELIMINARY (2026-12-02).
 
 The build ID (kFirmwareTreeId) and the bench key hash only the [elf]
 entries of scripts/ci/firmware_paths.txt. If a build reads a repo file
@@ -34,8 +36,24 @@ info line when the build used a Pico SDK outside the repo. That SDK is not
 in [elf], but the bench key hashes it (path, commit, dirty state and
 submodules; scripts/firmware_tree.py).
 
-Exit 0: every used repo file is in [elf]. Exit 1: a used file is not in
-[elf] (add its path to [elf]), or a query failed (fail closed).
+Classification (PRELIMINARY). A new source file is not covered by the
+safety-critical list until someone adds it, so the list alone cannot
+catch a new file. When the list file has an [isolate:safety-critical] or a
+[not-safety-critical] section, every repo file that is in [elf] and that
+the build used must be in exactly one of the two:
+  NOT CLASSIFIED   in neither section. The author decides: safety-critical
+                   (NASA-STD-8739.8B section 4.2; standards/
+                   SAFETY_CRITICAL_FILES.md) or not, and adds the path to
+                   one section.
+  IN BOTH SECTIONS in both. Remove it from one.
+A list file with [elf] and neither section is an ERROR (fail closed): a
+list that lost its classification sections must not make the check pass.
+The real list has both.
+
+Exit 0: every used repo file is in [elf] and classified once. Exit 1: a
+used file is not in [elf] (add its path to [elf]), is not classified or is
+in both classes, the list has neither classification section, or a query
+failed (fail closed).
 """
 from __future__ import annotations
 
@@ -53,6 +71,8 @@ if str(_SCRIPTS) not in sys.path:
 import firmware_tree as ft  # noqa: E402
 
 ELF_TARGET = 'rocketchip.elf'
+SAFETY_SECTION = 'isolate:safety-critical'
+NOT_SAFETY_SECTION = 'not-safety-critical'
 SOURCES = ('deps', 'compdb', 'inputs', 'regen')
 
 
@@ -171,12 +191,14 @@ class Result:
     def __init__(self) -> None:
         self.counts: Dict[str, Counter] = {}
         self.uncovered: Dict[str, Set[str]] = {}   # repo path -> sources
+        self.unclassified: Dict[str, Set[str]] = {}  # in [elf], in no class
+        self.both: Dict[str, Set[str]] = {}          # in [elf], in both classes
         self.external_roots: Counter = Counter()
         self.external_sdk: Set[str] = set()
 
     @property
     def ok(self) -> bool:
-        return not self.uncovered
+        return not (self.uncovered or self.unclassified or self.both)
 
 
 def _includes(entries: Sequence[str]) -> List[str]:
@@ -187,7 +209,12 @@ def _includes(entries: Sequence[str]) -> List[str]:
 def classify(repo: Path, bdir: Path, raw: Dict[str, List[str]],
              elf: Sequence[str], res: Result, exempt: Sequence[str] = (),
              exists: Callable[[str], bool] = os.path.exists,
-             excludes: Sequence[str] = ()) -> None:
+             excludes: Sequence[str] = (),
+             safety: Optional[Sequence[str]] = None,
+             not_safety: Optional[Sequence[str]] = None) -> None:
+    """safety / not_safety: the entries of [isolate:safety-critical] and
+    [not-safety-critical]. Both None skips the classification part (check()
+    never passes both None: it raises CheckError first)."""
     root = _norm(str(repo))
     bnorm = _norm(str(bdir))
     build_tops = {_norm(str(d)) for d in Path(repo).iterdir()
@@ -198,6 +225,10 @@ def classify(repo: Path, bdir: Path, raw: Dict[str, List[str]],
     ex_cmp = [e[1:].strip() if e.startswith('!') else e for e in excludes]
     ex_cmp = [e.lower() for e in ex_cmp] if nt else ex_cmp
     ex_cmp = [e for e in ex_cmp if e]
+    enforce = safety is not None or not_safety is not None
+    sc_cmp = _includes([e.lower() for e in safety or ()] if nt else list(safety or ()))
+    nsc_cmp = _includes([e.lower() for e in not_safety or ()] if nt
+                        else list(not_safety or ()))
     for src in SOURCES:
         c = res.counts.setdefault(f'{bdir.name}:{src}', Counter())
         seen: Set[str] = set()
@@ -230,6 +261,15 @@ def classify(repo: Path, bdir: Path, raw: Dict[str, List[str]],
             key = rel.lower() if nt else rel
             if any(ft.entry_matches(key, e, ex_cmp) for e in elf_cmp):
                 c['covered'] += 1
+                if enforce:
+                    in_sc = any(ft.entry_matches(key, e, ex_cmp) for e in sc_cmp)
+                    in_nsc = any(ft.entry_matches(key, e, ex_cmp) for e in nsc_cmp)
+                    if in_sc and in_nsc:
+                        c['both'] += 1
+                        res.both.setdefault(rel, set()).add(f'{bdir.name}:{src}')
+                    elif not (in_sc or in_nsc):
+                        c['unclassified'] += 1
+                        res.unclassified.setdefault(rel, set()).add(f'{bdir.name}:{src}')
             elif any(ft.entry_matches(key, e, ex_cmp) for e in exempt_cmp):
                 c['exempt'] += 1
             else:
@@ -243,6 +283,15 @@ def check(repo: Path, bdirs: Iterable[Path],
     elf = _includes(sections['elf'])
     exempt = _includes(sections.get('elf-exempt', []))
     excludes = sections.get(ft.EXCLUDE_KEY, [])
+    has_sc = SAFETY_SECTION in sections
+    has_nsc = NOT_SAFETY_SECTION in sections
+    if not (has_sc or has_nsc):
+        raise CheckError(
+            f'{ft.LIST_REL} has [elf] but neither [{SAFETY_SECTION}] nor '
+            f'[{NOT_SAFETY_SECTION}]. Fail closed: with no classification '
+            f'sections no file can be checked. Restore the sections.')
+    safety = _includes(sections.get(SAFETY_SECTION, []))
+    not_safety = _includes(sections.get(NOT_SAFETY_SECTION, []))
     res = Result()
     for bdir in bdirs:
         raw = query(bdir)
@@ -251,7 +300,8 @@ def check(repo: Path, bdirs: Iterable[Path],
         for src in SOURCES:
             if not raw.get(src):
                 raise CheckError(f'{bdir}: {src} query returned nothing')
-        classify(repo, bdir, raw, elf, res, exempt, excludes=excludes)
+        classify(repo, bdir, raw, elf, res, exempt, excludes=excludes,
+                 safety=safety, not_safety=not_safety)
     return res
 
 
@@ -269,6 +319,13 @@ def report(res: Result) -> str:
                      'hashes it (scripts/firmware_tree.py, pico-sdk-* lines).')
     for rel in sorted(res.uncovered):
         lines.append(f'  NOT IN [elf]: {rel}   (used by {", ".join(sorted(res.uncovered[rel]))})')
+    for rel in sorted(res.unclassified):
+        lines.append(f'  NOT CLASSIFIED: {rel}   (used by '
+                     f'{", ".join(sorted(res.unclassified[rel]))}). Add it to '
+                     f'[{SAFETY_SECTION}] or [{NOT_SAFETY_SECTION}] (one section).')
+    for rel in sorted(res.both):
+        lines.append(f'  IN BOTH SECTIONS: {rel}   (used by '
+                     f'{", ".join(sorted(res.both[rel]))}). Remove it from one.')
     return '\n'.join(lines)
 
 
@@ -286,12 +343,20 @@ def main(argv: List[str]) -> int:
         return 1
     print('check_elf_paths: files the flight build used, by source:')
     print(report(res))
-    if not res.ok:
+    if res.uncovered:
         print('check_elf_paths: FAIL. A repo file the build used is not in [elf] of\n'
               f'  {ft.LIST_REL}. The build ID and the bench key do not cover it.\n'
               '  Add its path to [elf], stage the list, and commit again.')
+    if res.unclassified or res.both:
+        print('check_elf_paths: FAIL. A repo file the build used is not classified\n'
+              f'  exactly once in {ft.LIST_REL}. Put each path in\n'
+              f'  [{SAFETY_SECTION}] (a failure can cause harm; NASA-STD-8739.8B\n'
+              f'  4.2; see standards/SAFETY_CRITICAL_FILES.md) or in\n'
+              f'  [{NOT_SAFETY_SECTION}], never both. Stage the list and commit again.')
+    if not res.ok:
         return 1
-    print('check_elf_paths: OK (every repo file the build used is in [elf])')
+    print('check_elf_paths: OK (every repo file the build used is in [elf] and '
+          'classified once)')
     return 0
 
 

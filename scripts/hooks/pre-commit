@@ -3,14 +3,20 @@
 #
 # 1) <stdio.h> no-new-include gate (per docs/decisions/STDIO_REPLACEMENT_PLAN.md)
 # 2) clang-tidy size/complexity on staged flight-classified C++ (see below)
-# 3) Host ctest when build_host/ exists
+# 3) Host ctest (BLOCKS when build_host/ is not configured)
 # 4) Flight target cross-compile (both roles) when a firmware path is staged
-#    (scripts/ci/firmware_paths.txt [elf], via scripts/ci/pre_commit_matrix.py).
-#    Keeps every commit buildable for git bisect.
+#    (scripts/ci/firmware_paths.txt [elf], via scripts/ci/pre_commit_matrix.py),
+#    or when the list or its checker is staged. Keeps every commit buildable
+#    for git bisect. Each role builds twice: the desk image (DEV_MODE ON,
+#    build_flight/ and build_station_flight/) and the field image
+#    (ROCKETCHIP_DEV_MODE=OFF, build_flight_field/ and
+#    build_station_flight_field/). Then check_elf_paths.py checks that every
+#    repo file the builds used is in [elf] and classified once.
 #
 # The bench (bench_sim / station_bench_sim) does NOT run here. It runs ONCE
-# PER PUSH in scripts/hooks/pre-push on the commit being pushed
-# (standards/HW_GATE_DISCIPLINE.md Rule 5).
+# PER PUSH in scripts/hooks/pre-push on the TIP of the push, and bisects the
+# push only on a confirmed tip FAIL (standards/HW_GATE_DISCIPLINE.md Rule 5).
+# So this hook is what covers each commit: it builds and host-tests it.
 #
 # If a gate fails, Git makes no commit. Fix the cause, stage again, and run
 # the same commit again. Do not use --no-verify.
@@ -80,15 +86,27 @@ fi
 HOST_BUILD="${REPO_ROOT}/build_host"
 if [[ -d "${HOST_BUILD}" ]] && [[ -f "${HOST_BUILD}/CTestTestfile.cmake" ]]; then
     echo "pre-commit: running host tests..."
-    cmake --build "${HOST_BUILD}"
+    if ! cmake --build "${HOST_BUILD}"; then
+        echo ""
+        echo "PRE-COMMIT BLOCKED: host test build failed"
+        echo "Fix the cause, stage again, and run the same commit again. Do not use --no-verify."
+        exit 1
+    fi
     (cd "${HOST_BUILD}" && ctest --output-on-failure)
     CTEST_RC=$?
     if [[ ${CTEST_RC} -ne 0 ]]; then
         echo ""
         echo "PRE-COMMIT BLOCKED: host tests failed"
+        echo "Fix the cause, stage again, and run the same commit again. Do not use --no-verify."
         exit 1
     fi
     echo "pre-commit: host tests OK"
+else
+    echo ""
+    echo "PRE-COMMIT BLOCKED: build_host/ is not configured, so the host tests cannot run"
+    echo "  Configure once:  cmake -B build_host -G Ninja -DBUILD_TESTS=ON"
+    echo "  Then run the same commit again. Do not use --no-verify."
+    exit 1
 fi
 
 # ============================================================================
@@ -102,36 +120,70 @@ fi
 # changes this commit does not include, commit from a clean worktree
 # (docs/agents/SESSION_CHECKLIST.md item 4b).
 TRIGGER_TARGET_BUILD=0
-eval "$(python "${REPO_ROOT}/scripts/ci/pre_commit_matrix.py")"
+if ! MATRIX_OUT="$(python "${REPO_ROOT}/scripts/ci/pre_commit_matrix.py")" \
+        || [[ "${MATRIX_OUT}" != *TRIGGER_TARGET_BUILD=* ]]; then
+    echo ""
+    echo "PRE-COMMIT BLOCKED: scripts/ci/pre_commit_matrix.py failed or printed no"
+    echo "TRIGGER_TARGET_BUILD line, so the hook cannot tell whether a firmware path is staged."
+    echo "  Run it to see the error:  python scripts/ci/pre_commit_matrix.py"
+    echo "  Fix the cause, stage again, and run the same commit again. Do not use --no-verify."
+    exit 1
+fi
+eval "${MATRIX_OUT}"
+# A change to the list or to its checker changes what the check accepts, so
+# it runs the builds and the check too.
+if git diff --cached --name-only | grep -qxE 'scripts/ci/(firmware_paths\.txt|check_elf_paths\.py)'; then
+    TRIGGER_TARGET_BUILD=1
+fi
 
 if [[ "${TRIGGER_TARGET_BUILD}" == "1" ]]; then
-    for pair in "build_flight:vehicle-flight" "build_station_flight:station-flight"; do
-        dir="${pair%%:*}"
-        preset="${pair##*:}"
+    # dir:preset:extra configure args. The *_field dirs are the field image
+    # (A17): ROCKETCHIP_DEV_MODE=OFF, so inject and cal-reset are left out.
+    for spec in "build_flight:vehicle-flight:" \
+                "build_station_flight:station-flight:" \
+                "build_flight_field:vehicle-flight:-DROCKETCHIP_DEV_MODE=OFF" \
+                "build_station_flight_field:station-flight:-DROCKETCHIP_DEV_MODE=OFF"; do
+        IFS=':' read -r dir preset extra <<< "${spec}"
         if [[ ! -f "${REPO_ROOT}/${dir}/CMakeCache.txt" ]]; then
             echo ""
-            echo "PRE-COMMIT BLOCKED: firmware path staged but ${dir}/ is not configured"
-            echo "  Configure once:  cmake --preset ${preset} -G Ninja"
+            echo "PRE-COMMIT BLOCKED: ${dir}/ is not configured, and the flight-target builds need it (a firmware path, or scripts/ci/firmware_paths.txt or check_elf_paths.py, is staged)"
+            if [[ -n "${extra}" ]]; then
+                echo "  Configure once:  cmake --preset ${preset} -B ${dir} ${extra} -G Ninja"
+            else
+                echo "  Configure once:  cmake --preset ${preset} -G Ninja"
+            fi
             echo "  Then run the same commit again. Do not use --no-verify."
             exit 1
         fi
-        echo "pre-commit: flight target cross-compile (${preset})..."
+        if [[ -n "${extra}" ]] && ! grep -q '^ROCKETCHIP_DEV_MODE:BOOL=OFF$' "${REPO_ROOT}/${dir}/CMakeCache.txt"; then
+            echo ""
+            echo "PRE-COMMIT BLOCKED: ${dir}/ is not a field build (ROCKETCHIP_DEV_MODE is not OFF)"
+            echo "  Configure it again:  cmake --preset ${preset} -B ${dir} ${extra} -G Ninja"
+            echo "  Then run the same commit again. Do not use --no-verify."
+            exit 1
+        fi
+        echo "pre-commit: flight target cross-compile (${dir}, ${preset}${extra:+ ${extra}})..."
         if ! cmake --build "${REPO_ROOT}/${dir}"; then
             echo ""
-            echo "PRE-COMMIT BLOCKED: ${preset} cross-compile failed"
+            echo "PRE-COMMIT BLOCKED: ${dir} (${preset}${extra:+ ${extra}}) cross-compile failed"
             echo "Fix the cause, stage again, and run the same commit again. Do not use --no-verify."
             exit 1
         fi
     done
-    echo "pre-commit: flight target cross-compile OK (both roles)"
-    # List completeness: every repo file the two builds used must be in
-    # [elf] of scripts/ci/firmware_paths.txt. Else the build ID and the
-    # bench key miss it, and an old PASS could match new code.
-    if ! python "${REPO_ROOT}/scripts/ci/check_elf_paths.py" "${REPO_ROOT}/build_flight" "${REPO_ROOT}/build_station_flight"; then
+    echo "pre-commit: flight target cross-compile OK (both roles, desk and field images)"
+    # List completeness: every repo file the builds used must be in [elf]
+    # of scripts/ci/firmware_paths.txt (else the build ID and the bench key
+    # miss it, and an old PASS could match new code), and in exactly one of
+    # [isolate:safety-critical] and [not-safety-critical].
+    if ! python "${REPO_ROOT}/scripts/ci/check_elf_paths.py" \
+            "${REPO_ROOT}/build_flight" "${REPO_ROOT}/build_station_flight" \
+            "${REPO_ROOT}/build_flight_field" "${REPO_ROOT}/build_station_flight_field"; then
         echo ""
-        echo "PRE-COMMIT BLOCKED: a file the flight build used is not in [elf]"
-        echo "Add the path to [elf] in scripts/ci/firmware_paths.txt, stage it,"
-        echo "and run the same commit again. Do not use --no-verify."
+        echo "PRE-COMMIT BLOCKED: a file the flight build used is not in [elf], or is"
+        echo "not in exactly one of [isolate:safety-critical] and [not-safety-critical]."
+        echo "Fix scripts/ci/firmware_paths.txt as the lines above say (for a new file,"
+        echo "decide with standards/SAFETY_CRITICAL_FILES.md), stage it, and run the"
+        echo "same commit again. Do not use --no-verify."
         exit 1
     fi
 fi

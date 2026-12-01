@@ -20,6 +20,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE / 'ci'))
 sys.path.insert(0, str(HERE))
 import check_elf_paths as cep  # noqa: E402
+import firmware_tree as ft  # noqa: E402
 
 FAILS = 0
 
@@ -62,7 +63,8 @@ def part_a(td: Path) -> None:
     repo = td / 'repoA'
     write(repo / 'scripts/ci/firmware_paths.txt',
           '[elf]\nsrc/\ninclude/\nCMakeLists.txt\npico-sdk\n'
-          '[elf-exempt]\n.git/\n')
+          '[elf-exempt]\n.git/\n'
+          '[not-safety-critical]\nsrc/\ninclude/\nCMakeLists.txt\npico-sdk\n')
     for f in ('src/main.c', 'include/a.h', 'tools/x.h', 'CMakeLists.txt', '.git/HEAD',
               'pico-sdk/src/rp2_common/foo.h', 'build_flight/CMakeCache.txt',
               'build_flight/generated/version.h'):
@@ -102,13 +104,106 @@ def part_a(td: Path) -> None:
     write(repo / 'src/note.md', '# note\n')
     write(repo / 'scripts/ci/firmware_paths.txt',
           '!**/*.md\n[elf]\nsrc/\n!**/*.md\ninclude/\nCMakeLists.txt\npico-sdk\n'
-          '[elf-exempt]\n.git/\n')
+          '[elf-exempt]\n.git/\n'
+          '[not-safety-critical]\nsrc/\ninclude/\nCMakeLists.txt\npico-sdk\n')
     raw_md = dict(raw)
     raw_md['deps'] = list(raw['deps']) + ['../src/note.md']
     res = cep.check(repo, [bdir], query=lambda b: raw_md)
     check('! line is not a path and does not error',
           'src/note.md' in res.uncovered and 'tools/x.h' in res.uncovered,
           res.uncovered)
+
+
+def part_a_classes(td: Path) -> None:
+    print('test_classification_canned')
+    repo = td / 'repoC'
+    lst = repo / 'scripts/ci/firmware_paths.txt'
+    for f in ('src/a.c', 'src/b.c', 'include/c.h', 'src/new.c'):
+        write(repo / f)
+    write(repo / 'build_flight/CMakeCache.txt')
+    bdir = repo / 'build_flight'
+    raw = {'deps': ['../src/a.c', '../src/b.c', '../include/c.h'],
+           'compdb': [str(repo / 'src/a.c')],
+           'inputs': [str(repo / 'src/a.c')],
+           'regen': [str(repo / 'src/a.c')]}
+    base = '[elf]\nsrc/\ninclude/\n'
+    # [elf] with neither class section: an ERROR (fail closed), never a skip.
+    write(lst, base)
+    try:
+        res = cep.check(repo, [bdir], query=lambda b: raw)
+        check('[elf] and no class sections -> CheckError (fail closed)', False,
+              cep.report(res))
+    except cep.CheckError as exc:
+        check('[elf] and no class sections -> CheckError (fail closed)',
+              'neither [isolate:safety-critical] nor [not-safety-critical]' in str(exc),
+              exc)
+    # Empty sections still count as present: the files are then NOT CLASSIFIED.
+    write(lst, base + '[isolate:safety-critical]\n[not-safety-critical]\n')
+    res = cep.check(repo, [bdir], query=lambda b: raw)
+    check('both class sections present but empty -> files NOT CLASSIFIED, not ok',
+          (not res.ok) and set(res.unclassified) == {'src/a.c', 'src/b.c', 'include/c.h'},
+          res.unclassified)
+    # One file unclassified.
+    write(lst, base + '[isolate:safety-critical]\nsrc/a.c\n[not-safety-critical]\n'
+          'include/c.h\n')
+    res = cep.check(repo, [bdir], query=lambda b: raw)
+    check('unclassified file found, exit state not ok',
+          set(res.unclassified) == {'src/b.c'} and not res.ok, res.unclassified)
+    rep = cep.report(res)
+    check('message names the file and both sections',
+          'NOT CLASSIFIED: src/b.c' in rep and '[isolate:safety-critical]' in rep
+          and '[not-safety-critical]' in rep, rep)
+    # Everything classified once, exact path and directory entries.
+    write(lst, base + '[isolate:safety-critical]\nsrc/a.c\n[not-safety-critical]\n'
+          'src/b.c\ninclude/\n')
+    res = cep.check(repo, [bdir], query=lambda b: raw)
+    check('every file in exactly one class -> OK', res.ok, cep.report(res))
+    # One file in both.
+    write(lst, base + '[isolate:safety-critical]\nsrc/a.c\nsrc/b.c\n'
+          '[not-safety-critical]\nsrc/b.c\ninclude/\n')
+    res = cep.check(repo, [bdir], query=lambda b: raw)
+    check('file in both sections found, not ok',
+          set(res.both) == {'src/b.c'} and not res.ok, res.both)
+    check('message says IN BOTH SECTIONS',
+          'IN BOTH SECTIONS: src/b.c' in cep.report(res), cep.report(res))
+    # Only the not-safety-critical section exists: still enforced.
+    write(lst, base + '[not-safety-critical]\nsrc/a.c\n')
+    res = cep.check(repo, [bdir], query=lambda b: raw)
+    check('one class section alone still enforces the check',
+          set(res.unclassified) == {'src/b.c', 'include/c.h'}, res.unclassified)
+    # A file not in [elf] is reported as NOT IN [elf] only.
+    write(lst, '[elf]\nsrc/a.c\n[isolate:safety-critical]\nsrc/a.c\n'
+          '[not-safety-critical]\nsrc/zzz.c\n')
+    res = cep.check(repo, [bdir], query=lambda b: raw)
+    check('file outside [elf] is uncovered, not also unclassified',
+          set(res.uncovered) == {'src/b.c', 'include/c.h'} and not res.unclassified,
+          (res.uncovered, res.unclassified))
+    # CLI messages and exit code, through the real entry point.
+    write(lst, base + '[isolate:safety-critical]\nsrc/a.c\n[not-safety-critical]\n'
+          'include/c.h\n')
+    old_cwd = os.getcwd()
+    try:
+        os.chdir(str(repo))
+        import io
+        from contextlib import redirect_stdout
+        orig = cep.query_build
+        cep.query_build = lambda b, target=cep.ELF_TARGET: raw
+        buf = io.StringIO()
+        try:
+            # main() calls check() with the default query; patch the default.
+            orig_check = cep.check
+            cep.check = lambda r, bd: orig_check(r, bd, query=lambda b: raw)
+            subprocess.run(['git', 'init', '-q'], cwd=str(repo), capture_output=True)
+            with redirect_stdout(buf):
+                rc = cep.main(['check_elf_paths.py', str(bdir)])
+        finally:
+            cep.check = orig_check
+            cep.query_build = orig
+    finally:
+        os.chdir(old_cwd)
+    out = buf.getvalue()
+    check('CLI exit 1 with a NOT CLASSIFIED line and the fix text',
+          rc == 1 and 'NOT CLASSIFIED: src/b.c' in out and 'not classified' in out, out)
 
 
 FIXTURE_CMAKE = '''cmake_minimum_required(VERSION 3.20)
@@ -145,7 +240,8 @@ def part_b(td: Path) -> None:
     write(repo / 'src/main.c', '#include "a.h"\n#include "x.h"\n#include "blink.pio.h"\n'
           'int main(void) { return A + X; }\n')
     lst = write(repo / 'scripts/ci/firmware_paths.txt',
-                '[elf]\nsrc/\ninclude/\nCMakeLists.txt\n')
+                '[elf]\nsrc/\ninclude/\nCMakeLists.txt\n'
+                '[not-safety-critical]\nsrc/\ninclude/\nCMakeLists.txt\n')
     bdir = repo / 'build_flight'
     r = subprocess.run([cmake, '-S', str(repo), '-B', str(bdir), '-G', 'Ninja',
                         f'-DCMAKE_MAKE_PROGRAM={ninja}'], capture_output=True, text=True)
@@ -164,7 +260,9 @@ def part_b(td: Path) -> None:
     check('nothing else flagged', set(res.uncovered) == set(want), res.uncovered)
     check('generated pio header ignored',
           res.counts['build_flight:inputs']['generated'] >= 1, res.counts)
-    write(lst, '[elf]\nsrc/\ninclude/\nCMakeLists.txt\ntools/\nextra/\npio/\nld/\n')
+    write(lst, '[elf]\nsrc/\ninclude/\nCMakeLists.txt\ntools/\nextra/\npio/\nld/\n'
+          '[not-safety-critical]\nsrc/\ninclude/\nCMakeLists.txt\ntools/\nextra/\n'
+          'pio/\nld/\n')
     res = cep.check(repo, [bdir])
     check('all paths in [elf] -> OK', res.ok, cep.report(res))
     env = dict(os.environ)
@@ -175,10 +273,25 @@ def part_b(td: Path) -> None:
           rc.returncode == 0 and 'check_elf_paths: OK' in rc.stdout, rc.stdout + rc.stderr)
 
 
+def part_real_list() -> None:
+    print('test_real_list_has_both_class_sections')
+    sec = ft.load(HERE.parent)
+    sc = sec.get(cep.SAFETY_SECTION)
+    nsc = sec.get(cep.NOT_SAFETY_SECTION)
+    check('real scripts/ci/firmware_paths.txt has [isolate:safety-critical], not empty',
+          bool(sc), sorted(sec))
+    check('real scripts/ci/firmware_paths.txt has [not-safety-critical], not empty',
+          bool(nsc), sorted(sec))
+    check('no exact path is in both real class sections',
+          not (set(sc or ()) & set(nsc or ())), sorted(set(sc or ()) & set(nsc or ())))
+
+
 def main() -> int:
     td = Path(tempfile.mkdtemp(prefix='rc_elfpaths_'))
     try:
+        part_real_list()
         part_a(td)
+        part_a_classes(td)
         part_b(td)
     finally:
         shutil.rmtree(td, ignore_errors=True)

@@ -66,9 +66,10 @@ def cmake_tree_id(source: Path) -> str:
 
 
 def assert_ids(repo: Path, label: str) -> None:
-    py = ft.elf_tree_id(repo, 'HEAD')
+    # The build stamps the STAGED tree; -dirty = working tree != index.
+    py = ft.staged_tree_id(repo)
     cm = cmake_tree_id(repo)
-    dirty = ft.dirty_firmware_paths(repo)
+    dirty = ft.unstaged_firmware_paths(repo)
     want = f'{py}-dirty' if dirty else py
     check(label, cm == want, f'cmake={cm}\npython={py}\ndirty={dirty}')
 
@@ -227,10 +228,39 @@ def test_tree_and_cmake(td: Path) -> None:
           ft.dirty_firmware_paths(repo) == [], ft.dirty_firmware_paths(repo))
     assert_ids(repo, 'dirty markdown does not mark the cmake id dirty')
 
+    check('clean index: staged id equals the HEAD id',
+          ft.staged_tree_id(repo) == ft.elf_tree_id(repo, 'HEAD'))
     (repo / 'src/a.cpp').write_bytes(b'int dirty;\n')
     dirty = ft.dirty_firmware_paths(repo)
     check('dirty cpp is a firmware path', dirty == ['src/a.cpp'], dirty)
+    check('unstaged cpp is an unstaged firmware path',
+          ft.unstaged_firmware_paths(repo) == ['src/a.cpp'],
+          ft.unstaged_firmware_paths(repo))
     assert_ids(repo, 'dirty cpp marks the cmake id dirty')
+
+    # Staged, not committed: the id names the staged tree, with no -dirty.
+    head_id = ft.elf_tree_id(repo, 'HEAD')
+    git(repo, 'add', 'src/a.cpp')
+    staged = ft.staged_tree_id(repo)
+    check('staged cpp: staged id differs from the HEAD id', staged != head_id,
+          staged)
+    check('staged cpp: no unstaged firmware path',
+          ft.unstaged_firmware_paths(repo) == [], ft.unstaged_firmware_paths(repo))
+    check('staged cpp: still dirty against HEAD',
+          ft.dirty_firmware_paths(repo) == ['src/a.cpp'])
+    cm = cmake_tree_id(repo)
+    check('staged cpp: cmake stamps the staged tree, not HEAD-dirty',
+          cm == staged, f'cmake={cm}\nstaged={staged}\nhead={head_id}')
+    tree = git(repo, 'write-tree').strip()
+    check('staged id equals elf_tree_id of the written tree',
+          staged == ft.elf_tree_id(repo, tree, ft.load(repo)))
+    (repo / 'src/a.cpp').write_bytes(b'int dirtier;\n')
+    assert_ids(repo, 'staged then edited again: staged id + -dirty')
+    git(repo, 'checkout', '--', 'src/a.cpp')
+    git(repo, 'commit', '-q', '-m', 'staged cpp')
+    check('commit of the staged tree keeps the id',
+          ft.elf_tree_id(repo, 'HEAD') == staged)
+    assert_ids(repo, 'cmake matches python after the staged commit')
 
 
 def test_this_repo() -> None:

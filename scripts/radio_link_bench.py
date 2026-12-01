@@ -10,6 +10,37 @@ and the station board. The pre-push gate runs it when a push changes a
 The gate also passes --vehicle-serial and --station-serial: the USB serials
 the role benches used, so this script tests the same two boards.
 
+MCU reset (--mcu-reset, the gate always passes it): before step 1 the
+script resets the MCU of BOTH boards itself with
+``picotool reboot -f --ser <serial>`` and checks each reset the way
+scripts/warm_reboot_audit.py does (the port leaves the bus and comes back,
+and the banner "Uptime: Ns" shows a new boot). So the link counters start
+at zero, and the operator sends no CLI key for it (never b, never k). This
+resets only the RP2350: the sensors and the radio stay powered. It is not
+an SWD probe reset and not a power cycle. A reset that cannot be verified
+is exit 2. The reset is not a STEP, so a full run is still 12 steps.
+
+PASS record (--record-key KEY --record-base FILE, given by the gate for the
+tip of a push only): after a full 12/12 PASS (no --include-125), the script
+writes the rc-bench note on KEY itself (scripts/ci/bench_record.py): the
+gate's base lines from FILE, then "radio-link: 12/12 PASS" and the
+reset line. Any other result writes nothing. No commit message and no
+person writes this record.
+
+Record lines from this script (rev 3, PRELIMINARY: under testing until the
+pre-FSK plan item 3 pushes are done and Nathan marks them active):
+
+- image_check_radio: the flight-<hash> of BOTH boards, read after the MCU
+  reset (connect banner, or CLI t "ID: flight-<hash>"), checked against
+  the gate build (--vehicle-image, --station-image). A hash that differs
+  is a setup fault: exit 2. A hash that is not read writes no record.
+- station_rssi_snr: the last station dashboard status line
+  ("RSSI: -62 dBm  SNR: 10 dB") seen in the station serial log during each
+  check. "none" means no status line came during that check.
+- vehicle_rssi_snr: not measured. The vehicle prints no RSSI or SNR to the
+  bench. This needs a firmware or bench script change.
+The supply voltage is not measured; the gate writes that line.
+
 The gate runs the copy of this file in its own checkout. It does not need
 the file in the pushed commit.
 
@@ -112,6 +143,7 @@ for _p in (_HERE, os.path.join(_HERE, "ci")):
         sys.path.insert(0, _p)
 import _rc_test_common as rct  # noqa: E402
 import board_config  # noqa: E402
+import bench_record  # noqa: E402
 
 # TinyUSB CDC identity: one definition, in scripts/_rc_test_common.py.
 ROCKETCHIP_USB_VID = rct.ROCKETCHIP_USB_VID
@@ -437,6 +469,8 @@ class Step:
     name: str
     ok: bool | None = None
     detail: str = ""
+    # Station RSSI and SNR seen during this check ('-62 dBm / 10 dB'), or None.
+    rf: str | None = None
 
 
 @dataclass
@@ -446,6 +480,8 @@ class Bench:
     deadline: float
     key_gap_s: float = 0.45
     steps: list[Step] = field(default_factory=list)
+    # Station log position at the end of the last check (RSSI/SNR window).
+    stn_mark: int = 0
 
     def remain(self) -> float:
         return max(0.0, self.deadline - time.monotonic())
@@ -457,10 +493,13 @@ class Bench:
         print(msg, flush=True)
 
     def record(self, name: str, ok: bool, detail: str) -> Step:
-        step = Step(name, ok, detail)
+        window = self.stn.snapshot_from(self.stn_mark)
+        self.stn_mark = self.stn.mark()
+        step = Step(name, ok, detail, rf=bench_record.last_rssi_snr(window))
         self.steps.append(step)
         status = "PASS" if ok else "FAIL"
         self.log(f"STEP {name}: {status}  {detail}")
+        self.log(f"  station RSSI/SNR during {name}: {step.rf or 'none seen'}")
         return step
 
     def wait(self, timeout: float, pred, label: str) -> bool:
@@ -745,6 +784,74 @@ def step_forced_tx_timeout(bench: "Bench") -> bool:
     bench.record(name, not problems, detail)
     return not problems
 
+def board_images(veh_text: str, stn_text: str) -> dict:
+    """flight-<hash> of each board from its serial text: the last CLI t
+    "ID: flight-<hash>", else the last connect banner. None when not read."""
+    out: dict = {}
+    for role, text in (("vehicle", veh_text), ("station", stn_text)):
+        ids = ID_FLIGHT_RE.findall(text)
+        banners = [m.group(3) for m in BANNER_RE.finditer(text)
+                   if m.group(2).lower() == "flight"]
+        out[role] = (ids or banners or [None])[-1]
+    return out
+
+
+def image_check(seen: dict, want: dict) -> tuple[str | None, bool, list[str]]:
+    """Check the image of both boards against the gate build. Returns
+    (reason the record may not be written or None, mismatch, note lines).
+    A mismatch means a board runs another build: the caller exits 2."""
+    lines: list[str] = []
+    errs: list[str] = []
+    mismatch = False
+    for role in ("vehicle", "station"):
+        w, g = want.get(role), seen.get(role)
+        if not w:
+            lines.append(f"image_check_radio: {role} flight-{g or '?'}: NOT checked "
+                         f"(no gate build hash given; --{role}-image)")
+            errs.append(f"{role} not checked")
+        elif not g:
+            lines.append(f"image_check_radio: {role}: hash NOT read from the board "
+                         f"(no flight-<hash> in its banner or CLI t); gate build "
+                         f"flight-{w}")
+            errs.append(f"{role} hash not read")
+        elif bench_record.same_image(g, w):
+            lines.append(f"image_check_radio: {role} flight-{g} = gate build "
+                         f"flight-{w} (read after the MCU reset)")
+        else:
+            lines.append(f"image_check_radio: {role} flight-{g} DIFFERS from the "
+                         f"gate build flight-{w}")
+            errs.append(f"{role} runs another build")
+            mismatch = True
+    if not errs:
+        lines.append("partner: each board is the partner of the other; both "
+                     "images are checked above")
+    return ("; ".join(errs) or None), mismatch, lines
+
+
+def station_rf_line(steps: list) -> str:
+    """station_rssi_snr: <check>=<RSSI/SNR or none> for each check."""
+    parts = [f"{s.name}=" + (s.rf.replace(" ", "") if s.rf else "none")
+             for s in steps]
+    return ("station_rssi_snr: " + " ".join(parts)
+            + " (station serial log status line during each check)")
+
+
+class _FakeLog:
+    """Station log stand-in for the self-check (no port)."""
+
+    def __init__(self) -> None:
+        self.text = ""
+
+    def snapshot_text(self) -> str:
+        return self.text
+
+    def snapshot_from(self, origin: int) -> str:
+        return self.text[origin:] if origin <= len(self.text) else ""
+
+    def mark(self) -> int:
+        return len(self.text)
+
+
 def run_self_check() -> int:
     """Catalog / key-guard / parser checks. Opens no ports."""
     checks: list[tuple[bool, str]] = []
@@ -837,6 +944,37 @@ def run_self_check() -> int:
     check(isinstance(got, dict) and got["station"].port == "COM_S" and len(calls) == 1,
           "boards: without a config the banner peek picks the pair")
 
+    # Rev 3 record lines (PRELIMINARY).
+    v_txt = "RocketChip v0.4 flight-abc1234\nUptime: 3s\nID: flight-abc1234def\n"
+    s_txt = "RocketChip v0.4 flight-abc1234\n"
+    seen = board_images(v_txt, s_txt)
+    check(seen == {"vehicle": "abc1234def", "station": "abc1234"},
+          f"image: CLI t ID beats the banner; banner when no ID ({seen})")
+    err, bad, lines = image_check(seen, {"vehicle": "abc1234", "station": "abc1234def"})
+    check(err is None and not bad and len(lines) == 3 and "partner:" in lines[-1],
+          "image: both boards match the gate build -> record allowed")
+    err, bad, _ = image_check(seen, {"vehicle": "abc1234", "station": "fff9999"})
+    check(err is not None and bad, "image: a board with another build -> mismatch")
+    err, bad, _ = image_check({"vehicle": "abc1234", "station": None},
+                              {"vehicle": "abc1234", "station": "abc1234"})
+    check(err is not None and not bad, "image: hash not read -> no record, no mismatch")
+    err, bad, _ = image_check(seen, {})
+    check(err is not None and not bad, "image: no gate build hash -> no record")
+    check(bench_record.last_rssi_snr("RSSI: -70 dBm  SNR: 8 dB\nRSSI: -62 dBm  SNR: 10 dB")
+          == "-62 dBm / 10 dB", "rf: last RSSI and SNR of the status line")
+    stn = _FakeLog()
+    fake = Bench(veh=_FakeLog(), stn=stn, deadline=time.monotonic() + 1.0)
+    stn.text += "Pkts: 3  RSSI: -62 dBm  SNR: 10 dB\n"
+    fake.record("a", True, "")
+    fake.record("b", True, "")
+    stn.text += "RSSI: -80 dBm  SNR: -2.5 dB\n"
+    fake.record("c", True, "")
+    check([s.rf for s in fake.steps] == ["-62 dBm / 10 dB", None, "-80 dBm / -2.5 dB"],
+          "rf: each check reads only the station lines since the last check")
+    check(station_rf_line(fake.steps).startswith(
+        "station_rssi_snr: a=-62dBm/10dB b=none c=-80dBm/-2.5dB"),
+          "rf: note line names each check")
+
     passed = sum(1 for ok, _ in checks if ok)
     total = len(checks)
     print(f"RESULT: {passed}/{total} {'PASS' if passed == total else 'FAIL'}")
@@ -866,7 +1004,77 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
                     help="catalog, key-guard and parser checks only; opens no ports")
     ap.add_argument("--key-gap", type=float, default=0.45,
                     help="seconds between station/vehicle CLI keys")
+    ap.add_argument("--mcu-reset", action="store_true",
+                    help="reset the MCU of both boards with picotool reboot -f "
+                         "before step 1 and verify each reset; sensors and "
+                         "radio stay powered (the gate passes it)")
+    ap.add_argument("--picotool", default="picotool",
+                    help="picotool for --mcu-reset (the gate passes the "
+                         "one in the bench key)")
+    ap.add_argument("--record-key", default=None,
+                    help="bench key; on a full 12/12 PASS write the rc-bench "
+                         "note on it (the gate passes it for the push tip)")
+    ap.add_argument("--record-base", default=None,
+                    help="file with the gate's note lines for --record-key")
+    ap.add_argument("--vehicle-image", default=None,
+                    help="flight-<hash> of the gate build for the vehicle; "
+                         "the board must run it (the gate passes it)")
+    ap.add_argument("--station-image", default=None,
+                    help="flight-<hash> of the gate build for the station; "
+                         "the board must run it (the gate passes it)")
     return ap.parse_args(argv)
+
+
+def mcu_reset(picks: dict, picotool: str, reboot=None) -> str | None:
+    """Reset the MCU of both boards (picotool reboot -f --ser), each a
+    verified reset (scripts/warm_reboot_audit.reboot_step). Only the RP2350
+    resets; sensors and radio stay powered. None on success, else the
+    reason. ``reboot(role, serial, port) -> bool`` is for host tests."""
+    for role in ("vehicle", "station"):
+        if not picks[role].serial:
+            return (f"{role}: no USB serial, so picotool cannot pick the "
+                    f"board (name it in boards.local.json or --{role}-serial)")
+    if reboot is None:
+        import warm_reboot_audit as wra
+
+        def reboot(role: str, ser: str, port: str) -> bool:
+            board = wra.Board(port=port, usb_serial=ser)
+            return wra.reboot_step(
+                "mcu-reset", f"{role} picotool reboot -f", board,
+                lambda: wra._popen([picotool, "reboot", "-f", "--ser", ser]),
+                wra.PICOTOOL_TIMEOUT_S, wra.PICOTOOL_RESET_SETTLE_S)
+    for role in ("vehicle", "station"):
+        p = picks[role]
+        if not reboot(role, p.serial, p.port):
+            return f"{role} board {p.serial}: reset not verified (see above)"
+    return None
+
+
+def write_record(args: argparse.Namespace, steps: list, repo: str,
+                 extra: list[str] | None = None,
+                 image_err: str | None = None) -> str:
+    """Write the PASS record when --record-key is set, the run is a full
+    12/12 and the image of both boards matches the gate build. ``extra``:
+    this script's record lines (image check, RSSI and SNR); None means no
+    image check was done, so no record. Returns the line to print."""
+    passed = sum(1 for s in steps if s.ok)
+    total = len(steps)
+    if not bench_record.radio_full_pass(passed, total, args.include_125):
+        return (f"record: not written ({passed}/{total}; only a full "
+                f"{bench_record.RADIO_PASS} run without --include-125 writes it)")
+    if not args.record_base:
+        return "record: not written (--record-key needs --record-base)"
+    if extra is None:
+        return "record: not written (no image check of the two boards)"
+    if image_err:
+        return f"record: not written (image check: {image_err})"
+    with open(args.record_base, encoding="utf-8") as f:
+        base = [ln.rstrip("\r\n") for ln in f if ln.strip()]
+    from pathlib import Path
+    bench_record.write_note(Path(repo), args.record_key,
+                            bench_record.radio_record_lines(base, extra))
+    return (f"record: written on bench key {args.record_key[:12]} "
+            f"({bench_record.NOTES_REF}, {bench_record.RADIO_PASS})")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -891,6 +1099,21 @@ def main(argv: list[str] | None = None) -> int:
         print(f"STEP open-ports: FAIL  {picks}", flush=True)
         print("RESULT: 0/1 FAIL", flush=True)
         return 2
+    if args.mcu_reset:
+        why = mcu_reset(picks, args.picotool)
+        if why:
+            print(f"STEP open-ports: FAIL  MCU reset: {why}", flush=True)
+            print("RESULT: 0/1 FAIL", flush=True)
+            return 2
+        print("MCU reset: both RP2350s reset by picotool (verified); "
+              "sensors and radio stayed powered; no CLI key sent",
+              flush=True)
+        picks = resolve_boards(args)  # a port can move on re-enumeration
+        if isinstance(picks, str):
+            print(f"STEP open-ports: FAIL  after the MCU reset: {picks}",
+                  flush=True)
+            print("RESULT: 0/1 FAIL", flush=True)
+            return 2
     veh_port, stn_port = picks["vehicle"].port, picks["station"].port
     print(picks["vehicle"].how, flush=True)
     print(picks["station"].how, flush=True)
@@ -901,6 +1124,7 @@ def main(argv: list[str] | None = None) -> int:
     stn_ser = None
     veh = None
     stn = None
+    bench = None
     try:
         try:
             veh_ser = open_cdc(veh_port)
@@ -943,6 +1167,30 @@ def main(argv: list[str] | None = None) -> int:
 
     elapsed = time.monotonic() - t_start
     print(f"elapsed: {elapsed:.1f}s (budget {args.max_runtime:.0f}s)", flush=True)
+    extra: list[str] | None = None
+    image_err: str | None = None
+    if bench is not None:
+        seen = board_images(bench.veh.snapshot_text(), bench.stn.snapshot_text())
+        want = {"vehicle": args.vehicle_image, "station": args.station_image}
+        image_err, mismatch, img_lines = image_check(seen, want)
+        for ln in img_lines:
+            print(ln, flush=True)
+        extra = [*img_lines, station_rf_line(bench.steps),
+                 bench_record.VEHICLE_RF_LINE]
+        print(extra[-2], flush=True)
+        print(extra[-1], flush=True)
+        if mismatch:
+            print("image check: FAIL. A board does not run the gate build, so "
+                  "this run tests another image. Setup fault: exit 2. Flash the "
+                  "gate build and run again.", flush=True)
+            rc = 2
+    if args.record_key and bench is not None:
+        try:
+            print(write_record(args, bench.steps if rc == 0 else [],
+                               os.getcwd(), extra, image_err), flush=True)
+        except (OSError, RuntimeError) as exc:
+            print(f"record: NOT written: {exc}", flush=True)
+            return 1
     return rc
 
 def run_bench(bench: Bench, args: argparse.Namespace) -> int:
