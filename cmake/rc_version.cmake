@@ -12,8 +12,9 @@
 # and target branches of the root CMakeLists.txt.
 #
 # `cmake -DRC_FW_TREE_SOURCE=<repo> -P cmake/rc_version.cmake` prints the
-# firmware-tree id (same value as scripts/firmware_tree.py elf_tree_id,
-# plus -dirty when a non-excluded [elf] path is dirty).
+# firmware-tree id of the STAGED tree (same value as
+# scripts/firmware_tree.py staged_tree_id, plus -dirty when a non-excluded
+# [elf] path in the working tree differs from the index).
 
 # Git pathspec glob -> full-match regex. * does not match /. ** crosses /.
 # Same shapes as scripts/firmware_tree.py glob_to_regex.
@@ -195,7 +196,7 @@ foreach ($one in $bytes) {
 [System.IO.File]::WriteAllBytes($Dst, $out)
 ]=])
         execute_process(
-            COMMAND powershell -NoProfile -File "${_ps1}" -Src "${_crlf}" -Dst "${path}"
+            COMMAND powershell -NoProfile -ExecutionPolicy Bypass -File "${_ps1}" -Src "${_crlf}" -Dst "${path}"
             RESULT_VARIABLE _rv
             ERROR_VARIABLE _err
         )
@@ -234,6 +235,9 @@ function(rc_filter_firmware_listing listing excludes_str)
     rc_write_lf("${listing}" "${_out}")
 endfunction()
 
+# Dirty = the working tree differs from the INDEX (porcelain Y column set,
+# or ?? untracked). A staged-only change (Y is a space) is not dirty: the
+# staged tree id already names it.
 function(rc_status_is_dirty text excludes_str out_var)
     set(_dirty FALSE)
     if(NOT text STREQUAL "")
@@ -244,6 +248,10 @@ function(rc_status_is_dirty text excludes_str out_var)
         foreach(_line IN LISTS _lines)
             string(LENGTH "${_line}" _n)
             if(_n LESS 4)
+                continue()
+            endif()
+            string(SUBSTRING "${_line}" 1 1 _wt)
+            if(_wt STREQUAL " ")
                 continue()
             endif()
             string(SUBSTRING "${_line}" 3 -1 _rest)
@@ -268,7 +276,40 @@ function(rc_status_is_dirty text excludes_str out_var)
     set(${out_var} ${_dirty} PARENT_SCOPE)
 endfunction()
 
-# Blob id of the [elf] listing with global ! excludes removed.
+# `git ls-files -s` lines (<mode> <sha> <stage>\t<path>) -> ls-tree lines
+# (<mode> <type> <sha>\t<path>), in place. Index order is recursive tree
+# order, so a clean index gives the bytes of `ls-tree -r HEAD`. out_var is
+# FALSE when an entry is unmerged (stage 1-3: no tree to stamp).
+function(rc_index_listing_to_tree listing out_var)
+    set(${out_var} TRUE PARENT_SCOPE)
+    file(READ "${listing}" _raw)
+    if(_raw STREQUAL "")
+        return()
+    endif()
+    string(REGEX REPLACE "\n$" "" _body "${_raw}")
+    string(REPLACE ";" "\\;" _body "${_body}")
+    string(REPLACE "\n" ";" _lines "${_body}")
+    set(_out "")
+    foreach(_line IN LISTS _lines)
+        string(REPLACE "\r" "" _line "${_line}")
+        if(NOT _line MATCHES "^([0-7]+) ([0-9a-f]+) ([0-3])\t(.*)$")
+            set(${out_var} FALSE PARENT_SCOPE)
+            return()
+        endif()
+        if(NOT CMAKE_MATCH_3 STREQUAL "0")
+            set(${out_var} FALSE PARENT_SCOPE)
+            return()
+        endif()
+        set(_type "blob")
+        if(CMAKE_MATCH_1 STREQUAL "160000")
+            set(_type "commit")
+        endif()
+        string(APPEND _out "${CMAKE_MATCH_1} ${_type} ${CMAKE_MATCH_2}\t${CMAKE_MATCH_4}\n")
+    endforeach()
+    rc_write_lf("${listing}" "${_out}")
+endfunction()
+
+# Blob id of the STAGED [elf] listing with global ! excludes removed.
 # out_var is "<hash>" or "<hash>-dirty" or "unknown".
 function(rc_firmware_tree_id source_dir git_exe out_var)
     set(_id "unknown")
@@ -316,13 +357,18 @@ function(rc_firmware_tree_id source_dir git_exe out_var)
         set(_listing "${CMAKE_BINARY_DIR}/rc_firmware_tree.txt")
     endif()
     execute_process(
-        COMMAND "${git_exe}" -c core.quotePath=true ls-tree -r HEAD -- ${_paths}
+        COMMAND "${git_exe}" -c core.quotePath=true --literal-pathspecs ls-files -s -- ${_paths}
         WORKING_DIRECTORY "${source_dir}"
         OUTPUT_FILE "${_listing}"
         ERROR_QUIET
         RESULT_VARIABLE _ls_rv
     )
     if(NOT _ls_rv EQUAL 0)
+        set(${out_var} "unknown" PARENT_SCOPE)
+        return()
+    endif()
+    rc_index_listing_to_tree("${_listing}" _ls_ok)
+    if(NOT _ls_ok)
         set(${out_var} "unknown" PARENT_SCOPE)
         return()
     endif()
@@ -446,10 +492,14 @@ if(Git_FOUND OR GIT_FOUND)
 
     # Firmware-tree hash (build ID for the bench gate). Paths come from the
     # ONE tracked list, scripts/ci/firmware_paths.txt [elf]. Same recipe as
-    # scripts/firmware_tree.py elf_tree_id(): blob id of
-    # `git ls-tree -r HEAD -- <[elf] paths>` with global ! excludes removed.
-    # A docs-only commit keeps it. "-dirty" when a non-excluded [elf] path
-    # differs from HEAD at configure time.
+    # scripts/firmware_tree.py staged_tree_id(): blob id of the STAGED
+    # [elf] listing (`git ls-files -s`, rewritten to the
+    # `git ls-tree -r <tree>` line shape) with global ! excludes removed.
+    # With nothing staged it equals the HEAD id (elf_tree_id), and the
+    # commit of the staged tree keeps it, so the banner names the tree that
+    # was built and flashed. A docs-only commit keeps it. "-dirty" when a
+    # non-excluded [elf] path in the working tree differs from the index
+    # (unstaged edit or untracked file) at configure time.
     set(_rc_fw_list "${CMAKE_SOURCE_DIR}/scripts/ci/firmware_paths.txt")
     if(EXISTS "${_rc_fw_list}")
         set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_rc_fw_list}")

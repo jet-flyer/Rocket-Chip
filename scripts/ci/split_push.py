@@ -3,10 +3,14 @@
 
 Print the push sequence that fits the gate's push-shape rules, so a push is
 split the way the gate asks instead of tripping its shape warnings:
-  * a pyro/deploy, guard, radio-adapter or turnaround commit ([isolate:*] in
-    firmware_paths.txt) goes in a push with no other firmware commit;
+  * a safety-critical commit (a class in pre_push_gate.ISOLATE_ALONE,
+    [isolate:safety-critical] in firmware_paths.txt) goes in a push with no
+    other firmware commit; radio-adapter and turnaround commits may share a
+    push;
   * at most MAX_FIRMWARE_COMMITS firmware commits per push.
 Non-firmware commits (docs, etc.) ride along with the push they follow.
+Each push is one logical chunk. The gate benches the tip of each push and
+bisects only when the tip fails (pre_push_gate.py, docstring 2a).
 
 Read-only: it prints the git push commands and pushes nothing. Each printed
 push still runs the real pre-push gate. Nathan is wary of the gate's script
@@ -77,7 +81,8 @@ def main(argv: List[str]) -> int:
     for c in commits:
         fw = [p for p in pg.changed_paths(repo, c) if matrix.is_firmware(p, sections)]
         firmware[c] = bool(fw)
-        isolate[c] = any(ft.classes(p, sections) for p in fw)
+        isolate[c] = any(k in pg.ISOLATE_ALONE
+                         for p in fw for k in ft.classes(p, sections))
     groups = split(commits, firmware, isolate, pg.MAX_FIRMWARE_COMMITS)
     print(f'split_push (EVALUATION): {len(commits)} commit(s) to {remote}/{branch} '
           f'in {len(groups)} push(es). Run them in order; each runs the gate.')

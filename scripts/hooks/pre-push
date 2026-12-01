@@ -2,7 +2,11 @@
 # RocketChip pre-push hook (tracked). Install: bash scripts/hooks/install.sh
 #
 # The hardware line of defense (standards/HW_GATE_DISCIPLINE.md Rule 5).
-# Benches the commit being pushed, ONCE PER PUSH. Logic lives in
+# Benches the TIP of the push, ONCE PER PUSH. A FAIL is re-run once at once
+# (FAIL then PASS = FLAKY: logged, blocked; push again to re-bench). A
+# confirmed FAIL is bisected
+# over the firmware commits of the push. A fixup!/squash!/amend! commit in
+# the push blocks it. Logic lives in
 # scripts/ci/pre_push_gate.py. Git passes "<remote-name> <remote-url>" as
 # arguments and one "<local-ref> <local-sha> <remote-ref> <remote-sha>"
 # line per ref on stdin; exec keeps stdin for the gate.

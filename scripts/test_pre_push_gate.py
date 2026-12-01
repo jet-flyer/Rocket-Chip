@@ -18,10 +18,33 @@ a note is reused only with PASS + roles + the same board serials attached;
 fresh mode (--fresh or RC_BENCH_FRESH=1) ignores notes; the bench output's
 board_usb_serial line goes into the note; the build's compiler must match
 the key.
+
+Workflow 2026-11-30 (irl_workflow_tests): a fixup!/squash!/amend! commit
+blocks the push; the push bench is tip-then-bisect (one automatic re-run on
+a FAIL; FAIL then PASS is FLAKY, logged, never a clean pass; bisect re-benches
+a PASS next to a FAIL; only the tip records); the 'every' alternative; Option
+P shape rules ([isolate:safety-critical] alone, radio commits share a push);
+the radio bench writes its record only on 12/12 and reboots both boards by
+picotool, never by a CLI key.
+
+Rev 3, 2026-12-01 (PRELIMINARY): each flaky log line names the check (no
+cause field), and a repeat flake of a check prints a notice;
+a flaky bisect step stops the bisect as INCONCLUSIVE; the bench budget (5
+firmware commits, at most 5 extra bench runs) is checked by brute force;
+the record has the image check of both boards, partner, rig, reset method,
+station RSSI and SNR, and "not measured" lines.
+
+Follow-up 2026-12-02 (PRELIMINARY): a bisect FAIL names a commit only after
+two FAIL runs (E1); the push base is benched, not assumed good (E2); a flaky
+log line keeps the failed output (E4); an image DIFFERS blocks and never
+reaches a PASS record (E6); a re-run resets the MCU first (reset_for_rerun)
+and a NO-GO right after that reset is a setup fault that blocks the push.
 """
 from __future__ import annotations
 
 import contextlib
+import datetime
+import inspect
 import io
 import os
 import shutil
@@ -301,6 +324,7 @@ def main() -> int:
                            gcc_a, gcc_b, pt_a, pt_b, tools, sdk)
         hw_expect_tests(pg)
         radio_bench_gate_tests(pg, td)
+        irl_workflow_tests(repo, pg, td, base)
     finally:
         shutil.rmtree(td, ignore_errors=True)
     print('ALL CHECKS PASS' if FAILS == 0 else f'{FAILS} CHECK(S) FAILED')
@@ -511,13 +535,22 @@ def bench_key_v2_tests(repo, td, ft, pg, f, d, base,
     check('compiler update -> new key, old note not found',
           'would bench' in out and 'no note for key' in out, out)
     ok, why = pg.note_covers('result: PASS\nroles: vehicle station radio-link\n'
+                             'radio-link: 12/12 PASS\n'
                              'boards: vehicle=SER1\nradio_bench: b1', ['vehicle'], True,
                              {'SER1'}, '', 'b1')
     check('radio push needs both board serials', not ok and 'station' in why, why)
     ok, _ = pg.note_covers('result: PASS\nroles: vehicle station radio-link\n'
+                           'radio-link: 12/12 PASS\n'
                            'boards: vehicle=SER1 station=SER2\nradio_bench: b1',
                            ['vehicle'], True, {'SER1', 'SER2'}, '', 'b1')
     check('radio push with both boards attached -> reuse', ok)
+    for partial in ('radio-link: 8/12 FAIL', 'radio-link: 11/11 PASS', ''):
+        ok, why = pg.note_covers('result: PASS\nroles: vehicle station radio-link\n'
+                                 + partial + '\nboards: vehicle=SER1 station=SER2\n'
+                                 'radio_bench: b1', ['vehicle'], True,
+                                 {'SER1', 'SER2'}, '', 'b1')
+        check(f'radio note without the full 12/12 line ({partial or "none"}) '
+              '-> not reused', not ok and '12/12' in why, why)
 
     print('test_attached_serials_skip_the_debug_probe')
     try:
@@ -834,6 +867,19 @@ def bench_key_v2_tests(repo, td, ft, pg, f, d, base,
             check('uncovered file -> block', False)
         except pg.GateFail as exc:
             check('uncovered file -> block, names it', 'tools/x.h' in str(exc), str(exc))
+        def fake_unclassified(wt, bdirs):
+            r = cep.Result()
+            r.unclassified = {'src/new.cpp': {'build_flight:deps'}}
+            return r
+        cep.check = fake_unclassified
+        try:
+            pg.check_list_complete(td, td, 'vehicle')
+            check('unclassified file -> block', False)
+        except pg.GateFail as exc:
+            m = str(exc)
+            check('unclassified file -> block as a CLASSIFICATION failure, not as "not in [elf]"',
+                  'CLASSIFICATION failure' in m and 'src/new.cpp' in m
+                  and 'not in [elf]' not in m, m)
         cep.check = lambda wt, bdirs: cep.Result()
         try:
             pg.check_list_complete(td, td, 'vehicle')
@@ -1344,6 +1390,7 @@ def radio_bench_gate_tests(pg, td: Path) -> None:
 
     print('test_note_reuse_needs_the_same_radio_bench')
     note = ('result: PASS\nroles: vehicle station radio-link\n'
+            'radio-link: 12/12 PASS\n'
             'boards: vehicle=SER1 station=SER2\nradio_bench: ' + blob + '\n')
     ser = {'SER1', 'SER2'}
     ok, _ = pg.note_covers(note, ['vehicle', 'station'], True, ser, '', blob)
@@ -1387,6 +1434,699 @@ def radio_bench_gate_tests(pg, td: Path) -> None:
           '--commit' in cmd and cmd[cmd.index('--commit') + 1] == 'abc123'
           and cmd[-4:] == ['--vehicle-serial', 'V1', '--station-serial', 'S1'], str(cmd))
     check('reads RESULT: n/m PASS', seen.get('out', ('',))[0] == '7/7 PASS', res)
+
+
+def irl_workflow_tests(repo: Path, pg, td: Path, base: str) -> None:
+    """2026-11-30 workflow: fold-commit refusal, tip-then-bisect push bench
+    with one automatic re-run (FLAKY reported, never a clean pass), the
+    'every' alternative, Option P shape rules, and the 12/12-only record."""
+    print('test_fold_commits_block_the_push')
+    git(repo, 'checkout', '-q', '-b', 'irl', base)
+    f1 = commit(repo, 'src/main.cpp', '// irl 1', 'irl fw 1')
+    fx = commit(repo, 'src/main.cpp', '// irl fix', 'fixup! irl fw 1')
+    rc, out = gate(repo, [f'refs/heads/irl {fx} refs/heads/irl {ZERO}'])
+    check('fixup! commit in the push -> blocked before any bench',
+          rc == 1 and 'must be folded first' in out and STUB not in out
+          and 'fixup! irl fw 1' in out and '--autosquash' in out, out)
+    for word in ('squash!', 'amend!'):
+        git(repo, 'reset', '-q', '--hard', f1)
+        sq = commit(repo, 'src/main.cpp', f'// {word}', f'{word} irl fw 1')
+        rc, out = gate(repo, [f'refs/heads/irl {sq} refs/heads/irl {ZERO}'])
+        check(f'{word} commit in the push -> blocked',
+              rc == 1 and 'must be folded first' in out, out)
+    git(repo, 'reset', '-q', '--hard', f1)
+    rc, out = gate(repo, [f'refs/heads/irl {f1} refs/heads/irl {ZERO}'])
+    check('"fixup" only in the body or another word -> not refused',
+          'must be folded' not in out, out)
+
+    print('test_bisect_next (pure)')
+    fw = ['c0', 'c1', 'c2', 'c3', 'c4']
+    check('no FAIL -> none', pg.bisect_next(fw, {}) == ('none', None))
+    check('tip FAIL -> bench the midpoint',
+          pg.bisect_next(fw, {'c4': ['FAIL', 'FAIL']}) == ('bench', 'c1'))
+    check('midpoint PASS (not next to the FAIL) is trusted -> next midpoint',
+          pg.bisect_next(fw, {'c4': ['FAIL'], 'c1': ['PASS']}) == ('bench', 'c2'))
+    check('PASS right before the FAIL, one run -> rebench',
+          pg.bisect_next(fw, {'c4': ['FAIL'], 'c2': ['FAIL'], 'c1': ['PASS']})
+          == ('rebench', 'c1'))
+    check('PASS twice right before the FAIL, FAIL twice -> found the FAIL',
+          pg.bisect_next(fw, {'c4': ['FAIL'], 'c2': ['FAIL', 'FAIL'],
+                              'c1': ['PASS', 'PASS']}) == ('found', 'c2'))
+    check('E1: a lone FAIL names no commit -> rebench the FAIL',
+          pg.bisect_next(fw, {'c4': ['FAIL'], 'c2': ['FAIL'], 'c1': ['PASS', 'PASS']})
+          == ('rebench', 'c2'))
+    check('pure bisect_next: FAIL+PASS counts as FAIL (the gate stops INCONCLUSIVE first)',
+          pg.bisect_next(fw, {'c4': ['FAIL'], 'c2': ['FAIL'], 'c1': ['PASS', 'FAIL']})
+          == ('bench', 'c0'))
+    check('no base (root commit): c0 FAILs twice -> found c0',
+          pg.bisect_next(fw, {'c4': ['FAIL'], 'c0': ['FAIL', 'FAIL']}) == ('found', 'c0'))
+    check('E1: no base, c0 FAILs once -> rebench c0, no commit named',
+          pg.bisect_next(fw, {'c4': ['FAIL'], 'c0': ['FAIL']}) == ('rebench', 'c0'))
+    f0 = {'c4': ['FAIL'], 'c0': ['FAIL', 'FAIL']}
+    check('E2: c0 FAILs twice, base not benched -> bench the base, no commit named',
+          pg.bisect_next(fw, f0, 'B') == ('bench', 'B'))
+    check('E2: base PASS once next to the FAIL -> rebench the base',
+          pg.bisect_next(fw, dict(f0, B=['PASS']), 'B') == ('rebench', 'B'))
+    check('E2: base PASS twice, c0 FAIL twice -> found c0',
+          pg.bisect_next(fw, dict(f0, B=['PASS', 'PASS']), 'B') == ('found', 'c0'))
+    check('E2: base FAIL once -> rebench the base',
+          pg.bisect_next(fw, dict(f0, B=['FAIL']), 'B') == ('rebench', 'B'))
+    check('E2: base FAIL twice -> base-bad, no commit named',
+          pg.bisect_next(fw, dict(f0, B=['FAIL', 'FAIL']), 'B') == ('base-bad', 'B'))
+    check('E2: the base is not benched while a lower PASS is known (c1 PASS twice)',
+          pg.bisect_next(fw, {'c4': ['FAIL'], 'c2': ['FAIL', 'FAIL'],
+                              'c1': ['PASS', 'PASS']}, 'B') == ('found', 'c2'))
+    check('a trusted PASS once far from the FAIL is re-benched when it becomes adjacent',
+          pg.bisect_next(fw, {'c4': ['FAIL'], 'c1': ['PASS'], 'c2': ['FAIL']})
+          == ('rebench', 'c1'))
+
+    print('test_bench_budget (brute force over every first failing commit)')
+
+    def bisect_runs(n: int, bad: int, base_bad: bool = False) -> int:
+        """Extra bench runs after the tip FAILed twice. ``bad``: index of the
+        first failing commit; ``base_bad``: the base fails too (every commit
+        then fails and the gate stops at 'base-bad')."""
+        cs = [f'k{i}' for i in range(n)]
+        res = {cs[-1]: ['FAIL', 'FAIL']}
+        runs = 0
+        while True:
+            move, c = pg.bisect_next(cs, res, 'BASE')
+            if move == 'base-bad':
+                assert base_bad, (n, bad)
+                return runs
+            if move == 'found':
+                assert not base_bad and c == cs[bad], (n, bad, c)
+                return runs
+            bad_now = base_bad or (c != 'BASE' and cs.index(c) >= bad)
+            res.setdefault(c, []).append('FAIL' if bad_now else 'PASS')
+            runs += 1
+            assert runs < 40, (n, bad)
+    worst = max(max(bisect_runs(pg.MAX_FIRMWARE_COMMITS, b)
+                    for b in range(pg.MAX_FIRMWARE_COMMITS)),
+                bisect_runs(pg.MAX_FIRMWARE_COMMITS, 0, True))
+    check(f'{pg.MAX_FIRMWARE_COMMITS} firmware commits cost at most '
+          f'{pg.MAX_EXTRA_BENCH_RUNS} extra bench runs (worst case {worst})',
+          worst == pg.MAX_EXTRA_BENCH_RUNS == 5)
+    worsts = {n: max(max(bisect_runs(n, b) for b in range(n)), bisect_runs(n, 0, True))
+              for n in range(1, 41)}
+    check('extra_bench_budget(n) holds for every n = 1 to 40 (worst case <= budget)',
+          all(w <= pg.extra_bench_budget(n) for n, w in worsts.items()), worsts)
+    check('extra_bench_budget(n) is the exact worst case for n = 2 to 40',
+          all(w == pg.extra_bench_budget(n) for n, w in worsts.items() if n >= 2), worsts)
+    check('extra_bench_budget: 2-3 -> 4, 4-7 -> 5, 8-15 -> 6, 16-31 -> 7, 32 -> 8',
+          [pg.extra_bench_budget(n) for n in (2, 3, 4, 7, 8, 15, 16, 31, 32)]
+          == [4, 4, 5, 5, 6, 6, 7, 7, 8])
+
+    print('test_tip_then_bisect_flow (bench faked)')
+    shas = [commit(repo, 'src/main.cpp', f'// b{i}', f'bisect fw {i}') for i in range(4)]
+    tip = commit(repo, 'docs/irl.md', 'notes', 'docs after the chunk')
+    calls: list = []
+    outcomes: dict = {}
+
+    fail_text: dict = {}
+
+    def fake_bench_one(repo_, ctx, sha, record):
+        calls.append((sha, record))
+        res = outcomes[sha].pop(0)
+        if res == 'FAIL':
+            raise pg.BenchFail(f'fake FAIL {sha[:7]}', output=fail_text.get(sha, ''))
+
+    saved = {n: getattr(pg, n) for n in ('bench_one', 'attached_board_serials',
+                                         'reset_for_rerun')}
+    real_reset = pg.reset_for_rerun
+    resets: list = []
+    pg.bench_one = fake_bench_one
+    pg.attached_board_serials = lambda: set()
+    pg.reset_for_rerun = lambda repo_, ctx_, sha_: resets.append(sha_)
+    check('plan.base is the parent of the first firmware commit',
+          pg.make_plan(repo, 'origin', 'refs/heads/irl', tip, ZERO).base == base,
+          pg.make_plan(repo, 'origin', 'refs/heads/irl', tip, ZERO).base)
+
+    fws = [f1, *shas]
+
+    def push() -> tuple:
+        buf = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(buf):
+                pg.handle_branch(repo, 'origin', 'refs/heads/irl', tip, ZERO,
+                                 False, False)
+            return 0, buf.getvalue()
+        except pg.GateFail as e:
+            return 1, buf.getvalue() + str(e)
+
+    bisect_file = pg._git_dir_file(repo, pg.BISECT_FILE)
+    flaky_log = pg._git_dir_file(repo, pg.FLAKY_LOG)
+    try:
+        bisect_file.unlink(missing_ok=True)
+        outcomes.update({tip: ['PASS']})
+        rc, out = push()
+        check('tip PASS -> push allowed, one bench, record on the tip',
+              rc == 0 and calls == [(tip, True)], f'{calls}\n{out}')
+        check('tip PASS output says what is not checked on hardware',
+              'Not checked on hardware' in out and '4 earlier firmware commit' in out, out)
+
+        calls.clear()
+        bisect_file.unlink(missing_ok=True)
+        flaky_log.unlink(missing_ok=True)
+        outcomes.update({tip: ['FAIL', 'PASS']})
+        rc, msg = push()
+        out = msg
+        check('tip FAIL then PASS -> FLAKY, push blocked',
+              rc == 1 and 'FLAKY' in msg, out)
+        check('FLAKY re-run is automatic and never records',
+              calls == [(tip, True), (tip, False)], str(calls))
+        check('FLAKY re-run: the MCU is reset first (once, for the tip)',
+              resets == [tip], str(resets))
+        check('FLAKY printed as a warning with id bench-flaky',
+              'WARNING [bench-flaky]' in out and 'not a clean pass' in out, out)
+        check('FLAKY logged', flaky_log.is_file()
+              and 'FLAKY ' + tip in flaky_log.read_text(encoding='utf-8'))
+        check('no approval line anywhere in the re-run path',
+              'approv' not in out.lower() and 'ok to re-run' not in out.lower(), out)
+        check('FLAKY says log and re-bench; no root cause is asked',
+              'push again to re-bench' in out.lower() and 'root cause' not in out.lower()
+              and 'investigat' not in out.lower(), out)
+        log_text = flaky_log.read_text(encoding='utf-8')
+        today = datetime.date.today().isoformat()
+        check('FLAKY log line has date, commit and check name; no cause or context field',
+              log_text.startswith(today) and f'FLAKY {tip} ' in log_text
+              and 'check=unknown' in log_text and 'cause=' not in log_text
+              and 'context=' not in log_text, log_text)
+        check('FLAKY output says plainly that no cause is checked',
+              'Not checked: why the run failed' in out and 'Logged cause' not in out, out)
+
+        print('test_flaky_repeat_notice')
+        flaky_log.unlink(missing_ok=True)
+        veh_fail = '[vehicle bench]\nFAIL: something\n'
+        other_day = (datetime.date.today() - datetime.timedelta(days=3)).isoformat()
+        for mode in ('first', 'same-day', 'other-day'):
+            want_notice = mode != 'first'
+            if mode == 'other-day':
+                flaky_log.write_text(
+                    f'{other_day}T01:00:00-06:00 FLAKY {tip} runs=FAIL,PASS check=vehicle-bench x\n'
+                    + flaky_log.read_text(encoding='utf-8'), encoding='utf-8')
+            calls.clear()
+            bisect_file.unlink(missing_ok=True)
+            fail_text[tip] = veh_fail
+            outcomes.update({tip: ['FAIL', 'PASS']})
+            rc, out = push()
+            today = datetime.date.today().isoformat()
+            if not want_notice:
+                check('first flake of a check -> no repeat notice, blocked once',
+                      rc == 1 and 'also flaked' not in out
+                      and calls == [(tip, True), (tip, False)], out)
+                check('E4: the flaky log keeps the failed output, indented under its line',
+                      f'check=vehicle-bench Tip of the push.\n    [vehicle bench]\n'
+                      f'    FAIL: something\n' in flaky_log.read_text(encoding='utf-8')
+                      and 'failed output is kept in' in out, out)
+                check('first flake -> local log line only (check, date, commit), no issue text',
+                      'flaky-test' not in out and 'GitHub issue' not in out
+                      and flaky_log.read_text(encoding='utf-8').startswith(today)
+                      and f'FLAKY {tip} ' in flaky_log.read_text(encoding='utf-8')
+                      and 'check=vehicle-bench' in flaky_log.read_text(encoding='utf-8'), out)
+            else:
+                notice = next((l for l in out.splitlines() if 'this check also flaked on' in l), '')
+                check('repeat flake of the same check -> notice with the earlier date(s)',
+                      rc == 1 and today in notice
+                      and (mode == 'same-day' or other_day in notice), out)
+                if mode == 'same-day':
+                    check('same-day repeat flake -> notice but no issue text (local only)',
+                          'flaky-test' not in out and 'GitHub issue' not in out, out)
+                else:
+                    check('different-day repeat flake -> issue text with every date and commit',
+                          'title: flaky-test: vehicle-bench' in out and 'label: flaky-test' in out
+                          and f'{other_day} commit {tip}' in out
+                          and out.count(f'{today} commit {tip}') == 3
+                          and str(flaky_log) in out and 'does not post' in out, out)
+                check('repeat flake: the gate runs no gh command',
+                      "'gh'" not in inspect.getsource(pg.log_flaky)
+                      and 'subprocess' not in inspect.getsource(pg.log_flaky))
+                check('repeat notice: same block-once behavior, no extra block, no root cause',
+                      calls == [(tip, True), (tip, False)] and 'root cause' not in out.lower()
+                      and 'push again to re-bench' in out.lower(), str(calls) + out)
+        log_text = flaky_log.read_text(encoding='utf-8')
+        check('flaky log lines carry check=vehicle-bench',
+              log_text.count('check=vehicle-bench ') == 4, log_text)
+        fail_text.clear()
+        calls.clear()
+        bisect_file.unlink(missing_ok=True)
+        fail_text[tip] = '[station bench]\nFAIL: other\n'
+        outcomes.update({tip: ['FAIL', 'PASS']})
+        rc, out = push()
+        check('flake of another check -> no notice', rc == 1 and 'also flaked' not in out, out)
+        fail_text.clear()
+        check('earlier_flake_dates: dates once each, oldest first; unknown never matches',
+              pg.earlier_flake_dates('2026-11-02T01:00:00-06:00 FLAKY a runs=FAIL,PASS check=x\n'
+                                     '2026-11-02T03:00:00-06:00 FLAKY b runs=FAIL,PASS check=x\n'
+                                     '2026-11-05T03:00:00-06:00 FLAKY c runs=FAIL,PASS check=y\n'
+                                     '2026-11-07T03:00:00-06:00 FLAKY d runs=FAIL,PASS check=x\n',
+                                     'x') == ['2026-11-02', '2026-11-07']
+              and pg.earlier_flake_dates('2026-11-02T01:00:00 FLAKY a runs=F check=unknown c', 'unknown') == [])
+        print('test_flaky_issue_text')
+        check('flake_entries: date and commit of each line of that check only',
+              pg.flake_entries('2026-11-02T01:00:00-06:00 FLAKY a1 runs=FAIL,PASS check=x d\n'
+                               '2026-11-05T03:00:00-06:00 FLAKY b2 runs=FAIL,PASS check=y d\n'
+                               '2026-11-07T03:00:00-06:00 FLAKY c3 runs=FAIL,PASS check=x d\n', 'x')
+              == [('2026-11-02', 'a1'), ('2026-11-07', 'c3')])
+        txt = pg.flaky_issue_text('vehicle-bench', [('2026-11-02', 'a1'), ('2026-11-07', 'c3')],
+                                  Path('/g/rc-bench-flaky.log'))
+        check('issue text: title, label, every date and commit, log path, not posted',
+              'title: flaky-test: vehicle-bench' in txt and 'label: flaky-test' in txt
+              and '2026-11-02 commit a1' in txt and '2026-11-07 commit c3' in txt
+              and 'rc-bench-flaky.log' in txt and 'does not post' in txt, txt)
+        check('flaky_check_id: radio failed steps are part of the check',
+              pg.flaky_check_id('[radio link]\nRESULT: 3/4 FAIL\n  failed forced-tx-timeout: no line\n')
+              == 'radio-link:forced-tx-timeout')
+
+        flaky_log.unlink(missing_ok=True)
+        captured(pg.log_flaky, repo, tip, ['FAIL', 'PASS'], 'd',
+                 '[x bench]\n2020-01-01T00:00:00 FLAKY abc runs=FAIL,PASS check=zzz fake\n')
+        log_text = flaky_log.read_text(encoding='utf-8')
+        check('E4: an output line that looks like a log line is never read as one',
+              '    2020-01-01T00:00:00 FLAKY abc' in log_text
+              and pg.flake_entries(log_text, 'zzz') == []
+              and pg.earlier_flake_dates(log_text, 'zzz') == [], log_text)
+        flaky_log.unlink(missing_ok=True)
+
+        calls.clear()
+        resets.clear()
+        bisect_file.unlink(missing_ok=True)
+        # fws = [f1, s0, s1, s2, s3]; f1 PASS, s0 FAIL: tip FAIL x2 -> midpoint
+        # s0 FAIL -> f1 PASS -> f1 PASS again (next to the FAIL) -> s0 FAIL
+        # again (E1: a lone FAIL names no commit) -> found s0.
+        outcomes.update({tip: ['FAIL', 'FAIL'], shas[0]: ['FAIL', 'FAIL'],
+                         f1: ['PASS', 'PASS']})
+        rc, msg = push()
+        check('confirmed tip FAIL -> bisect names the first failing commit',
+              rc == 1 and 'first failing commit is' in msg and shas[0][:7] in msg
+              and 'bisect fw 0' in msg and '--fixup=' + shas[0][:12] in msg, msg)
+        check('bisect order: tip, re-run, midpoint, neighbour, neighbour again, FAIL again',
+              [c for c, _ in calls] == [tip, tip, shas[0], f1, f1, shas[0]],
+              str([(c[:7], r) for c, r in calls]))
+        check('only the first tip bench may record; bisect benches never do',
+              [r for _, r in calls] == [True, False, False, False, False, False], str(calls))
+        check('every re-run resets the MCU first; a first bench of a commit does not',
+              resets == [tip, f1, shas[0]], str([c[:7] for c in resets]))
+
+        print('test_bisect_lone_fail_names_no_commit (E1)')
+        calls.clear()
+        resets.clear()
+        bisect_file.unlink(missing_ok=True)
+        flaky_log.unlink(missing_ok=True)
+        fail_text[shas[0]] = '[vehicle bench]\nFAIL: lone failure\n'
+        outcomes.update({tip: ['FAIL', 'FAIL'], shas[0]: ['FAIL', 'PASS'],
+                         f1: ['PASS', 'PASS']})
+        rc, msg = push()
+        check('E1: a FAIL that passes on the re-bench -> INCONCLUSIVE, no commit named',
+              rc == 1 and 'INCONCLUSIVE' in msg and 'first failing commit is' not in msg
+              and [c for c, _ in calls] == [tip, tip, shas[0], f1, f1, shas[0]],
+              str([(c[:7], r) for c, r in calls]) + msg)
+        log_text = flaky_log.read_text(encoding='utf-8') if flaky_log.is_file() else ''
+        check('E4: the INCONCLUSIVE step keeps the output of its first FAIL run',
+              'FLAKY ' + shas[0] in log_text and '    FAIL: lone failure' in log_text, log_text)
+        fail_text.clear()
+        flaky_log.unlink(missing_ok=True)
+        bisect_file.unlink(missing_ok=True)
+
+        print('test_bisect_base_is_benched (E2)')
+        calls.clear()
+        resets.clear()
+        outcomes.update({tip: ['FAIL', 'FAIL'], shas[0]: ['FAIL'], f1: ['FAIL', 'FAIL'],
+                         base: ['PASS', 'PASS']})
+        rc, msg = push()
+        check('E2: the first firmware commit fails first -> the base is benched twice, then named',
+              rc == 1 and 'first failing commit is' in msg and 'irl fw 1' in msg
+              and [c for c, _ in calls] == [tip, tip, shas[0], f1, base, base, f1],
+              str([(c[:7], r) for c, r in calls]) + msg)
+        check('E2: the base bench never records', all(not r for c, r in calls if c == base),
+              str(calls))
+        bisect_file.unlink(missing_ok=True)
+        calls.clear()
+        outcomes.update({tip: ['FAIL', 'FAIL'], shas[0]: ['FAIL'], f1: ['FAIL'],
+                         base: ['FAIL', 'FAIL']})
+        rc, msg = push()
+        check('E2: the base FAILS twice -> blocked, no commit named',
+              rc == 1 and 'base of the push' in msg and 'names no commit' in msg
+              and 'first failing commit is' not in msg
+              and [c for c, _ in calls] == [tip, tip, shas[0], f1, base, base],
+              str([(c[:7], r) for c, r in calls]) + msg)
+        bisect_file.unlink(missing_ok=True)
+        outcomes.pop(base, None)
+
+        print('test_rerun_reset_and_nogo_setup_fault')
+        seen: list = []
+        ctx_r = pg.BenchCtx(plan=None, roles=['vehicle', 'station'], expects={},
+                            expect_line='', fresh=False,
+                            boards={'vehicle': 'v1', 'station': 's1'})
+        ports = lambda: {'V1': 'COM5', 'S1': 'COM7'}
+        real_reset(repo, ctx_r, tip, reboot=lambda r, s, p: seen.append((r, s, p)) or True,
+                   ports_fn=ports, cfg_fn=lambda: None)
+        check('reset_for_rerun: both boards reset by serial, vehicle first',
+              seen == [('vehicle', 'V1', 'COM5'), ('station', 'S1', 'COM7')], str(seen))
+        seen.clear()
+        real_reset(repo, pg.BenchCtx(plan=None, roles=['station'], expects={},
+                                     expect_line='', fresh=False, boards={'station': 's1'}),
+                   tip, reboot=lambda r, s, p: seen.append(r) or True,
+                   ports_fn=ports, cfg_fn=lambda: None)
+        check('reset_for_rerun: a station-only bench resets the station only',
+              seen == ['station'], str(seen))
+
+        def reset_fails(**kw):
+            try:
+                real_reset(repo, kw.pop('ctx', ctx_r), tip, cfg_fn=lambda: None, **kw)
+            except pg.GateFail as e:
+                return str(e)
+            return ''
+        why = reset_fails(reboot=lambda r, s, p: r != 'station', ports_fn=ports)
+        check('reset not verified -> setup fault that says USB power-cycle',
+              'station' in why and 'not verified' in why and 'power-cycle' in why, why)
+        why = reset_fails(reboot=lambda r, s, p: True, ports_fn=ports,
+                          ctx=pg.BenchCtx(plan=None, roles=['vehicle'], expects={},
+                                          expect_line='', fresh=False, boards={}))
+        check('no USB serial known -> setup fault, no reset tried', 'no USB serial' in why, why)
+        why = reset_fails(reboot=lambda r, s, p: True, ports_fn=lambda: {'V1': 'COM5'})
+        check('board not attached -> setup fault', 'not attached' in why, why)
+
+        nogo = ('[vehicle bench]\nFAIL: preflight NO-GO after 15 s with imu and baro '
+                'expected fitted. A warm reboot can leave the sensors NO-GO: power-cycle '
+                'the vehicle, then rerun.\n')
+        seq: list = []
+
+        def nogo_bench(repo_, ctx_, sha_, record_):
+            calls.append((sha_, record_))
+            raise pg.BenchFail('fake', output=seq.pop(0))
+        pg.bench_one = nogo_bench
+        calls.clear()
+        resets.clear()
+        flaky_log.unlink(missing_ok=True)
+        bisect_file.unlink(missing_ok=True)
+        seq[:] = ['[vehicle bench]\nFAIL: first\n', nogo]
+        rc, msg = push()
+        check('NO-GO right after the reset -> blocked as a setup fault with the power-cycle step',
+              rc == 1 and 'NO-GO right after a verified MCU reset' in msg
+              and 'USB power-cycle' in msg and 'setup fault' in msg.lower()
+          and 'may be code' in msg and 'stop' in msg and 'report' in msg, msg)
+        check('NO-GO after reset is never FLAKY, a bisect result or a PASS',
+              'WARNING [bench-flaky]' not in msg and 'first failing commit' not in msg
+              and not flaky_log.exists() and pg.load_bisect(repo, tip) == {}
+              and calls == [(tip, True), (tip, False)], str(calls) + msg)
+        calls.clear()
+        resets.clear()
+
+        def nogo_then_pass(repo_, ctx_, sha_, record_):
+            calls.append((sha_, record_))
+            if len(calls) == 1:
+                raise pg.BenchFail('fake', output=nogo)
+        pg.bench_one = nogo_then_pass
+        rc, msg = push()
+        check('a NO-GO on the FIRST run is an ordinary FAIL (no reset before it): FAIL then PASS is FLAKY',
+              rc == 1 and 'WARNING [bench-flaky]' in msg and 'NO-GO right after' not in msg, msg)
+        flaky_log.unlink(missing_ok=True)
+        bisect_file.unlink(missing_ok=True)
+        # A bisect re-bench (a commit that already has a result) resets first, too.
+        calls.clear()
+        resets.clear()
+        seq[:] = [nogo]
+        pg.bench_one = nogo_bench
+        pg.save_bisect(repo, tip, {tip: ['FAIL', 'FAIL'], shas[0]: ['FAIL'], f1: ['PASS']})
+        rc, msg = push()
+        check('bisect re-bench: NO-GO right after the reset -> setup fault, results unchanged',
+              rc == 1 and 'NO-GO right after a verified MCU reset' in msg
+              and calls == [(f1, False)] and resets == [f1]
+              and pg.load_bisect(repo, tip) == {tip: ['FAIL', 'FAIL'], shas[0]: ['FAIL'],
+                                                f1: ['PASS']}, str(calls) + msg)
+        bisect_file.unlink(missing_ok=True)
+
+        def reset_blocks(repo_, ctx_, sha_):
+            raise pg.GateFail('re-run: the MCU reset of the vehicle board V1 was not '
+                              'verified. USB power-cycle the board, then push again.')
+        pg.reset_for_rerun = reset_blocks
+        pg.bench_one = fake_bench_one
+        calls.clear()
+        outcomes.update({tip: ['FAIL', 'PASS']})
+        rc, msg = push()
+        check('unverified reset -> blocked before the re-run: one bench only, no FLAKY',
+              rc == 1 and calls == [(tip, True)] and 'FLAKY' not in msg
+              and 'power-cycle' in msg, str(calls) + msg)
+        pg.reset_for_rerun = lambda repo_, ctx_, sha_: resets.append(sha_)
+        bisect_file.unlink(missing_ok=True)
+
+        calls.clear()
+        pg.save_bisect(repo, tip, {tip: ['FAIL', 'FAIL'], shas[0]: ['FAIL', 'FAIL'],
+                                   f1: ['PASS', 'PASS']})
+        rc, msg = push()
+        check('re-run of git push resumes from the kept results (no bench)',
+              rc == 1 and 'first failing commit' in msg and calls == [], str(calls))
+
+        print('test_bisect_flaky_step_is_inconclusive')
+        calls.clear()
+        bisect_file.unlink(missing_ok=True)
+        flaky_log.unlink(missing_ok=True)
+        # tip FAIL x2 -> midpoint s0 FAIL -> f1 PASS next to it -> re-bench f1
+        # FAIL: f1 is flaky (PASS then FAIL) -> stop, INCONCLUSIVE.
+        outcomes.update({tip: ['FAIL', 'FAIL'], shas[0]: ['FAIL'],
+                         f1: ['PASS', 'FAIL']})
+        rc, msg = push()
+        check('flaky bisect step -> bisect INCONCLUSIVE, no commit named',
+              rc == 1 and 'INCONCLUSIVE' in msg and 'first failing commit is' not in msg
+              and 'not known' in msg, msg)
+        check('INCONCLUSIVE bisect: the bench order stops at the flaky step',
+              [c for c, _ in calls] == [tip, tip, shas[0], f1, f1],
+              str([(c[:7], r) for c, r in calls]))
+        check('INCONCLUSIVE bisect: state file deleted (next push starts at the tip)',
+              not bisect_file.exists() and pg.load_bisect(repo, tip) == {}, msg)
+        log_text = flaky_log.read_text(encoding='utf-8') if flaky_log.is_file() else ''
+        check('INCONCLUSIVE bisect: flaky step logged with its check, not "counted as FAIL"',
+              'FLAKY ' + f1 in log_text and 'INCONCLUSIVE' in log_text
+              and 'check=' in log_text and 'counted as FAIL' not in log_text, log_text)
+        calls.clear()
+        outcomes.update({tip: ['PASS']})
+        rc, msg = push()
+        check('after INCONCLUSIVE, the next push benches the tip from the start',
+              rc == 0 and calls == [(tip, True)], str(calls) + msg)
+        calls.clear()
+        pg.save_bisect(repo, tip, {tip: ['FAIL', 'FAIL'], shas[0]: ['FAIL'],
+                                   f1: ['PASS', 'FAIL']})
+        rc, msg = push()
+        check('kept state with a flaky step (older run) -> INCONCLUSIVE, no bench',
+              rc == 1 and 'INCONCLUSIVE' in msg and calls == []
+              and not bisect_file.exists(), str(calls) + msg)
+
+        calls.clear()
+        bisect_file.unlink(missing_ok=True)
+
+        def flash_block(repo_, ctx, sha, record):
+            calls.append((sha, record))
+            if sha == tip:
+                raise pg.BenchFail('fake FAIL')
+            raise pg.GateFail(f'flash the build of {sha[:12]}')
+        pg.bench_one = flash_block
+        rc, msg = push()
+        check('bisect stops for a flash of the midpoint and keeps state',
+              rc == 1 and 'flash the build of ' + shas[0][:12] in msg
+              and pg.load_bisect(repo, tip) == {tip: ['FAIL', 'FAIL']}, msg)
+        pg.bench_one = fake_bench_one
+
+        print('test_push_bench_every (alternative policy)')
+        calls.clear()
+        outcomes.clear()
+        outcomes.update({c: ['PASS'] for c in fws})
+        pg.PUSH_BENCH = 'every'
+        rc, out = push()
+        check('every: each firmware commit benched once, each records',
+              rc == 0 and calls == [(c, True) for c in fws], str(calls))
+        check('every: prints N/N', 'every firmware commit benched: 5/5' in out, out)
+        calls.clear()
+        outcomes.clear()
+        outcomes.update({c: ['PASS'] for c in fws})
+        outcomes[fws[0]] = ['FAIL', 'PASS']
+        rc, out = push()
+        check('every: FLAKY commit blocks, is logged, says re-bench (no fix-in-place)',
+              rc == 1 and 'FLAKY' in out and 'push again to re-bench' in out.lower()
+              and 'fix it in' not in out.lower() and 'root cause' not in out.lower()
+              and calls == [(fws[0], True), (fws[0], False)], out + str(calls))
+    finally:
+        pg.PUSH_BENCH = 'tip-bisect'
+        for n, v in saved.items():
+            setattr(pg, n, v)
+        bisect_file.unlink(missing_ok=True)
+        flaky_log.unlink(missing_ok=True)
+
+    print('test_option_p_shape')
+    git(repo, 'checkout', '-q', '-b', 'shape', base)
+    # nav_sdu.cpp: [isolate:radio-adapter] only (it is in [not-safety-critical]).
+    # byte_pump.cpp and rfm95w.cpp are also on the safety-critical list
+    # (standards/SAFETY_CRITICAL_FILES.md, Tier 2 and Tier 6).
+    radio = [commit(repo, 'src/starcom_adapt/nav_sdu.cpp', f'// r{i}', f'radio adapter {i}')
+             for i in range(3)]
+    plan = pg.make_plan(repo, 'origin', 'refs/heads/shape', radio[-1], ZERO)
+    out = captured(pg.check_shape, repo, plan)
+    check('3 radio-adapter commits share a push: no shape-isolate warning',
+          'shape-isolate' not in out and 'WARNING' not in out, out)
+    check('info line says what the tip bench does not show',
+          'one chunk of 3 firmware commits' in out and 'Not checked on hardware' in out, out)
+    for i in range(3):
+        commit(repo, 'src/starcom_adapt/nav_sdu.cpp', f'// r{i + 3}', f'radio adapter {i + 3}')
+    plan = pg.make_plan(repo, 'origin', 'refs/heads/shape', git(repo, 'rev-parse', 'HEAD'), ZERO)
+    out = captured(pg.check_shape, repo, plan)
+    check('6 radio-adapter commits -> WARNING [shape-max-firmware] only',
+          'WARNING [shape-max-firmware]' in out and 'shape-isolate' not in out, out)
+    git(repo, 'checkout', '-q', '-b', 'shape2', base)
+    other = commit(repo, 'src/diag/diag_stats.cpp', '// other', 'other fw')
+    sc = commit(repo, 'src/flight_director/guard_evaluator.cpp', '// g', 'guard change')
+    plan = pg.make_plan(repo, 'origin', 'refs/heads/shape2', sc, ZERO)
+    out = captured(pg.check_shape, repo, plan)
+    check('guard file is in [isolate:safety-critical]',
+          plan.isolate.get(sc) == ['safety-critical'], str(plan.isolate))
+    check('other firmware commit is in no isolation class',
+          other not in plan.isolate, str(plan.isolate))
+    rf = commit(repo, 'src/drivers/rfm95w.cpp', '// t', 'tx timeout change')
+    plan_rf = pg.make_plan(repo, 'origin', 'refs/heads/shape2', rf, sc)
+    check('file in safety-critical and radio-adapter -> safety-critical goes alone',
+          'safety-critical' in plan_rf.isolate.get(rf, []), str(plan_rf.isolate))
+    git(repo, 'reset', '-q', '--hard', sc)
+    check('safety-critical commit + 1 other firmware commit -> WARNING [shape-isolate]',
+          'WARNING [shape-isolate]' in out and 'safety-critical' in out, out)
+    plan1 = pg.make_plan(repo, 'origin', 'refs/heads/shape2', sc, git(repo, 'rev-parse', 'HEAD~1'))
+    out = captured(pg.check_shape, repo, plan1)
+    check('safety-critical commit alone -> no warning', 'WARNING' not in out, out)
+    old_alone = pg.ISOLATE_ALONE
+    pg.ISOLATE_ALONE = ()
+    try:
+        out = captured(pg.check_shape, repo, plan)
+        check('Option A (ISOLATE_ALONE = ()) -> no shape-isolate warning',
+              'shape-isolate' not in out, out)
+    finally:
+        pg.ISOLATE_ALONE = old_alone
+    import split_push as sp
+    g = sp.split(['r1', 'r2', 'sc', 'r3'], {'r1': True, 'r2': True, 'sc': True, 'r3': True},
+                 {'sc': True}, 5)
+    check('split_push: radio commits ride together, safety-critical alone',
+          g == [['r1', 'r2'], ['sc'], ['r3']], str(g))
+
+    print('test_radio_record_only_on_12_of_12')
+    import argparse
+    import bench_record as br
+    import radio_link_bench as rlb
+    rec = td / 'recrepo'
+    rec.mkdir()
+    git(rec, 'init', '-q')
+    git(rec, 'config', 'user.name', 't')
+    git(rec, 'config', 'user.email', 't@example.invalid')
+    key = subprocess.run(['git', 'hash-object', '-w', '--stdin'], cwd=str(rec),
+                         input='key\n', capture_output=True, text=True).stdout.strip()
+    basef = td / 'base.txt'
+    basef.write_text('rc-bench v2\nresult: PASS\ncommit: abc\nroles: vehicle station radio-link\n',
+                     encoding='utf-8')
+
+    def steps(n_ok: int, n: int) -> list:
+        return [rlb.Step(f's{i}', i < n_ok) for i in range(n)]
+
+    def args(include_125: bool = False):
+        return argparse.Namespace(record_key=key, record_base=str(basef),
+                                  include_125=include_125)
+
+    _, _, img = rlb.image_check({'vehicle': 'abc1234', 'station': 'abc1234'},
+                                {'vehicle': 'abc1234', 'station': 'abc1234'})
+    st12 = steps(12, 12)
+    st12[0].rf = '-62 dBm / 10 dB'
+    extra = [*img, rlb.station_rf_line(st12), br.VEHICLE_RF_LINE]
+    for label, st, inc in (('8/12', steps(8, 12), False), ('11/11', steps(11, 11), False),
+                           ('12/12 with --include-125', steps(12, 12), True),
+                           ('0 steps', [], False)):
+        msg = rlb.write_record(args(inc), st, str(rec), extra)
+        check(f'{label}: no record written',
+              'not written' in msg and br.read_note(rec, key) is None, msg)
+    msg = rlb.write_record(args(), steps(12, 12), str(rec))
+    check('12/12 but no image check -> no record',
+          'not written' in msg and br.read_note(rec, key) is None, msg)
+    msg = rlb.write_record(args(), steps(12, 12), str(rec), extra,
+                           'station hash not read')
+    check('12/12 but a board image not checked -> no record',
+          'not written' in msg and 'image check' in msg and br.read_note(rec, key) is None, msg)
+    msg = rlb.write_record(args(), st12, str(rec), extra)
+    note = br.read_note(rec, key) or ''
+    check('12/12: record written by the bench on the given key',
+          'written' in msg and br.radio_line_ok(note) and 'commit: abc' in note
+          and 'reset: picotool reboot -f' in note, msg + '\n' + note)
+    check('12/12 record: image of both boards checked against the gate build',
+          'image_check_radio: vehicle flight-abc1234 = gate build' in note
+          and 'image_check_radio: station flight-abc1234 = gate build' in note
+          and 'partner:' in note, note)
+    check('12/12 record: station RSSI/SNR for each check; vehicle RSSI/SNR not measured',
+          'station_rssi_snr: s0=-62dBm/10dB s1=none' in note
+          and 'vehicle_rssi_snr: not measured' in note, note)
+
+    print('test_record_lines (gate note, rev 3)')
+    old_rig = os.environ.pop(br.RIG_ENV, None)
+    try:
+        built = {'vehicle': (Path('v.elf'), 'abc1234'), 'station': (Path('s.elf'), 'abc1234')}
+        lines = pg.record_lines(built, {'vehicle bench': 'abc1234'}, False)
+        text = '\n'.join(lines)
+        check('gate note: vehicle image checked, station image not read is said plainly',
+              'image_check: vehicle flight-abc1234 = gate build flight-abc1234' in text
+              and 'image_check: station: NOT read from the board' in text, text)
+        check('gate note: reset, rig, supply and RSSI/SNR lines say what is not measured',
+              'reset: none by the bench scripts' in text and 'rig: not set' in text
+              and 'supply_voltage: not measured' in text
+              and 'station_rssi_snr: not measured' in text
+              and 'vehicle_rssi_snr: not measured' in text, text)
+        check('gate note: both boards benched -> partner line names both',
+              'partner: both boards benched' in text, text)
+        os.environ[br.RIG_ENV] = 'desk-rig-2'
+        lines = pg.record_lines({'station': built['station']}, {'station bench': 'abc1234'}, False)
+        text = '\n'.join(lines)
+        check('gate note: station-only push -> partner vehicle not checked; rig recorded',
+              'partner: vehicle not benched in this push; its image is not checked' in text
+              and 'rig: desk-rig-2' in text
+              and 'image_check: station flight-abc1234 = gate build' in text, text)
+        try:
+            pg.record_lines({'station': built['station']}, {'station bench': 'fff0000'}, False)
+            why = ''
+        except pg.GateFail as e:
+            why = str(e)
+        check('E6: an image DIFFERS blocks (setup fault) and never reaches a PASS record',
+              'DIFFERS' in why and 'no PASS record' in why and 'Flash the gate build' in why, why)
+        lines = pg.record_lines(built, {}, True)
+        text = '\n'.join(lines)
+        check('gate note, radio push: the radio bench writes reset and RSSI lines',
+              'reset:' not in text and 'rssi' not in text and 'supply_voltage' in text, text)
+    finally:
+        os.environ.pop(br.RIG_ENV, None)
+        if old_rig is not None:
+            os.environ[br.RIG_ENV] = old_rig
+    check('radio_full_pass only for 12/12, no --include-125',
+          br.radio_full_pass(12, 12, False) and not br.radio_full_pass(12, 12, True)
+          and not br.radio_full_pass(11, 12, False))
+
+    print('test_gate_dev_readout_is_behind_dev_mode')
+    old_dev = os.environ.pop(pg.DEV_ENV, None)
+    try:
+        check('dev readout: silent without RC_GATE_DEV', captured(pg.dev_say, 'x') == '')
+        os.environ[pg.DEV_ENV] = '1'
+        check('dev readout: printed with RC_GATE_DEV=1', '[dev] x' in captured(pg.dev_say, 'x'))
+    finally:
+        os.environ.pop(pg.DEV_ENV, None)
+        if old_dev is not None:
+            os.environ[pg.DEV_ENV] = old_dev
+
+    print('test_radio_bench_mcu_reset (picotool faked)')
+    picks = {'vehicle': rlb.BoardPick('COM5', 'V1', ''),
+             'station': rlb.BoardPick('COM7', 'S1', '')}
+    seen: list = []
+    why = rlb.mcu_reset(picks, 'PT', reboot=lambda r, s, p: seen.append((r, s, p)) or True)
+    check('both boards rebooted by serial, vehicle first',
+          why is None and seen == [('vehicle', 'V1', 'COM5'), ('station', 'S1', 'COM7')], str(seen))
+    why = rlb.mcu_reset(picks, 'PT', reboot=lambda r, s, p: r != 'station')
+    check('unverified reset -> reason', why is not None and 'station' in why, str(why))
+    picks['station'].serial = None
+    why = rlb.mcu_reset(picks, 'PT', reboot=lambda r, s, p: True)
+    check('no USB serial -> refuses (picotool needs --ser)', why is not None and 'serial' in why, str(why))
+    src = (HERE / 'radio_link_bench.py').read_text(encoding='utf-8')
+    i = src.index('def mcu_reset')
+    body = src[i:src.index('def write_record')]
+    check('MCU reset uses picotool reboot -f --ser, sends no CLI key',
+          '"reboot", "-f", "--ser"' in body and '.send(' not in body, body[:200])
 
 
 if __name__ == '__main__':

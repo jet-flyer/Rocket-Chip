@@ -4,6 +4,9 @@ build_flight/
 build_flight_scratch/
 build_station/
 build_station_flight/
+# Field-image (ROCKETCHIP_DEV_MODE=OFF) builds, pre-commit Gate 4
+build_flight_field/
+build_station_flight_field/
 build_vehicle/
 build_gs/
 build_host/
