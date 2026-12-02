@@ -234,6 +234,10 @@ Find code that began as an example or stand-in and is now live in a build (pyro 
 
 The References list in `standards/CODING_STANDARDS.md` does not list every source that the `standards/` files use. NPR 7150.2D is cited in `standards/AUTO_GENERATED_SOURCE.md` (SWE-146) and in `CODING_STANDARDS.md` line 11, but not in the list. On 2026-12-02 Claude searched only three standards files, said it was missing, and added a duplicate entry (dropped). Add a pointer in the References list to the other standards files that cite their own sources.
 
+### HIGH PRIORITY: Evaluate spatial and temporal partitioning on the RP2350 (Nathan, 2026-12-02)
+
+Before first flight (tie into the AO/QEP refactor planning pass). RocketChip runs one flat RP2350 address space and one cooperative QV scheduler on Core 0, with MPU stack guards only. Under NASA-STD-8739.8B, NASA-GB-8719.13, DO-178C §2.4, and FAA AC 450.141-1A, all software on one processor inherits the highest safety criticality unless both spatial (memory) and temporal (CPU and bus) partitioning are proven. Evaluate realistic RP2350 options (MPU region partitioning, Core 0/Core 1 isolation, per-handler time budgets, or accepting one unpartitioned flight-critical domain with uniform rigor across all compiled translation units). Detail: `standards/SAFETY_CRITICAL_FILES_EVAL.md`, 2026-12-02 entry, G2.
+
 ## Later
 
 ### RC side of Space Packet as the core unit (2026-10-19)

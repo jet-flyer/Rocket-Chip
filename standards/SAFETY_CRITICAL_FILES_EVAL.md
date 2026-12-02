@@ -217,3 +217,86 @@ Withdrawn (2026-12-02): a blocking shape rule, a PRELIMINARY switch, a cold star
 - MIL-STD-882E w/Change 1: https://www.cto.mil/wp-content/uploads/2025/07/MIL-STD-882E-w_CHANGE-1.pdf
 - NASA-GB-8719.13: https://s3vi.ndc.nasa.gov/ssri-kb/static/resources/nasa-gb-8719.13.pdf
 - Repo: `docs/decisions/WATCHDOG_SAFETY_ARCHITECTURE.md`; `docs/audits/l2p5_manual_walk/L2P5_CLAUDE_WALK_FINDINGS_ALIGNED.md`; commits `e1f04386`, `5ed1cc92`, `2469fc3e`, `860c3c93`, `cf9b0777`, `c3078f01`.
+
+---
+
+## 2026-12-02 | Gemini 4 Neon (Antigravity) | independent review: push-isolation collision, partitioning, missing files, pre-commit and bench resets
+
+**Scope.** I read tree `e8214dff`, recent `main` git history (last 50 and 200 commits), `scripts/hooks/pre-commit`, `scripts/ci/pre_push_gate.py`, `scripts/ci/bench_record.py`, `scripts/radio_link_bench.py`, `cmake/rc_version.cmake`, and `scripts/firmware_tree.py`. I checked them against NASA-STD-8739.8B, NPR 7150.2D, MIL-STD-882E w/Change 1, FAA AC 450.141-1A §6.1.1 and footnote 2, NASA-GB-8719.13 §2.1.6, and FAA AC 20-115D (7/21/17) §10.c(1) and Table 2. DO-330 is cited only as quoted in AC 20-115D §10. No board was used. Line numbers are for tree `e8214dff`.
+
+**Prior entry.** I reviewed the 2026-12-01/02 Claude entry above and agree with its findings (including F1–F5 and E1–E7). Shared findings are not repeated below.
+
+### A. Nathan's decisions from this review (2026-12-02)
+
+- **A12. Align push-shape tooling and docs (complementary changes, keeping A7 non-blocking).** Keep the full safety-critical (NASA §4.2) and SwCI (882E Table V) list for classification, audits, and second-person review. Decouple push-alone isolation (`[isolate:safety-critical]`) to a narrower SwCI 1 (882E Table V) core so multi-commit chunks stay practical. Treat push-shape output as a planning aid (`pre_push_gate.py --plan`, `scripts/ci/split_push.py`, advisory info text) instead of a safety-deviation `WARNING`. Update `docs/agents/SESSION_CHECKLIST.md` item 6b to match.
+- **A13. Require at least an MCU reset before non-radio bench re-runs.** Use `picotool reboot -f` (fits A9) until the switchable USB hub is integrated.
+- **A14. Evaluate spatial and temporal partitioning on the RP2350.** Track this evaluation as a HIGH PRIORITY Open row in `AGENT_WHITEBOARD.md`.
+- **A15. Unify tool assurance under one section.** Group code and data generators (`scripts/generate_profile.py`, `scripts/generate_fpft.py`, `tools/stars_prox/regenerate.py`) and proof-producing bench and gate scripts (`scripts/ci/pre_push_gate.py`, `scripts/radio_link_bench.py`, `scripts/ci/bench_record.py`, `scripts/flash_elf_halt_write.py`) under NPR 7150.2D SWE-136 (tools must be validated and accredited; it gives no TQL levels) and the TQL mapping in FAA AC 20-115D (7/21/17) §10.c(1) and Table 2, pp. 11-12 (reproduces the DO-178C Table 12-1 criteria-to-TQL mapping), in two tiers. Criteria 1 gives TQL-1/2/3/4 at software levels A/B/C/D, Criteria 2 gives TQL-4 at A/B and TQL-5 at C/D, and Criteria 3 gives TQL-5 at all levels. The AC labels Criteria 1 as Development and Criteria 2/3 as Verification but does not define the criteria, so calling the generators Criteria 1 and the gate and bench scripts Criteria 3 is our own classification. Generators whose output is flight code or data therefore need a stricter TQL than the gate and bench scripts (Criteria 3, TQL-5). DO-330 is background only, as quoted in AC 20-115D §10: it "contains its own complete set of objectives, activities, and life cycle data for tool qualification."
+- **A16. Separate flight-build freeze and validation pipeline.** Flight releases need a dedicated freeze and validation pipeline that is stricter than daily iteration. Archive flight-release bench records outside local-only git notes.
+- **A17. Exercise `ROCKETCHIP_DEV_MODE=OFF` ("test what you fly") more often than milestones.** Add a `ROCKETCHIP_DEV_MODE=OFF` cross-compile to `pre-commit`. Run a periodic field-image bench more often than milestone checkpoints.
+
+### B. Findings
+
+#### G1. Push-isolation collision rate and docs-vs-hook disconnect
+
+- **Fact (git log on `main`).** 10 of the last 12 firmware commits (83%) and 48 of the last 62 firmware commits (77%) touch the 171-file `[isolate:safety-critical]` list. Adding the remaining safety-critical (NASA §4.2) files raises that hit rate to roughly 90%+.
+- **Fact (`docs/agents/SESSION_CHECKLIST.md` 6b vs. `scripts/ci/pre_push_gate.py:362–386`).** Item 6b instructs agents to split every push that triggers a shape warning. `check_shape()` prints `WARNING [shape-isolate]` during `git push` and lets the push proceed.
+- **Inference (A12).** Using one list forces either constant 1-commit pushes (which defeats 5-commit `tip-bisect`) or warning fatigue that looks like accepting a workflow deviation. Decouple full classification and SwCI (882E Table V) from push-alone isolation. Narrow `[isolate:safety-critical]` to a tight SwCI 1 (882E Table V) core (exclude `CMakeLists.txt` and broad glue). Present shape output as a planning hint (`--plan`, `split_push.py`) instead of a deviation `WARNING`.
+
+#### G2. Spatial and temporal partitioning on the flat RP2350
+
+- **Fact (NASA-GB-8719.13 §2.1.6; FAA AC 450.141-1A §6.1.1 and footnote 2).** NASA-GB-8719.13 §2.1.6 is the source of the rule that, without partitioning, all of the software is treated as safety-critical. FAA AC 450.141-1A §6.1.1 and footnote 2 say you may partition a safety item from non-safety code on the same processor, but the isolation then becomes a safety requirement that must be verified by testing appropriate for the highest-criticality function on that hardware.
+- **Fact (repo architecture).** RocketChip runs one flat RP2350 address space and one cooperative QV scheduler on Core 0. The MPU enforces stack guards only (`PICO_USE_STACK_GUARDS=1`), not memory boundaries between Active Objects.
+- **Inference (A14).** Per-handler time budgets mitigate H5 (temporal interference) only. Any compiled translation unit in the flight ELF can corrupt Flight Director or ESKF RAM via a pointer or buffer bug. State this single memory-domain limit explicitly in `standards/SAFETY_CRITICAL_FILES.md`. Keep coding standards, `-Werror`, and static analysis uniform across all compiled translation units. Evaluate RP2350 partitioning options (tracked in `AGENT_WHITEBOARD.md`).
+
+#### G3. Additional files to classify and tier update
+
+Fact for cited lines; tier assignment is Inference.
+
+- `src/diag/tick_skip.cpp` and `src/diag/tick_skip.h` — included directly by `src/diag/qf_tick.h:20` (Tier 3, H5, safety-critical (NASA §4.2)).
+- `src/telemetry/mavlink_rx.cpp` and `include/rocketchip/mavlink_rx.h` — parses USB MAVLink commands dispatched to ARM, DISARM, and abort at `src/active_objects/ao_telemetry.cpp:1638–1650` (Tier 2, H3/H4/H6, safety-critical (NASA §4.2)).
+  - **Correction (audit 2026-12-02, Fact; the line above is Gemini's text and is left as written).** The USB MAVLink ARM, DISARM and abort parse is `mavlink_parse_char` at `src/active_objects/ao_telemetry.cpp:1626` in `AO_Telemetry_feed_usb_byte`; the dispatch at `:1638–1650` is in the same function. `mavlink_rx_feed_byte` (`mavlink_rx.cpp:293`) has no caller in `src/` or `include/` (only `test/test_mavlink_rx.cpp`), and `ao_telemetry.cpp:1292` calls `mavlink_rx_init` only. So ARM, DISARM and abort do not reach `mavlink_rx.*`, and the Tier 2 assignment in this line is not adopted: both files stay in `[not-safety-critical]` (`SAFETY_CRITICAL_FILES.md`, row for `mavlink_rx.cpp`).
+- `src/active_objects/ao_logger.cpp` — add to **Tier 1 (H1, H2)** in addition to Tier 4 (H5). `AO_Logger_populate_fused_state()` (`src/active_objects/ao_flight_director.cpp:122`, `include/rocketchip/fused_state.h:53–56`) computes `baro_alt_rate_mps` and builds `FusedState` for the deploy guards.
+- Missing companion headers for listed `.cpp` files or Tier 1/2/4/6 callers: `src/active_objects/ao_radio.h`, `src/active_objects/ao_telemetry.h`, `src/active_objects/ao_logger.h`, `src/active_objects/ao_rcos.h`, `src/logging/radio_config_storage.h`, `include/rocketchip/radio_config.h`, `include/rocketchip/radio_config_table.h`, `src/logging/crc32.h`, `src/logging/crc16_ccitt.h`, and `starcom/src/ccsds/space_packet_service.cpp` / `.h`.
+- `EXTERNAL/etl-20.47.1` — compiled into `src/log/rc_log.cpp` and 33 flight files (H5 and shared memory domain).
+
+#### G4. Unify verification and generation tool assurance (A15)
+
+- **Fact (`standards/SAFETY_CRITICAL_FILES.md:387–397`).** The four proof-producing scripts (`scripts/flash_elf_halt_write.py`, `scripts/radio_link_bench.py`, `scripts/ci/pre_push_gate.py`, `scripts/ci/bench_record.py`) are labeled "process and assurance only."
+- **Fact (NPR 7150.2D §4.4.8 SWE-136; FAA AC 20-115D (7/21/17) §10.c(1) and Table 2, pp. 11-12).** SWE-136 requires that tools be validated and accredited; it gives no TQL levels. The AC reproduces the DO-178C Table 12-1 criteria-to-TQL mapping: Criteria 1 gives TQL-1/2/3/4 at software levels A/B/C/D, Criteria 2 gives TQL-4 at A/B and TQL-5 at C/D, Criteria 3 gives TQL-5 at all levels. The AC labels Criteria 1 as Development and Criteria 2/3 as Verification but does not define the criteria, so calling the generators Criteria 1 and the gate and bench scripts Criteria 3 is our own classification. Verification tools that can fail to detect an error and code or data generators (`scripts/generate_profile.py`, `scripts/generate_fpft.py`, `tools/stars_prox/regenerate.py`) both require tool validation. DO-330 is background only, as quoted in AC 20-115D §10: it "contains its own complete set of objectives, activities, and life cycle data for tool qualification."
+- **Inference.** Combine both groups in one Verification and Generation Tools section, with two TQL tiers inside it (FAA AC 20-115D Table 2; our classification): generators (Criteria 1, stricter) and the gate and bench scripts (Criteria 3, TQL-5). Add positive-control fault-injection tests proving each gate fails when a check breaks.
+
+#### G5. `scripts/hooks/pre-commit` fail-open and stale-binary bugs
+
+- **Fact (`scripts/hooks/pre-commit:82–93`).** Line 84 runs `cmake --build "${HOST_BUILD}"` without checking its exit code. `ctest` can run and pass on stale binaries after a compile error. Gate 2 (`clang-tidy`, line 69), Gate 3 (`build_host/`, line 82), and Gate 4 (`python pre_commit_matrix.py`, line 106) also skip silently if a tool or directory is missing.
+- **Inference.** `tip-bisect` relies on `pre-commit` to cover every intermediate commit. Fix these fail-open paths before rev 3 moves from PRELIMINARY to active.
+
+#### G6. Non-radio bench re-runs do not reset the board (A13)
+
+- **Fact (`scripts/ci/bench_record.py:47–48`, `scripts/ci/pre_push_gate.py` `bench_twice_on_fail`).** `radio_link_bench.py` runs `--mcu-reset` (`picotool reboot -f`). `bench_sim.py` and `station_bench_sim.py` perform no board reset. When a role bench fails, `bench_twice_on_fail` re-runs immediately on dirty post-failure RAM and peripheral state.
+- **Inference.** Require at least a verified `picotool reboot -f` MCU reset before non-radio bench re-runs (or before every role bench). This fits A9 until the switchable USB hub is integrated.
+
+#### G7. "Test what you fly" (`ROCKETCHIP_DEV_MODE=ON`) and release-record durability (A16, A17)
+
+- **Fact (`CMakeLists.txt:14–16`).** `ROCKETCHIP_DEV_MODE` defaults to `ON`. Every pre-push gate run benches a dev image (`bench_sim.py` and `radio_link_bench.py` need dev keys). `pre-commit` never builds `ROCKETCHIP_DEV_MODE=OFF`.
+- **Fact (`scripts/ci/bench_record.py`, `standards/HW_GATE_DISCIPLINE.md` Rule 5).** `refs/notes/rc-bench` is local-only on the bench PC and is never pushed to `origin`.
+- **Inference.** Add a `ROCKETCHIP_DEV_MODE=OFF` cross-compile to `pre-commit`. Run field-image benches more often than milestone checkpoints. Build a separate flight-release freeze and validation pipeline that archives bench records as immutable files in the release bundle or off-repo archive.
+- **Fact (measured 2026-12-02, `a990f562`).** Inject symbols are present in the `ROCKETCHIP_DEV_MODE=OFF` images (`fault_inject.cpp` 14 of 14, `station_fault_inject.cpp` 7 of 7). No field-image symbol check is built. That work resumes at `AGENT_WHITEBOARD.md` line 193, "First-flight prod strip of test/inject (2026-08-23)". See `standards/SAFETY_CRITICAL_FILES.md`, the inject note.
+
+#### G8. Split working-tree build identity
+
+- **Fact (`cmake/rc_version.cmake:470–507`).** `kFirmwareTreeId` hashes the staged index. `kGitHash` reads `HEAD`, and `kBuildIdentity` runs `git describe --dirty` against `HEAD`.
+- **Inference.** Clean bench-worktree builds match, so `pre-push` is unaffected. Local builds with staged edits report a clean `kFirmwareTreeId` next to an old `kGitHash` and a `-dirty` `kBuildIdentity`. Document this split or align local build output.
+
+#### G9. `cmake/rc_version.cmake` runs a generated `.ps1` file without `-ExecutionPolicy Bypass`
+
+- **Fact (`cmake/rc_version.cmake:199` on `grok/gate-irl-workflow`, `:198` on `main`).** `rc_write_lf` writes a temporary unsigned script (`rc_firmware_tree.txt.lf.ps1`) and runs `powershell -NoProfile -File "${_ps1}"` with no `-ExecutionPolicy Bypass` flag. On stock Windows where all PowerShell execution policy scopes are `Undefined` (default `Restricted`), PowerShell blocks the script. That breaks CMake reconfigure during `pre-commit` and fails `ctest` test `scripts_firmware_tree`. Shells that inherit `PSExecutionPolicyPreference=Bypass` from a parent harness mask the bug, which is why some agent shells do not hit it. The repo's own `docs/agents/SESSION_CHECKLIST.md:90` and `docs/agents/DEBUG_PROBE_NOTES.md:34` already pass `-ExecutionPolicy Bypass` for `.ps1` scripts.
+- **Inference.** Fix `rc_write_lf` in `cmake/rc_version.cmake` by adding `-ExecutionPolicy Bypass` to the `powershell` command, or replace the PowerShell subprocess with `configure_file(... NEWLINE_STYLE LF)` so Windows execution policy cannot break CMake or `scripts_firmware_tree`.
+
+### Sources
+
+- NASA-STD-8739.8B, NPR 7150.2D, MIL-STD-882E w/Change 1, and NASA-GB-8719.13 (URLs in the 2026-12-01 entry above).
+- FAA AC 450.141-1A §6.1.1 and footnote 2: https://www.faa.gov/documentLibrary/media/Advisory_Circular/AC_450.141-1A_Computing_System_Safety_20210816_v1_(002).pdf
+- NASA-GB-8719.13 §2.1.6 (caveats with software hazard controls).
+- FAA AC 20-115D (7/21/17) §10.c(1) and Table 2, pp. 11-12 (reproduces the DO-178C Table 12-1 criteria-to-TQL mapping): https://www.faa.gov/documentLibrary/media/Advisory_Circular/AC_20-115D.pdf. Criteria 1 gives TQL-1/2/3/4 at software levels A/B/C/D, Criteria 2 gives TQL-4 at A/B and TQL-5 at C/D, Criteria 3 gives TQL-5 at all levels. The AC labels Criteria 1 as Development and Criteria 2/3 as Verification but does not define the criteria, so calling the generators Criteria 1 and the gate and bench scripts Criteria 3 is our own classification. DO-330 is cited only as quoted in AC 20-115D §10: it "contains its own complete set of objectives, activities, and life cycle data for tool qualification."
+- Repo: `e8214dff` (`scripts/hooks/pre-commit`, `scripts/ci/pre_push_gate.py`, `scripts/ci/bench_record.py`, `scripts/radio_link_bench.py`, `cmake/rc_version.cmake`, `scripts/ci/firmware_paths.txt`, `standards/SAFETY_CRITICAL_FILES.md`, `src/active_objects/ao_flight_director.cpp`, `include/rocketchip/fused_state.h`, `src/diag/qf_tick.h`, `src/diag/tick_skip.cpp`, `src/telemetry/mavlink_rx.cpp`).
