@@ -70,8 +70,12 @@ inline constexpr Item kVehicleItems[] = {
     {MenuId::kDebug, 's', true,  "sensors",    MenuId::kNone, ActionId::kDebugSensors},
     {MenuId::kDebug, 'r', true,  "RF rates",   MenuId::kNone, ActionId::kDebugRfRates},
     {MenuId::kDebug, 'i', true,  "I2C scan",   MenuId::kNone, ActionId::kDebugI2cScan},
+#if defined(ROCKETCHIP_DEV_MODE)
+    // Board-changing items: DEV_MODE images only (SAFETY_CRITICAL_FILES.md,
+    // "q-menu action items listed until moved").
     {MenuId::kDebug, 'k', true,  "I2C quiesce+reboot", MenuId::kNone, ActionId::kDebugI2cQuiesce},
     {MenuId::kDebug, 'u', true,  "I2C park (probe flash)", MenuId::kNone, ActionId::kDebugI2cPark},
+#endif
     {MenuId::kDebug, 'b', true,  "boot/HW",    MenuId::kNone, ActionId::kDebugBootHw},
     {MenuId::kDebug, 'e', false, "ESKF live",  MenuId::kNone, ActionId::kDebugEskfLive},
     {MenuId::kDebug, 'y', true,  "pyro log",   MenuId::kNone, ActionId::kDebugPyroLog},
@@ -139,8 +143,12 @@ inline constexpr Item kStationItems[] = {
     {MenuId::kDebug, 's', true,  "RX status",  MenuId::kNone, ActionId::kDebugSensors},
     {MenuId::kDebug, 'r', true,  "RF rates",   MenuId::kNone, ActionId::kDebugRfRates},
     {MenuId::kDebug, 'i', true,  "I2C scan",   MenuId::kNone, ActionId::kDebugI2cScan},
+#if defined(ROCKETCHIP_DEV_MODE)
+    // Board-changing items: DEV_MODE images only (SAFETY_CRITICAL_FILES.md,
+    // "q-menu action items listed until moved").
     {MenuId::kDebug, 'k', true,  "I2C quiesce+reboot", MenuId::kNone, ActionId::kDebugI2cQuiesce},
     {MenuId::kDebug, 'u', true,  "I2C park (probe flash)", MenuId::kNone, ActionId::kDebugI2cPark},
+#endif
     {MenuId::kDebug, 'b', true,  "boot/HW",    MenuId::kNone, ActionId::kDebugBootHw},
     {MenuId::kDebug, 'd', true,  "diag",       MenuId::kNone, ActionId::kDebugDiag},
     {MenuId::kDebug, 'w', true,  "flash stall", MenuId::kNone, ActionId::kDebugFlashStall},

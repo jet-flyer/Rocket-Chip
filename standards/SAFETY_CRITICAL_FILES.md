@@ -463,8 +463,8 @@ Until that move, these field-image mutators stay listed (the files are already i
 
 | Item (key) | What it does now | Already under DEV_MODE? | Until moved |
 |---|---|---|---|
-| I2C quiesce+reboot (`k`) | `i2c_master_quiesce` then `watchdog_reboot` (`cli_actions.cpp:341–354`) | no | listed; MOVE |
-| I2C park (`u`) | `tud_disconnect` then `i2c_master_park` (WFI until reset) (`cli_actions.cpp:356–359`) | no | listed; MOVE |
+| I2C quiesce+reboot (`k`) | `i2c_master_quiesce` then `watchdog_reboot` (`cli_actions.cpp:341–354`) | yes (2026-12-02) | moved |
+| I2C park (`u`) | `tud_disconnect` then `i2c_master_park` (WFI until reset) (`cli_actions.cpp:356–359`) | yes (2026-12-02) | moved |
 
 DIO1/DIO2 jumper (`j`), Q31 FIFO (`n`), and force TX timeout (`o`) are already under `ROCKETCHIP_DEV_MODE`. The scratch loop (`f`) is already under `ROCKETCHIP_FLASH_STALL_SCRATCH` (default OFF). The item labeled "flash stall" (`w`) is a read-only dump; it calls `flash_gate_dump` and `AO_Radio_rx_quality_dump` (`cli_actions.cpp:376–378`). It still should move as a debug readout, but it does not change the board. The full keep or move table for the debug menu goes in with that later firmware step.
 
