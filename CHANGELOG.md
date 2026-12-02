@@ -47,6 +47,10 @@ A note on reliability: brand and model are almost always in your context, but th
 
 <!-- ADD NEW ENTRIES BELOW THIS LINE - newest first, directly under this marker. -->
 
+### 2026-12-02-002 | Claude Opus 5.5 (Code) | documentation, tooling
+
+**Evaluation log for the safety-critical list graph script.** New `standards/SCF_GRAPH_SCRIPT_EVAL.md` on branch `grok/gate-irl-workflow` (`61faebae`, not on main yet) holds Claude's review of `scripts/audit/scf_graph.py` and its tests as staged by Grok (seeded-defect and compiler checks on the real flight builds, gaps, list findings, method); other agents add dated entries. Nathan accepts the gaps for now: the script stays a report until a later script audit and test run. On the same branch, `cc4708d4` fixes a ctest crash in `tools/stars_prox/test_prox_check.py` and the same fault on the FAIL path of `prox_check.py`: both now print UTF-8, so a U+2260 no longer crashes a cp1252 pipe (the fix used in `scripts/audit/`). `GENERATION_RECORD.json` was rewritten by `regenerate.py`, and the generated files did not change. Host ctest 1326/1326 with no encoding override. Not pushed.
+
 ### 2026-12-02-001 | Gemini 4 Neon (Antigravity) | documentation
 
 **Independent evaluation entry for the safety-critical file list and push gate rev 3.** Added the 2026-12-02 Gemini entry to `standards/SAFETY_CRITICAL_FILES_EVAL.md` (decisions A12–A17, findings G1–G9) and one HIGH PRIORITY Open row for RP2350 spatial and temporal partitioning in `AGENT_WHITEBOARD.md`, both on branch `grok/gate-irl-workflow` (`a0f1d37c`, not on main yet). Documentation only; not pushed.
