@@ -11,7 +11,7 @@
   "patches/03-uml-parse-all.patch": "f965e42d76638e8d3d25869b3b0081dcd82f1ec2c3ac1da9ab557468fc449d25"
  },
  "tools": {
-  "prox_check.py": "585b6331deb600340f7139ef1dc2e467dad6b2962a168c153129151dc00ae3b2",
+  "prox_check.py": "0051dd0273ca7269255bd567f778c9c4fe86e9a561838a22162566df88c8123f",
   "book_model.py": "fe9613ba3f2c3244b367b24ed1090545d137854a7d0d9a8793d2cd011032d090",
   "regenerate.py": "fa88e9041e6c633f11d5ddcc07f764aed4dc07a08fb75af147fafd360b7a661f",
   "requirements.txt": "2e0df74126386876017e8d46c7a72f27f298e9238f000d9cc45c15db73c906d2",
@@ -24,7 +24,7 @@
   "harness/gen_harness.py": "472d8f125b9a2e939a191eab52d142383245f02e46fb461aa8379f0eb8a290de",
   "harness/mutate_prox.py": "6725708bfb61b0e4cc10eb7b38f622b075789f84808214a2e4d51410a434fdcd",
   "make_pins.py": "be9dfb772095a02ecb836c9ccca383480c7378208bc51f98b584e1bd104e8ef0",
-  "test_prox_check.py": "d134f5c037f184ebbc67884d424f29efd851c50f0c912994ddf92f0b59f88f71",
+  "test_prox_check.py": "f3a15d2291d904fd40ee4bbcffbe363a555e54faeaf0715df1eae6279ec565e3",
   "evidence/false_guard_experiment.py": "49673377f3ecc1bd146583ddc2eb12f988339125b90683d0305be55599fd66ed"
  },
  "python": "Python 3.13.5",

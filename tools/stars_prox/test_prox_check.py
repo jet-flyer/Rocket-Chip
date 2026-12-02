@@ -91,6 +91,7 @@ def case(name, named, mutate, report=None):
 
 
 def main():
+    sys.stdout.reconfigure(encoding="utf-8")  # case names hold U+2260; a cp1252 pipe (ctest) cannot print it
     s = Scratch()
     try:
         base = s.run()

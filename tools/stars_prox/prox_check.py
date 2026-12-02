@@ -424,6 +424,7 @@ def run(chart=CHART, impl=IMPL, book=bm.BOOK_MD, rulings=None, out=None, report=
 
 
 def main():
+    sys.stdout.reconfigure(encoding="utf-8")  # problem text can hold U+2260; a cp1252 pipe (ctest) cannot print it
     ap = argparse.ArgumentParser()
     ap.add_argument("--chart", default=CHART)
     ap.add_argument("--impl", default=IMPL)
