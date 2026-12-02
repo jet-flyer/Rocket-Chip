@@ -226,6 +226,18 @@ Evaluate the ICM-20948 FIFO for the logging refactor (Phase 2, both boards; plan
 
 Review every script under `scripts/` (including `scripts/ci/`) and `tools/`. For each one, check that it is still needed, not outdated or superseded, and not outright wrong against the current `docs/FLASHING.md` and the push gate. Triggered by the 2026-11-28 sc-dev triage, which found three superseded Fruit Jam flash scripts (see CHANGELOG `2026-11-27-008`).
 
+### Re-evaluate the PIO backup timer as a whole (Nathan, 2026-12-01)
+
+The PIO backup deploy timer (IVP-89, `e1f04386`) was a semi-redundancy evaluation that went into the vehicle image on by default. Nathan has not tested it, and the ARM timing is not right. Decide whether to keep it, what starts the count, and its default state. Findings: `standards/SAFETY_CRITICAL_FILES_EVAL.md`, 2026-12-01 entry, F1.
+
+### Audit stand-in code that became live code (Nathan, 2026-12-01)
+
+Find code that began as an example or stand-in and is now live in a build (pyro was a stand-in for an irreversible output). Check each item against the design and intent docs. Seed list: `standards/SAFETY_CRITICAL_FILES_EVAL.md`, 2026-12-01 entry, F5.
+
+### References list does not show every standards source (Nathan, 2026-12-02)
+
+The References list in `standards/CODING_STANDARDS.md` does not list every source that the `standards/` files use. NPR 7150.2D is cited in `standards/AUTO_GENERATED_SOURCE.md` (SWE-146) and in `CODING_STANDARDS.md` line 11, but not in the list. On 2026-12-02 Claude searched only three standards files, said it was missing, and added a duplicate entry (dropped). Add a pointer in the References list to the other standards files that cite their own sources.
+
 ## Later
 
 ### RC side of Space Packet as the core unit (2026-10-19)
