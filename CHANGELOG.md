@@ -47,6 +47,10 @@ A note on reliability: brand and model are almost always in your context, but th
 
 <!-- ADD NEW ENTRIES BELOW THIS LINE - newest first, directly under this marker. -->
 
+### 2026-12-01-001 | Claude Opus 5.5 (Code) | documentation
+
+**Evaluation log for the safety-critical file list and push gate rev 3.** New `standards/SAFETY_CRITICAL_FILES_EVAL.md` on branch `grok/gate-irl-workflow` (not on main yet) holds Claude's review of both, as input for Grok's update; other agents add dated entries. Three whiteboard rows on the same branch ask to re-evaluate the PIO backup timer, to audit stand-in code that became live code, and to point the `standards/CODING_STANDARDS.md` References list to sources cited in other standards files. Documentation only; not pushed.
+
 ### 2026-11-27-009 | Grok Hamilton (Grok Bot) | feature, tooling, hardware
 
 **Tiny 2350 logger v2 drivers and the scratch logger are on local main; the parked Nov 21 edits stay off main.** The first two rebase commits add the ICM-20948 and DPS310 config API, the sensor page-log headers and host tests, and the scratch logger with `decode_log.py` (`src/drivers/icm20948*`, `src/drivers/baro_dps310*`, `src/logging/`, `tools/scratch/tiny2350_bringup/`). The parking commit `bddfb7fc` is not on main. Buzz benched `bddfb7fc` on the Tiny on 2026-11-28: IMU 227 samples a second, baro 32, 0 I2C errors and 0 gaps; `decode_log.py` read 172 pages, all CRCs good; watchdog reset OK. The 3 g shake trigger was not run; it waits for a sled or a flight. That bench is of the parked tip, which still has later scratch edits on the logger and baro files. Host ctest 1303/1303, flight target cross-compile both roles, `check_elf_paths` OK. The shared IMU and baro drivers changed, so the push gate still needs the vehicle and the station on USB. A whiteboard Open row asks for a deep-dive review of every script under `scripts/` (including `scripts/ci/`) and `tools/` against `docs/FLASHING.md` and the gate, after the sc-dev triage found three superseded Jam flash scripts. Not pushed.
