@@ -291,6 +291,11 @@ src/notify/notify_resolver.h
 # shown, through decode_health_faults (notify_resolver.h:44-70).
 include/rocketchip/rgb_led_animate.h
 include/rocketchip/notify_intents.h
+# telemetry_encoder.*: ARM flag and state in the MAVLink heartbeat (H3 cause c).
+# The phase map at telemetry_encoder.cpp:171-172 is out of date
+# (flight_state.h:39-48). The fix is a separate, later step.
+src/telemetry/telemetry_encoder.cpp
+include/rocketchip/telemetry_encoder.h
 
 # Tier 3: timing and scheduling (boot order, QF tick, QV scheduler, all
 # compiled QP files, watchdog, build logic)
@@ -382,7 +387,9 @@ src/safety/qp_module_id.h
 src/drivers/rfm95w.cpp
 src/drivers/rfm95w.h
 src/active_objects/ao_radio.cpp
-src/active_objects/radio_tx_force.h
+# rfm95w_airtime.cpp sets the TX timeout (ao_radio.cpp:379-382) and the
+# ACK-retry timeout (ao_radio.cpp:388-395).
+src/drivers/rfm95w_airtime.cpp
 starcom/src/ccsds/mac.cpp
 starcom/include/starcom/ccsds/mac.h
 src/safety/rf_link_health.h
@@ -480,7 +487,7 @@ src/logging/pcm_frame.cpp
 src/logging/ring_buffer.cpp
 src/logging/ring_buffer.h
 
-# Telemetry encoding, mission clock, USB MAVLink stand-in: they carry or display
+# Telemetry state, mission clock, USB MAVLink stand-in: they carry or display
 # information and do not command. mavlink_rx.*: ARM, DISARM and abort do not
 # reach it. mavlink_rx_feed_byte (mavlink_rx.cpp:293) has no caller in src/ (only
 # test/test_mavlink_rx.cpp); ao_telemetry.cpp:18 includes the header and :1292
@@ -488,13 +495,14 @@ src/logging/ring_buffer.h
 # parameter table. Re-check this if a caller of mavlink_rx_feed_byte is added.
 include/rocketchip/mavlink_rx.h
 include/rocketchip/radio_config_airtime.h
-include/rocketchip/telemetry_encoder.h
 include/rocketchip/telemetry_state.h
 include/rocketchip/time_sync.h
 include/rocketchip/vehicle_met.h
-src/drivers/rfm95w_airtime.cpp
 src/telemetry/mavlink_rx.cpp
-src/telemetry/telemetry_encoder.cpp
+
+# DEV_MODE only: the forced TX timeout latch (debug o). Field images do not
+# build it. Same rule as the other dev-only debug items.
+src/active_objects/radio_tx_force.h
 
 # Link state and Prox-1 (Starcom link layer): bookkeeping that does not command.
 src/starcom_adapt/nav_sdu.cpp

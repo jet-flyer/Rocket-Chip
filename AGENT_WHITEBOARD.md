@@ -240,6 +240,10 @@ Before first flight (tie into the AO/QEP refactor planning pass). RocketChip run
 
 ## Later
 
+### Test our other scripts the way scf_graph.py was validated (LATER) (Nathan, 2026-12-02)
+
+Use the `scripts/audit/scf_graph.py` validation as the model for testing our other scripts: a written requirements list (R1–R14 in its docstring), bad and good twin fixtures as permanent tests (`scripts/audit/scf_fixture/`, `scripts/test_scf_graph.py`), planted faults on the real tree, and a check against an independent source (compiler deps and the linker map). Claude's and Gemini's `scf_graph.py` suggestions are parked for that deeper dive: `standards/SCF_GRAPH_SCRIPT_EVAL.md`, 2026-12-02 entries (Claude D and F, Gemini A and C). Ties in with "Deep-dive review of scripts/, scripts/ci, and tools/" above.
+
 ### RC side of Space Packet as the core unit (2026-10-19)
 
 Design and ground-path options (Yamcs, network forwarding, SLE, XTCE): `starcom/AGENT_WHITEBOARD.md`, "Space Packet as the core unit". RC files to sort in that job:

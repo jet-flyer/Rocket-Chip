@@ -1,0 +1,40 @@
+# Fixture list for scripts/test_scf_graph.py (part_twins). Not the real list.
+[elf]
+src/
+include/
+CMakeLists.txt
+
+[isolate:safety-critical]
+src/main.c
+include/sc_a.h
+src/f2_bad.c
+src/f2_good.c
+# fault 9 bad: also below
+src/f9_dup.c
+
+[not-safety-critical]
+CMakeLists.txt
+include/nsc_b.h
+include/f3_mid_bad.h
+include/f3_mid_good.h
+include/f8_here.h
+# fault 8 bad: listed, not in the tree
+include/f8_gone.h
+include/f11_unused.h
+src/f1_bad.c
+src/f1_good.c
+src/f3_bad.c
+src/f3_good.c
+src/f4_bad.c
+src/f4_good.c
+src/f4_devonly.c
+src/sub/
+src/f6_bad.c
+src/f6_good.c
+# fault 7 bad: src/f7_bad_new.c is left out on purpose
+src/f7_good_new.c
+src/f8_user.c
+src/f9_dup.c
+src/f9_single.c
+src/f10_bad.c
+src/f10_good.c

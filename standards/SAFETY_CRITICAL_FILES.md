@@ -12,12 +12,12 @@
 
 - The list is classified by what the code does, not by folder. The files are in 7 ranked tiers.
 - Each row cites a line of code as the reason. Each path was checked against the repo tree on 2026-12-01. New and contested lines were read on 2026-12-01.
-- 234 entries are on the list: 227 in Tiers 1-7 and 7 in the two "listed until" tables below. By tier: Tier 1 74, Tier 2 60, Tier 3 49, Tier 4 17, Tier 5 5, Tier 6 12, Tier 7 10. Also listed: 6 DEV_MODE inject files (until a link-time check exists) and `src/cli/cli_menus.h` (until the debug-menu move). `lib/lwgps`, `lib/mavlink`, `profiles/` and `EXTERNAL/etl-20.47.1/` are one entry each. `firmware_paths.txt` has 234 entries in `[isolate:safety-critical]`: the 230 exact files plus those four. 105 compiled files are in `[not-safety-critical]` (table at the end). Added 2026-12-02: 64 entries. These follow the list's own rules and need no review from Nathan.
-- MIL-STD-882E control category over the 227 rows in Tiers 1-7: 154 are 1 Autonomous and 73 are 2 Semi-Autonomous. The 7 rows in the two "listed until" tables are not counted here.
+- 236 entries are on the list: 229 in Tiers 1-7 and 7 in the two "listed until" tables below. By tier: Tier 1 74, Tier 2 62, Tier 3 49, Tier 4 17, Tier 5 5, Tier 6 12, Tier 7 10. Also listed: 6 DEV_MODE inject files (until a link-time check exists) and `src/cli/cli_menus.h` (until the debug-menu move). `lib/lwgps`, `lib/mavlink`, `profiles/` and `EXTERNAL/etl-20.47.1/` are one entry each. `firmware_paths.txt` has 236 entries in `[isolate:safety-critical]`: the 232 exact files plus those four. 103 compiled files are in `[not-safety-critical]` (table at the end). Added 2026-12-02: 64 entries. These follow the list's own rules and need no review from Nathan.
+- MIL-STD-882E control category over the 229 rows in Tiers 1-7: 154 are 1 Autonomous and 75 are 2 Semi-Autonomous. The 7 rows in the two "listed until" tables are not counted here.
 - A file is out only when it fails the NASA section 4.2 test, and each out group says why. An 882E control category alone never puts a file out: Table V gives category 4 an SwCI of 3 or 4, and only category 5 gets SwCI 5. Mission-critical logging that cannot stall the tick is out.
 - Push-alone scope (A12, PROPOSED, not built): narrow `[isolate:safety-critical]` push-alone to an SwCI 1 core. SwCI needs the severities above, so an interim core would be Tier 1, Tier 2 ARM and pyro files, and the DEV_MODE inject files; Tiers 3-7 would still get the bench and review. `pre_push_gate.py` today isolates every file in the class.
 - Four host gate scripts are listed only as process and assurance files. They are not NASA section 4.2 flight code, and they are not in `[isolate:safety-critical]`.
-- A planned script that reads the include and link graph is meant to replace this hand list as the baseline.
+- A script that reads the include and link graph (`scripts/audit/scf_graph.py`, built 2026-12-02) is meant to replace this hand list as the baseline. It is a report that no hook runs. It flags a compiled file that is in neither section or in both, and a listed entry that no build uses.
 
 ## Classification test
 
@@ -110,7 +110,7 @@ The timer is evaluation code that is on by default. `board_feather_rp2350.h:87` 
 
 ## Known limit: one memory domain
 
-Every compiled translation unit runs in one memory domain on the RP2350. The tiers above reduce temporal interference only through the per-handler time budgets (H5). They do not partition memory. NASA-GB-8719.13 §2.1.6 is the source of the rule that, without partitioning, all of the software must be treated as safety-critical because of contamination from non-critical code. NASA-STD-8739.8B Table 1, SWE-134 row, task 4 (partitioning) is the second free source. So the `[not-safety-critical]` section is a classification, not isolation, and a pointer or buffer bug in any file can corrupt Flight Director or ESKF RAM. Keep the coding standards, `-Werror` and static analysis uniform over all compiled files. The RP2350 partitioning evaluation is a HIGH PRIORITY row in `AGENT_WHITEBOARD.md` (eval A14).
+Every compiled translation unit runs in one memory domain on the RP2350. The tiers above reduce temporal interference only through the per-handler time budgets (H5). They do not partition memory. NASA-GB-8719.13 §2.1.6 is the source of the rule that, without partitioning, all of the software must be treated as safety-critical because of contamination from non-critical code. NASA-STD-8739.8B Table 1, SWE-134 row, task 4 (partitioning) is the second free source. MIL-STD-882E w/Change 1 is support only here: Task 208.1 ("allocate and partition SCFs and SRFs in the software design architecture") and Appendix B.2.2.5a ("functional partitioning (modules), physical partitioning (processors)"). An SCF is a safety-critical function and an SRF is a safety-related function. 882E has no rule that unpartitioned software inherits the highest criticality. That rule stays sourced to NASA-GB-8719.13 §2.1.6 and FAA AC 450.141-1A §6.1.1 and footnote 2. So the `[not-safety-critical]` section is a classification, not isolation, and a pointer or buffer bug in any file can corrupt Flight Director or ESKF RAM. Keep the coding standards, `-Werror` and static analysis uniform over all compiled files. The RP2350 partitioning evaluation is a HIGH PRIORITY row in `AGENT_WHITEBOARD.md` (eval A14).
 
 ## Station-side COP-P service for command SDUs
 
@@ -287,6 +287,8 @@ Every way to ARM, Go/No-Go, usb_arm_inhibit, backup deploy timer, pyro, health-m
 | `src/cli/rc_os_dashboard_format.h` | Formats the phase field the dashboard prints | H3 | safety-critical | 2 | used by `rc_os_dashboard.cpp` |
 | `src/station/gcs_mavlink.cpp` | ARM-state display (H3 cause c, 882E Table IV category 2): the ARM ACK to the GCS | H3 | safety-critical | 2 | `gcs_mavlink.cpp:241` sends UNSUPPORTED while `ao_telemetry.cpp:1646` arms |
 | `src/station/gcs_mavlink.h` | Companion header of `gcs_mavlink.cpp` | H3 | safety-critical | 2 | interface of `gcs_mavlink.cpp` |
+| `src/telemetry/telemetry_encoder.cpp` | ARM-state display (H3 cause c, 882E Table IV category 2): the ARM flag and state in the MAVLink heartbeat. Its phase map is out of date (flag review 2026-12-02). The fix is a separate, later step | H3 | safety-critical | 2 | `telemetry_encoder.cpp:171–172` against `flight_state.h:39–48` |
+| `include/rocketchip/telemetry_encoder.h` | Companion header of `telemetry_encoder.cpp` | H3 | safety-critical | 2 | interface of `telemetry_encoder.cpp` |
 
 `byte_pump.cpp` and `byte_pump.h` are listed whole (2026-12-02). They hold the receive hand-off, the PLTU decode and the command APID. The receive path from the air to FARM-P is `byte_pump.cpp` `handle_air_frame` (654–702), then `pltu.cpp` (CRC-32 at 152–155), `v3.cpp`, `copp.cpp` `coppReceiveBytes` (526–544), and `space_packet.cpp` (APID). The CRC-32 is the only software integrity check on an uplink ARM. The SX1276 hardware payload CRC-16 may be a second check, but that is not verified: the init writes the shared modem config `kModemCfg2Default` (0x74, RxPayloadCrcOn) to RegModemConfig2 at `rfm95w.cpp:127` (the comment above it is at :126), and `rfm95w_recv` drops a CRC-error packet at `rfm95w.cpp:314–325` (`rfm95w.cpp` is Tier 6). The RX-side check in explicit-header mode (the receiver may follow the CRC flag in the received header instead) is unverified against the SX1276 datasheet. It is LoRa only; the FSK packet CRC is future work. There is no command-level CRC, no authentication and no duplicate guard (`cmd_sdu.cpp:26–39` checks only the length).
 
@@ -401,7 +403,7 @@ TX hard timeout, token-pass failure limit, and the forced-ACQ lost-link action. 
 | `src/drivers/rfm95w.cpp` | hard TX timeout poll | H5, H7 | safety-critical | 2 | `src/drivers/rfm95w.cpp:266` |
 | `src/drivers/rfm95w.h` | TX timeout constant | H5, H7 | safety-critical | 2 | `src/drivers/rfm95w.h:80` |
 | `src/active_objects/ao_radio.cpp` | TX timeout handling | H5, H7 | safety-critical | 2 | `src/active_objects/ao_radio.cpp:287` |
-| `src/active_objects/radio_tx_force.h` | forced TX timeout counting | H5, H7 | safety-critical | 2 | `src/active_objects/radio_tx_force.h:2` |
+| `src/drivers/rfm95w_airtime.cpp` | airtime that sets the TX timeout and the ACK-retry timeout | H5, H7 | safety-critical | 2 | `ao_radio.cpp:379–382` (TX timeout), `:388–395` (ACK-retry timeout) |
 | `starcom/src/ccsds/mac.cpp` | token pass (turnaround) failures: `maximum_failed_token_passes` | H7 | safety-critical | 2 | `starcom/src/ccsds/mac.cpp:516` |
 | `starcom/include/starcom/ccsds/mac.h` | `maximum_failed_token_passes` | H7 | safety-critical | 2 | `starcom/include/starcom/ccsds/mac.h:127` |
 | `src/safety/rf_link_health.h` | forced-ACQ / `rf_next_state` (the acting lost-link failsafe). `rf_deadman_fired` at 202 is test-only and is not the flight caller | H7 | safety-critical | 2 | `rf_next_state` at 148; `handle_tick` uses it at `ao_rf_manager.cpp:249` |
@@ -496,8 +498,9 @@ After the move, the debug menu drops off the safety list, because its action ite
 | Link-state numbers, Prox-1, COP-P framing other than FARM-P accept and the receive path | out (does not command; graded SwCI 3 or 4, not dismissed) | Bookkeeping that does not command. Forced-ACQ is in Tier 6. FARM-P accept and the receive path are in Tier 2. |
 | `src/safety/station_phy_scan.h` | out | Station-only late-join PHY scan (header comment lines 4–8). Not on the vehicle. |
 | `include/rocketchip/linker_symbols.h` | out | No repo linker script. Header only names toolchain symbols. |
+| `src/active_objects/radio_tx_force.h` | out (DEV_MODE only) | Forced TX timeout latch for the debug `o` item. Only DEV_MODE images build it (`scf_graph.py`, 2026-12-02). Same rule as the other dev-only debug items (`j`, `n`, `o`): not in field images, so not on the list. |
 
-### Not safety-critical: the `[not-safety-critical]` section (105 files)
+### Not safety-critical: the `[not-safety-critical]` section (103 files)
 
 `scripts/ci/firmware_paths.txt` lists each of these as an exact path, with the reason above each group. The check in `check_elf_paths.py` requires every compiled file in exactly one of the two sections. Grouping and reasons:
 
@@ -506,13 +509,14 @@ After the move, the debug menu drops off the safety list, because its action ite
 | Build identity and version stamping (`rc_version.cmake`, `RC_VERSION`, the `*.h.in` version files, `STARCOM_VERSION`, `starcom_version.cmake`) | No flight function. The build ID and bench key hash them through `[elf]`. | |
 | `src/diag/*` except `tick_skip` and `qf_tick` | Read-only counters and bench probes. | |
 | `src/logging/*` payload and tooling, `pcm_frame.h`, `psram_check_policy.h` | Mission-critical, cannot fire a pyro or stall the tick. `flash_scratch` is a test affordance compiled out by default. | `psram_check_policy.h` decides whether the PSRAM check counts toward Go/No-Go; review |
-| `telemetry_encoder.*`, `telemetry_state.h`, `time_sync.h`, `vehicle_met.h`, `radio_config_airtime.h`, `rfm95w_airtime.cpp` | Carry or display information on the downlink or the display; none of them arms, deploys or aborts. | |
+| `telemetry_state.h`, `time_sync.h`, `vehicle_met.h`, `radio_config_airtime.h` | Carry or display information on the downlink or the display; none of them arms, deploys or aborts. | `telemetry_encoder.*` moved to Tier 2 and `rfm95w_airtime.cpp` to Tier 6 (2026-12-02) |
 | `mavlink_rx.cpp`, `mavlink_rx.h` | ARM, DISARM and abort do not reach these files. `mavlink_rx_feed_byte` (`mavlink_rx.cpp:293`) has no caller in `src/` (only `test/test_mavlink_rx.cpp`). `ao_telemetry.cpp:18` includes the header and `:1292` calls `mavlink_rx_init` only. `gcs_mavlink.cpp:108–113` and `:250–253` read only the parameter table. | Not Tier 2 (traced 2026-12-02). In the stand-in audit (eval F5). Re-check if a caller of `mavlink_rx_feed_byte` is added |
 | `starcom_adapt` Prox-1 files, `nav_sdu.*`, `sc_air.h` | Link state; bookkeeping that does not command. | |
 | Starcom COP-P/USLP framing, FEC, adapters, `expected.hpp` | Framing and coding that do not command. `uslp.cpp` is compiled into the uplink path (`copp.cpp:538–540`) but off while firmware never calls `coppInitUslp`; `space_packet_service.*` is included by no firmware file. | `uslp.cpp` joins Tier 2 if enabled (that needs an edit to `byte_pump.cpp:453`, Tier 2) |
 | Display helpers (`notify_backend_audio.cpp`, `prearm_fail_ticks.h`, `station_bar_mode.h`) | They animate or name patterns for the ARM-display files in Tier 2 (`status_led.*`, `notify_resolver.h`, `notify_intents.h` and `rgb_led_animate.h` moved to Tier 2 on 2026-12-02). | Review: re-review `notify_backend_audio.cpp` when audio gets built (its ARMED tones are `[[maybe_unused]]` today) |
 | `baro_dps310_limits.h` | Test-only, not in the flight image: no flight build includes it (`ninja -t deps` of both flight builds, 2026-12-02). Only `test/test_sensor_logger.cpp:27` and the scratch tool `tools/scratch/tiny2350_bringup/tiny2350_bringup.cpp:36` include it; `test_baro_poll.cpp:253` and `dps310_poll.h:23` are comments. | Open question: the flight baro path has no plausibility limits (eval F4, `SAFETY_CRITICAL_FILES_EVAL.md:173–175`). It was a Tier 1 row until 2026-12-02 |
 | Station idle poll and output mode, `rc_os_debug.*`, `rc_debug.h`, `linker_symbols.h`, `station_phy_scan.h` | Station-only, debug, or toolchain names. | |
+| `radio_tx_force.h` | DEV_MODE only: not in field images. | |
 
 ## Not found / notes
 
@@ -524,10 +528,10 @@ After the move, the debug menu drops off the safety list, because its action ite
 
 ## Build-failing check for an unclassified new source file (built 2026-12-02, PRELIMINARY)
 
-Steps 1 to 4 are built: the `[not-safety-critical]` section, the check in `scripts/ci/check_elf_paths.py` (messages `NOT CLASSIFIED` and `IN BOTH SECTIONS`), pre-commit Gate 4 (it also runs when the list or the checker is staged), and the host tests in `scripts/test_check_elf_paths.py`. The pre-push gate runs the check again on the bench worktree build. Step 5 is not built.
+Steps 1 to 4 are built: the `[not-safety-critical]` section, the check in `scripts/ci/check_elf_paths.py` (messages `NOT CLASSIFIED` and `IN BOTH SECTIONS`), pre-commit Gate 4 (it also runs when the list or the checker is staged), and the host tests in `scripts/test_check_elf_paths.py`. The pre-push gate runs the check again on the bench worktree build. Step 5 is built as `scripts/audit/scf_graph.py` (2026-12-02, host test `scripts/test_scf_graph.py`). It is not in pre-commit.
 
 1. Add every firmware source to one of two sections of `scripts/ci/firmware_paths.txt`: `[isolate:safety-critical]` (with a `# tier N` comment per group) or a new `[not-safety-critical]` section. Same entry forms as today (exact path, dir/, prefix*).
 2. Extend `scripts/ci/check_elf_paths.py` (it already fails the build when a file the flight build used is not in `[elf]`): for every repo file the flight build compiled (from the depfiles it already reads), fail if the file matches neither section, and fail if it matches both. Message names the file and says to add it to one section.
 3. Run it where check_elf_paths runs today (post-build in the flight presets and in pre-commit), so a new .cpp/.h cannot reach a flight image unclassified.
 4. Host test: a fake depfile with one unclassified path -> exit 1; classified -> exit 0; in both -> exit 1.
-5. When the include/link-graph script exists, it reports any file that the graph says reaches a Tier 1-7 file but is in `[not-safety-critical]`; that is a review flag, not a build failure, until Nathan marks it active.
+5. When the include/link-graph script exists, it reports any file that the graph says reaches a Tier 1-7 file but is in `[not-safety-critical]`; that is a review flag, not a build failure, until Nathan marks it active. The script also lists each `[isolate:safety-critical]` file that directly includes a `[not-safety-critical]` file.
