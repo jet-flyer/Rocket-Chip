@@ -140,16 +140,20 @@ TEST(CliEngine, VehicleDebugHasI2cKeysNoStationCalOrFlight) {
     EXPECT_EQ(top(e), MenuId::kDebug);
     r = on_key(e, kVehicleItems, kVehicleItemCount, 'i');
     EXPECT_EQ(r.act, ActionId::kDebugI2cScan);
+#if defined(ROCKETCHIP_DEV_MODE)
     r = on_key(e, kVehicleItems, kVehicleItemCount, 'k');
     EXPECT_EQ(r.act, ActionId::kDebugI2cQuiesce);
     r = on_key(e, kVehicleItems, kVehicleItemCount, 'u');
     EXPECT_EQ(r.act, ActionId::kDebugI2cPark);
-#if defined(ROCKETCHIP_DEV_MODE)
     r = on_key(e, kVehicleItems, kVehicleItemCount, 'j');
     EXPECT_EQ(r.act, ActionId::kDebugDioToggle);
     r = on_key(e, kVehicleItems, kVehicleItemCount, 'n');
     EXPECT_EQ(r.act, ActionId::kDebugFifoDepth);
 #else
+    r = on_key(e, kVehicleItems, kVehicleItemCount, 'k');
+    EXPECT_EQ(r.ev, Event::kUnknown);
+    r = on_key(e, kVehicleItems, kVehicleItemCount, 'u');
+    EXPECT_EQ(r.ev, Event::kUnknown);
     r = on_key(e, kVehicleItems, kVehicleItemCount, 'j');
     EXPECT_EQ(r.ev, Event::kUnknown);
     r = on_key(e, kVehicleItems, kVehicleItemCount, 'n');
@@ -181,8 +185,16 @@ TEST(CliEngine, VehicleDebugHasI2cKeysNoStationCalOrFlight) {
 #endif
     EXPECT_EQ(on_key(s, kStationItems, kStationItemCount, 'b').act,
               ActionId::kDebugBootHw);
+#if defined(ROCKETCHIP_DEV_MODE)
     EXPECT_EQ(on_key(s, kStationItems, kStationItemCount, 'k').act,
               ActionId::kDebugI2cQuiesce);
+    EXPECT_EQ(on_key(s, kStationItems, kStationItemCount, 'u').act,
+              ActionId::kDebugI2cPark);
+#else
+    // Field image: the board-changing I2C items are not in the menu.
+    EXPECT_EQ(on_key(s, kStationItems, kStationItemCount, 'k').ev, Event::kUnknown);
+    EXPECT_EQ(on_key(s, kStationItems, kStationItemCount, 'u').ev, Event::kUnknown);
+#endif
 }
 
 #if defined(ROCKETCHIP_DEV_MODE)
@@ -202,7 +214,7 @@ TEST(CliEngine, DebugOForcesOneTxTimeout) {
 }
 #else
 TEST(CliEngine, FieldDebugHasNoForceTxTimeout) {
-    EXPECT_EQ(kVehicleItemCount, 53u);
+    EXPECT_EQ(kVehicleItemCount, 51u);
     Engine e{};
     init(e);
     on_key(e, kVehicleItems, kVehicleItemCount, 'q');

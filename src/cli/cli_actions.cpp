@@ -338,6 +338,7 @@ void run_action(ActionId act) {
                 rc::rc_log("\nI2C scan disabled (Core 1 owns bus)\n");
             }
             break;
+#if defined(ROCKETCHIP_DEV_MODE)
         case ActionId::kDebugI2cQuiesce: {
             shared_sensor_data_t snap{};
             (void)seqlock_read(&g_sensorSeqlock, &snap);
@@ -358,6 +359,7 @@ void run_action(ActionId act) {
             (void)tud_disconnect();
             i2c_master_park();
             break;
+#endif
         case ActionId::kDebugBootHw:
             cli_print_hw_status();
             break;

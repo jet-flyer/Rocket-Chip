@@ -212,6 +212,8 @@ include/rocketchip/isa_atmosphere.h
 src/active_objects/ao_logger.cpp
 src/active_objects/ao_logger.h
 # Mission profile data and the generator that writes mission_profile_data.h
+# profiles/ and generate_profile.py are generator inputs. No build reads them
+# as a compiled file, so scf_graph.py reports them STALE (NOT BUILT).
 profiles/
 scripts/generate_profile.py
 
@@ -328,6 +330,8 @@ src/safety/pio_watchdog.cpp
 src/safety/pio_watchdog.h
 pio/heartbeat_watchdog.pio
 CMakeLists.txt
+# CMakePresets.json is a configure input. No build reads it as a compiled
+# file, so scf_graph.py reports it STALE (NOT BUILT).
 CMakePresets.json
 pico_sdk_import.cmake
 starcom/CMakeLists.txt
@@ -406,6 +410,8 @@ include/rocketchip/board_fruit_jam.h
 # board_pico2.h and job_relay.h: no current image (eval F4).
 # ninja -t deps of all four builds, 2026-12-02: 0 hits each.
 include/rocketchip/board_pico2.h
+# board_tiny_2350.h: only the vehicle-tiny preset uses it (board.h:19); it is
+# not one of the four flight builds.
 include/rocketchip/board_tiny_2350.h
 include/rocketchip/i2c_strap.h
 include/rocketchip/job.h
@@ -577,6 +583,8 @@ include/rocketchip/rc_debug.h
 include/rocketchip/station_output_mode.h
 src/cli/rc_os_debug.cpp
 src/cli/rc_os_debug.h
+# station_phy_scan.h: no firmware file includes it (host tests only), so
+# scf_graph.py reports it STALE (NOT BUILT).
 src/safety/station_phy_scan.h
 src/station/station_idle_tick.cpp
 src/station/station_idle_tick.h

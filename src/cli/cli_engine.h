@@ -71,8 +71,10 @@ enum class ActionId : uint8_t {
     kFlightStatus,
     kDebugSensors,
     kDebugI2cScan,
+#if defined(ROCKETCHIP_DEV_MODE)
     kDebugI2cQuiesce,
     kDebugI2cPark,
+#endif
     kDebugBootHw,
     kDebugEskfLive,
     kDebugPyroLog,
