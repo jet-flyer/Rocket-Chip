@@ -47,6 +47,10 @@ A note on reliability: brand and model are almost always in your context, but th
 
 <!-- ADD NEW ENTRIES BELOW THIS LINE - newest first, directly under this marker. -->
 
+### 2026-12-02-001 | Gemini 4 Neon (Antigravity) | documentation
+
+**Independent evaluation entry for the safety-critical file list and push gate rev 3.** Added the 2026-12-02 Gemini entry to `standards/SAFETY_CRITICAL_FILES_EVAL.md` (decisions A12–A17, findings G1–G9) and one HIGH PRIORITY Open row for RP2350 spatial and temporal partitioning in `AGENT_WHITEBOARD.md`, both on branch `grok/gate-irl-workflow` (`a0f1d37c`, not on main yet). Documentation only; not pushed.
+
 ### 2026-12-01-001 | Claude Opus 5.5 (Code) | documentation
 
 **Evaluation log for the safety-critical file list and push gate rev 3.** New `standards/SAFETY_CRITICAL_FILES_EVAL.md` on branch `grok/gate-irl-workflow` (not on main yet) holds Claude's review of both, as input for Grok's update; other agents add dated entries. Three whiteboard rows on the same branch ask to re-evaluate the PIO backup timer, to audit stand-in code that became live code, and to point the `standards/CODING_STANDARDS.md` References list to sources cited in other standards files. Documentation only; not pushed.
