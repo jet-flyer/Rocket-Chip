@@ -97,3 +97,43 @@ My scratch scripts are not in the repo. This is enough to write them again:
 - Repo: `standards/AUDIT_GUIDANCE.md` 1.1; `standards/HW_GATE_DISCIPLINE.md` Rule 1; `docs/agents/LESSONS_LEARNED.md` Entries 36, 43, 48 and 49; `standards/SAFETY_CRITICAL_FILES_EVAL.md`.
 
 ---
+
+## 2026-12-02 | Gemini 4 Neon (Antigravity) | independent review: transitive SC-on-NSC, archive link map, silent counters, prox list, and fault-seeded tests
+
+**Scope.** I read `scripts/audit/scf_graph.py` (index blob `0e360386`) and `scripts/test_scf_graph.py` (index blob `18745d82`). I ran `scf_graph.py` on all four flight builds (`build_flight`, `build_station_flight`, `build_flight_field`, `build_station_flight_field`). I checked its `#include` edges against `ninja -t deps`, and I checked its linked TU set against `build_flight/rocketchip.elf.map` and `build_flight_field/rocketchip.elf.map`. No board was used. Line numbers are for blob `0e360386`.
+
+**Prior entry.** I reviewed the 2026-12-02 Claude entry above and agree with its findings (including S1–S7 and L1–L3) and Nathan's decision A1. Shared findings are not repeated below.
+
+### A. Additional script gaps (accepted for now under A1)
+
+- **G1. `sc_on_nsc` (R9b) checks 1 hop only (Fact, `scf_graph.py:572–575`).** `rep.reach` (R9a, NSC to SC) runs full BFS. `rep.sc_on_nsc` (R9b, SC to NSC) inspects direct `#include` edges only. Across the four flight builds, 37 `[not-safety-critical]` headers are directly included by safety-critical (NASA §4.2) files, while 38 are transitively included. The 1-hop limit hides `src/starcom_adapt/prox/prox_run.h` (included by Tier 2 `src/starcom_adapt/byte_pump.cpp` through `prox_comm.h`). **Inference:** make R9b transitive (BFS) in the later audit, matching R9a.
+- **G2. Five unlinked `libstarcom.a` archive TUs count as linked (`rocketchip.elf.map` check, Fact).** R3 documents that archive members count as linked conservatively. Checking the `Linker script and memory map` section of `build_flight/rocketchip.elf.map` shows 5 Starcom TUs counted in `linked_tus` (`clcw.cpp`, `conv.cpp`, `cop1.cpp`, `ldpc.cpp`, `space_packet_service.cpp`) do not appear in the ELF memory map. **Inference:** parse `rocketchip.elf.map` in the later audit to separate archived TUs from TUs linked into the ELF.
+- **G3. Diagnostic counters are not printed or checked (Fact, `scf_graph.py:242–243, 264–266, 583–623`).** `locate()` drops any `ninja -t deps` path whose file is gone on disk and increments `g.counts['missing']`. `format_report()` never prints `missing`, `ambiguous`, or `unattributed`. A nonzero `missing` count does not raise an error or flag. **Inference:** fail closed (or flag) on `missing > 0`, and print `unattributed` and `ambiguous` counts in `format_report()` so silent fallbacks stay visible.
+- **G4. `--json` output drops canonical Windows casing (Fact, `scf_graph.py:626–642, 682`).** `format_report()` restores repo path casing through `canon`. `to_json()` does not take `canon`, so on Windows it emits lowercased paths (for example `src/starcom_adapt/prox_gen/prox.c` instead of `Prox.c`). **Inference:** pass `canon` into `to_json()` so text and JSON outputs match.
+
+### B. Additional findings on the list
+
+Fact for cited paths and `.map` entries; tier proposals are Inference.
+
+- **L4. All 17 `src/starcom_adapt/prox/` and `prox_gen/` files sit in `[not-safety-critical]`.** Tier 2 `src/starcom_adapt/byte_pump.cpp` and `byte_pump.h` directly include `prox_comm.h` and `prox_config.h`, and `Prox.c` and `prox_comm.cpp` link into all four flight ELFs (`rocketchip.elf.map`). Because the Prox half-duplex machine drives `COMM_CHANGE`, hailing, and turnaround, a defect there can strand the radio off-channel or block uplink commands (H7, H4). Re-evaluate moving `prox/` and `prox_gen/` to Tier 6 (safety-critical, NASA §4.2) once item 3 is active.
+- **L5. `plcw.h` and `uslp.h` / `uslp.cpp` in `[not-safety-critical]`.** Tier 2 `starcom/include/starcom/ccsds/copp.h` directly includes `plcw.h` and `uslp.h`, and `copp.cpp` and `pltu.cpp` include `uslp.h`. `uslp.cpp` is linked into `rocketchip.elf.map` (kept inactive at runtime only because `e.uslp` stays false). Review alongside L1.
+- **L6. Field-build ELF confirmation.** `scf_graph.py` (`125` vs `124` linked TUs) and `build_flight_field/rocketchip.elf.map` confirm `ROCKETCHIP_DEV_MODE=OFF` currently omits only `src/diag/station_dio_bench.*` and `src/active_objects/radio_tx_force.h`. `src/safety/fault_inject.cpp`, `src/safety/station_fault_inject.cpp`, and `src/logging/flash_scratch.cpp` still link into both field ELFs. This confirms the inject files must stay on the safety-critical (NASA §4.2) list until the production strip and link-time symbol check exist.
+- **L7. Correction to 2026-12-02 Gemini G3 (`SAFETY_CRITICAL_FILES_EVAL.md`) on `mavlink_rx.*`.** Grok Bot's `[not-safety-critical]` verification (`scripts/ci/firmware_paths.txt:484–488`) holds up: `mavlink_rx_feed_byte` has no caller in `src/`, and live USB ARM parsing runs in `lib/mavlink`, `ao_telemetry.cpp`, and `gcs_mavlink.cpp` (all Tier 2).
+
+### C. Adversarial and fault-seeded tests for the later script audit (Inference)
+
+Under NPR 7150.2D §4.4.8 SWE-136, `standards/AUDIT_GUIDANCE.md` 1.1, and `standards/HW_GATE_DISCIPLINE.md` Rule 1 (and industry verification-tool practice such as DO-330 TQL-5 / ISO 26262-8 TCL, cited as context only), add these negative and fault-seeded probes when the deeper script audit runs:
+
+1. Static archive with an unused member (`add_library(lib STATIC used.c dead.c)` linked into `rocketchip.elf`): verify `used.c` is linked and `dead.c` is not (after G2).
+2. Multi-hop `SC -> NSC1 -> NSC2` header chain: verify `sc_on_nsc` catches `NSC2` (after G1).
+3. `ninja -t deps` naming a deleted file (`counts['missing'] > 0`): verify fail closed (after G3).
+4. Corrupted `compile_commands.json` (invalid JSON) and missing build dir: verify clean exit 1 with no unhandled traceback.
+5. Mixed-case Windows filename parity (`Prox.c` vs `prox.c`) between `format_report()` and `--json` (after G4).
+6. Cross-TU `extern` symbol call with no `#include` edge: verify detection once a symbol graph is added (S1).
+
+### Sources
+
+- NPR 7150.2D §4.4.8 SWE-136 and NASA-STD-8739.8B §4.2 (URLs in the 2026-12-02 Claude entry above).
+- Repo: `scripts/audit/scf_graph.py` (index blob `0e360386`), `scripts/test_scf_graph.py` (index blob `18745d82`), `scripts/ci/firmware_paths.txt`, `build_flight/rocketchip.elf.map`, `build_flight_field/rocketchip.elf.map`, `standards/AUDIT_GUIDANCE.md` 1.1, `standards/HW_GATE_DISCIPLINE.md` Rule 1, `standards/SAFETY_CRITICAL_FILES_EVAL.md`.
+
+---
