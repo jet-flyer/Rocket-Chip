@@ -11,6 +11,10 @@ annotated tag (tag object peeled to its commit), lightweight tag,
 non-release tag, tag on a tree, and a mixed push where one bad line
 aborts the whole push.
 
+--bench (manual run, no push): the push line comes from HEAD and @{u} (or
+zeroes) like --plan, stdin is not read, the real gate runs to the bench
+step, --bench --fresh works, and --plan stays plan only.
+
 Bench key v2 and note reuse (in-process, fake tools and fake USB serials):
 the key is deterministic; it changes with the compiler, picotool and
 preset; a missing tool, a failed run or an empty version line fails closed;
@@ -81,6 +85,23 @@ def gate(repo: Path, lines: list, **env_extra: str) -> tuple:
                        cwd=str(repo), input='\n'.join(lines) + '\n',
                        capture_output=True, text=True, env=env)
     return r.returncode, r.stdout + r.stderr
+
+
+def gate_argv(repo: Path, flags: list, stdin_text: str = '') -> tuple:
+    """Run the gate with options, stubbed like gate(). Stdin is a pipe that
+    stays open: a gate that reads it blocks and times out."""
+    r_fd, w_fd = os.pipe()
+    try:
+        os.write(w_fd, stdin_text.encode('utf-8'))
+        r = subprocess.run([sys.executable, '-c', GATE_NO_OPENOCD, str(GATE), *flags, 'origin'],
+                           cwd=str(repo), stdin=r_fd, capture_output=True, text=True,
+                           timeout=60)
+        return r.returncode, r.stdout + r.stderr
+    except subprocess.TimeoutExpired:
+        return None, 'TIMEOUT: the gate waited on stdin'
+    finally:
+        os.close(r_fd)
+        os.close(w_fd)
 
 
 def fake_tool(d: Path, name: str, line: str, rc: int = 0) -> Path:
@@ -297,6 +318,7 @@ def main() -> int:
         rc, out = gate(repo, [f'refs/heads/feat {f} refs/heads/feat {d}'])
         check('1 commit, 1 firmware', '1 commit(s), 1 firmware' in out, out)
 
+        bench_mode_tests(repo, base)
         bench_key_v2_tests(repo, td, ft, pg, f, d, base,
                            gcc_a, gcc_b, pt_a, pt_b, tools, sdk)
         hw_expect_tests(pg)
@@ -305,6 +327,46 @@ def main() -> int:
         shutil.rmtree(td, ignore_errors=True)
     print('ALL CHECKS PASS' if FAILS == 0 else f'{FAILS} CHECK(S) FAILED')
     return 0 if FAILS == 0 else 1
+
+
+def bench_mode_tests(repo: Path, base: str) -> None:
+    print('test_bench_mode (--bench: HEAD and @{u}, no stdin, no push)')
+    git(repo, 'checkout', '-q', '-b', 'bench-mode', base)
+    docs = commit(repo, 'docs/b.md', 'b', 'docs only')
+    fw = commit(repo, 'src/main.cpp', '// bench mode', 'fw for --bench')
+    git(repo, 'update-ref', 'refs/remotes/origin/bench-mode', docs)
+    git(repo, 'branch', '-q', '--set-upstream-to=origin/bench-mode')
+    # A hook line for the docs-only commit. --bench must not use it.
+    hook_line = f'refs/heads/bench-mode {docs} refs/heads/bench-mode {base}\n'
+    head_line = f'refs/heads/bench-mode @ {fw[:12]}: 1 commit(s), 1 firmware'
+    rc, out = gate_argv(repo, ['--bench'], hook_line)
+    check('--bench: push line is HEAD over @{u}; stdin not read', head_line in out, out)
+    check('--bench: the real gate runs to the bench step (not the plan)',
+          rc == 1 and 'bench needed' in out and STUB in out
+          and 'would bench' not in out, out)
+    check('retry message names --bench and git push',
+          'then run the same command again (--bench, or git push)' in out
+          and 'then run git push again' not in out, out)
+    rc, out = gate_argv(repo, ['--bench', '--fresh'], hook_line)
+    check('--bench --fresh: notes ignored, runs to the bench step',
+          rc == 1 and 'FRESH MODE' in out and 'fresh mode: notes ignored' in out
+          and STUB in out, out)
+    rc, out = gate_argv(repo, ['--plan'], hook_line)
+    check('--plan unchanged: same push line, plan only, rc 0',
+          rc == 0 and head_line in out and 'would bench' in out
+          and STUB not in out, out)
+    git(repo, 'branch', '-q', '--unset-upstream')
+    git(repo, 'update-ref', '-d', 'refs/remotes/origin/bench-mode')
+    rc, out = gate_argv(repo, ['--bench'])
+    check('--bench with no @{u}: remote sha zeroes (rev-list --not --remotes)',
+          f'refs/heads/bench-mode @ {fw[:12]}: 2 commit(s), 1 firmware' in out, out)
+    git(repo, 'checkout', '-q', 'radio')
+
+    text = GATE.read_text(encoding='utf-8')
+    n = text.count('then run the same command again (--bench, or git push)')
+    check('every gate retry names --bench (source)',
+          n == 9 and 'then run git push again' not in text
+          and 'then push again' not in text, f'count={n}')
 
 
 def bench_key_v2_tests(repo, td, ft, pg, f, d, base,
