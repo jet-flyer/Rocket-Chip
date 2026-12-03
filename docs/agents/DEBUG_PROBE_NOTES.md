@@ -60,7 +60,7 @@ station). It needs OpenOCD on `:3333` **and** the CDC port of each board
 it benches. A push where every firmware path is in `[station-only]`
 benches the station only and does not need OpenOCD. The gate
 builds the pushed commit in the bench worktree (`<main checkout>-bench`)
-and does not flash. Flash the ELF it names, then push again. Both setups
+and does not flash. Flash the ELF it names, then run the same command again (`--bench`, or `git push`). Both setups
 flash by Path 1: `picotool load -f` over USB, then `--record-only`, then
 wait for LED + CDC. No `reset halt` (`docs/FLASHING.md` rule 2). The
 debug probe does not flash in this procedure; it serves only the OpenOCD

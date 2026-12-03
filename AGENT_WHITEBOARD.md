@@ -383,6 +383,10 @@ Owner will make ASD-STE100 the wording standard for Rocket-Chip documents and St
 
 **When this row is scheduled:** apply the same wording to the remaining Rocket-Chip docs and Starcom docs. Keep technical names and book cites. Do not drop operational numbers to make a sentence shorter. Erase this row when that standard is in force. Starcom pointer: `starcom/AGENT_WHITEBOARD.md`, same title.
 
+### Owner-name audit in instruction docs (LATER)
+
+**Audit: owner-name references (later).** Find every place the repo uses the owner's name. Instruction docs come first: `AGENTS.md`, `docs/agents/`, `standards/`, `.cursor/rules/`, and the hook and gate messages. Where a line states a rule or an approval step, change the name to "a user" or "the repo owner". Keep the name in history and dated records (CHANGELOG, decisions, reports, audits). Also clean up `AGENTS.md`: move the guidance that its bullets still hold into the guidance files, so that `AGENTS.md` only points to them. Do not lose any information or instruction in the move. Added 2026-12-03.
+
 ### Pre-flight hardening, session-scale (4-12 hours)
 
 Pre-dates the FSK pivot; pre-flight hardening items, not scheduled.

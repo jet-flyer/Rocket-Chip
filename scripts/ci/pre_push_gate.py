@@ -7,6 +7,13 @@ scripts/hooks/pre-push. Plan-only mode (no build, no board):
 
     python scripts/ci/pre_push_gate.py --plan [--fresh] [<remote>]
 
+Bench mode (no push): the same push line as --plan (HEAD, and @{u} or
+zeroes), then the real gate: build, flash record check, bench and note.
+It does not read stdin and does not push. The first run prints the flash
+steps; after the flash, run it again to bench and write the note.
+
+    python scripts/ci/pre_push_gate.py --bench [--fresh] [<remote>]
+
 Fresh mode ignores every bench note and benches the push (a push with no
 firmware or gate path still needs no bench). Use it after a hardware
 change on the bench: radio board swap, jumper, solder or antenna change.
@@ -14,8 +21,9 @@ Git passes no options to a hook, so a real push takes an env var:
 
     RC_BENCH_FRESH=1 git push
 
-`--fresh` and RC_BENCH_FRESH=1 do the same thing (also for --plan). The
-release-tag check is not a bench, so fresh mode does not change it.
+`--fresh` and RC_BENCH_FRESH=1 do the same thing (also for --plan and
+--bench). The release-tag check is not a bench, so fresh mode does not
+change it.
 
 Per pushed ref (stdin: <local-ref> <local-sha> <remote-ref> <remote-sha>):
 
@@ -440,7 +448,7 @@ def prepare_worktree(primary: Path, wt: Path, sha: str) -> None:
         dirty = git(wt, 'status', '--porcelain', '--untracked-files=no')
         if dirty:
             raise GateFail(f'bench worktree {wt} has edits. It is gate-owned. '
-                           f'Inspect and clean it by hand, then push again.\n{dirty}')
+                           f'Inspect and clean it by hand, then run the same command again (--bench, or git push).\n{dirty}')
         if git(wt, 'rev-parse', 'HEAD') != sha:
             git(wt, 'checkout', '--detach', '--quiet', sha)
     # docs/agents/WORKTREE.md: submodules do not come along.
@@ -509,7 +517,7 @@ def check_build_tools(bdir: Path, role: str, keyed: Dict[str, str],
             raise GateFail(
                 f'{role}: the build used {tool} "{got}" ({exe}), but the bench '
                 f'key has "{keyed[tool]}". Set {env}={exe} so the key names '
-                f'the tool the build uses, then push again.')
+                f'the tool the build uses, then run the same command again (--bench, or git push).')
     sdk = ft.cache_value(bdir, 'PICO_SDK_PATH')
     if not sdk:
         raise GateFail(f'{role}: PICO_SDK_PATH not in {bdir / "CMakeCache.txt"}')
@@ -522,7 +530,7 @@ def check_build_tools(bdir: Path, role: str, keyed: Dict[str, str],
             raise GateFail(
                 f'{role}: the build used Pico SDK {k} "{used[k]}", but the bench '
                 f'key has "{keyed[k]}". Set RC_PICO_SDK={sdk} (or reconfigure the '
-                f'main checkout build), then push again.')
+                f'main checkout build), then run the same command again (--bench, or git push).')
 
 
 
@@ -716,18 +724,16 @@ def early_board_check(roles: List[str], serials: Optional[Set[str]],
             ser, _, _ = board_config.role_serial(r, cfg)
             if ser is None:
                 raise GateFail(f'board missing: no {r} board listed in '
-                               f'{board_config.config_path()}. Add it, then run '
-                               'git push again. (A skip is a fail.)')
+                               f'{board_config.config_path()}. Add it, then run the same command again (--bench, or git push). (A skip is a fail.)')
             if ser not in up:
                 raise GateFail(f'board missing: {r} board {ser} '
                                '(boards.local.json) is not attached. Attach '
-                               'it, then run git push again. (A skip is a fail.)')
+                               'it, then run the same command again (--bench, or git push). (A skip is a fail.)')
         return
     if serials is not None and len(serials) < len(roles):
         raise GateFail(f'board missing: this push benches {len(roles)} board(s) '
                        f'({", ".join(roles)}) but {len(serials)} RocketChip USB '
-                       'port(s) are attached. Attach and flash every board, then '
-                       'run git push again. (A skip is a fail.)')
+                       'port(s) are attached. Attach and flash every board, then run the same command again (--bench, or git push). (A skip is a fail.)')
 
 
 def openocd_listening() -> bool:
@@ -927,7 +933,7 @@ def radio_needs_radio(expects: Mapping[str, Optional[Dict[str, str]]]
         raise GateFail(f'this push changes radio/link code ([radio] in '
                        f'firmware_paths.txt), which needs a radio, but the radio '
                        f'is {" and ".join(off)} on the benched board. Fit it (and '
-                       f'drop any not-fitted inhibit), then push again.')
+                       f'drop any not-fitted inhibit), then run the same command again (--bench, or git push).')
     for r, e in out.items():
         if e is not None:
             say(f'{r}: radio code changed, so the radio is required for this push')
@@ -1034,7 +1040,7 @@ def handle_branch(repo: Path, remote: str, local_ref: str, local_sha: str,
     if missing:
         raise GateFail('flash the pushed build (Path 1, picotool over USB, for '
                        'each setup), record it, wait LED+CDC (docs/FLASHING.md), '
-                       'then run git push again. The gate does not flash.\n'
+                       'then run the same command again (--bench, or git push). The gate does not flash.\n'
                        + '\n'.join(missing))
 
     results: Dict[str, str] = {}
@@ -1086,8 +1092,10 @@ def handle_branch(repo: Path, remote: str, local_ref: str, local_sha: str,
 
 def main(argv: List[str]) -> int:
     plan_only = '--plan' in argv
+    # --bench: the push line --plan makes, then the real gate. No stdin, no push.
+    from_head = plan_only or '--bench' in argv
     fresh = fresh_mode(argv)
-    args = [a for a in argv[1:] if a not in ('--plan', '--fresh')]
+    args = [a for a in argv[1:] if a not in ('--plan', '--bench', '--fresh')]
     remote = args[0] if args else 'origin'
     # A hook gets GIT_DIR and others for this repo. Drop them so git calls
     # in the bench worktree and the Pico SDK see their own repo (cwd).
@@ -1095,7 +1103,7 @@ def main(argv: List[str]) -> int:
     os.environ.clear()
     os.environ.update(keep)
     repo = Path(git(Path.cwd(), 'rev-parse', '--show-toplevel'))
-    if plan_only:
+    if from_head:
         upstream = git(repo, 'rev-parse', '--symbolic-full-name', '@{u}', check=False)
         remote_sha = git(repo, 'rev-parse', '@{u}', check=False) or ZERO
         lines = [f'{git(repo, "symbolic-ref", "HEAD")} {git(repo, "rev-parse", "HEAD")} '
@@ -1124,7 +1132,7 @@ def main(argv: List[str]) -> int:
         print('Nothing was pushed. Fix an unpushed commit with\n'
               '  git commit --fixup=<sha>\n'
               '  GIT_SEQUENCE_EDITOR=: git rebase -i --autosquash <remote>/<branch>\n'
-              'then push again. Do not use --no-verify.', flush=True)
+              'then run the same command again (--bench, or git push). Do not use --no-verify.', flush=True)
         return 1
     return 0
 

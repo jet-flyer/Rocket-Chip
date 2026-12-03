@@ -8,7 +8,7 @@
 # line per ref on stdin; exec keeps stdin for the gate.
 #
 # If the gate fails, nothing is pushed. Fix the cause (unpushed commits:
-# git commit --fixup=<sha>, then git rebase -i --autosquash), then push
-# again. Do not use --no-verify.
+# git commit --fixup=<sha>, then git rebase -i --autosquash), then run
+# the same command again (--bench, or git push). Do not use --no-verify.
 REPO_ROOT="$(git rev-parse --show-toplevel)" || exit 1
 exec python -u "${REPO_ROOT}/scripts/ci/pre_push_gate.py" "$@"

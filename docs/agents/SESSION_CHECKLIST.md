@@ -59,7 +59,7 @@ A separate **Trigger-Driven Documentation Edits** section captures rules that do
 
 These run on **every** `git commit`. Inherited by PUSH, SESSION_END, and MILESTONE.
 
-1. **Verify build compiles clean.** The pre-commit hook runs host ctest. When a firmware path is staged (`scripts/ci/firmware_paths.txt` `[elf]`), it also runs the flight target cross-compile for both roles (`build_flight` = preset `vehicle-flight`, `build_station_flight` = preset `station-flight`), so every commit builds for `git bisect`. After the cross-compile, the hook runs the list-completeness check (`scripts/ci/check_elf_paths.py`). The check reads the files that the two builds used. If a repo file is not in `[elf]`, the commit stops. Add that path to `[elf]` and commit again. The hook does not run the bench; the push does (item 6).
+1. **Verify build compiles clean.** The pre-commit hook runs host ctest. When a firmware path is staged (`scripts/ci/firmware_paths.txt` `[elf]`), it also runs the flight target cross-compile for both roles (`build_flight` = preset `vehicle-flight`, `build_station_flight` = preset `station-flight`), so every commit builds for `git bisect`. After the cross-compile, the hook runs the list-completeness check (`scripts/ci/check_elf_paths.py`). The check reads the files that the two builds used. If a repo file is not in `[elf]`, the commit stops. Add that path to `[elf]` and commit again. The hook does not run the bench; the push does (item 6). If this commit changes the pre-push gate or the pre-push hook (`scripts/ci/pre_push_gate.py`, `scripts/hooks/pre-push`), also run `python scripts/test_pre_push_gate.py`. Host ctest does not run that file.
 2. **No orphaned work.** Every file change being committed should be intentional. No half-finished edits left in the working tree from prior tool calls.
 3. **No unintended deletions.** Run `git diff --stat` (or `git status --short`) and verify the diff matches what the commit is claiming to do. If files are being deleted, confirm that was intentional.
 4. **Commit message.** Format: `[agent] brief description of what and why`. If a HW gate ran for this commit (bench_sim, ctest, soak, post-flash banner read), the message must cite the **observed positive-control signal**, not just the gate name. See `standards/HW_GATE_DISCIPLINE.md` Rule 3. Pure-software changes are exempt — say so explicitly in the commit message ("Verified: pure-software change, host ctest 788/788, no HW reseat required").
@@ -69,7 +69,12 @@ These run on **every** `git commit`. Inherited by PUSH, SESSION_END, and MILESTO
 4a. **Run the hook first, and retry the same commit.** Stage the change. Dry-run the hook: `git hook run pre-commit` (or `"C:\Program Files\Git\bin\bash.exe" scripts/hooks/pre-commit`). If a gate fails, Git makes no commit. Fix the cause, stage again, and run the same commit again. Do not make a separate fix commit. Never use `--no-verify`.
 
 4b. **Commit what you tested.** Host ctest and the cross-compile use the working tree, not the index. If the tree holds changes that this commit does not include (for example the repo owner's uncommitted work), commit from a clean worktree (`docs/agents/WORKTREE.md`). Never stash the owner's work. Do not test from a `git checkout-index` export: the submodules export as empty folders. Start OpenOCD from the **main checkout**, not from a worktree: OpenOCD started in a worktree locks that folder.
-5. **Trigger-driven doc edits ride with the trigger** (see "Trigger-Driven Documentation Edits" section below). If this commit changed a fact a state-of-system protected doc states, the doc edit goes in the same commit, not a separate one.
+5. **Doc edits wait for proof, then ride with the trigger** (see "Trigger-Driven Documentation Edits" section below). If this commit changes a fact that a state-of-system protected doc states, the doc edit goes in the same commit, not a separate one. Write the edit into the commit only after the change is proved. Do these steps in this order:
+   1. Commit the code and the tests only. If a protected-doc change is necessary, write the wording as a draft. Do not commit the draft. Do not edit the doc yet.
+   2. Bench the commit, with no push. Run `python scripts/ci/pre_push_gate.py --bench`. The first run builds and prints the flash steps. Flash each board as printed, then run `--bench` again. The second run benches and writes the PASS note (`refs/notes/rc-bench`). For a pure-software change, the gate says that no bench is necessary. Then host ctest is sufficient.
+   3. If a doc draft exists, review it after the bench passes, and get approval where it is needed (`docs/agents/PROTECTED_FILES.md`). If there is no draft, skip this step.
+   4. Put the approved edit into the trigger commit: `git commit --amend`, or `git commit --fixup=<sha>` and then `GIT_SEQUENCE_EDITOR=: git rebase -i --autosquash <remote>/<branch>`. Read the final SHAs for a CHANGELOG entry only after this step.
+   5. Push with `git push origin <branch>`. Keep the benched boards attached. The push reuses the PASS note and does not bench again (item 6).
 
 5a. **Change Impact Analysis for non-trivial changes.** Before staging a commit that touches a flight-critical path, a state-of-system protected doc, or any mechanism that other code depends on, name the dependency footprint:
    - What files or modules does the change touch?
@@ -88,16 +93,16 @@ Inherits all Per Commit rules. Adds the rules below — these run **once** befor
 
 5b. **OpenOCD check (agent step).** Before `git push`, check whether OpenOCD is running on `127.0.0.1:3333`. It may already be running. If it is not running, start it from the main checkout (the first line of `git worktree list`) with `powershell -ExecutionPolicy Bypass -File scripts\start_openocd_pico_sdk.ps1` (`docs/agents/DEBUG_PROBE_NOTES.md`). Never start it from a worktree: the running process locks the folder it starts in. The gate prints that folder. The debug probe does not flash in this procedure; OpenOCD serves only the gate's OpenOCD check. The pre-push gate only checks for OpenOCD and fails closed. It never starts OpenOCD and never skips the bench.
 
-6. **Bench once per push.** The pre-push hook (`scripts/hooks/pre-push`) benches the commit being pushed, not HEAD. Plan first, with no build and no board: `python scripts/ci/pre_push_gate.py --plan`. Then `git push`. The gate:
+6. **Bench once per push.** The pre-push hook (`scripts/hooks/pre-push`) benches the commit being pushed, not HEAD. Plan first, with no build and no board: `python scripts/ci/pre_push_gate.py --plan`. Then bench without a push (item 5, step 2): `python scripts/ci/pre_push_gate.py --bench`. It does the same steps as the hook for HEAD and its upstream (`@{u}`). It does not push and does not read stdin. Then `git push`. The gate:
    - warns when the push shape breaks item 6b (warning only);
    - skips the flash and the bench when a git note (`refs/notes/rc-bench`) records a PASS for the same bench key and the same boards. The bench key covers the firmware tree, the gate files, the compiler, picotool and pioasm versions, the Pico SDK (path, commit, dirty state and submodules) and the CMake presets. The note records the USB serial of each benched board. The gate reuses the note only when each of those boards is attached. A docs-only push matches. The notes stay local: push only from the bench PC (its worktrees share the notes), and do not push the notes;
    - otherwise builds the pushed commit in the clean bench worktree (`<main checkout>-bench`) and checks the build ID (firmware-tree hash, `kFirmwareTreeId`);
-   - stops and names the ELF to flash when the board does not hold that build. Flash each board, then run `git push` again:
+   - stops and names the ELF to flash when the board does not hold that build. Flash each board, then run the same command again (`--bench`, or `git push`):
      - **Path 1** (both setups; use this): `picotool load <uf2> -f --bus <bus> --address <addr>` over USB, then `python scripts/flash_elf_halt_write.py --elf <elf> --record-only` (`standards/HW_GATE_DISCIPLINE.md` Rule 5), then wait for LED and CDC. `picotool load -f` returns to the app by itself (`docs/FLASHING.md` "Picotool"). If a fresh boot is needed, use CLI `k` (I2C-safe restart). Do not `reset halt` (`docs/FLASHING.md` rule 2).
      - **Path 2** (alternative, only the setup with the debug probe; `docs/FLASHING.md` "Iterative flash"): `python scripts/flash_elf_halt_write.py --elf <elf>`. It needs OpenOCD, started from the main checkout.
-   - runs the bench for each role with `--commit <sha>`, writes the note, and prints the citation line. Put that line in the last commit or the CHANGELOG entry (Rule 3). A firmware (`[elf]`) or `[gate]` change benches BOTH roles: `bench_sim.py` (vehicle) and `station_bench_sim.py` (station). Only when every firmware path is in `[station-only]` does the station bench run alone. Attach and flash both boards before a firmware push.
+   - runs the bench for each role with `--commit <sha>`, writes the note, and prints the citation line. Put that line in the last commit or the CHANGELOG entry (Rule 3). A firmware (`[elf]`) or `[gate]` change benches BOTH roles: `bench_sim.py` (vehicle) and `station_bench_sim.py` (station). Only when every firmware path is in `[station-only]` does the station bench run alone. Attach and flash both boards before a firmware push. After `--bench` passes, keep the same boards attached until `git push`. A `.md` edit put into the commit after the bench (item 5, step 4) does not change the bench key (`!**/*.md` in `scripts/ci/firmware_paths.txt`), so the push reuses the note.
 
-   **Fresh mode.** Use fresh mode after any hardware change on the bench: a radio board swap, or a jumper, solder or antenna change. Push with `RC_BENCH_FRESH=1 git push`. Plan with `python scripts/ci/pre_push_gate.py --plan --fresh`. Fresh mode ignores all bench notes. The bench key covers compiler, picotool, pioasm and Pico SDK updates, so they do not need fresh mode.
+   **Fresh mode.** Use fresh mode after any hardware change on the bench: a radio board swap, or a jumper, solder or antenna change. Push with `RC_BENCH_FRESH=1 git push`. Plan with `python scripts/ci/pre_push_gate.py --plan --fresh`. Bench without a push with `python scripts/ci/pre_push_gate.py --bench --fresh`. Fresh mode ignores all bench notes. The bench key covers compiler, picotool, pioasm and Pico SDK updates, so they do not need fresh mode.
 
    Both roles build from one source list (`CMakeLists.txt`), so a change can build on one role and break the other. The pre-commit cross-compile covers both roles on every firmware commit. The pre-push bench tests both roles for the same reason.
 
@@ -105,7 +110,7 @@ Inherits all Per Commit rules. Adds the rules below — these run **once** befor
    1. The station board is powered and runs a known-good image (clean build, bench PASS note for that role, same air protocol).
    2. Desk radio power stays at 2 dBm on both boards.
    3. The bench forces a radio HW TX timeout and sees it fire. A clean round trip alone does not prove the timeout works.
-   Then the two-board round trip must pass: radio HW TX on one board, RX on the other, and back. **Not built yet:** the round-trip script (`scripts/radio_link_bench.py`: a short two-board round trip plus one preset hop and back, run by the gate), the forced TX-timeout hook and the 2 dBm readback. The gate enforces this item only when the pushed commit contains that script; they land together. Until then the gate prints `WARNING [radio-gap]`. That warning is an open gap: the two-board radio check is not done, and the radio change is not verified on air. Report it every time, in the push report and in the bench citation. Never treat it as expected. Nathan 2026-10-22: a push runs what the gate runs, and no 300 s soak is added to a push. The gate asks you to plug in and flash the boards it needs. Run the manual two-board soak (`scripts/soak_two_board.py`) only when Nathan asks.
+   Then the two-board round trip must pass: radio HW TX on one board, RX on the other, and back. **Not built yet:** the round-trip script (`scripts/radio_link_bench.py`: a short two-board round trip plus one preset hop and back, run by the gate), the forced TX-timeout hook and the 2 dBm readback. The gate enforces this item only when the pushed commit contains that script; they land together. Until then the gate prints `WARNING [radio-gap]`. That warning is an open gap: the two-board radio check is not done, and the radio change is not verified on air. Report it every time, in the push report and in the bench citation. Never treat it as expected. Decided 2026-10-22: a push runs what the gate runs, and no 300 s soak is added to a push. The gate asks you to plug in and flash the boards it needs. Run the manual two-board soak (`scripts/soak_two_board.py`) only when a user asks.
 
 6b. **Push shape (agent rule).** At most 5 firmware commits per push, so one bench run stays traceable to a commit. A pyro/deploy, guard, radio-adapter or turnaround commit goes in a push of its own (classes: `[isolate:*]` in `scripts/ci/firmware_paths.txt`). Split a push with `git push <remote> <sha>:<branch>`; `scripts/ci/split_push.py` (evaluation only, not yet permanent) prints that sequence and pushes nothing. The gate prints `WARNING [shape-max-firmware]` or `WARNING [shape-isolate]` when a push breaks this rule; it does not block. These two warnings change the push: split it. You own this rule. **Gate wording (rule):** every hook and gate message states plainly what is not checked. A message must never say that a gap is acceptable.
 
@@ -115,7 +120,7 @@ Inherits all Per Commit rules. Adds the rules below — these run **once** befor
 
 7. **Triggered-doc edits are committed, not WIP.** If this push window produced a CHANGELOG entry, `PROJECT_STATUS.md` add, whiteboard change, or other user-allowed cadence/protected edit, those edits must be committed — not left unstaged. Do **not** invent extra protected-doc edits just to have something for this item. (The principle is "the diff and the doc are atomically consistent in git history.")
 
-    **If this sitting is not on `main`:** `CHANGELOG.md` and `docs/agents/LESSONS_LEARNED.md` are committed on `main` in the primary tree, not in the same commit as the feature. "With the work" does not mean those two paths share the feature SHA. Detail: `docs/agents/WORKTREE.md`. Other cadence/protected edits still ride with the feature commit.
+    **If this sitting is not on `main`:** `CHANGELOG.md` and `docs/agents/LESSONS_LEARNED.md` are committed on `main` in the primary tree, not in the same commit as the feature. "With the work" does not mean those two paths share the feature SHA. Detail: `docs/agents/WORKTREE.md`. Other cadence/protected edits still ride with the feature commit, in the order of item 5.
 
 8. **CHANGELOG — opt-in.** Do **not** write an entry because you committed, pushed, merged, finished a sub-task, or judged the work significant. Write one **only** if (a) the user **asked for a CHANGELOG entry** (named `CHANGELOG.md` or said to write one), or (b) the user **explicitly asked to run the full wrap-up / Session End checklist**. Casual wrap / “merge to main” / “I think we’re done” is **not** (b). **Handoff** is not a wrap — no entry unless the user asks.
 
@@ -194,19 +199,19 @@ Review from the top of this document before following the rules below. These rul
 
 This is the inverse of "remember to update SAD at the end" which is the pattern that produced the watchdog-deprecation drift incident (2026-04-22) and the `kWatchdogSentinel` staleness in two protected docs. "Remember at the end" relies on memory; "edit only when content-affected" relies on diff-checking, which is mechanical.
 
-**The edit rides with the trigger.** When a code or content change makes a state-of-system doc wrong, the doc edit goes in the **same commit** as the change that triggered it. That way `git log --follow` on the doc shows the same SHA as the code that changed it, and `git bisect` doesn't land on a "code drifted from doc" intermediate state.
+**The edit rides with the trigger.** When a code or content change makes a state-of-system doc wrong, the doc edit goes in the **same commit** as the change that triggered it. Write the edit after the change is proved (item 5 gives the order). That way `git log --follow` on the doc shows the same SHA as the code that changed it, and `git bisect` doesn't land on a "code drifted from doc" intermediate state.
 
 ### Two categories of protected docs
 
 Protected docs come in two kinds with different edit rules.
 
-**State-of-system docs** — content claims "this is how the system is currently structured." If code changes and the doc still says the old thing, the doc is now wrong. Forward-going edit applies (same commit as the trigger).
+**State-of-system docs** — content claims "this is how the system is currently structured." If code changes and the doc still says the old thing, the doc is now wrong. Update it in the trigger commit, after the proof in item 5.
 
-**Historical-record docs** — content describes what was decided / planned / audited / completed at a moment in time. New code doesn't make historical statements wrong; it just makes them history. Forward-going edit does **not** apply — write a new entry / new decision doc / supersession note instead. Editing the historical content directly is a special case (typo, factual error, deliberate supersession header marking).
+**Historical-record docs** — content describes what was decided / planned / audited / completed at a moment in time. New code doesn't make historical statements wrong; it just makes them history. Do **not** update them in the trigger commit. Write a new entry / new decision doc / supersession note instead. Editing the historical content directly is a special case (typo, factual error, deliberate supersession header marking).
 
 ### Per-doc trigger map
 
-#### State-of-system docs (forward-going edit applies)
+#### State-of-system docs (update in the trigger commit)
 
 | Doc | When the edit is forced |
 |---|---|
@@ -230,7 +235,7 @@ Protected docs come in two kinds with different edit rules.
 | `AGENT_WHITEBOARD.md` | Active state changes — new flag/issue surfaced, row resolved (erase per the IRL-whiteboard rule), or row's status materially changes. **Not** triggered by routine work. |
 | `tools/spin/*.pml` (existing models) | Firmware behavior matching a candidate SPIN extension lands — see `AGENT_WHITEBOARD.md` "Station SPIN model extensions" (multi-pending-in-flight, RadioScheduler TX-window arbitration, MAVLink parser state, `station_idle_tick` GPS poll interleave) for the in-flight list. When such firmware lands, the `.pml` edit rides in the same commit; the master gate (`run_stage_o_ao_spin.sh`) auto-discovers LTL properties so new claims pick up automatically. Codifies a discipline that would otherwise rely on memory. R-13 (2026-05-07 audit). |
 
-#### Historical-record docs (forward-going edit does NOT apply)
+#### Historical-record docs (not updated in the trigger commit)
 
 | Doc | Edit rule |
 |---|---|
@@ -252,7 +257,7 @@ Protected docs come in two kinds with different edit rules.
 
 Before each commit, ask:
 - Did the staged diff change any fact stated in a **state-of-system** protected doc?
-  - If yes → update the doc as part of THIS commit.
+  - If yes → write the wording as a draft and follow item 5. Do not edit the doc yet.
   - If no → leave it alone.
 - Did the work create something new that warrants a **historical-record** entry (CHANGELOG entry, LESSONS_LEARNED entry, decision doc, audit doc)?
   - If yes, and it is **`CHANGELOG.md`** → follow item 8 (opt-in; not because you committed/pushed/merged; sitting not on `main` → write it on `main`, WORKTREE.md). Do not draft an entry just to close this question.
@@ -277,7 +282,7 @@ The Milestone-only Architecture-doc drift check (item 14) is a structurally-auth
 - You're picking numerical values without a source
 - You're "fixing" something adjacent to the actual task
 - You notice a conflict between documentation and code — flag it, don't silently resolve it
-- The task would require changes to a protected file (forward-going trigger-driven edits to **state-of-system** protected docs are an exception — they don't require asking, but historical-record protected docs always do)
+- The task would require changes to a protected file
 
 ---
 
