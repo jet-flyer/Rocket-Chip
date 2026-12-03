@@ -47,6 +47,10 @@ A note on reliability: brand and model are almost always in your context, but th
 
 <!-- ADD NEW ENTRIES BELOW THIS LINE - newest first, directly under this marker. -->
 
+### 2026-12-02-004 | Grok Hamilton (Grok Bot) | tooling, architecture, documentation
+
+**PRELIMINARY: the safety-critical list is updated, scf_graph.py reports the include and link graph, and the q-menu board-changing items are dev-build only.** On branch `grok/gate-irl-workflow`, `548a590f` adds `scripts/audit/scf_graph.py` (report only, no hook runs it) with `scripts/test_scf_graph.py` and the twin fixture `scripts/audit/scf_fixture/`, and applies Nathan's 2026-12-02 list edits in `standards/SAFETY_CRITICAL_FILES.md` and `scripts/ci/firmware_paths.txt`: `telemetry_encoder.*` to Tier 2, `rfm95w_airtime.cpp` to Tier 6, `radio_tx_force.h` out of the list. It also adds the 882E support cite in `standards/SAFETY_CRITICAL_FILES_EVAL.md` and one LATER whiteboard row. `5c83a8e6` makes q-menu items `k` (I2C quiesce and reboot) and `u` (I2C park) compile only under `ROCKETCHIP_DEV_MODE` on vehicle and station; the field tests check both keys are unknown and the field vehicle item count is 51. Host ctest 1326/1326; four flight builds pass. The ARM-path menu items wait for a design ruling. Not on main yet.
+
 ### 2026-12-02-003 | Gemini 4 Neon (Antigravity) | documentation
 
 **Independent evaluation entry for the safety-critical list graph script.** Added the 2026-12-02 Gemini entry to `standards/SCF_GRAPH_SCRIPT_EVAL.md` on branch `grok/gate-irl-workflow` (`f48ce70d`, not on main yet). It reviews `scripts/audit/scf_graph.py` (blob `0e360386`) and `scripts/test_scf_graph.py` (blob `18745d82`), agrees with Claude's entry and decision A1, and adds gaps G1–G4 (accepted for the later script audit), list findings L4–L7, and six fault-seeded test cases. Documentation only; not pushed.
