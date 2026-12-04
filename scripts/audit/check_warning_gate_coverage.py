@@ -30,6 +30,8 @@ import sys
 # global -Werror that makes them fatal. These are the flags a per-file
 # COMPILE_OPTIONS override is at risk of silently dropping.
 REQUIRED = ["-Werror", "-Wpedantic", "-Wshadow", "-Wfloat-equal", "-Wnon-virtual-dtor"]
+# C++-only flags: GCC rejects them for C, so a .c file is not asked to carry them.
+CXX_ONLY = {"-Wnon-virtual-dtor"}
 
 # Authored tree marker. Vendored code (Pico SDK, TinyUSB, lwGPS, ETL, ...) lives
 # under .pico-sdk / EXTERNAL / lib and is adopted code, intentionally NOT held to
@@ -56,7 +58,9 @@ def main() -> int:
             continue
         checked += 1
         cmd = entry.get("command", "") or " ".join(entry.get("arguments", []))
-        missing = [flag for flag in REQUIRED if flag not in cmd]
+        is_c = path.endswith(".c")
+        missing = [flag for flag in REQUIRED
+                   if flag not in cmd and not (is_c and flag in CXX_ONLY)]
         if missing:
             holes.append((path.split(_MARKER, 1)[1], missing))
 

@@ -75,7 +75,7 @@ MacWindows session_windows(starcom::ccsds::Tick nav_ms,
   static_assert(kReportPltuSum == kReportPltuBytes, "report PLTU layout drifted");
   MacWindows w{};
   // 211.0 6.2.4.17: each side's Send_Duration is local. Sized on the hail
-  // preset, as before. N=11 (~90% packing). Table: starcom_adapt/README.md.
+  // preset, as before. N = ceil(9 tax / nav), ~90% packing. starcom_adapt/README.md.
   w.stn_send = preset_airtime_ms(hail_preset(), rc::kRadioConfigNavPltuBytes);
   const starcom::ccsds::Tick tax_ms = w.stn_send + (2U * turn_ms);
   w.veh_send = ((9U * tax_ms) + (nav_ms - 1U)) / nav_ms * nav_ms;
@@ -105,10 +105,11 @@ starcom::ccsds::MacMib flight_mac_mib(starcom::ccsds::Scid local) noexcept {
   const uint8_t hz = rc::kDefaultRocketRadioConfig.nav_rate_hz;
   const starcom::ccsds::Tick nav_ms =
       (hz == 0U) ? 200U : static_cast<starcom::ccsds::Tick>(1000U / hz);
-  // SX1276 §4.1.1.6 SF7 / 250 kHz: Tsym = 512 us; 8-symbol preamble
-  // 12.25 Tsym = 6.272 ms. 10 ms is ceil-to-tick.
-  m.carrier_only_duration = kMacIdleTickMs;
-  m.acquisition_idle_duration = kMacIdleTickMs;
+  // Lead-in covers the peer TX to RX turnaround (byte_pump.h
+  // kAcquisitionIdleMs). Both ends use the same values, so it holds for the
+  // station request and for the vehicle echo and hail.
+  m.carrier_only_duration = kCarrierOnlyMs;
+  m.acquisition_idle_duration = kAcquisitionIdleMs;
   m.tail_idle_duration = kMacIdleTickMs;
   const starcom::ccsds::Tick turn_ms =
       m.carrier_only_duration + m.acquisition_idle_duration +
@@ -122,7 +123,7 @@ starcom::ccsds::MacMib flight_mac_mib(starcom::ccsds::Scid local) noexcept {
     m.send_duration = w.veh_send;
     m.receive_duration = w.veh_recv;
   }
-  m.hail_wait_duration = nav_ms + kHailWaitSlackMs;
+  m.hail_wait_duration = kHailWaitMs;  // byte_pump.h, one value for all presets
   m.hail_lifetime = 0;  // 211.0 6.2.4.14.2: 0 = no abort
   m.drop_carrier_duration = kDropCarrierMs;
   m.maximum_failed_token_passes = 4;  // 211.0 table 6-12 E83; 0 = unlimited

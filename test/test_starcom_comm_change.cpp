@@ -315,7 +315,7 @@ struct Sim {
     if (!run_until_pressed(t + 5000)) {
       return false;
     }
-    run_until(t + 3000);
+    run_until(t + 4000);
     return press_accepted;
   }
 };
@@ -762,7 +762,7 @@ TEST(StarcomCommChange, LostRequestRepeatsWithinLifetime) {
   sim.stn.p.mac.mib.comm_change_lifetime = 1;
   sim.drop_station_requests = 2;
   ASSERT_TRUE(sim.hop(kIdx500, sc::MacState::s60));
-  sim.run_until(sim.t + 3000);
+  sim.run_until(sim.t + 4000);
   EXPECT_EQ(sim.requests_aired, 2);
   EXPECT_EQ(sim.request_turns[1], sa::TurnCause::token);
   EXPECT_EQ(sim.stn.revert, 0);
@@ -935,25 +935,40 @@ TEST(StarcomCommChange, TurnEventsReachTheRing) {
 }
 
 // R-37 log: the station records the COMM_CHANGE send (table 6-11 E65), its
-// state and how it got the send turn.
+// state and how it got the send turn. A press in S60 can land anywhere in
+// the station receive window; the request leaves when that window ends
+// (E49, then the lead-in). So wait for the send, bounded by one window and
+// the lead-in, not for a fixed time. Sweep where the press lands.
 TEST(StarcomCommChange, SendIsRecorded) {
-  static Sim sim{};
-  sim = Sim{};
-  sim.start();
-  sim.run_until(kSessionUp);
-  sim.stn.p.cc_sent_new = false;
-  ASSERT_TRUE(sim.hop(kIdx500, sc::MacState::s60));
-  EXPECT_EQ(sim.stn.phy, kIdx500);
-  // The hop re-inits the pump. Check the record from a hop that fails.
-  sim.drop_station_requests = 1;
-  sim.stn.p.mac.mib.comm_change_lifetime = 0;
-  sim.stn.p.cc_sent_new = false;
-  sim.arm_press_in(kIdx250, sc::MacState::s60);
-  ASSERT_TRUE(sim.run_until_pressed(sim.t + 5000));
-  sim.run_until(sim.t + 500);
-  EXPECT_TRUE(sim.stn.p.cc_sent_new);
-  EXPECT_EQ(sim.stn.p.cc_sent_n, 0U);
-  EXPECT_NE(sim.stn.p.cc_sent_turn, sa::TurnCause::none);
+  for (sc::Tick settle = 3000; settle <= 8000; settle += 500) {
+    for (sc::Tick phase = 0; phase < kNavPeriod; phase += kStep) {
+      static Sim sim{};
+      sim = Sim{};
+      sim.start();
+      sim.run_until(kSessionUp);
+      sim.arm_press_in(kIdx500, sc::MacState::s60);
+      ASSERT_TRUE(sim.run_until_pressed(sim.t + 5000));
+      sim.run_until(sim.t + settle + phase);
+      ASSERT_EQ(sim.stn.phy, kIdx500) << settle << " " << phase;
+      // The hop re-inits the pump. Check the record from a hop that fails.
+      sim.drop_station_requests = 1;
+      sim.stn.p.mac.mib.comm_change_lifetime = 0;
+      sim.stn.p.cc_sent_new = false;
+      sim.arm_press_in(kIdx250, sc::MacState::s60);
+      ASSERT_TRUE(sim.run_until_pressed(sim.t + 5000));
+      ASSERT_TRUE(sim.press_accepted);
+      const sc::Tick limit = sim.t + sim.stn.p.mac.mib.receive_duration +
+                             sa::kCarrierOnlyMs + sa::kAcquisitionIdleMs +
+                             kStep;
+      while (sim.t < limit && !sim.stn.p.cc_sent_new) {
+        sim.step();
+      }
+      EXPECT_TRUE(sim.stn.p.cc_sent_new) << settle << " " << phase;
+      EXPECT_EQ(sim.stn.p.cc_sent_n, 0U);
+      EXPECT_EQ(sim.stn.p.cc_sent_state, sc::MacState::s56);
+      EXPECT_NE(sim.stn.p.cc_sent_turn, sa::TurnCause::none);
+    }
+  }
 }
 
 // R-37 overrun. The station receive window must hold one worst-case vehicle
@@ -1103,12 +1118,12 @@ TEST(StarcomCommChange, SessionWindowsStayConstantAcrossHops) {
   const sc::MacMib v0 = sim.veh.p.mac.mib;
   // Golden values (ms) for the rate table at 134db12d: worst nav PLTU
   // 129 ms and report PLTU 47 ms (125 kHz SF7), hail preset 250/10.
-  // Station: vehicle receive 318 + turn 30 + vehicle send 1200 + contact
-  // tail 253 (R-37 hop 12).
-  EXPECT_EQ(s0.receive_duration, 1801U);
-  EXPECT_EQ(v0.receive_duration, 318U);
+  // Station: vehicle receive 348 + turn 60 + vehicle send 1700 + contact
+  // tail 283 (R-37 hop 12). Turn 60 = 10 + 40 + 10 (kAcquisitionIdleMs).
+  EXPECT_EQ(s0.receive_duration, 2391U);
+  EXPECT_EQ(v0.receive_duration, 348U);
   EXPECT_EQ(s0.send_duration, 65U);
-  EXPECT_EQ(v0.send_duration, 1200U);
+  EXPECT_EQ(v0.send_duration, 1700U);
   ASSERT_TRUE(sim.hop(kIdx500, sc::MacState::s60));
   ASSERT_EQ(sim.stn.phy, kIdx500);
   ASSERT_TRUE(sim.hop(kIdx125, sc::MacState::s60));

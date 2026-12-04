@@ -17,6 +17,7 @@
 #include "starcom/ccsds/types.h"
 #include "starcom/ccsds/v3.h"
 #include "starcom/result.h"
+#include "rocketchip/radio_config_table.h"
 #include "rocketchip/telemetry_state.h"
 #include "rocketchip/telemetry_encoder.h"
 #include "starcom_adapt/cmd_sdu.h"
@@ -34,9 +35,92 @@ inline constexpr std::size_t kAirMtu = 255;
 // parameters per CCSDS 211.0-B-6 6.2.4.3, 6.2.4.4 and 6.2.4.5. The value is
 // a project choice.
 inline constexpr starcom::ccsds::Tick kMacIdleTickMs = 10;
+// Period of the AO_Radio and AO_Telemetry ticks: both run on every QF tick
+// (100 Hz, src/diag/qf_tick.cpp kQfTickPeriodUs).
+inline constexpr starcom::ccsds::Tick kAoTickMs = 10;
+// Worst-case time the peer cannot hear after its last frame of a contact
+// ends on air (its TX to RX turnaround): TxDone waits for the next AO_Radio
+// tick, then S58 Tail_Idle_Duration with TRANSMIT on (211.1-B-4 Table 3-3),
+// the S58 wait ends on an AO_Telemetry tick, and RX is armed on the next
+// AO_Radio tick after TRANSMIT goes off.
+inline constexpr starcom::ccsds::Tick kPeerDeafWindowMs =
+    kAoTickMs + kMacIdleTickMs + kAoTickMs + kAoTickMs;
+// Receiver preamble detect margin: 5 LoRa symbols at the slowest table preset.
+// SX1276 datasheet, RegSymbTimeout: 4 symbols is the minimum time for the
+// modem to acquire lock on a preamble; 5 is one above that.
+inline constexpr std::uint32_t kPreambleDetectSymbols = 5;
+constexpr std::uint32_t slowest_symbol_us() noexcept {
+  std::uint32_t worst = 0;
+  for (std::size_t i = 0; i < rc::kRadioConfigTableSize; ++i) {
+    const auto& e = rc::kRadioConfigTable[i];
+    const std::uint32_t us = ((1UL << e.sf) * 1000UL) / e.bw_khz;
+    worst = (us > worst) ? us : worst;
+  }
+  return worst;
+}
+inline constexpr starcom::ccsds::Tick kPreambleDetectMs =
+    static_cast<starcom::ccsds::Tick>(
+        ((kPreambleDetectSymbols * slowest_symbol_us()) + 999U) / 1000U);
+// Carrier_Only and Acquisition_Idle are defined in 211.0-B-6 6.2.4.3 and
+// 6.2.4.4 (acquisition idle lets the receiver reach symbol sync and decoder
+// lock). 210.0-G-2 3.3.6.3 (informative) says these durations regulate
+// half-duplex turnarounds and their MIB values are chosen for the link, so
+// this project sizes them to cover the peer deaf window plus preamble
+// detect, rounded up to the tick: 40 + 6 (5 x 1.024 ms at SF7/125 kHz) = 46,
+// so 10 + 40 = 50 ms. The book does not require this value.
+inline constexpr starcom::ccsds::Tick kCarrierOnlyMs = kMacIdleTickMs;
+inline constexpr starcom::ccsds::Tick kAcquisitionIdleMs =
+    ((kPeerDeafWindowMs + kPreambleDetectMs - kCarrierOnlyMs + kAoTickMs - 1U) /
+     kAoTickMs) * kAoTickMs;
+static_assert(kCarrierOnlyMs + kAcquisitionIdleMs >=
+                  kPeerDeafWindowMs + kPreambleDetectMs,
+              "MAC lead-in shorter than the peer TX to RX turnaround");
 // Slack added to Hail_Wait_Duration: parameter per CCSDS 211.0-B-6 6.2.4.11.
 // The value is a project choice.
 inline constexpr starcom::ccsds::Tick kHailWaitSlackMs = 20;
+// Hail_Wait_Duration (211.0-B-6 6.2.4.11; Annex C: session static). One fixed
+// value for every preset: the largest over the presets that fit their nav
+// rate. Sized so that two vehicle frames can arrive before the hail is sent
+// again, following the intent of 210.0-G-2 Annex C Lesson 3(b)
+// (informative). Any valid frame completes the hail (211.0-B-6 6.2.4.12).
+// Terms for one preset, in ms:
+//   R                        nav interval, 1000 / nav_rate_hz
+//   2 x (CO + AI + A69)      two vehicle frames, each with the full lead-in
+//                            (the doubled lead-in is project margin) and the
+//                            nav PLTU time on air
+//   kPeerDeafWindowMs (40)   project value
+//   kHailWaitSlackMs (20)    project value
+// idx4 (125 kHz, 2 Hz): 500 + 2 x (10 + 40 + 129) + 40 + 20 = 918.
+// Per-preset values are plan step 4.5.
+constexpr starcom::ccsds::Tick hail_wait_for_preset_ms(
+    rc::RadioConfigEntry const& e) noexcept {
+  if (e.nav_rate_hz == 0U) {
+    return 0U;
+  }
+  const starcom::ccsds::Tick nav_ms = 1000U / e.nav_rate_hz;
+  const starcom::ccsds::Tick nav_air_ms =
+      (rc::radio_config_nav_airtime_us(e.sf, e.bw_khz,
+                                       rc::kRadioConfigNavPltuBytes) +
+       999U) /
+      1000U;
+  return nav_ms + (2U * (kCarrierOnlyMs + kAcquisitionIdleMs + nav_air_ms)) +
+         kPeerDeafWindowMs + kHailWaitSlackMs;
+}
+constexpr starcom::ccsds::Tick worst_hail_wait_ms() noexcept {
+  starcom::ccsds::Tick worst = 0;
+  for (std::size_t i = 0; i < rc::kRadioConfigTableSize; ++i) {
+    const auto& e = rc::kRadioConfigTable[i];
+    if (rc::radio_config_nav_fits_hz(e.bw_khz, e.nav_rate_hz, e.sf,
+                                     rc::kRadioConfigNavPltuBytes)) {
+      const starcom::ccsds::Tick t = hail_wait_for_preset_ms(e);
+      worst = (t > worst) ? t : worst;
+    }
+  }
+  return worst;
+}
+inline constexpr starcom::ccsds::Tick kHailWaitMs = worst_hail_wait_ms();
+static_assert(kHailWaitMs == 918U,
+              "Hail_Wait_Duration drifted from 918 ms (push 1 option B')");
 // Drop_Carrier_Duration: CCSDS 211.0-B-6 names it only in the S80 Reconnect
 // row of Table 6-3. The book has no 6.2.4 entry for it. The value is a project
 // choice.

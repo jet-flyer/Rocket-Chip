@@ -28,6 +28,9 @@ static_assert(rc::starcom_adapt::kDropCarrierMs == 20U);
 static_assert(rc::starcom_adapt::kReportPltuBytes == 14U);
 static_assert(rc::kCmdSduP2Offset == 12U);
 static_assert(rc::kCmdSduP4Offset == 20U);
+// Acquisition idle beyond the 10 ms these hand-timed tests were written for.
+constexpr starcom::ccsds::Tick kExtraAcqMs =
+    rc::starcom_adapt::kAcquisitionIdleMs - 10U;
 #include <cstring>
 
 using rc::starcom_adapt::BytePump;
@@ -668,8 +671,9 @@ TEST(StarcomBytePump, ConnectingTDoesNotLeakSeq) {
     const auto n = pump_air_to_send(station, wire);
     ASSERT_TRUE(n.has_value());
     EXPECT_EQ(*n, 0u);
-    pump_tick(station, 10);
-    pump_tick(station, 20);
+    pump_tick(station, rc::starcom_adapt::kCarrierOnlyMs);
+    pump_tick(station, rc::starcom_adapt::kCarrierOnlyMs +
+                          rc::starcom_adapt::kAcquisitionIdleMs);
     const auto hail = pump_air_to_send(station, wire);
     ASSERT_TRUE(hail.has_value());
     ASSERT_GT(*hail, 0u);
@@ -697,8 +701,9 @@ TEST(StarcomBytePump, MacHalfDuplexHailFifo) {
               starcom::ccsds::MacFifoSource::carrier_only);
     EXPECT_EQ(pump_fifo_source(vehicle), starcom::ccsds::MacFifoSource::none);
 
-    pump_tick(station, 10);
-    pump_tick(station, 20);
+    pump_tick(station, rc::starcom_adapt::kCarrierOnlyMs);
+    pump_tick(station, rc::starcom_adapt::kCarrierOnlyMs +
+                          rc::starcom_adapt::kAcquisitionIdleMs);
     EXPECT_EQ(pump_fifo_source(station), starcom::ccsds::MacFifoSource::spdu);
 
     std::array<std::byte, 255> wire{};
@@ -722,8 +727,9 @@ TEST(StarcomBytePump, FormatId1PlcwIsNotSetControl) {
     pump_init(vehicle, starcom::ccsds::Scid{1}, starcom::ccsds::Scid{2});
     pump_start_session(station, true, 0);
     pump_start_session(vehicle, false, 0);
-    pump_tick(station, 10);
-    pump_tick(station, 20);
+    pump_tick(station, rc::starcom_adapt::kCarrierOnlyMs);
+    pump_tick(station, rc::starcom_adapt::kCarrierOnlyMs +
+                          rc::starcom_adapt::kAcquisitionIdleMs);
     std::array<std::byte, 255> wire{};
     const auto hail = pump_air_to_send(station, wire);
     ASSERT_TRUE(hail.has_value());
@@ -1081,8 +1087,9 @@ TEST(StarcomBytePump, CommChangeApplyRxAfterHail) {
     pump_init(vehicle, starcom::ccsds::Scid{1}, starcom::ccsds::Scid{2});
     pump_start_session(station, true, 0);
     pump_start_session(vehicle, false, 0);
-    pump_tick(station, 10);
-    pump_tick(station, 20);
+    pump_tick(station, rc::starcom_adapt::kCarrierOnlyMs);
+    pump_tick(station, rc::starcom_adapt::kCarrierOnlyMs +
+                          rc::starcom_adapt::kAcquisitionIdleMs);
     std::array<std::byte, 255> wire{};
     const auto n = pump_air_to_send(station, wire);
     ASSERT_TRUE(n.has_value());
@@ -1090,8 +1097,8 @@ TEST(StarcomBytePump, CommChangeApplyRxAfterHail) {
     pump_handle_air(vehicle, std::span<const std::byte>(wire.data(), *n));
     ASSERT_EQ(pump_poll_mac_notify(vehicle), starcom::ccsds::MacNotify::hail_ok);
     pump_tick(vehicle, 30);
-    pump_tick(vehicle, 40);
-    EXPECT_TRUE(pump_begin_comm_change(vehicle, 3, 40));
+    pump_tick(vehicle, 40 + kExtraAcqMs);
+    EXPECT_TRUE(pump_begin_comm_change(vehicle, 3, 40 + kExtraAcqMs));
     EXPECT_EQ(pump_poll_mac_notify(vehicle),
               starcom::ccsds::MacNotify::comm_change_apply_rx);
     EXPECT_TRUE(vehicle.pending_catalog_valid);
@@ -1100,7 +1107,7 @@ TEST(StarcomBytePump, CommChangeApplyRxAfterHail) {
     ASSERT_TRUE(hop.has_value());
     ASSERT_GT(*hop, 0u);
     EXPECT_EQ(vehicle.mac.state, starcom::ccsds::MacState::s58);
-    pump_tick(vehicle, 50);
+    pump_tick(vehicle, 50 + kExtraAcqMs);
     EXPECT_EQ(vehicle.mac.state, starcom::ccsds::MacState::s62);
     EXPECT_TRUE(vehicle.pending_catalog_valid);
 
@@ -1117,27 +1124,28 @@ TEST(StarcomBytePump, CommChangeEchoDoesNotE69Initiator) {
     pump_init(vehicle, starcom::ccsds::Scid{1}, starcom::ccsds::Scid{2});
     pump_start_session(station, true, 0);
     pump_start_session(vehicle, false, 0);
-    pump_tick(station, 10);
-    pump_tick(station, 20);
+    pump_tick(station, rc::starcom_adapt::kCarrierOnlyMs);
+    pump_tick(station, rc::starcom_adapt::kCarrierOnlyMs +
+                          rc::starcom_adapt::kAcquisitionIdleMs);
     std::array<std::byte, 255> wire{};
     const auto hail = pump_air_to_send(station, wire);
     ASSERT_TRUE(hail.has_value());
     ASSERT_GT(*hail, 0u);
     pump_handle_air(vehicle, std::span<const std::byte>(wire.data(), *hail));
     ASSERT_EQ(pump_poll_mac_notify(vehicle), starcom::ccsds::MacNotify::hail_ok);
-    pump_tick(station, 30);
+    pump_tick(station, 30 + kExtraAcqMs);
     ASSERT_EQ(station.mac.state, starcom::ccsds::MacState::s36);
-    starcom::ccsds::macOnValidFrame(station.mac, 30);
+    starcom::ccsds::macOnValidFrame(station.mac, 30 + kExtraAcqMs);
     ASSERT_EQ(station.mac.state, starcom::ccsds::MacState::s60);
     pump_tick(vehicle, 30);
-    pump_tick(vehicle, 40);
+    pump_tick(vehicle, 40 + kExtraAcqMs);
     ASSERT_EQ(vehicle.mac.state, starcom::ccsds::MacState::s50);
 
-    EXPECT_TRUE(pump_begin_comm_change(vehicle, 3, 40));
+    EXPECT_TRUE(pump_begin_comm_change(vehicle, 3, 40 + kExtraAcqMs));
     const auto hop = pump_air_to_send(vehicle, wire);
     ASSERT_TRUE(hop.has_value());
     ASSERT_GT(*hop, 0u);
-    pump_tick(vehicle, 50);
+    pump_tick(vehicle, 50 + kExtraAcqMs);
     EXPECT_EQ(vehicle.mac.state, starcom::ccsds::MacState::s62);
     EXPECT_TRUE(vehicle.local_comm_change);
 
@@ -1148,14 +1156,14 @@ TEST(StarcomBytePump, CommChangeEchoDoesNotE69Initiator) {
     EXPECT_EQ(station.mac.state, starcom::ccsds::MacState::s51);
     EXPECT_EQ(station.mac.y, 2);
 
-    pump_tick(station, 60);
-    pump_tick(station, 70);
+    pump_tick(station, 60 + kExtraAcqMs);
+    pump_tick(station, 70 + 2 * kExtraAcqMs);
     EXPECT_EQ(station.mac.state, starcom::ccsds::MacState::s56);
     const auto echo = pump_air_to_send(station, wire);
     ASSERT_TRUE(echo.has_value());
     ASSERT_GT(*echo, 0u);
     EXPECT_EQ(station.mac.state, starcom::ccsds::MacState::s58);
-    pump_tick(station, 80);
+    pump_tick(station, 80 + 2 * kExtraAcqMs);
     EXPECT_EQ(station.mac.state, starcom::ccsds::MacState::s62);
     EXPECT_TRUE(pump_mac_phy(station).receive);
     EXPECT_FALSE(pump_mac_phy(station).transmit);
@@ -1175,8 +1183,9 @@ TEST(StarcomBytePump, StationReinitLocksOnVehiclePlcw) {
     pump_init(vehicle, starcom::ccsds::Scid{1}, starcom::ccsds::Scid{2});
     pump_start_session(station, true, 0);
     pump_start_session(vehicle, false, 0);
-    pump_tick(station, 10);
-    pump_tick(station, 20);
+    pump_tick(station, rc::starcom_adapt::kCarrierOnlyMs);
+    pump_tick(station, rc::starcom_adapt::kCarrierOnlyMs +
+                          rc::starcom_adapt::kAcquisitionIdleMs);
     std::array<std::byte, 255> wire{};
     const auto hail = pump_air_to_send(station, wire);
     ASSERT_TRUE(hail.has_value());
@@ -1184,7 +1193,7 @@ TEST(StarcomBytePump, StationReinitLocksOnVehiclePlcw) {
     pump_handle_air(vehicle, std::span<const std::byte>(wire.data(), *hail));
     ASSERT_EQ(pump_poll_mac_notify(vehicle), starcom::ccsds::MacNotify::hail_ok);
     pump_tick(vehicle, 30);
-    pump_tick(vehicle, 40);
+    pump_tick(vehicle, 40 + kExtraAcqMs);
 
     rc::TelemetryState telem{};
     telem.q_w = 32767;
@@ -1203,7 +1212,7 @@ TEST(StarcomBytePump, StationReinitLocksOnVehiclePlcw) {
     EXPECT_FALSE(station.copp.fop.plcw_heard);
 
     int plcw_rx = 0;
-    for (starcom::ccsds::Tick t = 50; t <= 1600; t += 10) {
+    for (starcom::ccsds::Tick t = 50 + kExtraAcqMs; t <= 1600; t += 10) {
         pump_tick(vehicle, t);
         (void)pump_poll_mac_notify(vehicle);
         (void)pump_submit_sdu(
@@ -1718,11 +1727,11 @@ sc::Tick expected_end(sc::Tick dense_end, sc::Tick gap_at, sc::Tick gap_ms) {
 
 } // namespace
 
-// R-37: station Receive_Duration (1801 ms) ends at the same wall time with
+// R-37: station Receive_Duration (2391 ms) ends at the same wall time with
 // or without a 70 ms skipped-tick gap (early, middle, and at the end).
 TEST(StarcomBytePump, ReceiveWindowKeepsWallLengthAcrossTickSkip) {
     const sc::MacMib mib = station_flight_mib();
-    EXPECT_EQ(mib.receive_duration, 1801U);
+    EXPECT_EQ(mib.receive_duration, 2391U);
     auto left_s60 = [](const sc::MacSession& m) {
         return m.state != sc::MacState::s60;
     };

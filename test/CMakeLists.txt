@@ -215,6 +215,42 @@ target_include_directories(test_starcom_comm_change PRIVATE
 )
 gtest_discover_tests(test_starcom_comm_change)
 
+add_executable(test_starcom_hop_turnaround
+    test_starcom_hop_turnaround.cpp
+    ${CMAKE_SOURCE_DIR}/src/starcom_adapt/nav_sdu.cpp
+    ${CMAKE_SOURCE_DIR}/src/starcom_adapt/cmd_sdu.cpp
+    ${CMAKE_SOURCE_DIR}/src/starcom_adapt/byte_pump.cpp
+    ${CMAKE_SOURCE_DIR}/src/drivers/rfm95w_airtime.cpp
+    ${RC_PROX_C_SOURCES}
+    ${RC_PROX_CXX_SOURCES}
+)
+target_link_libraries(test_starcom_hop_turnaround PRIVATE Starcom::starcom qep GTest::gtest_main)
+target_include_directories(test_starcom_hop_turnaround PRIVATE
+    ${RC_PROX_INCLUDE_DIRS}
+    ${RC_VERSION_GENERATED_DIR}
+    ${CMAKE_SOURCE_DIR}/include
+    ${CMAKE_SOURCE_DIR}/src
+)
+gtest_discover_tests(test_starcom_hop_turnaround)
+
+add_executable(test_starcom_hail_reply
+    test_starcom_hail_reply.cpp
+    ${CMAKE_SOURCE_DIR}/src/starcom_adapt/nav_sdu.cpp
+    ${CMAKE_SOURCE_DIR}/src/starcom_adapt/cmd_sdu.cpp
+    ${CMAKE_SOURCE_DIR}/src/starcom_adapt/byte_pump.cpp
+    ${CMAKE_SOURCE_DIR}/src/drivers/rfm95w_airtime.cpp
+    ${RC_PROX_C_SOURCES}
+    ${RC_PROX_CXX_SOURCES}
+)
+target_link_libraries(test_starcom_hail_reply PRIVATE Starcom::starcom qep GTest::gtest_main)
+target_include_directories(test_starcom_hail_reply PRIVATE
+    ${RC_PROX_INCLUDE_DIRS}
+    ${RC_VERSION_GENERATED_DIR}
+    ${CMAKE_SOURCE_DIR}/include
+    ${CMAKE_SOURCE_DIR}/src
+)
+gtest_discover_tests(test_starcom_hail_reply)
+
 add_executable(test_space_packet_service
     test_space_packet_service.cpp
 )

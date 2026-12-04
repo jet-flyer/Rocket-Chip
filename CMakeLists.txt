@@ -708,6 +708,15 @@ else()
     # -Wall's -Wdelete-non-virtual-dtor; this adds the proactive definition-time guard so a
     # future polymorphic class can't ship without a virtual dtor. Authored C++ only.
     set_source_files_properties(${ROCKETCHIP_SOURCES} PROPERTIES COMPILE_OPTIONS "-Wpedantic;-Wshadow;-Wfloat-equal;-Wnon-virtual-dtor")
+    # 3.1 (2026-11-29): the authored C sources of the Prox machine (STARS-generated
+    # prox_gen/ and hand-written prox/prox_run.c) were never in ROCKETCHIP_SOURCES, so
+    # they compiled without -Wpedantic/-Wshadow/-Wfloat-equal (Entry 43 gate hole).
+    # -Wnon-virtual-dtor is C++-only (GCC rejects it for C), so C files carry the rest.
+    set_source_files_properties(
+        src/starcom_adapt/prox_gen/Prox.c
+        src/starcom_adapt/prox_gen/prox_trace.c
+        src/starcom_adapt/prox/prox_run.c
+        PROPERTIES COMPILE_OPTIONS "-Wpedantic;-Wshadow;-Wfloat-equal")
 
     # IVP-42d / IVP-47: Per-file -O2 for ESKF propagation and codegen.
     # eskf.cpp: -O2 for stack optimization (LL Entry 1 / council R-4).
