@@ -1,6 +1,6 @@
 # Debugging record: item 3 hop fault (lost RxDone), 2026-12-05
 
-Status: FIXED, benched and pushed. Fix commit `96ea9a1e` (Option A) is on `origin/main` (tip `23756ad0`). Problem report: R-44 in `docs/PROBLEM_REPORTS.md`.
+Status: FIXED, benched and pushed. Fix commit `96ea9a1e` (Option A) is on `origin/main` (tip `c5ea84e6` when this record was pushed). Problem report: R-44 in `docs/PROBLEM_REPORTS.md`.
 
 This is a record. It was written from the Rocket Chip room transcript (Dec 4 to Dec 5), the repo, and Buzz's bench logs as copied to the box (`/workspace/rc-diag/diag4` to `diag11`) and as quoted in the room. The log folders are not copied into this folder. Agent names stay in this file (Nathan, 2026-12-04 7:26 PM). Times are CST. Anything not confirmed from a log or a message is marked UNCONFIRMED.
 
