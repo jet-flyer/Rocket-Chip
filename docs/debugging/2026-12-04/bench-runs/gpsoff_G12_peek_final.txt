@@ -1,0 +1,21 @@
+time=2026-12-04 15:45:57
+listed=true
+bytes=64000
+uptime_s=185
+veh_up_s=5580
+STATUS=TALKING
+--- tail ---
+t: 30.1724800  Lon: -97.8601699[K
+Veh up: 5580s[K
+'a' ARM  'D' DISARM  'x' menu[K
+[CRCERR] t_ms=185390 rssi=-66 snr=8 n=12
+[H=== RocketChip Ground Station ===[K
+MET -:--:--:--  Zulu: 21:46:03Z  Local: 15:46:03[K
+State: [32mIDLE          [0m[K
+Stn GPS: no I2C  0 sat  Up: 185s  no time[K
+------------------------------------------------------------------------[K
+Alt:    221.7 m        Max: 4.2 m[K
+Vvel:   -0.0 m/s      Spd: 0.0 m/s[K
+Baro:     3.7 m         GPS (veh): 3D (9sat)[K
+------------------------------------------------------------------------[K
+RSSI: [32m-66 dBm[0m  SNR:

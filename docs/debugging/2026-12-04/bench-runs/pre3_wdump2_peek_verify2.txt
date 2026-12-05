@@ -1,0 +1,26 @@
+time=2026-12-04 12:17:32
+listed=true
+bytes=51712
+uptime_s=13
+veh_up_s=2868
+FAULT_LINES
+[2512229] RADIO: persistence disabled â boot on kDefaultRocketRadioConfig
+[2552899] HEALTH: prior-boot hardfault (QpAssert) cfsr=0x00000000 hfsr=0x00000000 pc=0x00000000 lr=0x00000000
+[2553065] HEALTH: prior-boot QP assert module=qf_actq id=130 full_queue_prio_mask=0x0008
+[2553680] HEALTH: PRIOR-BOOT HARDFAULT detected (see crash record)
+STATUS=TALKING
+--- tail ---
+-P lock  N(R)=0 V(S)=0 V(R)=0  MAC A/s60  nav[0m[K
+------------------------------------------------------------------------[K
+Batt: 0.00V  Temp: 23C  ESKF: [32mOK[0m  Seq: 12463[K
+Lat: 30.1724950  Lon: -97.8601416[K
+Veh up: 2868s[K
+'a' ARM  'D' DISARM  'x' menu[K
+[H=== RocketChip Ground Station ===[K
+MET -:--:--:--  Zulu: 18:17:38Z  Local: 12:17:38[K
+State: [32mIDLE          [0m[K
+Stn GPS: none    0 sat  Up: 13s  no time[K
+------------------------------------------------------------------------[K
+Alt:    211.2 m        Max: 4.9 m[K
+Vvel:   +0.0 m/s      Spd: 0.0 m/s[K
+Baro: 

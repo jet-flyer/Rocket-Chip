@@ -1,0 +1,21 @@
+time=2026-12-04 15:39:26
+listed=true
+bytes=56320
+uptime_s=191
+veh_up_s=5190
+STATUS=TALKING
+--- tail ---
+---------------------------------------[K
+RSSI: [32m-65 dBm[0m  SNR: 10 dB  [32m[######    ][0m  68%[K
+Pkts: 1939   CRC: 3     [32mLast: 0.0s[0m[K
+[0mRadio: BW250 10Hz SF7 CR5 pwr2[0m[K
+[32mRF Link: COP-P  LQ 100%  RX 10.2 Hz  [OK][0m[K
+[0mCMD: ---[0m[K
+[32mAir: starcom  COP-P lock  N(R)=0 V(S)=0 V(R)=0  MAC A/s50  nav[0m[K
+------------------------------------------------------------------------[K
+Batt: 0.00V  Temp: 24C  ESKF: [32mOK[0m  Seq: 10209[K
+Lat: 30.1723900  Lon: -97.8603600[K
+Veh up: 5190s[K
+'a' ARM  'D' DISARM  'x' menu[K
+[SC] MAC enter S62 t=191812
+[H==

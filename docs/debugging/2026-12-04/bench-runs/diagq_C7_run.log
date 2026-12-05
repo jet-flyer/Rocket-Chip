@@ -1,0 +1,41 @@
+
+2026-12-04 14:37:19  === diagq_C7 start (diag-q station image, peek at load+180s) ===
+2026-12-04 14:37:19  process list clean
+2026-12-04 14:37:24  PEEK status=TALKING station_up_s=n/a
+2026-12-04 14:37:24  load try 1 rc=-7 ok=False
+2026-12-04 14:37:24  PEEK status=NO_PORT station_up_s=n/a
+2026-12-04 14:37:24  HANG (load failed and station is not talking): single full non-halting probe read BEFORE any reset
+2026-12-04 14:37:25  saved C:\Users\pow-w\AppData\Local\Temp\rc-v7\diagq_hang.txt
+2026-12-04 14:37:25    CRASH 0x0 0x0 0x0 0x0 0x0 0x0 0x0 0x0
+2026-12-04 14:37:25    INFAULT 0x0
+2026-12-04 14:37:25    CM0_DHCSR 0x1140001
+2026-12-04 14:37:25    CM0_PCSR 0x10000562 0x10000562 0x10000562
+2026-12-04 14:37:25    QIDX 0xf676
+2026-12-04 14:37:25    QCUR 0x0 0x26 0xb61fbb4
+2026-12-04 14:37:25    CM1_DHCSR 0x1140001
+2026-12-04 14:37:25    CM1_PCSR 0x10020de2 0x10020de2 0x10020de2
+2026-12-04 14:37:25  reset try 1 (lf)
+2026-12-04 14:37:33    CRASH 0xc0defa02 0x4 0x0 0x0 0x0 0x0 0x80082 0x2
+2026-12-04 14:37:33    CM0_DHCSR 0x140001
+2026-12-04 14:37:33    CM0_PCSR 0x10011218 0x10011218 0x10011218
+2026-12-04 14:37:33    INFAULT 0x1
+2026-12-04 14:37:33    CM1_PCSR 0x19c 0x19c
+2026-12-04 14:37:52  PEEK status=TIMEOUT station_up_s=n/a
+2026-12-04 14:37:52  verify: crash_cleared=False peek=TIMEOUT
+2026-12-04 14:37:52  reset try 2 (lf)
+2026-12-04 14:38:00    CRASH 0xc0defa02 0x4 0x0 0x0 0x0 0x0 0x80082 0x2
+2026-12-04 14:38:00    CM0_DHCSR 0x140001
+2026-12-04 14:38:00    CM0_PCSR 0x10011218 0x10011218 0x10011218
+2026-12-04 14:38:00    INFAULT 0x1
+2026-12-04 14:38:00    CM1_PCSR 0x19c 0x19c
+2026-12-04 14:38:18  PEEK status=TIMEOUT station_up_s=n/a
+2026-12-04 14:38:18  verify: crash_cleared=False peek=TIMEOUT
+2026-12-04 14:38:18  reset try 3 (lf)
+2026-12-04 14:38:27    CRASH 0x0 0x4 0x0 0x0 0x0 0x0 0x80082 0x2
+2026-12-04 14:38:27    CM0_DHCSR 0x1140001
+2026-12-04 14:38:27    CM0_PCSR 0x10000562 0x10000562 0x10000562
+2026-12-04 14:38:27    INFAULT 0x0
+2026-12-04 14:38:27    CM1_PCSR 0x19c 0x19c
+2026-12-04 14:38:33  PEEK status=TALKING station_up_s=n/a
+2026-12-04 14:38:33  verify: crash_cleared=True peek=TALKING
+2026-12-04 14:38:33  RESULT=HUNG(load failed, not talking)

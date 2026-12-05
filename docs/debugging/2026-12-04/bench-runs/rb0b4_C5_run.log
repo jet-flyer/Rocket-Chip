@@ -1,0 +1,8 @@
+
+2026-12-04 12:35:53  === rb0b4_C5 start (0b4fcfc0, peek at load+180s) ===
+2026-12-04 12:35:53  process list clean
+2026-12-04 12:35:58  PEEK status=TALKING station_up_s=822
+2026-12-04 12:36:04  load rc=0 ok=True
+2026-12-04 12:36:04  Part A method: not touching COM7 for 180 s
+2026-12-04 12:39:09  PEEK status=TALKING station_up_s=1012
+2026-12-04 12:39:09  RESULT=CLEAN

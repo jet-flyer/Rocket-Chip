@@ -1,0 +1,8 @@
+
+2026-12-04 14:27:29  === diagq_C4 start (diag-q station image, peek at load+180s) ===
+2026-12-04 14:27:29  process list clean
+2026-12-04 14:27:34  PEEK status=TALKING station_up_s=n/a
+2026-12-04 14:27:40  load try 1 rc=0 ok=True
+2026-12-04 14:27:40  Part A method: not touching COM7 for 180 s
+2026-12-04 14:30:45  PEEK status=TALKING station_up_s=n/a
+2026-12-04 14:30:45  RESULT=CLEAN

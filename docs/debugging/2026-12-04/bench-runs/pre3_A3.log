@@ -1,0 +1,8 @@
+
+2026-12-04 11:54:22  === pre3_A3 start ===
+2026-12-04 11:54:22  process list clean; mine-left=0 ports=COM3,COM4,COM5,COM7
+2026-12-04 11:54:22  picotool load -f --ser BEC71B8EDC6AEBD1
+2026-12-04 11:54:28  load rc=0 timeout=False ok=True
+2026-12-04 11:54:28  Part A: not touching COM7 for 180 s
+2026-12-04 11:57:34  PEEK status=TALKING station_up_s=185 veh_up_s=1664 
+2026-12-04 11:57:34  RESULT=CLEAN

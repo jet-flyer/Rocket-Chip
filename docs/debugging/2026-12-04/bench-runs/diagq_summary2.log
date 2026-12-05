@@ -1,0 +1,8 @@
+driver2 start 2026-12-04 14:24:12 (C1,C2 clean earlier; C3 first attempt was a picotool load failure on a live station, redone)
+2026-12-04 14:27:29 C3 exit=0
+2026-12-04 14:30:45 C4 exit=0
+2026-12-04 14:34:02 C5 exit=0
+2026-12-04 14:37:19 C6 exit=0
+2026-12-04 14:38:33 C7 exit=2
+stopping driver
+driver2 done 2026-12-04 14:38:33

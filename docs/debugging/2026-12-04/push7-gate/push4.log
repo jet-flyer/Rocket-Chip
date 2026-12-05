@@ -1,0 +1,3 @@
+pre-push: push procedure rev 3 is PRELIMINARY (under testing until the pre-FSK plan item 3 pushes are done and Nathan marks it active).
+pre-push: refs/heads/grok/item3-restack-v7 @ c6525f8a5617: 0 commit(s), 0 firmware, roles=none
+pre-push: no firmware or gate path changed: no bench needed.

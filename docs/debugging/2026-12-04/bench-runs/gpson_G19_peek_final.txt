@@ -1,0 +1,21 @@
+time=2026-12-04 17:06:25
+listed=true
+bytes=65024
+uptime_s=185
+veh_up_s=10408
+STATUS=TALKING
+--- tail ---
+ CRC: 2     [32mLast: 0.0s[0m[K
+[0mRadio: BW250 10Hz SF7 CR5 pwr2[0m[K
+[32mRF Link: COP-P  LQ 100%  RX 9.5 Hz  [OK][0m[K
+[0mCMD: ---[0m[K
+[32mAir: starcom  COP-P lock  N(R)=0 V(S)=0 V(R)=0  MAC A/s60  nav[0m[K
+------------------------------------------------------------------------[K
+Batt: 0.00V  Temp: 24C  ESKF: [32mOK[0m  Seq: 5556[K
+Lat: 30.1724983  Lon: -97.8602216[K
+Veh up: 10408s[K
+'a' ARM  'D' DISARM  'x' menu[K
+[H=== RocketChip Ground Station ===[K
+MET -:--:--:--  Zulu: 23:06:31Z  Local: 17:06:31[K
+State: [32mIDLE          [0m[K
+Stn GPS: 3D     10 sat  Up: 1

@@ -1,0 +1,8 @@
+
+2026-12-04 15:26:13  === gpsoff_G7 start (GPS unplugged, same diag-q image, wait 180s) ===
+2026-12-04 15:26:13  process list clean
+2026-12-04 15:26:19  PEEK status=TALKING gps='no I2C 0 sat Up: 192s no time' station_up_s=192
+2026-12-04 15:26:25  load try 1 rc=0 ok=True
+2026-12-04 15:26:25  flashed; not touching COM7 for 180 s
+2026-12-04 15:29:31  PEEK status=TALKING gps='no I2C 0 sat Up: 185s no time' station_up_s=185
+2026-12-04 15:29:31  RESULT=CLEAN gps='no I2C 0 sat Up: 185s no time' up=185

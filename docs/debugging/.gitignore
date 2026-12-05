@@ -1,0 +1,2 @@
+# Debugging records keep their run logs (the root .gitignore drops *.log).
+!*.log

@@ -1,0 +1,19 @@
+driver start 2026-12-04 15:03:43 GPS unplugged, same diag-q image
+2026-12-04 15:05:43 G1 exit=4
+G1 load-fail on live station; retrying this cycle once after 15s
+2026-12-04 15:09:40 G1 retry exit=0
+2026-12-04 15:12:59 G2 exit=0
+2026-12-04 15:16:18 G3 exit=0
+2026-12-04 15:19:36 G4 exit=0
+2026-12-04 15:22:54 G5 exit=0
+2026-12-04 15:26:13 G6 exit=0
+2026-12-04 15:29:31 G7 exit=0
+2026-12-04 15:32:49 G8 exit=0
+2026-12-04 15:36:08 G9 exit=0
+2026-12-04 15:39:26 G10 exit=0
+2026-12-04 15:42:45 G11 exit=0
+2026-12-04 15:46:03 G12 exit=0
+2026-12-04 15:49:21 G13 exit=0
+2026-12-04 15:52:40 G14 exit=0
+2026-12-04 15:56:04 G15 exit=0
+driver done 2026-12-04 15:56:04

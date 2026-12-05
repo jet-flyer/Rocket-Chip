@@ -1,0 +1,35 @@
+time=2026-12-04 12:14:15
+listed=true
+bytes=2878
+STATUS=TALKING
+--- tail ---
+==================================
+Hardware: 11/11 OK
+
+
+  s  RX status
+  r  RF rates
+  i  I2C scan
+  k  I2C quiesce+reboot
+  u  I2C park (probe flash)
+  b  boot/HW
+  d  diag
+  w  flash stall
+  j  DIO1/DIO2 jumper
+  n  Q31 FIFO depth
+  h  help
+  ?  help
+  z  back
+[main] [SC] MAC E49 S51 t=145352
+[SC] MAC enter S50 t=145381
+[SC] MAC enter S62 t=145482
+[SC] MAC enter S60 t=145572
+[SC] MAC E49 S51 t=146732
+[SC] MAC enter S50 t=146761
+[SC] MAC enter S62 t=146862
+[SC] MAC enter S60 t=146962
+[SC] MAC E49 S51 t=148182
+[SC] MAC enter S50 t=148212
+[SC] MAC enter S62 t=148312
+[SC] MAC enter S60 t=148482
+

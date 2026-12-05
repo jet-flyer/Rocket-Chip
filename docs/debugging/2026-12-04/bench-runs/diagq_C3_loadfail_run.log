@@ -1,0 +1,24 @@
+
+2026-12-04 14:20:14  === diagq_C3 start (diag-q station image, peek at load+180s) ===
+2026-12-04 14:20:14  process list clean
+2026-12-04 14:20:20  PEEK status=TALKING station_up_s=190
+2026-12-04 14:20:20  load rc=-7 ok=False
+2026-12-04 14:20:20  HANG (load did not return the board to the app): single full non-halting probe read BEFORE any reset
+2026-12-04 14:20:20  saved C:\Users\pow-w\AppData\Local\Temp\rc-v7\diagq_hang.txt
+2026-12-04 14:20:20    CRASH 0x0 0x0 0x0 0x0 0x0 0x0 0x0 0x0
+2026-12-04 14:20:20    INFAULT 0x0
+2026-12-04 14:20:20    CM0_DHCSR 0x1140001
+2026-12-04 14:20:20    CM0_PCSR 0x10000562 0x10000562 0x10000562
+2026-12-04 14:20:20    QIDX 0xf713
+2026-12-04 14:20:20    QCUR 0x0 0x26 0xb5e2d63
+2026-12-04 14:20:20    CM1_DHCSR 0x1140001
+2026-12-04 14:20:20    CM1_PCSR 0x10020de2 0x10020de2 0x10020de2
+2026-12-04 14:20:20  reset try 1 (lf)
+2026-12-04 14:20:29    CRASH 0x0 0x0 0x0 0x0 0x0 0x0 0x0 0x0
+2026-12-04 14:20:29    CM0_DHCSR 0x1100001
+2026-12-04 14:20:29    CM0_PCSR 0x10020fba 0x10002360 0x1000235e
+2026-12-04 14:20:29    INFAULT 0x0
+2026-12-04 14:20:29    CM1_PCSR 0x19c 0x19c
+2026-12-04 14:20:34  PEEK status=TALKING station_up_s=n/a
+2026-12-04 14:20:34  verify: crash_cleared=True peek=TALKING
+2026-12-04 14:20:34  RESULT=LOADFAIL

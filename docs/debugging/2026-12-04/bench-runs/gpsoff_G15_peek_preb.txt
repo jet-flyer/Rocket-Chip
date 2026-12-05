@@ -1,0 +1,21 @@
+time=2026-12-04 15:52:46
+listed=true
+bytes=58368
+uptime_s=198
+veh_up_s=5989
+STATUS=TALKING
+--- tail ---
+OP-P lock  N(R)=0 V(S)=0 V(R)=0  MAC A/s60  nav[0m[K
+------------------------------------------------------------------------[K
+Batt: 0.00V  Temp: 24C  ESKF: [32mOK[0m  Seq: 664[K
+Lat: 30.1724850  Lon: -97.8602866[K
+Veh up: 5989s[K
+'a' ARM  'D' DISARM  'x' menu[K
+[H=== RocketChip Ground Station ===[K
+MET -:--:--:--  Zulu: 21:52:52Z  Local: 15:52:52[K
+State: [32mIDLE          [0m[K
+Stn GPS: no I2C  0 sat  Up: 198s  no time[K
+------------------------------------------------------------------------[K
+Alt:    221.9 m        Max: 4.2 m[K
+Vvel:   -0.0 m/s      Spd: 0.0 m/s[K
+Baro:

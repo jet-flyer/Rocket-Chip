@@ -1,0 +1,21 @@
+
+2026-12-04 14:34:02  === diagq_C6 start (diag-q station image, peek at load+180s) ===
+2026-12-04 14:34:02  process list clean
+2026-12-04 14:34:07  PEEK status=TALKING station_up_s=189
+2026-12-04 14:34:07  reading previous cycle C5 maxdt before this reflash (this cycle started a pre-flash peek first)
+2026-12-04 14:34:07  maxdt read for C5 saved to C:\Users\pow-w\AppData\Local\Temp\rc-v7\diagq_C5_maxdt.txt
+2026-12-04 14:34:07    QSNAP0 0x0
+2026-12-04 14:34:07    QIDX 0xf685
+2026-12-04 14:34:07    QMAXDT 0x0 0xc28 0x7d 0x23f 0x0 0x69 0x15c 0x38 0x139 0x0
+2026-12-04 14:34:07    QMAXSIG 0x0 0x35 0x23 0x17 0x0 0x27 0x22 0x17 0x2b 0x0
+2026-12-04 14:34:07    CM0_DHCSR 0x1140001
+2026-12-04 14:34:13  load try 1 rc=0 ok=True
+2026-12-04 14:34:13  Part A method: not touching COM7 for 180 s
+2026-12-04 14:37:18  PEEK status=TALKING station_up_s=184
+2026-12-04 14:37:18  RESULT=CLEAN
+2026-12-04 14:37:19  maxdt read for C6 saved to C:\Users\pow-w\AppData\Local\Temp\rc-v7\diagq_C6_maxdt.txt
+2026-12-04 14:37:19    QSNAP0 0x0
+2026-12-04 14:37:19    QIDX 0xeeda
+2026-12-04 14:37:19    QMAXDT 0x0 0xbb3 0x5d 0x257 0x0 0x5c 0x16b 0x34 0x133 0x0
+2026-12-04 14:37:19    QMAXSIG 0x0 0x35 0x23 0x17 0x0 0x27 0x22 0x17 0x2b 0x0
+2026-12-04 14:37:19    CM0_DHCSR 0x1140001

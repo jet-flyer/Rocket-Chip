@@ -1,0 +1,6 @@
+driver start 2026-12-04 14:13:41
+2026-12-04 14:16:58 C1 exit=0
+2026-12-04 14:20:14 C2 exit=0
+2026-12-04 14:20:34 C3 exit=2
+stopping driver (hang, load fail, abort or block)
+driver done 2026-12-04 14:20:34

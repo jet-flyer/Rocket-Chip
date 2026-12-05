@@ -1,0 +1,3 @@
+time=2026-12-04 15:05:21
+listed=false
+STATUS=NO_PORT

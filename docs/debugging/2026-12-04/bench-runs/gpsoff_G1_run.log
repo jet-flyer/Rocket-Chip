@@ -1,0 +1,35 @@
+
+2026-12-04 15:05:58  === gpsoff_G1 start (GPS unplugged, same diag-q image, wait 180s) ===
+2026-12-04 15:05:58  process list clean
+2026-12-04 15:05:59  PEEK status=NO_PORT gps='(not seen)' station_up_s=n/a
+2026-12-04 15:06:05  PEEK status=NO_PORT gps='(not seen)' station_up_s=n/a
+2026-12-04 15:06:13  PEEK status=NO_PORT gps='(not seen)' station_up_s=n/a
+2026-12-04 15:06:13  HANG-CHECK (station not talking at cycle start): non-halting full probe read BEFORE any reset
+2026-12-04 15:06:13  saved C:\Users\pow-w\AppData\Local\Temp\rc-v7\gpsoff_G1_probe.txt
+2026-12-04 15:06:13    CRASH 0x0 0x0 0x0 0x0 0x0 0x0 0x0 0x0
+2026-12-04 15:06:13    INFAULT 0x0
+2026-12-04 15:06:13    CM0_DHCSR 0x140001
+2026-12-04 15:06:13    CM0_PCSR 0xfffffffe 0xfffffffe 0xfffffffe
+2026-12-04 15:06:13    QSNAP 0x0 0x0 0x0 0x0 0x0 0x0 0x0 0x0 0x0 0x0 0x0 0x0 0x0 0x0 0x0 0x0 0x0 0x0 0x0 0x0 0x0 0x0 0x0 0x0 0x0 0x0 0x0 0x0 0x0 0x0 0x0 0x0 0x0 0x0 0x0 0x0 0x0 0x0 0x0 0x0
+2026-12-04 15:06:13    QIDX 0x0
+2026-12-04 15:06:13    QCUR 0x0 0x0 0x0
+2026-12-04 15:06:13    CM1_DHCSR 0x140001
+2026-12-04 15:06:13    CM1_PCSR 0xfffffffe 0xfffffffe 0xfffffffe
+2026-12-04 15:06:13  not talking and no crash/snap; trying a verified reset to continue (not counted as the GPS-hang result unless snap appears)
+2026-12-04 15:06:13  reset try 1 (pre)
+2026-12-04 15:06:22    CRASH 0x0 0x0 0x0 0x0 0x0 0x0 0x0 0x0
+2026-12-04 15:06:22    CM0_DHCSR 0x1140001
+2026-12-04 15:06:22    CM0_PCSR 0x10000562 0x10000562 0x10000562
+2026-12-04 15:06:22    INFAULT 0x0
+2026-12-04 15:06:22    CM1_PCSR 0x19c 0x19c
+2026-12-04 15:06:28  PEEK status=TALKING gps='no I2C 0 sat Up: 14s no time' station_up_s=14
+2026-12-04 15:06:28  verify: crash_cleared=True peek=TALKING
+2026-12-04 15:06:34  load try 1 rc=0 ok=True
+2026-12-04 15:06:34  flashed; not touching COM7 for 180 s
+2026-12-04 15:09:40  PEEK status=TALKING gps='(not seen)' station_up_s=n/a
+2026-12-04 15:09:40  RESULT=CLEAN gps='(not seen)' up=n/a
+2026-12-04 15:09:40  maxdt saved C:\Users\pow-w\AppData\Local\Temp\rc-v7\gpsoff_G1_maxdt.txt
+2026-12-04 15:09:40    QSNAP0 0x0
+2026-12-04 15:09:40    QIDX 0xefc7
+2026-12-04 15:09:40    QMAXDT 0x0 0xbaa 0x69 0x21a 0x0 0x66 0x152 0x30 0x127 0x0
+2026-12-04 15:09:40    QMAXSIG 0x0 0x35 0x23 0x17 0x0 0x27 0x22 0x17 0x2b 0x0

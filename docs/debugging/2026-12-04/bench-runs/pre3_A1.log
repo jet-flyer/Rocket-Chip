@@ -1,0 +1,18 @@
+
+2026-12-04 11:47:38  === pre3_A1 start ===
+2026-12-04 11:47:39  process list clean; mine-left=0 ports=COM3,COM4,COM5,COM7
+2026-12-04 11:47:39  picotool load -f --ser BEC71B8EDC6AEBD1
+2026-12-04 11:47:44  load rc=0 timeout=False ok=True
+2026-12-04 11:47:44  Part A: not touching COM7 for 180 s
+2026-12-04 11:51:03  PEEK status=TIMEOUT station_up_s= veh_up_s= 
+2026-12-04 11:51:03  peek process 23924 timed out and was killed (alive? True)
+2026-12-04 11:51:03  NOT TALKING: peek status=2026-12-04 11:51:03  PEEK status=TIMEOUT station_up_s= veh_up_s=  2026-12-04 11:51:03  peek process 23924 timed out and was killed (alive? True) TIMEOUT -- non-halting probe read first
+2026-12-04 11:51:03    CRASH 0xc0defa02 0x4 0x0 0x0 0x0 0x0 0x80082 0x2
+2026-12-04 11:51:03    CM0_DHCSR 0x140001
+2026-12-04 11:51:03    CM0_PCSR 0x10011150 0x10011150 0x10011150
+2026-12-04 11:51:03    INFAULT 0x1
+2026-12-04 11:51:03    CM1_PCSR 0x10020c7a 0x10020c7a
+2026-12-04 11:51:03  signature_match crash_record=True cm0_pc_0x10011150=True
+2026-12-04 11:51:03  reset with pre3_reset2.cfg
+2026-12-04 11:51:09  post-reset listed ports: COM3,COM4,COM5,COM7
+2026-12-04 11:51:09  RESULT=HUNG sig=True pc=True

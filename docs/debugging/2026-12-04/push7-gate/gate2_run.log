@@ -1,0 +1,17 @@
+2026-12-04 20:55:48  === push 7 gate run 2 (branch grok/item3-restack-v7 @ c6525f8a56177f0c6635bcc50de33009001c2fb8) ===
+2026-12-04 20:55:48  Times are CST (box clock of Nathan PC).
+2026-12-04 20:55:48  Bench setup: station Fruit Jam RP2350B COM7 BEC71B8EDC6AEBD1 with GPS PA1010D on STEMMA (fitted, must be detected); probe E663AC91D3487137 attached to Fruit Jam; vehicle Feather RP2350A COM5 02FBDDB8E1CA1281 on USB.
+2026-12-04 20:55:48  Power state: Nathan fully unplugged the Fruit Jam (to charge phone) and replugged ~20:5x: FRESH PLUG, station + GPS had a FULL POWER CYCLE (GPS shares station power). Both boards were already flashed with gate image flight-c6525f8a at 19:29 and recorded 19:30.
+2026-12-04 20:55:48  Every attempt below is logged; each reflash is labeled MCU-reset (picotool load -f, RP2350 only; station GPS stays powered) or power-cycle.
+2026-12-04 20:55:48  aborted attempt: 20:55:19 first `git push` (push2.log) was killed when my shell tool aborted at ~20:55; log stops after "bench needed: no note"; nothing pushed, worktrees clean, no boards touched.
+2026-12-04 20:55:48  20:54:49 station BEC71B8EDC6AEBD1 enumerating on USB again, COM7 listed, no stray processes.
+2026-12-04 20:55:48  20:55:00 passive station peek: STATUS=TALKING, Stn GPS: 3D 4 sat, station Up 209s (boot ~20:51:30, after full power cycle). Boot-time output not observed; GPS detected by 209s, not no-i2c. Vehicle banner flight-c6525f8a.
+2026-12-04 20:55:48  attempt 1: git push (push3.log) started
+2026-12-04 20:57:28  attempt 1 (git push, push3.log, first clean attempt): gate found flash already recorded for the on-chip c6525f8a images, so it went straight to bench: vehicle 2/2 PASS, station 4/4 PASS (no QP/fault assertions). No reflash done (none was needed; none retried).
+2026-12-04 20:57:28  No [radio]-tagged path in push (no radio bench ran; the note says station_rssi_snr not measured, no radio bench in this push).
+2026-12-04 20:57:28  20:57:04 gate wrote rc-bench PASS note (refs/notes/rc-bench, commit edc93910) for key 997e4a52dae5 on object 99/7e4a52dae58aeefe833806f1a72a2d36ab9a1b; push done: new branch origin/grok/item3-restack-v7 at c6525f8a (range 2c0873c7cf57..c6525f8a5617, 7 commits). No failures, no flaky, no warnings, no retries. No probe reads.
+2026-12-04 21:00:24  === push 7 to main: git push origin grok/item3-restack-v7:main ===
+2026-12-04 21:00:24  fetch: origin/main=436634e8cfb865158213fdb3403ed767208b7939; HEAD=c6525f8a; merge-base --is-ancestor origin/main HEAD exit 0 (fast-forward). 7 commits to push.
+2026-12-04 21:00:24  Boards still on USB: COM5 vehicle flight-c6525f8a kmenu, COM7 station flight-c6525f8a kmenu. No stray processes.
+2026-12-04 21:00:24  Starting git push origin grok/item3-restack-v7:main (push4.log / push4.err)
+2026-12-04 21:00:39  21:00:24-21:00:30 git push origin grok/item3-restack-v7:main (push4.log): gate said 0 commit(s), 0 firmware, roles=none; 'no firmware or gate path changed: no bench needed.' (did not re-bench, did not cite the 8:57 note; hook treated the already-published branch tip as having no new firmware vs dest? anyway it pushed). stderr: 436634e8..c6525f8a grok/item3-restack-v7 -> main. ls-remote origin refs/heads/main=c6525f8a56177f0c6635bcc50de33009001c2fb8

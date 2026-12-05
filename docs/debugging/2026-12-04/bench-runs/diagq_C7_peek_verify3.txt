@@ -1,0 +1,23 @@
+time=2026-12-04 14:38:27
+listed=true
+bytes=47616
+uptime_s=13
+veh_up_s=1530
+STATUS=TALKING
+--- tail ---
+
+[32mRF Link: COP-P  LQ 100%  RX 10.9 Hz  [OK][0m[K
+[0mCMD: ---[0m[K
+[32mAir: starcom  COP-P lock  N(R)=0 V(S)=0 V(R)=0  MAC A/s52  nav[0m[K
+------------------------------------------------------------------------[K
+Batt: 0.00V  Temp: 24C  ESKF: [32mOK[0m  Seq: 12646[K
+Lat: 30.1725433  Lon: -97.8601333[K
+Veh up: 1530s[K
+'a' ARM  'D' DISARM  'x' menu[K
+[SC] MAC enter S50 t=13636
+[SC] MAC enter S62 t=13736
+[SC] MAC enter S60 t=13796
+[H=== RocketChip Ground Station ===[K
+MET -:--:--:--  Zulu: 20:38:33Z  Local: 14:38:33[K
+State: [32mIDLE          [0m[K
+Stn GPS: none    0 sat 

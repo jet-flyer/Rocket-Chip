@@ -1,0 +1,28 @@
+1063
+s
+  t  radio status
+  b  beacon
+  a  ARM confirm
+  X  DISARM
+  m  output mode
+  q  debug
+  s  settings
+  z  pad
+[main] [CRCERR] t_ms=321301 rssi=-62 snr=6 n=26
+[SC] MAC E48 S51 t=321861
+[SC] MAC enter S50 t=321881
+[SC] MAC enter S62 t=321981
+[SC] MAC enter S60 t=322132
+[SC] MAC E49 S51 t=322882
+[SC] MAC enter S50 t=322911
+[SC] MAC enter S62 t=323012
+[SC] MAC enter S60 t=323112
+[SC] MAC E49 S51 t=324282
+[SC] MAC enter S50 t=324311
+[SC] MAC enter S62 t=324412
+[SC] MAC enter S60 t=324532
+[SC] MAC E49 S51 t=325682
+[SC] MAC enter S50 t=325711
+[SC] MAC enter S62 t=325812
+[SC] MAC enter S60 t=325912
+

@@ -1,0 +1,30 @@
+966
+?  help
+  p  preflight
+  c  clock
+  g  gps
+  t  radio status
+  b  beacon
+  a  ARM confirm
+  X  DISARM
+  m  output mode
+  q  debug
+  s  settings
+  z  pad
+[main] [SC] MAC E49 S51 t=188662
+[SC] MAC enter S50 t=188691
+[SC] MAC enter S62 t=188791
+[SC] MAC enter S60 t=188952
+[SC] MAC E49 S51 t=190082
+[SC] MAC enter S50 t=190111
+[SC] MAC enter S62 t=190212
+[SC] MAC enter S60 t=190542
+[SC] MAC E49 S51 t=191672
+[SC] MAC enter S50 t=191701
+[SC] MAC enter S62 t=191802
+[SC] MAC enter S60 t=191922
+[SC] MAC E49 S51 t=193062
+[SC] MAC enter S50 t=193091
+[SC] MAC enter S62 t=193192
+[SC] MAC enter S60 t=193292
+

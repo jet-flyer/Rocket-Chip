@@ -1,0 +1,15 @@
+55296
+ 10Hz SF7 CR5 pwr2[0m[K
+[32mRF Link: COP-P  LQ 100%  RX 10.0 Hz  [OK][0m[K
+[0mCMD: ---[0m[K
+[32mAir: starcom  COP-P lock  N(R)=0 V(S)=0 V(R)=0  MAC A/s60  nav[0m[K
+------------------------------------------------------------------------[K
+Batt: 0.00V  Temp: 23C  ESKF: [32mOK[0m  Seq: 628[K
+Lat: 30.1725233  Lon: -97.8601450[K
+Veh up: 136s[K
+'a' ARM  'D' DISARM  'x' menu[K
+[CRCERR] t_ms=49581 rssi=-64 snr=3 n=5
+[H=== RocketChip Ground Station ===[K
+MET -:--:--:--  Zulu: 17:32:06Z  Local: 11:32:06[K
+State: [32mIDLE          [0m[K
+Stn GPS: none    0 sat  Up: 49s  no time[K

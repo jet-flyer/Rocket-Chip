@@ -1,0 +1,22 @@
+time=2026-12-04 17:09:43
+listed=true
+bytes=68096
+uptime_s=185
+veh_up_s=10607
+STATUS=TALKING
+--- tail ---
+lock  N(R)=0 V(S)=0 V(R)=0  MAC A/s51  nav[0m[K
+------------------------------------------------------------------------[K
+Batt: 0.00V  Temp: 24C  ESKF: [32mOK[0m  Seq: 7253[K
+Lat: 30.1724333  Lon: -97.8601716[K
+Veh up: 10607s[K
+'a' ARM  'D' DISARM  'x' menu[K
+[SC] MAC E49 S51 t=185514
+[SC] MAC enter S50 t=185543
+[SC] MAC enter S62 t=185673
+[H=== RocketChip Ground Station ===[K
+MET -:--:--:--  Zulu: 23:09:50Z  Local: 17:09:50[K
+State: [32mIDLE          [0m[K
+Stn GPS: 3D      8 sat  Up: 185s[K
+------------------------------------------------------------------------[K
+Alt:    23

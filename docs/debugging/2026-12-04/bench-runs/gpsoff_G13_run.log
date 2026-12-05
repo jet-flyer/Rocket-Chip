@@ -1,0 +1,8 @@
+
+2026-12-04 15:46:03  === gpsoff_G13 start (GPS unplugged, same diag-q image, wait 180s) ===
+2026-12-04 15:46:03  process list clean
+2026-12-04 15:46:09  PEEK status=TALKING gps='(not seen)' station_up_s=n/a
+2026-12-04 15:46:15  load try 1 rc=0 ok=True
+2026-12-04 15:46:15  flashed; not touching COM7 for 180 s
+2026-12-04 15:49:21  PEEK status=TALKING gps='(not seen)' station_up_s=n/a
+2026-12-04 15:49:21  RESULT=CLEAN gps='(not seen)' up=n/a

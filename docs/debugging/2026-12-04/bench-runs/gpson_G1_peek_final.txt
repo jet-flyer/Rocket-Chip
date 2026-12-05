@@ -1,0 +1,20 @@
+time=2026-12-04 16:05:50
+listed=true
+bytes=67072
+uptime_s=185
+veh_up_s=6774
+STATUS=TALKING
+--- tail ---
+2mAir: starcom  COP-P lock  N(R)=0 V(S)=0 V(R)=0  MAC A/s60  nav[0m[K
+------------------------------------------------------------------------[K
+Batt: 0.00V  Temp: 24C  ESKF: [32mOK[0m  Seq: 7382[K
+Lat: 30.1725100  Lon: -97.8602583[K
+Veh up: 6774s[K
+'a' ARM  'D' DISARM  'x' menu[K
+[H=== RocketChip Ground Station ===[K
+MET -:--:--:--  Zulu: 22:05:57Z  Local: 16:05:57[K
+State: [32mIDLE          [0m[K
+Stn GPS: 3D      8 sat  Up: 185s[K
+------------------------------------------------------------------------[K
+Alt:    220.9 m        Max: 5.3 m[K
+Vvel:   -0.0 m/s      Spd: 0.0 m/s

@@ -1,0 +1,57 @@
+pre-push: push procedure rev 3 is PRELIMINARY (under testing until the pre-FSK plan item 3 pushes are done and Nathan marks it active).
+pre-push: refs/heads/grok/item3-restack-v7 @ c6525f8a5617: 7 commit(s), 2 firmware, roles=['vehicle', 'station']
+pre-push: bench key 997e4a52dae5 (rc-bench-key v2): arm-none-eabi-gcc "arm-none-eabi-gcc.exe (Arm GNU Toolchain 14.2.Rel1 (Build arm-14.52)) 14.2.1 20241119"; picotool "picotool v2.2.0-a4 (Windows, GNU-15.2.0, Release)"; pioasm "pioasm version: 2.2.0"; pico-sdk "c:/users/pow-w/.pico-sdk/sdk/2.2.0"; pico-sdk-describe "2.2.0"; pico-sdk-head "a1438dff1d38bd9c65dbd693f0e5db4b9ae91779"; pico-sdk-submodules "lib/btstack=ok:501e6d2b86e6c92bfb9c390bcf55709938e25ac1; lib/cyw43-driver=ok:dd7568229f3bf7a37737b9e1ef250c26efe75b23; lib/lwip=ok:77dcd25a72509eb83f72b033d219b1d40cd8eb95; lib/mbedtls/framework=uninit:94599c0e3b5036e086446a51a3f79640f70f22f6; lib/mbedtls=ok:107ea89daaefb9867ea9121002fbbdf926780e98; lib/tinyusb=ok:86ad6e56c1700e85f1c5678607a762cfe3aa2f47"; preset station=station-flight vehicle=vehicle-flight
+pre-push: bench needed: no note for key 997e4a52dae5.
+pre-push: $ git submodule update --init --recursive
+pre-push: vehicle: reuse C:\Users\pow-w\Documents\Rocket-Chip-bench\build_flight\rocketchip.elf (firmware tree 8301e834ba90 unchanged)
+pre-push: station: reuse C:\Users\pow-w\Documents\Rocket-Chip-bench\build_station_flight\rocketchip.elf (firmware tree 8301e834ba90 unchanged)
+pre-push: vehicle flash transport: flash already recorded
+pre-push: station flash transport: flash already recorded
+pre-push: vehicle bench: $ C:\Python313\python.exe -u C:\Users\pow-w\Documents\Rocket-Chip-bench\scripts\bench_sim.py --commit c6525f8a56177f0c6635bcc50de33009001c2fb8
+  vehicle board: USB serial 02FBDDB8E1CA1281 from boards.local.json
+  port COM5 located by USB serial 02FBDDB8E1CA1281 after 1.3s
+Using COM5 (vehicle flight v0.16.3-dev c6525f8a (kmenu))
+board_usb_serial: 02FBDDB8E1CA1281
+  image: flight-c6525f8a sha256=84fdf0709335â€¦
+  port COM5 located by USB serial 02FBDDB8E1CA1281 after 1.3s
+  port COM5 located by USB serial 02FBDDB8E1CA1281 after 1.3s
+  port COM5 located by USB serial 02FBDDB8E1CA1281 after 1.3s
+  uptime check (banner Uptime s over 3 reopens): [5192, 5197, 5202]
+waiting for sensor health...
+  sensors healthy â€” GO
+
+=== RocketChip Bench Sim ===
+  Port: COM5
+  Classified: vehicle flight v0.16.3-dev c6525f8a (kmenu)
+  Max runtime: 120s
+
+  [PASS]  1. Happy path (nominal flight)
+  [PASS]  2. Abort from BOOST (no pyro under default profile)
+
+  RESULT: 2/2 PASS  (6.5s)
+===============================
+pre-push: station bench: $ C:\Python313\python.exe -u C:\Users\pow-w\Documents\Rocket-Chip-bench\scripts\station_bench_sim.py --commit c6525f8a56177f0c6635bcc50de33009001c2fb8
+  station board: USB serial BEC71B8EDC6AEBD1 from boards.local.json
+  port COM7 located by USB serial BEC71B8EDC6AEBD1 after 1.0s
+  image: flight-c6525f8a sha256=b9f3ca8a0996â€¦
+using station port: COM7
+board_usb_serial: BEC71B8EDC6AEBD1
+  (station flight v0.16.3-dev c6525f8a (dashboard))
+  uptime check (dashboard Up s over 3 polls): [297, 302, 306]
+
+=== RocketChip Station Bench Sim ===
+  Port: COM7
+  Classified: station flight v0.16.3-dev c6525f8a (dashboard)
+  Max runtime: 60s (hard-killed by watchdog)
+
+  [PASS]  1. Boot + main menu
+  [PASS]  2. Hardware Status
+  [PASS]  3. Health pipeline populated
+  [PASS]  4. Radio RegVersion
+  [PASS]  No QP/fault assertions across all tests
+
+  RESULT: 4/4 PASS  (19.5s)
+======================================
+pre-push: PASS c6525f8a5617. Rule 3 citation for the last commit or CHANGELOG entry:
+  Verified at push: vehicle 2/2 PASS (flight-c6525f8a), station 4/4 PASS (flight-c6525f8a); firmware tree 8301e834ba90; range 2c0873c7cf57..c6525f8a5617.
+pre-push: tip PASS: the end state of this push works on the bench. Not checked on hardware: the 1 earlier firmware commit(s) one by one (the pre-commit hook built and host-tested each).

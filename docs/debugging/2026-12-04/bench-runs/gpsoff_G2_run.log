@@ -1,0 +1,13 @@
+
+2026-12-04 15:09:41  === gpsoff_G2 start (GPS unplugged, same diag-q image, wait 180s) ===
+2026-12-04 15:09:41  process list clean
+2026-12-04 15:09:47  PEEK status=TALKING gps='no I2C 0 sat Up: 192s no time' station_up_s=192
+2026-12-04 15:09:52  load try 1 rc=0 ok=True
+2026-12-04 15:09:52  flashed; not touching COM7 for 180 s
+2026-12-04 15:12:59  PEEK status=TALKING gps='no I2C 0 sat U' station_up_s=n/a
+2026-12-04 15:12:59  RESULT=CLEAN gps='no I2C 0 sat U' up=n/a
+2026-12-04 15:12:59  maxdt saved C:\Users\pow-w\AppData\Local\Temp\rc-v7\gpsoff_G2_maxdt.txt
+2026-12-04 15:12:59    QSNAP0 0x0
+2026-12-04 15:12:59    QIDX 0xefc2
+2026-12-04 15:12:59    QMAXDT 0x0 0xbfd 0x55 0x25f 0x0 0x56 0x154 0x33 0x129 0x0
+2026-12-04 15:12:59    QMAXSIG 0x0 0x35 0x23 0x17 0x0 0x27 0x22 0x17 0x2b 0x0

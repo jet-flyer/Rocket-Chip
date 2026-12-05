@@ -1,0 +1,23 @@
+time=2026-12-04 16:39:34
+listed=true
+bytes=59904
+uptime_s=192
+veh_up_s=8797
+STATUS=TALKING
+--- tail ---
+0m[K
+------------------------------------------------------------------------[K
+Batt: 0.00V  Temp: 24C  ESKF: [32mOK[0m  Seq: 8223[K
+Lat: 30.1725500  Lon: -97.8601183[K
+Veh up: 8797s[K
+'a' ARM  'D' DISARM  'x' menu[K
+[SC] MAC enter S50 t=192524
+[SC] MAC enter S62 t=192624
+[SC] MAC enter S60 t=192724
+[H=== RocketChip Ground Station ===[K
+MET -:--:--:--  Zulu: 22:39:40Z  Local: 16:39:40[K
+State: [32mIDLE          [0m[K
+Stn GPS: 3D     11 sat  Up: 192s[K
+------------------------------------------------------------------------[K
+Alt:    248.5 m        Max: 2.6 m[K
+Vvel:   +0.0 m/s

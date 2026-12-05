@@ -1,0 +1,598 @@
+ t=3472
+[SC] MAC enter S60 t=3562
+[SC] MAC E49 S51 t=4762
+[SC] MAC enter S50 t=4801
+[SC] MAC enter S62 t=4902
+[SC] MAC enter S60 t=5012
+[SC] MAC E49 S51 t=6152
+[SC] MAC enter S50 t=6181
+[SC] MAC enter S62 t=6282
+[SC] MAC enter S60 t=6382
+[SC] MAC E49 S51 t=7532
+[SC] MAC enter S50 t=7552
+[SC] MAC enter S62 t=7652
+[SC] MAC enter S60 t=7752
+[SC] MAC E49 S51 t=8912
+[SC] MAC enter S50 t=8942
+[SC] MAC enter S62 t=9042
+[SC] MAC enter S60 t=9152
+[SC] MAC E49 S51 t=10312
+[SC] MAC enter S50 t=10342
+[SC] MAC enter S62 t=10442
+[SC] MAC enter S60 t=10562
+[SC] MAC E49 S51 t=11702
+[SC] MAC enter S50 t=11731
+[SC] MAC enter S62 t=11832
+[SC] MAC enter S60 t=11952
+[SC] MAC E49 S51 t=13112
+[SC] MAC enter S50 t=13142
+[SC] MAC enter S62 t=13242
+[SC] MAC enter S60 t=13292
+[CRCERR] t_ms=14312 rssi=-61 snr=5 n=1
+[SC] MAC E49 S51 t=14512
+[SC] MAC enter S50 t=14542
+[SC] MAC enter S62 t=14642
+[SC] MAC enter S60 t=14772
+[SC] MAC E49 S51 t=15912
+[SC] MAC enter S50 t=15942
+[SC] MAC enter S62 t=16042
+[CRCERR] t_ms=16162 rssi=-60 snr=5 n=2
+[SC] MAC enter S60 t=16262
+[SC] MAC E49 S51 t=17302
+[SC] MAC enter S50 t=17342
+[SC] MAC enter S62 t=17442
+[SC] MAC enter S60 t=17562
+[SC] MAC E49 S51 t=18712
+[SC] MAC enter S50 t=18742
+[SC] MAC enter S62 t=18842
+[SC] MAC enter S60 t=18962
+[SC] MAC E49 S51 t=20102
+[SC] MAC enter S50 t=20131
+[SC] MAC enter S62 t=20232
+[SC] MAC enter S60 t=20342
+[SC] MAC E49 S51 t=21492
+[SC] MAC enter S50 t=21522
+[SC] MAC enter S62 t=21622
+[SC] MAC enter S60 t=21692
+[CRCERR] t_ms=22352 rssi=-62 snr=7 n=3
+[SC] MAC E49 S51 t=22912
+[SC] MAC enter S50 t=22942
+[SC] MAC enter S62 t=23042
+[SC] MAC enter S60 t=23162
+[SC] MAC E49 S51 t=24302
+[SC] MAC enter S50 t=24331
+[SC] MAC enter S62 t=24432
+[SC] MAC enter S60 t=24552
+[SC] MAC E49 S51 t=25712
+[SC] MAC enter S50 t=25742
+[SC] MAC enter S62 t=25842
+[SC] MAC enter S60 t=25982
+[SC] MAC E49 S51 t=27112
+[SC] MAC enter S50 t=27142
+[SC] MAC enter S62 t=27242
+[SC] MAC enter S60 t=27382
+[SC] MAC E49 S51 t=28512
+[SC] MAC enter S50 t=28542
+[SC] MAC enter S62 t=28642
+[SC] MAC enter S60 t=28712
+[SC] MAC E49 S51 t=29942
+[SC] MAC enter S50 t=29971
+[SC] MAC enter S62 t=30072
+[SC] MAC enter S60 t=30202
+[SC] MAC E49 S51 t=31332
+[SC] MAC enter S50 t=31352
+[SC] MAC enter S62 t=31452
+[SC] MAC enter S60 t=31562
+[SC] MAC E49 S51 t=32702
+[SC] MAC enter S50 t=32731
+[SC] MAC enter S62 t=32832
+[SC] MAC enter S60 t=32942
+[SC] MAC E49 S51 t=34082
+[SC] MAC enter S50 t=34102
+[SC] MAC enter S62 t=34202
+[SC] MAC enter S60 t=34302
+[SC] MAC E49 S51 t=35462
+[SC] MAC enter S50 t=35491
+[SC] MAC enter S62 t=35622
+[SC] MAC enter S60 t=35722
+[SC] MAC E49 S51 t=36942
+[SC] MAC enter S50 t=36972
+[SC] MAC enter S62 t=37072
+[SC] MAC enter S60 t=37122
+[SC] MAC E49 S51 t=38402
+[SC] MAC enter S50 t=38431
+[SC] MAC enter S62 t=38532
+[SC] MAC enter S60 t=38702
+[SC] MAC E49 S51 t=39832
+[SC] MAC enter S50 t=39871
+[SC] MAC enter S62 t=39972
+[SC] MAC enter S60 t=40122
+[SC] MAC E49 S51 t=41252
+[SC] MAC enter S50 t=41281
+[SC] MAC enter S62 t=41382
+[SC] MAC enter S60 t=41502
+[SC] MAC E49 S51 t=42642
+[SC] MAC enter S50 t=42672
+[SC] MAC enter S62 t=42802
+[SC] MAC enter S60 t=42922
+[SC] MAC E49 S51 t=44132
+[SC] MAC enter S50 t=44152
+[SC] MAC enter S62 t=44252
+[SC] MAC enter S60 t=44312
+[SC] MAC E49 S51 t=45572
+[SC] MAC enter S50 t=45601
+[SC] MAC enter S62 t=45702
+[SC] MAC enter S60 t=45842
+[SC] MAC E49 S51 t=46972
+[SC] MAC enter S50 t=47001
+[SC] MAC enter S62 t=47102
+[SC] MAC enter S60 t=47232
+[SC] MAC E49 S51 t=48362
+[SC] MAC enter S50 t=48391
+[SC] MAC enter S62 t=48492
+[SC] MAC enter S60 t=48612
+[SC] MAC E49 S51 t=49742
+[SC] MAC enter S50 t=49771
+[SC] MAC enter S62 t=49872
+[SC] MAC enter S60 t=49982
+[SC] MAC E49 S51 t=51122
+[SC] MAC enter S50 t=51142
+[SC] MAC enter S62 t=51242
+[SC] MAC enter S60 t=51342
+[SC] MAC E49 S51 t=52492
+[SC] MAC enter S50 t=52512
+[SC] MAC enter S62 t=52612
+[SC] MAC enter S60 t=52712
+[SC] MAC E49 S51 t=53932
+[SC] MAC enter S50 t=53952
+[SC] MAC enter S62 t=54052
+[SC] MAC enter S60 t=54102
+[SC] MAC E49 S51 t=55352
+[SC] MAC enter S50 t=55381
+[SC] MAC enter S62 t=55482
+[SC] MAC enter S60 t=55642
+[SC] MAC E49 S51 t=56772
+[SC] MAC enter S50 t=56802
+[SC] MAC enter S62 t=56902
+[SC] MAC enter S60 t=57052
+[SC] MAC E49 S51 t=58212
+[SC] MAC enter S50 t=58242
+[SC] MAC enter S62 t=58342
+[SC] MAC enter S60 t=58512
+[CRCERR] t_ms=58911 rssi=-63 snr=7 n=4
+[SC] MAC E49 S51 t=59642
+[SC] MAC enter S50 t=59671
+[SC] MAC enter S62 t=59772
+[SC] MAC enter S60 t=59922
+[SC] MAC E49 S51 t=61062
+[SC] MAC enter S50 t=61091
+[SC] MAC enter S62 t=61192
+[SC] MAC enter S60 t=61262
+[SC] MAC E49 S51 t=62462
+[SC] MAC enter S50 t=62491
+[SC] MAC enter S62 t=62592
+[SC] MAC enter S60 t=62702
+[CRCERR] t_ms=63402 rssi=-64 snr=8 n=5
+[SC] MAC E49 S51 t=63862
+[SC] MAC enter S50 t=63891
+[SC] MAC enter S62 t=63992
+[SC] MAC enter S60 t=64102
+[SC] MAC E49 S51 t=65322
+[SC] MAC enter S50 t=65352
+[SC] MAC enter S62 t=65452
+[SC] MAC enter S60 t=65622
+[SC] MAC E49 S51 t=66752
+[SC] MAC enter S50 t=66781
+[SC] MAC enter S62 t=66882
+[SC] MAC enter S60 t=67042
+[SC] MAC E49 S51 t=68132
+[SC] MAC enter S50 t=68152
+[SC] MAC enter S62 t=68252
+[SC] MAC enter S60 t=68342
+[SC] MAC E49 S51 t=69502
+[SC] MAC enter S50 t=69542
+[SC] MAC enter S62 t=69642
+[SC] MAC enter S60 t=69732
+[SC] MAC E49 S51 t=70932
+[SC] MAC enter S50 t=70952
+[SC] MAC enter S62 t=71052
+[SC] MAC enter S60 t=71182
+[SC] MAC E49 S51 t=72312
+[SC] MAC enter S50 t=72342
+[SC] MAC enter S62 t=72442
+[SC] MAC enter S60 t=72562
+[SC] MAC E49 S51 t=73712
+[SC] MAC enter S50 t=73732
+[SC] MAC enter S62 t=73832
+[SC] MAC enter S60 t=73962
+[SC] MAC E49 S51 t=75132
+[SC] MAC enter S50 t=75152
+[SC] MAC enter S62 t=75252
+[SC] MAC enter S60 t=75402
+[SC] MAC E49 S51 t=76532
+[SC] MAC enter S50 t=76552
+[SC] MAC enter S62 t=76652
+[SC] MAC enter S60 t=76722
+[SC] MAC E49 S51 t=77932
+[SC] MAC enter S50 t=77952
+[SC] MAC enter S62 t=78052
+[SC] MAC enter S60 t=78102
+[SC] MAC E49 S51 t=79312
+[SC] MAC enter S50 t=79342
+[SC] MAC enter S62 t=79442
+[SC] MAC enter S60 t=79562
+[SC] MAC E49 S51 t=80722
+[SC] MAC enter S50 t=80752
+[SC] MAC enter S62 t=80852
+[SC] MAC enter S60 t=80992
+[SC] MAC E49 S51 t=82132
+[SC] MAC enter S50 t=82152
+[SC] MAC enter S62 t=82252
+[SC] MAC enter S60 t=82382
+[SC] MAC E49 S51 t=83512
+[SC] MAC enter S50 t=83542
+[SC] MAC enter S62 t=83642
+[SC] MAC enter S60 t=83762
+[SC] MAC E49 S51 t=84932
+[SC] MAC enter S50 t=84952
+[SC] MAC enter S62 t=85052
+[SC] MAC enter S60 t=85122
+[SC] MAC E49 S51 t=86322
+[SC] MAC enter S50 t=86352
+[SC] MAC enter S62 t=86452
+[SC] MAC enter S60 t=86502
+[SC] MAC E49 S51 t=87712
+[SC] MAC enter S50 t=87742
+[SC] MAC enter S62 t=87842
+[SC] MAC enter S60 t=87962
+[SC] MAC E49 S51 t=89122
+[SC] MAC enter S50 t=89152
+[SC] MAC enter S62 t=89252
+[SC] MAC enter S60 t=89382
+[SC] MAC E49 S51 t=90532
+[SC] MAC enter S50 t=90552
+[SC] MAC enter S62 t=90652
+[SC] MAC enter S60 t=90782
+[SC] MAC E49 S51 t=91922
+[SC] MAC enter S50 t=91942
+[SC] MAC enter S62 t=92042
+[SC] MAC enter S60 t=92172
+[SC] MAC E49 S51 t=93332
+[SC] MAC enter S50 t=93352
+[SC] MAC enter S62 t=93452
+[SC] MAC enter S60 t=93532
+[SC] MAC E49 S51 t=94732
+[SC] MAC enter S50 t=94752
+[SC] MAC enter S62 t=94852
+[SC] MAC enter S60 t=94902
+[SC] MAC E49 S51 t=96122
+[SC] MAC enter S50 t=96142
+[SC] MAC enter S62 t=96242
+[SC] MAC enter S60 t=96372
+[SC] MAC E49 S51 t=97542
+[SC] MAC enter S50 t=97572
+[SC] MAC enter S62 t=97672
+[SC] MAC enter S60 t=97822
+[SC] MAC E49 S51 t=98952
+[SC] MAC enter S50 t=98981
+[SC] MAC enter S62 t=99082
+[SC] MAC enter S60 t=99222
+[SC] MAC E49 S51 t=100352
+[SC] MAC enter S50 t=100381
+[SC] MAC enter S62 t=100482
+[SC] MAC enter S60 t=100612
+[SC] MAC E49 S51 t=101742
+[SC] MAC enter S50 t=101772
+[SC] MAC enter S62 t=101872
+[SC] MAC enter S60 t=101932
+[SC] MAC E49 S51 t=103132
+[SC] MAC enter S50 t=103152
+[SC] MAC enter S62 t=103252
+[SC] MAC enter S60 t=103312
+[SC] MAC E49 S51 t=104522
+[SC] MAC enter S50 t=104542
+[SC] MAC enter S62 t=104642
+[SC] MAC enter S60 t=104762
+[SC] MAC E49 S51 t=105892
+[SC] MAC enter S50 t=105912
+[SC] MAC enter S62 t=106012
+[SC] MAC enter S60 t=106122
+[SC] MAC E49 S51 t=107272
+[SC] MAC enter S50 t=107292
+[SC] MAC enter S62 t=107392
+[SC] MAC enter S60 t=107492
+[SC] MAC E49 S51 t=108662
+[SC] MAC enter S50 t=108691
+[SC] MAC enter S62 t=108822
+[SC] MAC enter S60 t=108912
+[H=== RocketChip Ground Station ===[K
+MET -:--:--:--  Zulu: 18:13:41Z  Local: 12:13:41[K
+State: [32mIDLE          [0m[K
+Stn GPS: none    0 sat  Up: 109s  no time[K
+------------------------------------------------------------------------[K
+Alt:    222.1 m        Max: 4.1 m[K
+Vvel:   +0.0 m/s      Spd: 0.0 m/s[K
+Baro:     4.0 m         GPS (veh): 3D (8sat)[K
+------------------------------------------------------------------------[K
+RSSI: [32m-67 dBm[0m  SNR: 10 dB  [32m[######    ][0m  66%[K
+Pkts: 1099   CRC: 5     [32mLast: 0.0s[0m[K
+[0mRadio: BW250 10Hz SF7 CR5 pwr2[0m[K
+[32mRF Link: COP-P  LQ 100%  RX 10.2 Hz  [OK][0m[K
+[0mCMD: ---[0m[K
+[32mAir: starcom  COP-P lock  N(R)=0 V(S)=0 V(R)=0  MAC A/s60  nav[0m[K
+------------------------------------------------------------------------[K
+Batt: 0.00V  Temp: 23C  ESKF: [32mOK[0m  Seq: 11842[K
+Lat: 30.1725116  Lon: -97.8601999[K
+Veh up: 2631s[K
+'a' ARM  'D' DISARM  'x' menu[K
+[H=== RocketChip Ground Station ===[K
+MET -:--:--:--  Zulu: 18:13:41Z  Local: 12:13:41[K
+State: [32mIDLE          [0m[K
+Stn GPS: none    0 sat  Up: 109s  no time[K
+------------------------------------------------------------------------[K
+Alt:    222.1 m        Max: 4.1 m[K
+Vvel:   +0.0 m/s      Spd: 0.0 m/s[K
+Baro:     4.0 m         GPS (veh): 3D (8sat)[K
+------------------------------------------------------------------------[K
+RSSI: [32m-67 dBm[0m  SNR: 10 dB  [32m[######    ][0m  66%[K
+Pkts: 1100   CRC: 5     [32mLast: 0.0s[0m[K
+[0mRadio: BW250 10Hz SF7 CR5 pwr2[0m[K
+[32mRF Link: COP-P  LQ 100%  RX 10.2 Hz  [OK][0m[K
+[0mCMD: ---[0m[K
+[32mAir: starcom  COP-P lock  N(R)=0 V(S)=0 V(R)=0  MAC A/s60  nav[0m[K
+------------------------------------------------------------------------[K
+Batt: 0.00V  Temp: 23C  ESKF: [32mOK[0m  Seq: 11843[K
+Lat: 30.1725116  Lon: -97.8601999[K
+Veh up: 2631s[K
+'a' ARM  'D' DISARM  'x' menu[K
+[I2C] POR=1 nonPOR=0 reset=0x00010000
+[I2C] last_quiesce via=0 count=0
+
+==============================================
+  RocketChip 0.16.3-dev flight-9de6ddb0
+  Air: starcom
+  COP-P: lock  N(R)=0 V(S)=0 V(R)=0  MAC A/s60  nav
+  Board: Adafruit Fruit Jam
+  Profile: Rocket  Uptime: 109s
+==============================================
+Hardware: 11/11 OK
+
+
+  h  help
+  ?  help
+  p  preflight
+  c  clock
+  g  gps
+  t  radio status
+  b  beacon
+  a  ARM confirm
+  X  DISARM
+  m  output mode
+  q  debug
+  s  settings
+  z  pad
+[main] [H=== RocketChip Ground Station ===[K
+MET -:--:--:--  Zulu: 18:13:41Z  Local: 12:13:41[K
+State: [32mIDLE          [0m[K
+Stn GPS: none    0 sat  Up: 109s  no time[K
+------------------------------------------------------------------------[K
+Alt:    222.1 m        Max: 4.1 m[K
+Vvel:   +0.0 m/s      Spd: 0.0 m/s[K
+Baro:     4.0 m         GPS (veh): 3D (8sat)[K
+------------------------------------------------------------------------[K
+RSSI: [32m-67 dBm[0m  SNR: 10 dB  [32m[######    ][0m  66%[K
+Pkts: 1101   CRC: 5     [32mLast: 0.0s[0m[K
+[0mRadio: BW250 10Hz SF7 CR5 pwr2[0m[K
+[32mRF Link: COP-P  LQ 100%  RX 10.2 Hz  [OK][0m[K
+[0mCMD: ---[0m[K
+[32mAir: starcom  COP-P lock  N(R)=0 V(S)=0 V(R)=0  MAC A/s60  nav[0m[K
+------------------------------------------------------------------------[K
+Batt: 0.00V  Temp: 23C  ESKF: [32mOK[0m  Seq: 11844[K
+Lat: 30.1725116  Lon: -97.8601999[K
+Veh up: 2631s[K
+'a' ARM  'D' DISARM  'x' menu[K
+[H=== RocketChip Ground Station ===[K
+MET -:--:--:--  Zulu: 18:13:41Z  Local: 12:13:41[K
+State: [32mIDLE          [0m[K
+Stn GPS: none    0 sat  Up: 109s  no time[K
+------------------------------------------------------------------------[K
+Alt:    222.1 m        Max: 4.1 m[K
+Vvel:   +0.0 m/s      Spd: 0.0 m/s[K
+Baro:     4.0 m         GPS (veh): 3D (8sat)[K
+------------------------------------------------------------------------[K
+RSSI: [32m-67 dBm[0m  SNR: 10 dB  [32m[######    ][0m  66%[K
+Pkts: 1102   CRC: 5     [32mLast: 0.0s[0m[K
+[0mRadio: BW250 10Hz SF7 CR5 pwr2[0m[K
+[32mRF Link: COP-P  LQ 100%  RX 10.2 Hz  [OK][0m[K
+[0mCMD: ---[0m[K
+[32mAir: starcom  COP-P lock  N(R)=0 V(S)=0 V(R)=0  MAC A/s60  nav[0m[K
+------------------------------------------------------------------------[K
+Batt: 0.00V  Temp: 23C  ESKF: [32mOK[0m  Seq: 11845[K
+Lat: 30.1725116  Lon: -97.8601999[K
+Veh up: 2631s[K
+'a' ARM  'D' DISARM  'x' menu[K
+[H=== RocketChip Ground Station ===[K
+MET -:--:--:--  Zulu: 18:13:41Z  Local: 12:13:41[K
+State: [32mIDLE          [0m[K
+Stn GPS: none    0 sat  Up: 110s  no time[K
+------------------------------------------------------------------------[K
+Alt:    222.1 m        Max: 4.1 m[K
+Vvel:   +0.0 m/s      Spd: 0.0 m/s[K
+Baro:     4.0 m         GPS (veh): 3D (8sat)[K
+------------------------------------------------------------------------[K
+RSSI: [32m-68 dBm[0m  SNR: 10 dB  [32m[######    ][0m  65%[K
+Pkts: 1103   CRC: 5     [32mLast: 0.0s[0m[K
+[0mRadio: BW250 10Hz SF7 CR5 pwr2[0m[K
+[32mRF Link: COP-P  LQ 100%  RX 10.0 Hz  [OK][0m[K
+[0mCMD: ---[0m[K
+[32mAir: starcom  COP-P lock  N(R)=0 V(S)=0 V(R)=0  MAC A/s60  nav[0m[K
+------------------------------------------------------------------------[K
+Batt: 0.00V  Temp: 23C  ESKF: [32mOK[0m  Seq: 11846[K
+Lat: 30.1725116  Lon: -97.8601999[K
+Veh up: 2631s[K
+'a' ARM  'D' DISARM  'x' menu[K
+[SC] MAC E49 S51 t=110132
+[H=== RocketChip Ground Station ===[K
+MET -:--:--:--  Zulu: 18:13:41Z  Local: 12:13:41[K
+State: [32mIDLE          [0m[K
+Stn GPS: none    0 sat  Up: 110s  no time[K
+------------------------------------------------------------------------[K
+Alt:    222.1 m        Max: 4.1 m[K
+Vvel:   +0.0 m/s      Spd: 0.0 m/s[K
+Baro:     4.0 m         GPS (veh): 3D (8sat)[K
+------------------------------------------------------------------------[K
+RSSI: [32m-68 dBm[0m  SNR: 10 dB  [32m[######    ][0m  65%[K
+Pkts: 1105   CRC: 5     [32mLast: 0.0s[0m[K
+[0mRadio: BW250 10Hz SF7 CR5 pwr2[0m[K
+[32mRF Link: COP-P  LQ 100%  RX 10.4 Hz  [OK][0m[K
+[0mCMD: ---[0m[K
+[32mAir: starcom  COP-P lock  N(R)=0 V(S)=0 V(R)=0  MAC A/s52  nav[0m[K
+------------------------------------------------------------------------[K
+Batt: 0.00V  Temp: 23C  ESKF: [32mOK[0m  Seq: 11847[K
+Lat: 30.1725116  Lon: -97.8601999[K
+Veh up: 2631s[K
+'a' ARM  'D' DISARM  'x' menu[K
+[SC] MAC enter S50 t=110152
+[SC] MAC enter S62 t=110252
+[SC] MAC enter S60 t=110332
+[H=== RocketChip Ground Station ===[K
+MET -:--:--:--  Zulu: 18:13:41Z  Local: 12:13:41[K
+State: [32mIDLE          [0m[K
+Stn GPS: none    0 sat  Up: 110s  no time[K
+------------------------------------------------------------------------[K
+Alt:    222.1 m        Max: 4.1 m[K
+Vvel:   +0.0 m/s      Spd: 0.0 m/s[K
+Baro:     4.0 m         GPS (veh): 3D (8sat)[K
+------------------------------------------------------------------------[K
+RSSI: [32m-69 dBm[0m  SNR: 9 dB  [32m[######    ][0m  63%[K
+Pkts: 1106   CRC: 5     [32mLast: 0.0s[0m[K
+[0mRadio: BW250 10Hz SF7 CR5 pwr2[0m[K
+[32mRF Link: COP-P  LQ 100%  RX 9.7 Hz  [OK][0m[K
+[0mCMD: ---[0m[K
+[32mAir: starcom  COP-P lock  N(R)=0 V(S)=0 V(R)=0  MAC A/s60  nav[0m[K
+------------------------------------------------------------------------[K
+Batt: 0.00V  Temp: 23C  ESKF: [32mOK[0m  Seq: 11847[K
+Lat: 30.1725116  Lon: -97.8601999[K
+Veh up: 2631s[K
+'a' ARM  'D' DISARM  'x' menu[K
+[H=== RocketChip Ground Station ===[K
+MET -:--:--:--  Zulu: 18:13:42Z  Local: 12:13:42[K
+State: [32mIDLE          [0m[K
+Stn GPS: none    0 sat  Up: 110s  no time[K
+------------------------------------------------------------------------[K
+Alt:    222.1 m        Max: 4.1 m[K
+Vvel:   +0.0 m/s      Spd: 0.0 m/s[K
+Baro:     4.1 m         GPS (veh): 3D (8sat)[K
+------------------------------------------------------------------------[K
+RSSI: [32m-67 dBm[0m  SNR: 10 dB  [32m[######    ][0m  66%[K
+Pkts: 1107   CRC: 5     [32mLast: 0.0s[0m[K
+[0mRadio: BW250 10Hz SF7 CR5 pwr2[0m[K
+[32mRF Link: COP-P  LQ 100%  RX 9.7 Hz  [OK][0m[K
+[0mCMD: ---[0m[K
+[32mAir: starcom  COP-P lock  N(R)=0 V(S)=0 V(R)=0  MAC A/s60  nav[0m[K
+------------------------------------------------------------------------[K
+Batt: 0.00V  Temp: 23C  ESKF: [32mOK[0m  Seq: 11848[K
+Lat: 30.1725116  Lon: -97.8601983[K
+Veh up: 2632s[K
+'a' ARM  'D' DISARM  'x' menu[K
+[H=== RocketChip Ground Station ===[K
+MET -:--:--:--  Zulu: 18:13:42Z  Local: 12:13:42[K
+State: [32mIDLE          [0m[K
+Stn GPS: none    0 sat  Up: 110s  no time[K
+------------------------------------------------------------------------[K
+Alt:    222.1 m        Max: 4.1 m[K
+Vvel:   -0.0 m/s      Spd: 0.0 m/s[K
+Baro:     4.0 m         GPS (veh): 3D (8sat)[K
+------------------------------------------------------------------------[K
+RSSI: [32m-67 dBm[0m  SNR: 10 dB  [32m[######    ][0m  66%[K
+Pkts: 1108   CRC: 5     [32mLast: 0.0s[0m[K
+[0mRadio: BW250 10Hz SF7 CR5 pwr2[0m[K
+[32mRF Link: COP-P  LQ 100%  RX 9.7 Hz  [OK][0m[K
+[0mCMD: ---[0m[K
+[32mAir: starcom  COP-P lock  N(R)=0 V(S)=0 V(R)=0  MAC A/s60  nav[0m[K
+------------------------------------------------------------------------[K
+Batt: 0.00V  Temp: 23C  ESKF: [32mOK[0m  Seq: 11849[K
+Lat: 30.1725116  Lon: -97.8601983[K
+Veh up: 2632s[K
+'a' ARM  'D' DISARM  'x' menu[K
+
+<<SEND b'x' at +1.1s>>
+[2J[H========================================
+  RocketChip 0.16.3-dev flight-9de6ddb0 — Station RX
+  Air: starcom
+  COP-P: lock  N(R)=0 V(S)=0  nav
+  Board: Adafruit Fruit Jam
+========================================
+
+  h  help
+  ?  help
+  p  preflight
+  c  clock
+  g  gps
+  t  radio status
+  b  beacon
+  a  ARM confirm
+  X  DISARM
+  m  output mode
+  q  debug
+  s  settings
+  z  pad
+[main] [SC] MAC E49 S51 t=111552
+[SC] MAC enter S50 t=111581
+[SC] MAC enter S62 t=111682
+[SC] MAC enter S60 t=111742
+
+<<SEND b'q' at +2.3s>>
+
+  s  RX status
+  r  RF rates
+  i  I2C scan
+  k  I2C quiesce+reboot
+  u  I2C park (probe flash)
+  b  boot/HW
+  d  diag
+  w  flash stall
+  j  DIO1/DIO2 jumper
+  n  Q31 FIFO depth
+  h  help
+  ?  help
+  z  back
+[debug] [SC] MAC E49 S51 t=112962
+[SC] MAC enter S50 t=112991
+
+<<SEND b'w' at +3.5s>>
+
+=== Flash stall (since boot) ===
+[FLASH] jedec=EF4018 part=W25Q128JV prog_us=400/3000 erase_us=45000/400000 (typ/max)
+[FLASH] erase n=1 fail=0 max_us=53057 total_ms=53
+[FLASH] erase hist_ms <1=0 1-3=0 3-10=0 10-50=0 50-400=1 400+=0
+[FLASH] program n=0 fail=0 max_us=0 total_ms=0
+[FLASH] program hist_ms <1=0 1-3=0 3-10=0 10-50=0 50-400=0 400+=0
+[FLASH] cmd n=1 fail=0 max_us=372 total_ms=0
+[FLASH] cmd hist_ms <1=1 1-3=0 3-10=0 10-50=0 50-400=0 400+=0
+[POLL] radio_rx n=20754 max_gap_us=40543 gt10ms=1648 gt100ms=0
+[POLL] mac n=12537 max_gap_us=20137 gt10ms=4298 gt100ms=0
+[QUEUE] min_free p1=16 p2=7 p3=6 p4=- p5=15 p6=8 p7=15 p8=32 p9=-
+[TICK] skipped=0 max_skip=0 bursts=0 fired=11240
+[SCRATCH] build=off
+[RXQ] chip_crc_ok n=1134 rssi=-69/-63/-57 snr=7/10/13 (min/mean/max)
+[RXQ] chip_crc_err n=5 rssi=-64/-62/-60 snr=5/6/8 (min/mean/max)
+[RXQ] sw_crc16_fail=0 rx_crc_errors=5 freq_hz=915000000
+[debug] [SC] MAC enter S62 t=113092
+[SC] MAC enter S60 t=113222
+[SC] MAC E49 S51 t=114352
+[SC] MAC enter S50 t=114372
+[SC] MAC enter S62 t=114472
+[SC] MAC enter S60 t=114582
+[SC] MAC E49 S51 t=115722
+[SC] MAC enter S50 t=115742
+[SC] MAC enter S62 t=115842
+[SC] MAC enter S60 t=115952
+[SC] MAC E49 S51 t=117102
+[SC] MAC enter S50 t=117131
+[SC] MAC enter S62 t=117262
+[SC] MAC enter S60 t=117372
+[SC] MAC E49 S51 t=118592
+[SC] MAC enter S50 t=118621
+[SC] MAC enter S62 t=118722
+[SC] MAC enter S60 t=118772
