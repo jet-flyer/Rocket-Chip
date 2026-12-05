@@ -955,6 +955,78 @@ void test_half_token_octets()
   CHECK(ctl->pass);
 }
 
+void test_half_s50_e39_before_e53_e55()
+{
+  // W1 finding 1, 2026-12-05. Book/chart (PC1): in S50, E53 (X=1) and E55
+  // (X=4) come before E39 (Y=0 and NEED_PLCW false). Duke: this is a book
+  // reading where the book is silent, not a deviation, and it is the only
+  // order that lets the RNMD go out. The hand-coded path at
+  // macOnNoFramesPending (mac.cpp:1088) takes E39 first and has no X guard.
+  // W1 does not change mac.cpp. W5 will make the hand-coded path match the
+  // chart; flip the CHECKs below to the book result when that lands.
+  // The repo has no expected-failure helper, so this test pins the current
+  // starvation (it must not fail the host suite until W5).
+
+  // X=1, NEED_PLCW already false. Book: E53, stay in S50, X=2, RNMD queued.
+  MacSession a{};
+  macInit(a, test_mib(), MacDuplex::half, nullptr);
+  macSetMode(a, MacMode::connecting_l, 0);
+  macOnHailReceived(a, 1);
+  macTick(a, 3);
+  macTick(a, 5);
+  CHECK(a.state == MacState::s50);
+  CHECK(a.y == 0);
+  macLocalNoMoreData(a, 5);
+  CHECK(a.x == 1);
+  a.need_plcw = false;
+  macOnNoFramesPending(a, 6);
+  const bool book_e53 = (a.state == MacState::s50 && a.x == 2);
+  const bool starved_e39_x1 = (a.state == MacState::s56 && a.x == 1);
+  if (starved_e39_x1)
+  {
+    std::fprintf(stderr,
+                 "W1: E39 taken before E53 at mac.cpp:1088 (expected until W5)\n");
+  }
+  else if (book_e53)
+  {
+    std::fprintf(stderr, "W1: E53 taken before E39 (book/chart order)\n");
+  }
+  CHECK(starved_e39_x1);
+
+  // X=4, NEED_PLCW already false. Book: E55, to S54, X=5, RNMD queued.
+  MacSession b{};
+  macInit(b, test_mib(), MacDuplex::half, nullptr);
+  macSetMode(b, MacMode::connecting_t, 0);
+  macTick(b, 2);
+  macTick(b, 4);
+  macOnFifoEmpty(b, 4);
+  macTick(b, 6);
+  macOnValidFrame(b, 6);
+  CHECK(b.state == MacState::s60);
+  macOnRnmd(b, 6);
+  CHECK(b.state == MacState::s51);
+  CHECK(b.x == 3);
+  macTick(b, 8);
+  macTick(b, 10);
+  CHECK(b.state == MacState::s50);
+  macLocalNoMoreData(b, 10);
+  CHECK(b.x == 4);
+  b.need_plcw = false;
+  macOnNoFramesPending(b, 11);
+  const bool book_e55 = (b.state == MacState::s54 && b.x == 5);
+  const bool starved_e39_x4 = (b.state == MacState::s56 && b.x == 4);
+  if (starved_e39_x4)
+  {
+    std::fprintf(stderr,
+                 "W1: E39 taken before E55 at mac.cpp:1088 (expected until W5)\n");
+  }
+  else if (book_e55)
+  {
+    std::fprintf(stderr, "W1: E55 taken before E39 (book/chart order)\n");
+  }
+  CHECK(starved_e39_x4);
+}
+
 void test_half_comm_change_and_revert()
 {
   MacSession s{};
@@ -2277,6 +2349,7 @@ int run_mac_tests()
   test_half_e83_responder_listens();
   test_half_rehail_while_active();
   test_half_token_octets();
+  test_half_s50_e39_before_e53_e55();
   test_half_comm_change_and_revert();
   test_half_comm_change_ok();
   test_half_comm_change_lifetime_repeats();
