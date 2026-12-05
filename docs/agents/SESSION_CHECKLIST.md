@@ -255,7 +255,6 @@ Protected docs come in two kinds with different edit rules.
 | Doc | Edit rule |
 |---|---|
 | `docs/decisions/*.md` | Each decision doc is frozen on commit. If a decision is later superseded, write a **new decision doc** that supersedes the old one. Edits to existing decision docs are typo-correction or supersession-header-only. |
-| `docs/plans/*.md` | Per-stage plans freeze on commit. Once a stage executes, the plan is historical even if execution diverged from it. Edits are typo-correction only. |
 | `docs/audits/*.md` | Each audit is dated and frozen. New audits are new files. |
 | `docs/baselines/*` | Each baseline is a frozen snapshot. New baselines are new directories/files. |
 | `CHANGELOG.md` | Append-only historical event log. The current entry is state-of-system until it is pushed; after push, frozen. |
@@ -267,6 +266,7 @@ Protected docs come in two kinds with different edit rules.
 | Doc | Rule |
 |---|---|
 | `docs/IVP.md` | Two trigger modes: (a) **Planning entry** — when a stage is being planned, the first step of the planning session amends `IVP.md` with per-IVP entries in the project's IVP format. (b) **Closing entry** — if significant changes from the planned scope occurred during execution, amend after all the work has landed. The stage-list and "next stage" sections are state-of-system; the per-IVP entries are historical-record once the IVP ships. |
+| `docs/plans/*.md` | Active plans may be edited in place (no addendum files). Completed plans are historical logs: typo fixes only. |
 
 ### How to apply
 

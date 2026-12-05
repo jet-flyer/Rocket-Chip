@@ -64,7 +64,10 @@ corrections; new entries are new files or new sections. Any edit → `ask`.
 - `docs/agents/LESSONS_LEARNED.md` - Debugging journal (append-only)
 - `docs/audits/*` - Dated, frozen audit reports
 - `docs/baselines/*` - Frozen snapshots
-- `docs/plans/*` - Per-stage plans (frozen on commit)
+
+### Plans
+
+- `docs/plans/*` - Plans. Active plans may be edited. Completed plans are historical logs.
 
 ### Checklist-cadence
 
