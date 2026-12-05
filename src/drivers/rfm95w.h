@@ -428,7 +428,9 @@ bool rfm95w_transmitter_on(const rfm95w_t* dev);
 //                 since the last call, with any counts folded before a
 //                 mode change. The pending counts are cleared.
 // A set ValidHeader flag is cleared (write 1 to that bit only), so each
-// header is seen once and RxDone is left for rfm95w_recv. Clearing the flag
+// header is seen once and RxDone is left for rfm95w_recv. If RxDone is
+// already set, ValidHeader is not cleared: that write lost RxDone on the
+// bench, and rfm95w_recv clears both flags. Clearing the flag
 // does not touch RegRxHeaderCnt, so header_count still counts a header that
 // fell between two polls. packet_ok is always false here: the frame path
 // reports a received packet. Returns an empty sample, with no SPI, when the

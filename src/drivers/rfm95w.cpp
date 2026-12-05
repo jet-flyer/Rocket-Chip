@@ -588,7 +588,11 @@ rc::radio_top::ModemSample rfm95w_read_modem_sample(rfm95w_t* dev) {
     s.lock_seen = (stat & rfm95w::modem_stat::kSignalSynchronized) != 0U;
     const uint8_t irq_flags = spi_bus_read_reg(dev->cs_pin, rfm95w::reg::kIrqFlags);
     s.header_seen = (irq_flags & rfm95w::irq::kValidHeader) != 0U;
-    if (s.header_seen) {
+    // Clear ValidHeader only when RxDone is not set yet. On the bench, a
+    // write that found both flags set lost RxDone, and with DIO0 not used
+    // the packet was never read (2026-12-05 hop fault). When RxDone is set,
+    // ValidHeader is left for rfm95w_recv, which clears all flags.
+    if (s.header_seen && ((irq_flags & rfm95w::irq::kRxDone) == 0U)) {
         // RegIrqFlags bits clear on write 1. Only ValidHeader is written.
         spi_bus_write_reg(dev->cs_pin, rfm95w::reg::kIrqFlags,
                           rfm95w::irq::kValidHeader);

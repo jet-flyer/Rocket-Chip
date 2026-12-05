@@ -156,12 +156,11 @@ TEST(Rfm95wTopEdge, OtherModemStatBitsIgnored) {
 }
 
 // C3 fallback: a ValidHeader flag is lock evidence. Only that flag is
-// cleared (write 1 to bit 4), so RxDone is left for rfm95w_recv.
+// cleared (write 1 to bit 4).
 TEST(Rfm95wTopEdge, ValidHeaderFallbackClearsOnlyItsFlag) {
     reset_fake();
     rfm95w_t dev = make_dev(true);
-    g_regs[rfm95w::reg::kIrqFlags] =
-        static_cast<uint8_t>(rfm95w::irq::kValidHeader | rfm95w::irq::kRxDone);
+    g_regs[rfm95w::reg::kIrqFlags] = rfm95w::irq::kValidHeader;
 
     const rc::radio_top::ModemSample s = rfm95w_read_modem_sample(&dev);
 
@@ -172,6 +171,21 @@ TEST(Rfm95wTopEdge, ValidHeaderFallbackClearsOnlyItsFlag) {
     ASSERT_EQ(g_writes.size(), 1U);
     EXPECT_EQ(g_writes[0].reg, rfm95w::reg::kIrqFlags);
     EXPECT_EQ(g_writes[0].val, rfm95w::irq::kValidHeader);
+}
+
+// ValidHeader and RxDone both set: no IRQ flag write, so RxDone cannot be
+// lost before rfm95w_recv reads the packet. The header is still evidence.
+TEST(Rfm95wTopEdge, ValidHeaderWithRxDoneNotCleared) {
+    reset_fake();
+    rfm95w_t dev = make_dev(true);
+    g_regs[rfm95w::reg::kIrqFlags] =
+        static_cast<uint8_t>(rfm95w::irq::kValidHeader | rfm95w::irq::kRxDone);
+
+    const rc::radio_top::ModemSample s = rfm95w_read_modem_sample(&dev);
+
+    EXPECT_TRUE(s.header_seen);
+    EXPECT_TRUE(rc::radio_top::lock_evidence(s));
+    EXPECT_EQ(writes_to(rfm95w::reg::kIrqFlags), 0U);
 }
 
 // No ValidHeader flag: no write, so no IRQ flag is touched.
