@@ -20,7 +20,6 @@
 #include "rocketchip/rc_debug.h"
 #include "rocketchip/radio_config.h"
 #include "rocketchip/rc_log.h"  // R-5 Unit F.5: STAGE_T diagnostics use rc::rc_log
-#include "logging/radio_config_storage.h"  // T5.5 sub persist: boot read + debounced write
 #include "flight_director/mission_profile_data.h"  // kDefaultRocketRadioConfig
 #include "rocketchip/job.h"
 #include "drivers/spi_bus.h"
@@ -88,20 +87,10 @@ static bool            g_pendingRadioConfigValid = false;
 static constexpr uint32_t kPendingApplyBackstopTicks = 20;
 static uint32_t g_pendingApplyBackstopCount = 0;
 
-// Stage T IVP-T5.5 sub 2f: "config just changed" latch. Set by commit and
-// revert, consumed once by the telemetry encoder — gives the station explicit
+// Stage T IVP-T5.5 sub 2f: "config just changed" latch. Set by commit,
+// consumed once by the telemetry encoder — gives the station explicit
 // UX confirmation that THIS packet is from the intentional transition.
 static bool g_configJustChanged = false;
-
-// Debounced flash-write trigger. Set to a countdown
-// on successful apply; decrements each tick; when it hits 0 AND the apply
-// watchdog has cleared (apply_in_progress == false), we flush the current
-// runtime_config to flash. Skipped if the debounce starts while another
-// apply is still in flight (any new SET resets the counter).
-// 5 s at 100 Hz = 500 ticks.
-static constexpr uint32_t kPersistDebounceTicks = 500;
-static uint32_t g_persistDebounceCount = 0;
-static bool     g_persistRequested = false;
 
 // Forward declarations
 static QState radio_ao_initial(RadioAo * const me, QEvt const * const e);
@@ -115,9 +104,6 @@ static void enter_receive(RadioAoState& s);
 static void ao_radio_apply_runtime_config(RadioAoState& s);
 static void ao_radio_commit_pending_config(RadioAoState& s);      // T5.5 sub 2b
 static void handle_rx_poll(RadioAo* me);
-#if defined(ROCKETCHIP_RADIO_PERSIST)
-static void ao_radio_revert_to_prev_config(RadioAoState& s);      // T5.5 sub 2d
-#endif
 
 // ============================================================================
 // Helpers
@@ -284,10 +270,6 @@ static void handle_tx_done(RadioAo* me) {
     s.tx_active = false;
     // Stage T IVP-T5.5 sub 2b: last carrier on the OLD config — apply now.
     ao_radio_commit_pending_config(s);
-    // Sub 2d: count TX toward revert; threshold is in handle_radio_tick.
-    if (s.apply_in_progress) {
-        s.tx_since_apply++;
-    }
     // Shared FIFO: poll RxDone before the next send_start.
     handle_rx_poll(me);
     if (g_heldTxLen > 0) {
@@ -425,7 +407,7 @@ static void ao_radio_apply_runtime_config(RadioAoState& s) {
     AO_Telemetry_set_ack_retry_timeout_ms(ack_retry_ms);
 }
 
-// Stage T IVP-T5.5 sub 2b/2d: commit a pending config to the radio.
+// Stage T IVP-T5.5 sub 2b: commit a pending config to the radio.
 // Called from handle_tx_poll() when TxDone fires (TX has physically left
 // the antenna — safe to reconfigure) OR from the tick handler via the
 // backstop timer if no TX was ever in progress.
@@ -433,7 +415,6 @@ static void ao_radio_apply_runtime_config(RadioAoState& s) {
 // Per correctness council: re-validate ground-state at apply time (not
 // just at receive time). If the vehicle transitioned out of IDLE during
 // the apply window, abort the config change — leaves old config intact.
-// Sub 2d: cache prev_config and arm the symmetric-revert watchdog.
 static void ao_radio_commit_pending_config(RadioAoState& s) {
     if (!g_pendingRadioConfigValid) { return; }
     g_pendingRadioConfigValid = false;
@@ -444,12 +425,6 @@ static void ao_radio_commit_pending_config(RadioAoState& s) {
         DBG_ERROR("RADIO: pending config apply aborted — not in IDLE");
         return;
     }
-
-    // Sub 2d: cache current config and arm symmetric-revert watchdog.
-    s.prev_config = s.runtime_config;
-    s.rx_at_apply = s.rx_count;
-    s.tx_since_apply = 0;
-    s.apply_in_progress = true;
 
     const bool phy_changed =
         (s.runtime_config.bandwidth_khz != g_pendingRadioConfig.bandwidth_khz) ||
@@ -469,44 +444,7 @@ static void ao_radio_commit_pending_config(RadioAoState& s) {
               static_cast<unsigned>(s.runtime_config.spreading_factor),
               static_cast<unsigned>(s.runtime_config.coding_rate),
               static_cast<unsigned>(s.runtime_config.power_dbm));
-    // Sub-persist: arm (or rearm) the debounced-write timer. If a second
-    // apply lands inside the window, the counter just resets here — only
-    // the final settled config gets written to flash.
-    g_persistRequested = true;
-    g_persistDebounceCount = kPersistDebounceTicks;
 }
-
-#if defined(ROCKETCHIP_RADIO_PERSIST)
-// Sub 2d: symmetric revert. Restore prev_config when the vehicle's
-// post-apply TX count exceeds the threshold without receiving any
-// station packet on the new config. Uses the setter-only apply path
-// (same as a fresh SET) so recovery is clean.
-// Gated by ROCKETCHIP_RADIO_PERSIST (Stage T IVP-T6): revert is a
-// safety mechanism for operational config changes; during sweep tests
-// with persistence off it would corrupt measurements by bouncing
-// station back to prev_config after a swept BW doesn't link.
-static void ao_radio_revert_to_prev_config(RadioAoState& s) {
-    DBG_ERROR("RADIO: symmetric revert — no peer RX in %u TXes",
-              static_cast<unsigned>(s.tx_since_apply));
-    s.runtime_config = s.prev_config;
-    ao_radio_apply_runtime_config(s);
-    s_config_just_changed = true;   // sub 2f: latch for next nav packet
-    s.apply_in_progress = false;
-    s.tx_since_apply = 0;
-    // Sub-persist: revert-to-prev is a stable state worth persisting. Arm
-    // the debounce so the recovered config lands in flash (matches user
-    // intent: "a glitch or bug triggers the change" should settle with
-    // the known-working prev config persisted, not the broken one).
-    s_persist_requested = true;
-    s_persist_debounce_count = kPersistDebounceTicks;
-    DBG_PRINT("RADIO: reverted to BW=%u nav=%u SF=%u CR=%u pwr=%u",
-              static_cast<unsigned>(s.runtime_config.bandwidth_khz),
-              static_cast<unsigned>(s.runtime_config.nav_rate_hz),
-              static_cast<unsigned>(s.runtime_config.spreading_factor),
-              static_cast<unsigned>(s.runtime_config.coding_rate),
-              static_cast<unsigned>(s.runtime_config.power_dbm));
-}
-#endif  // ROCKETCHIP_RADIO_PERSIST
 
 // CCSDS packet constants for relay CRC validation.
 // Minimum size accepted = legacy 54-byte nav packet (APID 0x001).
@@ -649,25 +587,11 @@ static void handle_rx_poll(RadioAo* me) {
 // State Handlers
 // ============================================================================
 
-// Stage T IVP-T5.5 sub-persist + T6: boot-time runtime_config seed.
-// Runtime default is kDefaultRocketRadioConfig (caller sets). If persistence
-// is enabled and flash has a validated config, override to that value.
-// When persistence is disabled (ROCKETCHIP_RADIO_PERSIST undef), every boot
-// is deterministic on the mission-profile default.
+// Boot stays on kDefaultRocketRadioConfig / the hail default (HC1) until G6.
+// The caller sets runtime_config to that default before this runs.
 static void ao_radio_boot_seed_runtime_config(RadioAoState& s) {
-#if defined(ROCKETCHIP_RADIO_PERSIST)
-    rc::RadioConfig persisted{};
-    if (radio_config_storage_read(&persisted)) {
-        s.runtime_config = persisted;
-        DBG_PRINT("RADIO: boot config from flash — BW=%u nav=%u SF=%u",
-                  static_cast<unsigned>(persisted.bandwidth_khz),
-                  static_cast<unsigned>(persisted.nav_rate_hz),
-                  static_cast<unsigned>(persisted.spreading_factor));
-    }
-#else
     (void)s;
-    DBG_PRINT("RADIO: persistence disabled — boot on kDefaultRocketRadioConfig");
-#endif
+    DBG_PRINT("RADIO: boot on kDefaultRocketRadioConfig");
 }
 
 static void radio_ao_log_init_idle(const rfm95w_t* radio) {
@@ -691,8 +615,7 @@ static QState radio_ao_initial(RadioAo * const me, QEvt const * const e) {
     s.link_quality = 0;
     s.boot_audit_valid = false;
 
-    // Seed runtime_config from the mission-profile default; persistence-on
-    // may override from flash. SET_RADIO_CONFIG later mutates at runtime.
+    // Boot stays on kDefaultRocketRadioConfig / the hail default (HC1) until G6.
     s.runtime_config = rc::kDefaultRocketRadioConfig;
     ao_radio_boot_seed_runtime_config(s);
 
@@ -771,7 +694,7 @@ static void handle_rssi_bar(RadioAo* me) {
     const bool copp_lock = sc.peer_plcw && (sc.mac_mode == 3U);
     const StationBarMode mode = station_bar_mode(copp_lock, s.rx_count, gap);
     AO_Notify_post_station_link(static_cast<uint8_t>(mode), s.last_rx_rssi,
-                                s.apply_in_progress);
+                                false);
 }
 
 // Sub 2b: if a config change is queued but no TxDone fires in ~200 ms,
@@ -783,78 +706,6 @@ static void tick_apply_backstop(RadioAoState& s) {
         DBG_PRINT("RADIO: backstop fired — applying pending config");
         ao_radio_commit_pending_config(s);
     }
-}
-
-// Sub 2d/2f: symmetric-revert watchdog. Station uses shorter threshold
-// than vehicle so operator sees failure first visually.
-// Stage T IVP-T6 — gated by ROCKETCHIP_RADIO_PERSIST. During testing
-// (persistence off) the sweep deliberately drives configs that may not
-// link immediately, and revert would corrupt measurements. When the gate
-// is off, clear any armed state so the post-apply latches still work and
-// skip the revert check entirely.
-static void tick_symmetric_revert(RadioAoState& s) {
-#if !defined(ROCKETCHIP_RADIO_PERSIST)
-    if (s.apply_in_progress) {
-        s.apply_in_progress = false;
-        s.tx_since_apply = 0;
-    }
-    return;
-#else
-    if (!s.apply_in_progress) { return; }
-    // Any new RX since apply means link is alive on new config.
-    if (s.rx_count > s.rx_at_apply) {
-        s.apply_in_progress = false;
-        s.tx_since_apply = 0;
-        return;
-    }
-    uint8_t nav_hz = s.runtime_config.nav_rate_hz;
-    uint32_t threshold;
-    if constexpr (job::kRole == job::DeviceRole::kVehicle) {
-        threshold = (3U * static_cast<uint32_t>(nav_hz));
-        if (threshold < 15U) { threshold = 15U; }
-    } else {
-        threshold = (3U * static_cast<uint32_t>(nav_hz) + 1U) / 2U;
-        if (threshold < 6U) { threshold = 6U; }
-    }
-    if (s.tx_since_apply >= threshold) {
-        ao_radio_revert_to_prev_config(s);
-    }
-#endif  // ROCKETCHIP_RADIO_PERSIST
-}
-
-// Sub-persist: debounced flash write. flash_safe_execute() is blocking.
-// The block time is unmeasured. QV cooperative scheduling means it only
-// delays the next tick — no AO queues race with us.
-// Stage T IVP-T6 — gated by ROCKETCHIP_RADIO_PERSIST. When disabled, any
-// set/apply simply clears the persist-requested state and never reaches
-// flash_safe_execute. Keeps boards deterministic across reboots during
-// testing.
-static void tick_persist_debounce(RadioAoState& s) {
-#if !defined(ROCKETCHIP_RADIO_PERSIST)
-    // Swallow any pending persist request so the state machine can't linger.
-    if (g_persistRequested || g_persistDebounceCount != 0) {
-        g_persistRequested = false;
-        g_persistDebounceCount = 0;
-    }
-    (void)s;
-    return;
-#else
-    if (!s_persist_requested ||
-        s.apply_in_progress ||
-        s_pending_radio_config_valid ||
-        s_persist_debounce_count == 0) {
-        return;
-    }
-    s_persist_debounce_count--;
-    if (s_persist_debounce_count != 0) { return; }
-    s_persist_requested = false;
-    bool ok = radio_config_storage_write(&s.runtime_config);
-    if (ok) {
-        DBG_PRINT("RADIO: persisted config to flash");
-    } else {
-        DBG_ERROR("RADIO: flash persist FAILED");
-    }
-#endif  // ROCKETCHIP_RADIO_PERSIST
 }
 
 static void handle_radio_tick(RadioAo* me) {
@@ -886,8 +737,6 @@ static void handle_radio_tick(RadioAo* me) {
     }
 
     tick_apply_backstop(s);
-    tick_symmetric_revert(s);
-    tick_persist_debounce(s);
 
     stage_t_log_state(g_stageTPrevTx, s.tx_active);
     g_stageTPrevTx = s.tx_active;

@@ -93,7 +93,7 @@ enum RcSignal : uint16_t {
 
     // --- Runtime radio config ---
     SIG_RADIO_CONFIG_APPLY,          // 29: Apply pending config to SX1276 (Telem → Radio, after TxDone)
-    SIG_RADIO_CONFIG_REVERT,         // 30: Revert to prev_config (LOS watchdog timeout / safety)
+    SIG_RADIO_CONFIG_REVERT,         // 30: Reserved: C5 link-loss revert to the hailing channel (planned)
     SIG_RADIO_QUERY_CONFIG,          // 31: Synchronous probe — vehicle reports current config in ACK
     SIG_RADIO_CONFIG_CHANGED,        // 32: Published to notify subscribers that runtime_config mutated
 

@@ -6,7 +6,7 @@
 //
 // ao_radio_apply_runtime_config() is the single AO caller. Every apply
 // path (AO_Radio_apply_config_now, pending apply after TxDone or by the
-// backstop, ao_radio_revert_to_prev_config, boot, reinit) reaches the
+// backstop, boot, reinit) reaches the
 // radio only through it. ao_radio.cpp itself is not in the host build
 // (QP/C AO, AO_Telemetry, AO_FlightDirector, AO_RfManager), so the RX
 // and Standby entry states of those paths are tested here at the driver.
@@ -84,7 +84,7 @@ void spi_bus_write_burst(uint8_t cs_pin, uint8_t reg, const uint8_t* buf,
     (void)len;
 }
 
-// AO_Radio_apply_config_now, the backstop apply and the revert run in RX.
+// AO_Radio_apply_config_now and the backstop apply can run in RX.
 TEST(Rfm95wConfigStandby, FromRxWritesStandbyFirstThenRestoresRx) {
     reset_fake();
     rfm95w_t dev = make_dev(rfm95w::mode::kRxContinuous);

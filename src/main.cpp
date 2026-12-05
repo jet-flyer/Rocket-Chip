@@ -225,7 +225,8 @@ static void init_peripherals() {
     calibration_manager_init();
 
     // Radio config storage init (before USB, same flash-safety rule).
-    // Sector scan here; RadioAo_initial later calls radio_config_storage_read().
+    // Sector scan here. AO_Radio boots on kDefaultRocketRadioConfig (HC1)
+    // until G6; it does not read a persisted radio config.
     radio_config_storage_init();
 
     // USB CDC init (after I2C/flash per LL Entry 4/12). Non-blocking —

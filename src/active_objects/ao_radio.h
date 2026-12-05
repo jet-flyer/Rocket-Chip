@@ -45,19 +45,6 @@ struct RadioAoState {
     // radio back to compile-time defaults.
     rc::RadioConfig    runtime_config;
 
-    // Symmetric-revert: when a config apply
-    // happens, `runtime_config` before apply is cached here. `tx_since_apply`
-    // counts our own TXes on the new config; if it reaches the revert
-    // threshold with no RX from the station, we self-revert to prev_config.
-    // Threshold = max(15, ceil(3 * nav_hz)). At nav_hz=10 -> 30 TXes ≈ 3 s.
-    // Station's own revert window is SHORTER (max(6, ceil(1.5 * nav_hz)))
-    // so the station gives up first visually; vehicle is the final fallback
-    // (smell-test A.2 asymmetric revert).
-    rc::RadioConfig    prev_config;
-    uint32_t           tx_since_apply;   // our-TX count since last apply
-    uint32_t           rx_at_apply;      // rx_count snapshot at apply time
-    bool               apply_in_progress;// true while waiting for NEW-config RX
-
     // IVP-T11: boot-time register audit snapshot. Populated once post-init.
     // Values match kAudit*Expected constants when the driver configured the
     // radio correctly. Exposed via cmd_radio_status() so the Batch A gate
@@ -118,8 +105,8 @@ const rc::RadioConfig* AO_Radio_get_runtime_config();
 bool AO_Radio_tx_high_power_enabled();
 
 // Stage T IVP-T5.5 sub 2f: consume the "config just changed" flag.
-// Returns true ONCE after a ao_radio_commit_pending_config or
-// ao_radio_revert_to_prev_config, then auto-clears. Telemetry encoder
+// Returns true ONCE after a ao_radio_commit_pending_config, then
+// auto-clears. Telemetry encoder
 // reads this to set the kCfgFlagJustChanged bit on the first nav-with-
 // config packet after a transition, giving the station explicit UX
 // confirmation "yes, THIS packet is from the intentional change".

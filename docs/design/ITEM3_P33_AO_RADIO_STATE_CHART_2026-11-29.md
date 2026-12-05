@@ -73,8 +73,10 @@ These replace the former `radio_ao_initial` / `radio_ao_running`-only machine (s
 '
 ' Oct 21 names (rx, tx, applying-with-revert-watch) are not states. They are not drawn
 ' as states. They may only label groups of book states, or must be marked PROJECT ADDITION.
-' Today's apply_in_progress / tick_symmetric_revert is the "applying-with-revert-watch"
-' group; it is a PROJECT ADDITION (planned for removal in 3.3 step 2), not a book state.
+' The Oct 21 "applying-with-revert-watch" group (apply_in_progress /
+' tick_symmetric_revert) was a PROJECT ADDITION. 3.3 step 2 removed it from
+' AO_Radio. It is not a book state. The C5 revert to the hailing channel on
+' link-loss timeout stays planned as its own project-addition row.
 '
 ' RULE 3.D (no order-dependent work in transition actions):
 '   Book effects are copied as a SET on the transition so each row can be checked against
@@ -402,7 +404,7 @@ This is a map of current code, not a drawing of the book. HEAD at the start of s
 | `RadioAoState.tx_active` | chip busy / do not start a second send; QEP `tx` | Not the book TRANSMIT control. 3.1 TRANSMIT is applied from the MAC via `AO_Radio_set_controls` (`ao_telemetry.cpp` `starcom_poll_mac_radio`). |
 | `rfm95w` `rx_set` / `tx_set` / `chip_set` | split settings; chip holds one set | Driver keeps separate RX and TX holds. `start_rx` writes the RX hold if it differs; `send_start` writes the TX hold if it differs. `apply_modem_config` still updates both holds and the chip. |
 | `runtime_config` | last catalog row applied as a whole | Still used by `AO_Radio_apply_config_now` (both directions). E63/E64 use `AO_Radio_load_rx_config` instead. |
-| `prev_config`, `apply_in_progress`, `tx_since_apply`, `rx_at_apply`, `tick_symmetric_revert` | Oct 21 "applying-with-revert-watch" | **PROJECT ADDITION.** Not a book state. Planned for removal in 3.3 step 2 (`ROCKETCHIP_RADIO_PERSIST` / dead revert block). |
+| (removed) `prev_config`, `apply_in_progress`, `tx_since_apply`, `rx_at_apply`, `tick_symmetric_revert` | Oct 21 "applying-with-revert-watch" | **PROJECT ADDITION, removed in 3.3 step 2.** Not a book state. Do not add a new revert watchdog in this step; the C5 revert to the hailing channel on link-loss timeout stays planned as its own project-addition row. |
 | `AO_Radio_load_rx_config` | E63 / E64 apply (step 1) | Holds RX only. Does not change the TX hold, so a COMM_CHANGE still going out keeps the old TX settings. Writes the chip only when no send is in flight (`enter_receive` / `start_rx`). |
 | `AO_Radio_apply_config_now` / `ao_radio_apply_runtime_config` | the chip apply (both holds) | Called from `ao_telemetry.cpp`, not from `mac.cpp`. Writes the whole catalog row (BW, SF, CR, nav, power) to both directions. Unchanged in step 1 for the E68 / responder paths. |
 | `AO_Telemetry_on_radio_phy_applied` → `boot_starcom_session` | (no book row) | **PROJECT ADDITION** to be removed in 3.3 G1 (Duke: "Our addition. Remove it."). Restarts the session after every PHY apply. |
