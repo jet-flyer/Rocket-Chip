@@ -116,8 +116,8 @@ static rc::starcom_adapt::BytePump g_pump;
 static constexpr uint8_t kTelemTickHz = 100;
 static uint8_t g_navTickAcc = 0;
 
-// Queue depth 8: non-blocking handlers (SIG_RADIO_TX posts, SIG_RADIO_RX decodes)
-static QEvtPtr g_telemAoQueue[8];
+// Queue depth 32: match other 100 Hz AOs (AO_Radio, AO_FlightDirector, AO_Logger)
+static QEvtPtr g_telemAoQueue[32];
 
 // Forward declarations
 static QState telem_ao_initial(TelemAo * const me, QEvt const * const e);

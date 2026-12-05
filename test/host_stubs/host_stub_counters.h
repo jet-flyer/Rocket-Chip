@@ -17,6 +17,8 @@ inline uint8_t  g_spiRxByte = 0x12U;     // byte every stubbed SPI read returns
 inline bool     g_gpioLevel = false;     // level gpio_get returns
 inline uint32_t g_sleepCalls = 0;        // sleep_ms
 inline uint32_t g_sleepMsTotal = 0;      // sum of sleep_ms arguments
+inline uint32_t g_busyWaitCalls = 0;     // busy_wait_us
+inline uint64_t g_nowUs = 0;             // fake monotonic clock (us)
 
 inline void reset() {
     g_spiConfigCalls = 0;
@@ -26,6 +28,8 @@ inline void reset() {
     g_gpioLevel = false;
     g_sleepCalls = 0;
     g_sleepMsTotal = 0;
+    g_busyWaitCalls = 0;
+    g_nowUs = 0;
 }
 
 }  // namespace host_stub

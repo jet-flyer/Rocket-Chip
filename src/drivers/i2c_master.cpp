@@ -292,12 +292,14 @@ static void abort_controller() {
         I2C_MASTER_INSTANCE->restart_on_next = false;
         return;
     }
-    hw->enable = I2C_IC_ENABLE_ENABLE_BITS | I2C_IC_ENABLE_ABORT_BITS;
-    wait_abort_clear();
-    // Synopsys: ABORT issues STOP. Do not wait the 100 ms abort cap here —
-    // that turned a 10 ms xfer timeout into a ~10 Hz death spiral.
-    wait_stop_det(kI2cMasterDefaultTimeoutUs);
-    (void)hw->clr_tx_abrt;
+    if ((hw->status & I2C_IC_STATUS_MST_ACTIVITY_BITS) != 0U) {
+        hw->enable = I2C_IC_ENABLE_ENABLE_BITS | I2C_IC_ENABLE_ABORT_BITS;
+        wait_abort_clear();
+        // Synopsys: ABORT issues STOP. Do not wait the 100 ms abort cap here —
+        // that turned a 10 ms xfer timeout into a ~10 Hz death spiral.
+        wait_stop_det(kI2cMasterDefaultTimeoutUs);
+        (void)hw->clr_tx_abrt;
+    }
     drain_rx();
     hw->enable = 0;
     wait_controller_off();
@@ -332,20 +334,22 @@ bool i2c_master_reset() {
     return g_initialized;
 }
 
-// ---- IRQ-driven read (station GPS poll) ---------------------------------
-// DW_apb RX/TX FIFO depth is 16. The IRQ keeps the FIFO fed so the
-// 255-byte GlobalTop read stays one transaction. The idle hook polls.
+// ---- IRQ-driven transfers (station GPS poll + init) ---------------------
+// DW_apb RX/TX FIFO depth is 16. The IRQ keeps the FIFO fed so multi-byte
+// GlobalTop reads and PMTK writes stay single transactions. Idle hook polls.
 
 constexpr uint8_t kI2cFifoDepth = 16;  // DW_apb_i2c RX_BUFFER_DEPTH / TX
 
-struct AsyncRead {
-    uint8_t* data;
+struct AsyncXfer {
+    uint8_t* rx_data;
+    const uint8_t* tx_data;
     absolute_time_t deadline;
     absolute_time_t abort_deadline;
     uint16_t len;
     uint16_t queued;
     uint16_t got;
     int result;
+    bool is_write;
     bool armed;
     bool lock_held;
     bool ready;
@@ -353,16 +357,18 @@ struct AsyncRead {
     std::atomic<bool> done;
 };
 
-static AsyncRead g_async{};
+static AsyncXfer g_async{};
 static bool g_asyncIrqReady = false;
 static uint g_i2cIrqNum = I2C0_IRQ;
 
 static void async_mask() {
     i2c_hw_t* hw = I2C_MASTER_INSTANCE->hw;
-    uint32_t mask = I2C_IC_INTR_MASK_M_RX_FULL_BITS |
-                    I2C_IC_INTR_MASK_M_RX_OVER_BITS |
-                    I2C_IC_INTR_MASK_M_STOP_DET_BITS |
+    uint32_t mask = I2C_IC_INTR_MASK_M_STOP_DET_BITS |
                     I2C_IC_INTR_MASK_M_TX_ABRT_BITS;
+    if (!g_async.is_write) {
+        mask |= I2C_IC_INTR_MASK_M_RX_FULL_BITS |
+                I2C_IC_INTR_MASK_M_RX_OVER_BITS;
+    }
     if (g_async.queued < g_async.len) {
         mask |= I2C_IC_INTR_MASK_M_TX_EMPTY_BITS;
     }
@@ -411,6 +417,9 @@ static void async_pump_abort() {
 }
 
 static void async_drain() {
+    if (g_async.is_write) {
+        return;
+    }
     i2c_hw_t* hw = I2C_MASTER_INSTANCE->hw;
     for (uint8_t n = 0; n < kI2cFifoDepth; n++) {
         if (i2c_get_read_available(I2C_MASTER_INSTANCE) == 0U) {
@@ -419,7 +428,7 @@ static void async_drain() {
         if (g_async.got >= g_async.len) {
             (void)hw->data_cmd;
         } else {
-            g_async.data[g_async.got] = static_cast<uint8_t>(hw->data_cmd);
+            g_async.rx_data[g_async.got] = static_cast<uint8_t>(hw->data_cmd);
             g_async.got = static_cast<uint16_t>(g_async.got + 1U);
         }
     }
@@ -437,11 +446,14 @@ static void async_fill() {
         const bool first = (g_async.queued == 0U);
         const uint16_t next = static_cast<uint16_t>(g_async.queued + 1U);
         const bool last = (next == g_async.len);
+        const uint32_t tail = g_async.is_write
+            ? static_cast<uint32_t>(g_async.tx_data[g_async.queued])
+            : I2C_IC_DATA_CMD_CMD_BITS;
         hw->data_cmd =
             (bool_to_bit(first && I2C_MASTER_INSTANCE->restart_on_next)
              << I2C_IC_DATA_CMD_RESTART_LSB) |
             (bool_to_bit(last) << I2C_IC_DATA_CMD_STOP_LSB) |
-            I2C_IC_DATA_CMD_CMD_BITS;
+            tail;
         g_async.queued = next;
     }
 }
@@ -482,8 +494,14 @@ static void async_pump() {
     }
     async_drain();
     async_fill();
-    if ((g_async.got == g_async.len) && async_stop()) {
-        async_finish(static_cast<int>(g_async.got));
+    const bool done_ok = g_async.is_write
+        ? (g_async.queued == g_async.len)
+        : (g_async.got == g_async.len);
+    if (done_ok && async_stop()) {
+        const int count = g_async.is_write
+            ? static_cast<int>(g_async.len)
+            : static_cast<int>(g_async.got);
+        async_finish(count);
         return;
     }
     // STOP before len bytes: the transfer is over. Clear it, or the
@@ -772,9 +790,10 @@ int i2c_master_read(uint8_t addr, uint8_t* data, size_t len,
     return rc;
 }
 
-bool i2c_master_read_async_start(uint8_t addr, uint8_t* data, size_t len,
-                                 uint32_t timeout_us) {
-    if (data == nullptr || len == 0U || len > static_cast<size_t>(UINT16_MAX)) {
+static bool async_start_common(uint8_t addr, uint8_t* rx_data,
+                               const uint8_t* tx_data, size_t len,
+                               bool is_write, uint32_t timeout_us) {
+    if (len == 0U || len > static_cast<size_t>(UINT16_MAX)) {
         return false;
     }
     if (g_async.armed || !g_asyncIrqReady || !i2c_master_lines_idle()) {
@@ -784,11 +803,13 @@ bool i2c_master_read_async_start(uint8_t addr, uint8_t* data, size_t len,
     if (!take_lock(0U)) {
         return false;
     }
-    g_async.data = data;
+    g_async.rx_data = rx_data;
+    g_async.tx_data = tx_data;
     g_async.len = static_cast<uint16_t>(len);
     g_async.queued = 0;
     g_async.got = 0;
     g_async.result = 0;
+    g_async.is_write = is_write;
     g_async.ready = false;
     g_async.aborting = false;
     g_async.done.store(false, std::memory_order_relaxed);
@@ -807,7 +828,7 @@ bool i2c_master_read_async_start(uint8_t addr, uint8_t* data, size_t len,
     return true;
 }
 
-int i2c_master_read_async_poll(int* result) {
+static int async_poll_common(int* result) {
     if (result == nullptr) {
         return -1;
     }
@@ -829,10 +850,31 @@ int i2c_master_read_async_poll(int* result) {
     }
     *result = g_async.result;
     g_async.ready = false;
-    if (g_async.result < 0) {
-        return -1;
+    return (g_async.result < 0) ? -1 : 1;
+}
+
+bool i2c_master_read_async_start(uint8_t addr, uint8_t* data, size_t len,
+                                 uint32_t timeout_us) {
+    if (data == nullptr) {
+        return false;
     }
-    return 1;
+    return async_start_common(addr, data, nullptr, len, false, timeout_us);
+}
+
+int i2c_master_read_async_poll(int* result) {
+    return async_poll_common(result);
+}
+
+bool i2c_master_write_async_start(uint8_t addr, const uint8_t* data, size_t len,
+                                  uint32_t timeout_us) {
+    if (data == nullptr) {
+        return false;
+    }
+    return async_start_common(addr, nullptr, data, len, true, timeout_us);
+}
+
+int i2c_master_write_async_poll(int* result) {
+    return async_poll_common(result);
 }
 
 int i2c_master_write_read(uint8_t addr, const uint8_t* tx, size_t tx_len,

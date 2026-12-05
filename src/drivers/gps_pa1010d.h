@@ -11,7 +11,17 @@
 
 constexpr uint8_t kGpsPa1010dAddr = kI2cAddrPa1010d;
 
+enum class GpsPa1010dInitStatus : uint8_t {
+    kIdle = 0,
+    kBusy,
+    kDone,
+    kFailed,
+};
+
 [[nodiscard]] bool gps_pa1010d_init(void);
+void gps_pa1010d_init_start(void);
+[[nodiscard]] GpsPa1010dInitStatus gps_pa1010d_init_service(void);
+[[nodiscard]] bool gps_pa1010d_init_probe_acked(void);
 [[nodiscard]] bool gps_pa1010d_ready(void);
 [[nodiscard]] bool gps_pa1010d_update(void);
 

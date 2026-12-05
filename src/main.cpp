@@ -126,7 +126,10 @@ static void init_gps() {
     // NMEA-over-I2C). The old 10 ms 1-byte probe false-negatived on stretch
     // and skipped a live PA1010D. ADDR_NACK = not installed.
     if (!i2c_master_probe(kGpsPa1010dAddr, kI2cMasterDefaultTimeoutUs)) {
-        return;
+        (void)i2c_master_recover_bus();
+        if (!i2c_master_probe(kGpsPa1010dAddr, kI2cMasterDefaultTimeoutUs)) {
+            return;
+        }
     }
     g_gpsInitAttempted = true;
     if (gps_pa1010d_init()) {

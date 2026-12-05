@@ -673,6 +673,23 @@ target_include_directories(test_icm20948_reinit PRIVATE
 target_compile_definitions(test_icm20948_reinit PRIVATE ROCKETCHIP_HOST_TEST=1)
 gtest_discover_tests(test_icm20948_reinit)
 
+# Non-blocking PA1010D GPS init state machine (against i2c_master link seam)
+add_executable(test_gps_pa1010d_init_service
+    test_gps_pa1010d_init_service.cpp
+    ${CMAKE_SOURCE_DIR}/src/drivers/gps_pa1010d.cpp
+    ${CMAKE_SOURCE_DIR}/lib/lwgps/lwgps/src/lwgps/lwgps.c)
+target_link_libraries(test_gps_pa1010d_init_service PRIVATE GTest::gtest_main)
+target_include_directories(test_gps_pa1010d_init_service PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/host_stubs
+    ${CMAKE_SOURCE_DIR}/src
+    ${CMAKE_SOURCE_DIR}/src/drivers
+    ${CMAKE_SOURCE_DIR}/include
+    ${CMAKE_SOURCE_DIR}/lib/lwgps/lwgps/src/include)
+target_include_directories(test_gps_pa1010d_init_service SYSTEM PRIVATE
+    ${CMAKE_SOURCE_DIR}/EXTERNAL/etl-20.47.1)
+target_compile_definitions(test_gps_pa1010d_init_service PRIVATE ROCKETCHIP_HOST_TEST=1)
+gtest_discover_tests(test_gps_pa1010d_init_service)
+
 # RC_OS sitting 0: live CLI key inventory (header-only, no firmware dispatch)
 add_executable(test_cli_keymap test_cli_keymap.cpp)
 target_link_libraries(test_cli_keymap PRIVATE GTest::gtest_main)

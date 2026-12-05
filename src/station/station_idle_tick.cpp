@@ -44,39 +44,45 @@ static uint32_t g_lastGpsRetryUs = 0;
 // IVP-142a: on-die RP2350 temp sensor, captured on both roles.
 static constexpr uint32_t kStationMcuTempDivider = 10;
 static uint32_t g_mcuTempCycle = 0;
+static bool g_gpsInitInProgress = false;
 
 void station_idle_tick_init() {
     g_lastGpsReadUs = 0;
     g_lastTickUs = 0;
+    g_lastGpsRetryUs = time_us_32();
     g_mcuTempCycle = 0;
+    g_gpsInitInProgress = false;
     // Sentinel so seqlock readers don't see 0.0°C (a real pad temp)
     // before first capture.
     g_localData.mcu_die_temp_c = kMcuTempSentinelC;
 }
 
-static void try_gps_init() {
-    if (!i2c_master_lines_idle()) {
-        (void)i2c_master_reset();
+static void service_gps_init_step() {
+    const GpsPa1010dInitStatus st = gps_pa1010d_init_service();
+    if (st == GpsPa1010dInitStatus::kDone) {
+        g_gpsInitInProgress = false;
+        g_gpsInitAttempted = true;
+        g_gpsTransport = GPS_TRANSPORT_I2C;
+        g_gpsInitialized.store(true, std::memory_order_release);
+    } else if (st == GpsPa1010dInitStatus::kFailed) {
+        g_gpsInitInProgress = false;
+        if (gps_pa1010d_init_probe_acked()) {
+            g_gpsInitAttempted = true;
+        }
+        g_lastGpsRetryUs = time_us_32();
     }
-    if (!i2c_master_probe(kGpsPa1010dAddr, kI2cMasterDefaultTimeoutUs)) {
-        // A warm reset can leave the PA1010D mid-read with SDA high.
-        // Clock it out; the next kGpsRetryUs pass probes again.
-        (void)i2c_master_recover_bus();
-        return;
-    }
-    g_gpsInitAttempted = true;
-    if (!gps_pa1010d_init()) {
-        return;
-    }
-    g_gpsTransport = GPS_TRANSPORT_I2C;
-    g_gpsInitialized.store(true, std::memory_order_release);
 }
 
 void station_idle_tick() {
+    const bool gps_ready = g_gpsInitialized.load(std::memory_order_acquire);
+    if (!gps_ready && g_gpsInitInProgress) {
+        service_gps_init_step();
+    }
+
     // Every idle pass. service() arms or harvests one I2C slice and
     // returns. A just-finished read is published below, inside this pass.
     const bool i2c_gps = (g_gpsTransport == GPS_TRANSPORT_I2C);
-    const bool fresh = i2c_gps && gps_pa1010d_service();
+    const bool fresh = gps_ready && i2c_gps && gps_pa1010d_service();
 
     const uint32_t now_us = time_us_32();
     const bool outer = (now_us - g_lastTickUs) >= kStationGpsTickIntervalUs;
@@ -97,9 +103,10 @@ void station_idle_tick() {
         } else {
             core1_read_gps(&g_localData, &g_lastGpsReadUs);
         }
-    } else if ((now_us - g_lastGpsRetryUs) >= kGpsRetryUs) {
+    } else if (!g_gpsInitInProgress && (now_us - g_lastGpsRetryUs) >= kGpsRetryUs) {
         g_lastGpsRetryUs = now_us;
-        try_gps_init();
+        gps_pa1010d_init_start();
+        g_gpsInitInProgress = true;
     }
 
     // MCU temp at ~1 Hz (every 10th outer tick at 10 Hz).

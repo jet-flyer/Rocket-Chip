@@ -254,6 +254,242 @@ bool gps_pa1010d_init() {
     return g_initialized;
 }
 
+enum class InitStep : uint8_t {
+    kIdle = 0,
+    kProbeWait,
+    kWakeWait,
+    kPmtkWriteWait,
+    kPmtkGapWait,
+    kRetryWakeGap,
+    kRetryWakeWait,
+    kHuntReadWait,
+    kHuntGapWait,
+};
+
+static InitStep g_initStep = InitStep::kIdle;
+static absolute_time_t g_initDeadline{};
+static uint8_t g_initWakeByte = 0;
+static uint8_t g_initAttempt = 0;
+static uint8_t g_initPmtkIdx = 0;
+static uint8_t g_initHuntIdx = 0;
+static bool g_initProbeAcked = false;
+static bool g_initStartFailed = false;
+
+static bool init_pmtk_all_ok() {
+    return (g_pmtkWriteResults[0] > 0) &&
+           (g_pmtkWriteResults[1] > 0) &&
+           (g_pmtkWriteResults[2] > 0);
+}
+
+static void init_arm_pmtk(uint8_t idx) {
+    static const uint8_t* const kCmds[kPmtkCount] = {
+        kPmtk314Sentence, kPmtk220Sentence, kPmtk314Sentence
+    };
+    static const size_t kLens[kPmtkCount] = {
+        sizeof(kPmtk314Sentence) - 1U,
+        sizeof(kPmtk220Sentence) - 1U,
+        sizeof(kPmtk314Sentence) - 1U,
+    };
+    if (idx < kPmtkCount &&
+        i2c_master_write_async_start(kGpsPa1010dAddr, kCmds[idx], kLens[idx],
+                                     kGpsReadTimeoutUs)) {
+        g_initStep = InitStep::kPmtkWriteWait;
+        return;
+    }
+    if (idx < kPmtkCount) {
+        g_pmtkWriteResults[idx] = -1;
+    }
+    g_initDeadline = make_timeout_time_us(kPmtkGapMs * 1000U);
+    g_initStep = InitStep::kPmtkGapWait;
+}
+
+static void init_arm_hunt_read() {
+    if (i2c_master_read_async_start(kGpsPa1010dAddr, g_buffer, kGpsMaxRead,
+                                    kGpsReadTimeoutUs)) {
+        g_initStep = InitStep::kHuntReadWait;
+        return;
+    }
+    g_initDeadline = make_timeout_time_us(kPostReadUs);
+    g_initStep = InitStep::kHuntGapWait;
+}
+
+static GpsPa1010dInitStatus init_step_probe() {
+    int res = 0;
+    const int st = i2c_master_read_async_poll(&res);
+    if (st == 0) {
+        return GpsPa1010dInitStatus::kBusy;
+    }
+    if (st < 0 || res <= 0) {
+        (void)i2c_master_recover_bus();
+        g_initStep = InitStep::kIdle;
+        return GpsPa1010dInitStatus::kFailed;
+    }
+    g_initProbeAcked = true;
+    g_initDeadline = make_timeout_time_us(kWakeGapMs * 1000U);
+    g_initStep = InitStep::kWakeWait;
+    return GpsPa1010dInitStatus::kBusy;
+}
+
+static GpsPa1010dInitStatus init_step_wake() {
+    if (!time_reached(g_initDeadline)) {
+        return GpsPa1010dInitStatus::kBusy;
+    }
+    g_initPmtkIdx = 0U;
+    init_arm_pmtk(0U);
+    return GpsPa1010dInitStatus::kBusy;
+}
+
+static GpsPa1010dInitStatus init_step_pmtk_write() {
+    int res = 0;
+    const int st = i2c_master_write_async_poll(&res);
+    if (st == 0) {
+        return GpsPa1010dInitStatus::kBusy;
+    }
+    if (g_initPmtkIdx < kPmtkCount) {
+        g_pmtkWriteResults[g_initPmtkIdx] = (st > 0) ? res : ((res < 0) ? res : -1);
+    }
+    g_initDeadline = make_timeout_time_us(kPmtkGapMs * 1000U);
+    g_initStep = InitStep::kPmtkGapWait;
+    return GpsPa1010dInitStatus::kBusy;
+}
+
+static GpsPa1010dInitStatus init_step_pmtk_gap() {
+    if (!time_reached(g_initDeadline)) {
+        return GpsPa1010dInitStatus::kBusy;
+    }
+    g_initPmtkIdx++;
+    if (g_initPmtkIdx < kPmtkCount) {
+        init_arm_pmtk(g_initPmtkIdx);
+        return GpsPa1010dInitStatus::kBusy;
+    }
+    if (!init_pmtk_all_ok()) {
+        if (g_initAttempt == 0U) {
+            g_initAttempt = 1U;
+            g_initDeadline = make_timeout_time_us(kWakeGapMs * 1000U);
+            g_initStep = InitStep::kRetryWakeGap;
+            return GpsPa1010dInitStatus::kBusy;
+        }
+        g_initialized = false;
+        g_initStep = InitStep::kIdle;
+        return GpsPa1010dInitStatus::kFailed;
+    }
+    g_initHuntIdx = 0U;
+    init_arm_hunt_read();
+    return GpsPa1010dInitStatus::kBusy;
+}
+
+static GpsPa1010dInitStatus init_step_retry_wake_gap() {
+    if (!time_reached(g_initDeadline)) {
+        return GpsPa1010dInitStatus::kBusy;
+    }
+    if (i2c_master_read_async_start(kGpsPa1010dAddr, &g_initWakeByte, 1U,
+                                    kGpsReadTimeoutUs)) {
+        g_initStep = InitStep::kRetryWakeWait;
+        return GpsPa1010dInitStatus::kBusy;
+    }
+    g_initDeadline = make_timeout_time_us(kWakeGapMs * 1000U);
+    g_initStep = InitStep::kWakeWait;
+    return GpsPa1010dInitStatus::kBusy;
+}
+
+static GpsPa1010dInitStatus init_step_retry_wake_wait() {
+    int res = 0;
+    if (i2c_master_read_async_poll(&res) == 0) {
+        return GpsPa1010dInitStatus::kBusy;
+    }
+    g_initDeadline = make_timeout_time_us(kWakeGapMs * 1000U);
+    g_initStep = InitStep::kWakeWait;
+    return GpsPa1010dInitStatus::kBusy;
+}
+
+static GpsPa1010dInitStatus init_finish(bool window_hit) {
+    g_pmtkWindowHit = window_hit;
+    g_initialized = true;
+    g_svc = GpsSvc::kIdle;
+    g_lastPollUs = time_us_32();
+    g_initStep = InitStep::kIdle;
+    return GpsPa1010dInitStatus::kDone;
+}
+
+static GpsPa1010dInitStatus init_step_hunt_read() {
+    int res = 0;
+    const int st = i2c_master_read_async_poll(&res);
+    if (st == 0) {
+        return GpsPa1010dInitStatus::kBusy;
+    }
+    if (st > 0 && res > 0) {
+        for (int i = 0; i < res; i++) {
+            if (g_buffer[static_cast<size_t>(i)] == kNmeaStart) {
+                return init_finish(true);
+            }
+        }
+    }
+    g_initDeadline = make_timeout_time_us(kPostReadUs);
+    g_initStep = InitStep::kHuntGapWait;
+    return GpsPa1010dInitStatus::kBusy;
+}
+
+static GpsPa1010dInitStatus init_step_hunt_gap() {
+    if (!time_reached(g_initDeadline)) {
+        return GpsPa1010dInitStatus::kBusy;
+    }
+    g_initHuntIdx++;
+    if (g_initHuntIdx < kNmeaHuntTries) {
+        init_arm_hunt_read();
+        return GpsPa1010dInitStatus::kBusy;
+    }
+    return init_finish(false);
+}
+
+void gps_pa1010d_init_start() {
+    lwgps_init(&g_gps);
+    memset(&g_data, 0, sizeof(g_data));
+    g_initialized = false;
+    g_pmtkWindowHit = false;
+    for (uint8_t i = 0; i < kPmtkCount; i++) {
+        g_pmtkWriteResults[i] = kPmtkUnset;
+    }
+    g_initProbeAcked = false;
+    g_initStartFailed = false;
+    g_initAttempt = 0U;
+    g_initPmtkIdx = 0U;
+    g_initHuntIdx = 0U;
+    if (!i2c_master_lines_idle()) {
+        (void)i2c_master_reset();
+    }
+    if (i2c_master_read_async_start(kGpsPa1010dAddr, &g_initWakeByte, 1U,
+                                    kGpsReadTimeoutUs)) {
+        g_initStep = InitStep::kProbeWait;
+        return;
+    }
+    (void)i2c_master_recover_bus();
+    g_initStartFailed = true;
+    g_initStep = InitStep::kIdle;
+}
+
+GpsPa1010dInitStatus gps_pa1010d_init_service() {
+    if (g_initStartFailed) {
+        g_initStartFailed = false;
+        return GpsPa1010dInitStatus::kFailed;
+    }
+    switch (g_initStep) {
+        case InitStep::kProbeWait:     return init_step_probe();
+        case InitStep::kWakeWait:      return init_step_wake();
+        case InitStep::kPmtkWriteWait: return init_step_pmtk_write();
+        case InitStep::kPmtkGapWait:   return init_step_pmtk_gap();
+        case InitStep::kRetryWakeGap:  return init_step_retry_wake_gap();
+        case InitStep::kRetryWakeWait: return init_step_retry_wake_wait();
+        case InitStep::kHuntReadWait:  return init_step_hunt_read();
+        case InitStep::kHuntGapWait:   return init_step_hunt_gap();
+        case InitStep::kIdle:
+        default:                       return GpsPa1010dInitStatus::kIdle;
+    }
+}
+
+bool gps_pa1010d_init_probe_acked() {
+    return g_initProbeAcked;
+}
+
 void gps_pa1010d_get_debug_status(char* buf, size_t len) {
     if (buf == nullptr || len == 0) {
         return;
