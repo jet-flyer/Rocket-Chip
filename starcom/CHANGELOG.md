@@ -6,6 +6,43 @@ Format: [Keep a Changelog](https://keepachangelog.com/) + SemVer. See [`VERSIONI
 
 ## Unreleased
 
+### 2026-11-28-004 | Grok Hamilton (Grok Bot) | behavior, API, wire
+
+**Directive octets follow the book bit numbering, and a hail heard in S2 starts a new COP-P session.** Supported-API addition: `coppStartSession(CoppEndpoint&)` in `copp.h`. Rocket Chip root changelog 2026-11-28-004 has the integration (Duke, 2026-11-28).
+
+- 211.0-B-6 1.5.3 (bit 0 first and the MSB): `writeBook16` and `readBook16` (`src/ccsds/mac.cpp`) now send a directive word big-endian, and the SET TRANSMITTER, SET RECEIVER, SET CONTROL and SET PL EXTENSIONS encoders and decoders place each field MSB first (`bookPut`, `bookGet`). Before, octet 0 went LSB first and multi-bit fields were reversed. `rev8`, the `kRev8*` masks, `kDirTypeLsb` and `kDirTypeMid` are removed; `kDirectiveBits` is new. SET V(R), the PLCW and the SPDU header already followed 1.5.3. CONFORMANCE row "Bit numbering of SPDUs and directives (1.5.3)"; ICD wire layout.
+- E30 (Table 6-10): `macOnHailReceived` calls `coppStartSession` (FARM-P RE0, 7.3.1; FOP-P SE0 Initialize, 7.2.3.3 note 1, 7.2.3.1.1) for a half-duplex hail heard in S2 (project ruling PA7). `coppOnPlcw` (PA5) uses the same call. Full duplex (E3) is unchanged.
+- Tests: `test_book_octets_set_phy`, `_set_control`, `_set_pl_ext`, `_set_vr_plcw_header` (hand-derived octets for every directive sent, SET V(R), the PLCW and the SPDU header), `test_half_hail_octets` now expects the book's 5 octets `04 21 80 21 82` (3.2.4.2.2, 3.2.4.4.2; the 2026-11-28-003 entry left it failing), `test_half_e30_starts_cop_p_session`, `test_half_e85_then_hail_starts_session`.
+
+Wire change: both ends must run it. No version bump. No tag.
+
+### 2026-11-28-003 | Grok Hamilton (Grok Bot) | behavior, API, wire
+
+**Prox-1 SPDUs carry their header on the air, and every receiver reads the Format ID first.** Supported-API additions in `mac.h`: `nextSpdu`, `encodeType1Spdus`, `SpduView`, `SpduKind`, the SPDU header constants and `kMacSpduWireCap`. Rocket Chip root changelog 2026-11-28-002 has the integration (problem report R-38, audit PR-40, Duke 2026-11-28).
+
+- `macCopySpdu` puts the queued directives behind a Type 1 SPDU header (211.0-B-6 3.2.4.2.2, 3.2.4.4.2, B1.1.2): bit 0 Format ID '0', bits 1-3 '000', bits 4-7 the length in octets; seven directives at most per SPDU. A hail, a COMM_CHANGE, the token and SET V(R) are one octet longer on the air. The PLCW (fixed SPDU) is unchanged.
+- `coppReceiveV3` and `coppReceiveUslp` walk the P-frame data field with `nextSpdu`, Format ID (bit 0) first: a fixed SPDU with Type Identifier '0' goes to `coppOnPlcw`, SET V(R) is taken from Type 1 SPDUs, other SPDUs are skipped (3.2.4.3.1, 3.2.4.4.1). Before, `decodeSetVr` ran before `decodePlcw` on the first two octets, so a PLCW with Report Value 3 was read as SET V(R) (the far FARM-P took V(R) = 128 or more and FOP-P lost the acknowledgement). A cut-short fixed SPDU is a PLCW that does not match the format (7.2.3.3 note 5 a); an empty P-frame data field no longer reaches FOP-P as an invalid PLCW.
+- Tests: `test_set_vr_on_air_round_trip` (`tests/unit/test_mac.cpp`), `test_plcw_on_air_every_report_value` (`tests/unit/test_copp.cpp`). `test_half_hail_octets` still expects the old 4-octet `macCopySpdu` output and fails (5 octets now); left for review, not changed.
+
+Wire change: both ends must run it. No version bump. No tag.
+
+### 2026-11-28-002 | Grok Hamilton (Grok Bot) | behavior, API
+
+**COP-P: a PLCW that shows the far end started a new session starts one here too.** Supported-API addition: `coppOnPlcw(CoppEndpoint&, Plcw16 const&, bool)` in `copp.h`. Rocket Chip root changelog 2026-11-28-001 has the integration (project ruling PA5).
+
+- `coppOnPlcw` (`src/ccsds/copp.cpp`), used by `coppReceiveV3`, `coppReceiveUslp` and `macOnPlcw`: when Synch_Timeout is 0 and no SET V(R) activity is running, a format-valid PLCW with N(R) < NN(R) (211.0-B-6 7.2.3.3 note 5 b) runs FARM-P RE0 (7.3.1) and FOP-P Initialize through SE7 (7.2.3.1.1), then goes to `fopPOnPlcw` as before. With Synch_Timeout 0 SE4 never comes (7.2.3.1.3), so without this the endpoint would never resynchronize after a far-end reboot. `tests/unit/test_mac.cpp`: `test_plcw_too_small_starts_new_session`, `test_plcw_too_small_retransmit_starts_new_session`, `test_plcw_keeps_counters_unless_too_small`.
+
+### 2026-11-28-001 | Grok Hamilton (Grok Bot) | behavior, API
+
+**Prox-1 half-duplex MAC: the hail value stays the boot default, and the token pass limit returns the PHY to it.** Supported-API change: a new `MacNotify` value. Rocket Chip root changelog 2026-11-27-010 has the integration.
+
+- Rocket Chip `a1beaa83`: E68 (`macOnValidCommChange`, `src/ccsds/mac.cpp`) no longer copies the Comm Value Buffer into `MacSession::hail_cv`. The hail value is the one Hailing_Channel / Hailing_Data_Rate setting the consumer loads (`macLoadHailCommValue`). `tests/unit/test_mac.cpp` E68 test asserts `hail_cv` is unchanged.
+- Maximum_Failed_Token_Passes reached in S50 (211.0-B-6 Annex C counts the E50 returns to S51): both limit branches (`halfExpiredS50`, `macTick`) go through one `onTokenPassLimit` and post the new `MacNotify::token_pass_limit`. Caller: Table 6-10 E83, to S80 (unchanged), the consumer reconfigures the transceiver to `hail_cv`. Responder: to S2 (unchanged), now named as a consumer's project addition (Rocket Chip PA4), with the same notify. The core still drives no PHY and takes no consumer types. Tests: `test_half_s50_token_fail_caller_full` and `test_half_s50_token_fail_responder_full` now expect the notify; new `test_half_s50_token_limit_unarmed_wait`, `test_half_s50_token_limit_one_below_no_notify`, `test_half_lost_partner_counts_to_limit`. Both roles also set Y := 0, clear `comm_change_sends` and clear the Comm Value Buffer at the limit (consumer ruling N9, as for the Comm_Change_Lifetime abort), so a COMM_CHANGE in flight does not leave a stale Y or buffer; new `test_half_s50_token_limit_resets_y_and_cvb` (caller and responder, Y = 2 and Y = 3).
+
+No version bump. No tag.
+
+Verified: `starcom.unit` PASS (MinGW g++); Rocket Chip host ctest (see the root changelog entry).
+
 ### 2026-10-31-001 | Grok Hamilton (Grok Bot) | audit
 
 **Coding-standards audit and fixes, 2026-10-29 to 2026-10-31.**
