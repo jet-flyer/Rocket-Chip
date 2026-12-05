@@ -242,6 +242,10 @@ The References list in `standards/CODING_STANDARDS.md` does not list every sourc
 
 Before first flight (tie into the AO/QEP refactor planning pass). RocketChip runs one flat RP2350 address space and one cooperative QV scheduler on Core 0, with MPU stack guards only. Under NASA-STD-8739.8B, NASA-GB-8719.13, DO-178C §2.4, and FAA AC 450.141-1A, all software on one processor inherits the highest safety criticality unless both spatial (memory) and temporal (CPU and bus) partitioning are proven. Evaluate realistic RP2350 options (MPU region partitioning, Core 0/Core 1 isolation, per-handler time budgets, or accepting one unpartitioned flight-critical domain with uniform rigor across all compiled translation units). Detail: `standards/SAFETY_CRITICAL_FILES_EVAL.md`, 2026-12-02 entry, G2.
 
+### Clean as you go, not only at the end (Nathan, 2026-12-05)
+
+Use a "clean as you go" method, as cooks do. When a worktree, branch, diag patch, or temporary build is no longer necessary, remove it at that time. Save any work that is not committed as a patch file before you remove it. Keep the final wrap-up check, but use it only to find items that were missed. Do not use it as the main cleanup. Cause: after the item 3 hop fault fix (2026-12-05), many worktrees and branches were left for the wrap pass. Some had uncommitted work or a merge that was not complete. Later: move this rule into the agent guidance documents (Nathan, 2026-12-05).
+
 ## Later
 
 ### Test our other scripts the way scf_graph.py was validated (LATER) (Nathan, 2026-12-02)
