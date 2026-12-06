@@ -12,7 +12,7 @@
 
 - The list is classified by what the code does, not by folder. The files are in 7 ranked tiers.
 - Each row cites a line of code as the reason. Each path was checked against the repo tree on 2026-12-01. New and contested lines were read on 2026-12-01.
-- 238 entries are on the list: 231 in Tiers 1-7 and 7 in the two "listed until" tables below. By tier: Tier 1 74, Tier 2 62, Tier 3 49, Tier 4 17, Tier 5 5, Tier 6 14, Tier 7 10. Also listed: 6 DEV_MODE inject files (until a link-time check exists) and `src/cli/cli_menus.h` (until the debug-menu move). `lib/lwgps`, `lib/mavlink`, `profiles/` and `EXTERNAL/etl-20.47.1/` are one entry each. `firmware_paths.txt` has 238 entries in `[isolate:safety-critical]`: the 234 exact files plus those four. 103 compiled files are in `[not-safety-critical]` (table at the end). Added 2026-12-02: 66 entries. These follow the list's own rules and need no review from Nathan.
+- 238 entries are on the list: 231 in Tiers 1-7 and 7 in the two "listed until" tables below. By tier: Tier 1 74, Tier 2 62, Tier 3 49, Tier 4 17, Tier 5 5, Tier 6 14, Tier 7 10. Also listed: 6 DEV_MODE inject files (until a link-time check exists) and `src/cli/cli_menus.h` (until the debug-menu move). `lib/lwgps`, `lib/mavlink`, `profiles/` and `EXTERNAL/etl-20.47.1/` are one entry each. `firmware_paths.txt` has 238 entries in `[isolate:safety-critical]`: the 234 exact files plus those four. 104 compiled files are in `[not-safety-critical]` (table at the end). Added 2026-12-02: 66 entries. These follow the list's own rules and need no review from Nathan.
 - MIL-STD-882E control category over the 230 rows in Tiers 1-7: 154 are 1 Autonomous and 76 are 2 Semi-Autonomous. The 7 rows in the two "listed until" tables are not counted here.
 - A file is out only when it fails the NASA section 4.2 test, and each out group says why. An 882E control category alone never puts a file out: Table V gives category 4 an SwCI of 3 or 4, and only category 5 gets SwCI 5. Mission-critical logging that cannot stall the tick is out.
 - Push-alone scope (A12, PROPOSED, not built): narrow `[isolate:safety-critical]` push-alone to an SwCI 1 core. SwCI needs the severities above, so an interim core would be Tier 1, Tier 2 ARM and pyro files, and the DEV_MODE inject files; Tiers 3-7 would still get the bench and review. `pre_push_gate.py` today isolates every file in the class.
@@ -501,8 +501,9 @@ After the move, the debug menu drops off the safety list, because its action ite
 | `src/safety/station_phy_scan.h` | out | Station-only late-join PHY scan (header comment lines 4–8). Not on the vehicle. |
 | `include/rocketchip/linker_symbols.h` | out | No repo linker script. Header only names toolchain symbols. |
 | `src/active_objects/radio_tx_force.h` | out (DEV_MODE only) | Forced TX timeout latch for the debug `o` item. Only DEV_MODE images build it (`scf_graph.py`, 2026-12-02). Same rule as the other dev-only debug items (`j`, `n`, `o`): not in field images, so not on the list. |
+| `src/active_objects/radio_post_tx_lock.h` | out (DEV_MODE only) | Counters and a log line for receiver status right after our own transmit (W2b (d), bench tooling). It only reads the modem sample `ao_radio.cpp` already polls and prints a line; it commands nothing. Only DEV_MODE images build it, so it is not in field images. |
 
-### Not safety-critical: the `[not-safety-critical]` section (103 files)
+### Not safety-critical: the `[not-safety-critical]` section (104 files)
 
 `scripts/ci/firmware_paths.txt` lists each of these as an exact path, with the reason above each group. The check in `check_elf_paths.py` requires every compiled file in exactly one of the two sections. Grouping and reasons:
 
@@ -518,7 +519,7 @@ After the move, the debug menu drops off the safety list, because its action ite
 | Display helpers (`notify_backend_audio.cpp`, `prearm_fail_ticks.h`, `station_bar_mode.h`) | They animate or name patterns for the ARM-display files in Tier 2 (`status_led.*`, `notify_resolver.h`, `notify_intents.h` and `rgb_led_animate.h` moved to Tier 2 on 2026-12-02). | Review: re-review `notify_backend_audio.cpp` when audio gets built (its ARMED tones are `[[maybe_unused]]` today) |
 | `baro_dps310_limits.h` | Test-only, not in the flight image: no flight build includes it (`ninja -t deps` of both flight builds, 2026-12-02). Only `test/test_sensor_logger.cpp:27` and the scratch tool `tools/scratch/tiny2350_bringup/tiny2350_bringup.cpp:36` include it; `test_baro_poll.cpp:253` and `dps310_poll.h:23` are comments. | Open question: the flight baro path has no plausibility limits (eval F4, `SAFETY_CRITICAL_FILES_EVAL.md:173–175`). It was a Tier 1 row until 2026-12-02 |
 | Station idle poll and output mode, `rc_os_debug.*`, `rc_debug.h`, `linker_symbols.h`, `station_phy_scan.h` | Station-only, debug, or toolchain names. | |
-| `radio_tx_force.h` | DEV_MODE only: not in field images. | |
+| `radio_tx_force.h`, `radio_post_tx_lock.h` | DEV_MODE only: not in field images. | |
 
 ## Not found / notes
 

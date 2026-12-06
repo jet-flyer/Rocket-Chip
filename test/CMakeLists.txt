@@ -492,6 +492,13 @@ target_include_directories(test_radio_tx_force PRIVATE
     ${CMAKE_SOURCE_DIR}/src)
 gtest_discover_tests(test_radio_tx_force)
 
+# False receiver evidence right after our own transmit (W2b (d)). Header-only. No SPI.
+add_executable(test_radio_post_tx_lock test_radio_post_tx_lock.cpp)
+target_link_libraries(test_radio_post_tx_lock PRIVATE GTest::gtest_main)
+target_include_directories(test_radio_post_tx_lock PRIVATE
+    ${CMAKE_SOURCE_DIR}/src)
+gtest_discover_tests(test_radio_post_tx_lock)
+
 # SPI helper refuses register access before spi_bus_init() (Tiny: no radio,
 # SPI never set up). Real spi_bus.cpp against counting SDK stubs.
 add_executable(test_spi_bus_guard

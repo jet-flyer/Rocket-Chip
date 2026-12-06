@@ -514,6 +514,10 @@ src/telemetry/mavlink_rx.cpp
 # build it. Same rule as the other dev-only debug items.
 src/active_objects/radio_tx_force.h
 
+# DEV_MODE only: the counters for false receiver evidence right after our own
+# transmit (W2b (d), bench tooling). Field images do not build it.
+src/active_objects/radio_post_tx_lock.h
+
 # Link state and Prox-1 (Starcom link layer): bookkeeping that does not command.
 src/starcom_adapt/nav_sdu.cpp
 src/starcom_adapt/nav_sdu.h

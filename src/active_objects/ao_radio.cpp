@@ -32,6 +32,7 @@
 #include "diag/rx_quality_stats.h"  // FSK open item C: CRC-fail RSSI/SNR
 #if defined(ROCKETCHIP_DEV_MODE)
 #include "radio_tx_force.h"
+#include "radio_post_tx_lock.h"
 #include "diag/station_dio_bench.h"
 #endif
 #include <string.h>
@@ -165,6 +166,8 @@ static rc::radio_top::ModemSample g_modemSample = {};
 
 #if defined(ROCKETCHIP_DEV_MODE)
 static RadioTxForceLatch g_txForce = {};
+// W2b (d): receiver evidence at the first poll after our own TxDone.
+static PostTxLockStats g_postTxLock = {};
 #endif
 
 // Hail: always-on. Active: 211.0 table 6-12 send then receive; 211.1 T3-3
@@ -268,6 +271,9 @@ static void handle_tx_done(RadioAo* me) {
     s.tx_consec_fail = 0;
     s.tx_count++;
     s.tx_active = false;
+#if defined(ROCKETCHIP_DEV_MODE)
+    post_tx_lock_note_tx_done(g_postTxLock, now_ms());
+#endif
     // Stage T IVP-T5.5 sub 2b: last carrier on the OLD config — apply now.
     ao_radio_commit_pending_config(s);
     // Shared FIFO: poll RxDone before the next send_start.
@@ -724,8 +730,18 @@ static void handle_radio_tick(RadioAo* me) {
         }
         // 3.1 rows C2, C3: poll the receiver status before RxDone is read
         // (rfm95w_recv clears every IRQ flag, ValidHeader too).
-        g_modemSample = rc::radio_top::merge(
-            g_modemSample, rfm95w_read_modem_sample(&s.radio));
+        const rc::radio_top::ModemSample polled =
+            rfm95w_read_modem_sample(&s.radio);
+#if defined(ROCKETCHIP_DEV_MODE)
+        if (post_tx_lock_note_poll(g_postTxLock, polled.carrier_seen,
+                                   polled.lock_seen, polled.header_seen,
+                                   now_ms())) {
+            char line[160];
+            (void)post_tx_lock_format(line, sizeof(line), g_postTxLock);
+            rc::rc_log("%s", line);
+        }
+#endif
+        g_modemSample = rc::radio_top::merge(g_modemSample, polled);
         handle_rx_poll(me);
         handle_rx_poll(me);
     }

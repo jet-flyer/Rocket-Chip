@@ -225,6 +225,32 @@ TEST(CliEngine, FieldDebugHasNoForceTxTimeout) {
 }
 #endif
 
+#if defined(ROCKETCHIP_DEV_MODE)
+TEST(CliEngine, StationDebugOForcesOneTxTimeout) {
+    Engine e{};
+    init(e);
+    on_key(e, kStationItems, kStationItemCount, 'q');
+    EXPECT_EQ(top(e), MenuId::kDebug);
+    const Item* it = find(kStationItems, kStationItemCount, MenuId::kDebug, 'o');
+    ASSERT_NE(it, nullptr);
+    EXPECT_EQ(it->act, ActionId::kForceTxTimeout);
+    EXPECT_EQ(it->gate, Gate::kDevRuntime);
+    const auto r = on_key(e, kStationItems, kStationItemCount, 'o');
+    EXPECT_EQ(r.ev, Event::kAction);
+    EXPECT_EQ(r.act, ActionId::kForceTxTimeout);
+}
+#else
+TEST(CliEngine, FieldStationDebugHasNoForceTxTimeout) {
+    Engine e{};
+    init(e);
+    on_key(e, kStationItems, kStationItemCount, 'q');
+    EXPECT_EQ(top(e), MenuId::kDebug);
+    EXPECT_EQ(find(kStationItems, kStationItemCount, MenuId::kDebug, 'o'), nullptr);
+    const auto r = on_key(e, kStationItems, kStationItemCount, 'o');
+    EXPECT_EQ(r.ev, Event::kUnknown);
+}
+#endif
+
 TEST(CliEngine, DebugWPrintsFlashStallBothRoles) {
     Engine e{};
     init(e);

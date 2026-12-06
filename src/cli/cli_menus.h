@@ -155,6 +155,10 @@ inline constexpr Item kStationItems[] = {
 #if defined(ROCKETCHIP_DEV_MODE)
     {MenuId::kDebug, 'j', true,  "DIO1/DIO2 jumper", MenuId::kNone, ActionId::kDebugDioToggle},
     {MenuId::kDebug, 'n', true,  "Q31 FIFO depth",   MenuId::kNone, ActionId::kDebugFifoDepth},
+    // W2b (e): the same dev-only item as the vehicle debug menu. The latch fires
+    // on the station's next TX start (a pad D DISARM starts one).
+    {MenuId::kDebug, 'o', true,  "force 1 TX timeout", MenuId::kNone,
+     ActionId::kForceTxTimeout, Gate::kDevRuntime},
 #endif
     {MenuId::kDebug, 'h', true,  "help",       MenuId::kNone, ActionId::kHelp},
     {MenuId::kDebug, '?', false, "help",       MenuId::kNone, ActionId::kHelp},
