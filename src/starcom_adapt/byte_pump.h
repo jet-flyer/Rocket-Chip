@@ -130,9 +130,16 @@ inline constexpr starcom::ccsds::Tick kDropCarrierMs = 20;
 // Comm_Change_Lifetime as a repeat count. The value and its reasoning live in prox/prox_config.h with the other open
 // half-duplex comm-change values.
 inline constexpr std::uint8_t kCommChangeLifetime = prox::kCommChangeLifetime;
+
+// Hail_Lifetime as a duration (project choice, W5). About 20 s: twice the time a
+// lost responder takes to reach S2 (the PA6 window, about 8.9 s). 0 would mean
+// no abort; that is a project convention, not book text (211.0 6.2.4.14.2).
+inline constexpr starcom::ccsds::Tick kHailLifetimeMs = 20000;
 // 211.0-B-6 Annex C Maximum_Failed_Token_Passes: Optional, no book default; project value 4 (CONFORMANCE). At the
 // limit: Table 6-10 E83 (caller) or PA4 (responder), and MacNotify::token_pass_limit back to the hail row.
 inline constexpr std::uint8_t kMaxFailedTokenPasses = 4;
+static_assert(kCommChangeLifetime < kMaxFailedTokenPasses,
+              "Comm_Change_Lifetime (repeat count) stays below Maximum_Failed_Token_Passes");
 // ASM 3 + Version-3 header 5 + 2-octet SPDU + CRC-32 4.
 // CCSDS 211.2-B-3 3.2.3 and 3.2.5, and 211.0-B-6 3.2.1.
 inline constexpr std::uint8_t kReportPltuBytes = 14;

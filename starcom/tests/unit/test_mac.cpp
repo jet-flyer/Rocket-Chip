@@ -2449,6 +2449,27 @@ void test_token_pass_limit_notifies_comm_change_failed()
 }
 
 
+void test_first_tick_does_not_consume_uptime()
+{
+  // c12: a timer loaded before the first macTick must not expire just because
+  // last_now was 0 and now is the uptime.
+  MacMib mb = test_mib();
+  mb.hail_lifetime = 20;
+  MacSession s{};
+  macInit(s, mb, MacDuplex::half, nullptr);
+  // Session starts at uptime 1000. The clock must be anchored there, not at 0.
+  macSetMode(s, MacMode::connecting_t, 1000);
+  CHECK(s.hail_life_left == 20);
+  CHECK(s.state == MacState::s11);
+  CHECK(s.last_now == 1000);
+  macTick(s, 1000);
+  CHECK(s.hail_life_left == 20);
+  CHECK(s.state == MacState::s11);
+  macTick(s, 1001);
+  CHECK(s.hail_life_left == 19);
+  CHECK(s.state == MacState::s11);
+}
+
 }  // namespace
 
 int run_mac_tests()
@@ -2517,6 +2538,7 @@ int run_mac_tests()
   test_e36_carrier_only_notice();
   test_e85_notifies_carrier_loss_timer();
   test_token_pass_limit_notifies_comm_change_failed();
+  test_first_tick_does_not_consume_uptime();
   test_heap();
   return g_fails;
 }

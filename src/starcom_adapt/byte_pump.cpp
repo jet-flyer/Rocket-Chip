@@ -122,7 +122,7 @@ starcom::ccsds::MacMib flight_mac_mib(starcom::ccsds::Scid local) noexcept {
     m.receive_duration = w.veh_recv;
   }
   m.hail_wait_duration = kHailWaitMs;  // byte_pump.h, one value for all presets
-  m.hail_lifetime = 0;  // 211.0 6.2.4.14.2: 0 = no abort
+  m.hail_lifetime = kHailLifetimeMs;  // project choice, finite duration (W5 / J20)
   m.drop_carrier_duration = kDropCarrierMs;
   m.maximum_failed_token_passes = kMaxFailedTokenPasses;  // Annex C, project value (byte_pump.h)
   m.comm_change_lifetime = kCommChangeLifetime;

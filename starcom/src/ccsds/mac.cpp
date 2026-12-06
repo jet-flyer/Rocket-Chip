@@ -12,6 +12,15 @@ namespace starcom::ccsds
 namespace
 {
 
+void startIntervalClock(MacSession& m, Tick now) noexcept
+{
+  if (!m.interval_clock_started)
+  {
+    m.interval_clock_started = true;
+    m.last_now = now;
+  }
+}
+
 void loadWait(MacSession& m, Tick dur) noexcept
 {
   m.wait_left = dur;
@@ -879,6 +888,7 @@ void macInit(MacSession& m, MacMib const& mib, MacDuplex duplex,
 
 void macSetInitializeMode(MacSession& m, Tick now) noexcept
 {
+  startIntervalClock(m, now);
   enterS1(m, now, true);
 }
 
@@ -898,6 +908,7 @@ void macSetSduPending(MacSession& m, bool pending) noexcept
 
 void macSetMode(MacSession& m, MacMode mode, Tick now) noexcept
 {
+  startIntervalClock(m, now);
   if (mode == MacMode::inactive)
   {
     enterS1(m, now, true);  // E28 / E61 / E73
@@ -1377,7 +1388,14 @@ void macSetSymbolInlock(MacSession& m, bool inlock, Tick now) noexcept
 void macTick(MacSession& m, Tick now) noexcept
 {
   Tick dt = 0;
-  if (now > m.last_now)
+  if (!m.interval_clock_started)
+  {
+    // c12: last_now starts at 0 from macInit. The first tick after init (or
+    // re-init) must not take the whole uptime as dt (211.0 6.3.1.1.2 / 6.3.1.2).
+    m.interval_clock_started = true;
+    dt = 0;
+  }
+  else if (now > m.last_now)
   {
     dt = now - m.last_now;
   }

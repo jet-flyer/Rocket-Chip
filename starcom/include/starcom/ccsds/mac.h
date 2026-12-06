@@ -296,6 +296,7 @@ struct MacSession
   MacState state = MacState::s1;
   MacRole role = MacRole::caller;
   Tick last_now = 0;
+  bool interval_clock_started = false;
   Tick wait_left = 0;
   Tick carrier_loss_left = 0;
   Tick plcw_left = 0;
