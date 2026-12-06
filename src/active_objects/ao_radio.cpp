@@ -170,7 +170,7 @@ static RadioTxForceLatch g_txForce = {};
 static PostTxLockStats g_postTxLock = {};
 #endif
 
-// Hail: always-on. Active: 211.0 table 6-12 send then receive; 211.1 T3-3
+// Hail: always-on. Active: 211.0 Table 6-10 send then receive; 211.1 T3-3
 // RX off while TX.
 
 // 211.1-B-4 Table 3-3 from the MAC's control variables (item 3 phase 3.1),
@@ -727,22 +727,26 @@ static void handle_radio_tick(RadioAo* me) {
     } else if (ao_radio_rx_allowed(s)) {
         // 211.1 Table 3-3: receiver off while TRANSMIT on (send contact).
         if (s.radio.mode != rfm95w::mode::kRxContinuous) {
-            rfm95w_start_rx(&s.radio);
+            (void)rfm95w_start_rx(&s.radio);
         }
         // 3.1 rows C2, C3: poll the receiver status before RxDone is read
-        // (rfm95w_recv clears every IRQ flag, ValidHeader too).
-        const rc::radio_top::ModemSample polled =
-            rfm95w_read_modem_sample(&s.radio);
+        // (rfm95w_recv clears every IRQ flag, ValidHeader too). W4: only a
+        // RegModemStat read after RX entry completed counts (no settling time
+        // is given in the datasheet; none is added).
+        if (s.radio.mode == rfm95w::mode::kRxContinuous) {
+            const rc::radio_top::ModemSample polled =
+                rfm95w_read_modem_sample(&s.radio);
 #if defined(ROCKETCHIP_DEV_MODE)
-        if (post_tx_lock_note_poll(g_postTxLock, polled.carrier_seen,
-                                   polled.lock_seen, polled.header_seen,
-                                   now_ms())) {
-            char line[160];
-            (void)post_tx_lock_format(line, sizeof(line), g_postTxLock);
-            rc::rc_log("%s", line);
-        }
+            if (post_tx_lock_note_poll(g_postTxLock, polled.carrier_seen,
+                                       polled.lock_seen, polled.header_seen,
+                                       now_ms())) {
+                char line[160];
+                (void)post_tx_lock_format(line, sizeof(line), g_postTxLock);
+                rc::rc_log("%s", line);
+            }
 #endif
-        g_modemSample = rc::radio_top::merge(g_modemSample, polled);
+            g_modemSample = rc::radio_top::merge(g_modemSample, polled);
+        }
         handle_rx_poll(me);
         handle_rx_poll(me);
     }
@@ -915,14 +919,38 @@ void AO_Radio_force_next_tx_timeout() {
 }
 #endif
 
+// W4. Receiver off on the TRANSMIT off-to-on edge (211.1-B-4 Table 3-3,
+// §3.2.3.1): a frame whose RxDone is already set is read out first, then the
+// chip leaves RX for Standby. No polling continues through the send contact.
+static void radio_ao_receiver_off(RadioAo* me) {
+    RadioAoState& s = me->state;
+    if (!s.initialized || s.tx_active ||
+        (s.radio.mode != rfm95w::mode::kRxContinuous)) {
+        return;
+    }
+    handle_rx_poll(me);
+    (void)rfm95w_receiver_off(&s.radio);
+}
+
 void AO_Radio_set_controls(const rc::radio_top::Controls& c) {
-    rfm95w_t* dev = &g_radioAo.state.radio;
+    RadioAoState& s = g_radioAo.state;
+    rfm95w_t* dev = &s.radio;
+    const bool rx_was_allowed = ao_radio_rx_allowed(s);
+    const bool off_was = rc::radio_top::receiver_off_for_transmit(dev->top);
     // A false return is the Table 3-2 carrier-only state, which LoRa cannot
     // radiate (row C6). ao_radio_tx_allowed runs it as on with no frame.
     (void)rfm95w_set_mode(dev, c.mode);
     (void)rfm95w_set_duplex(dev, c.duplex);
     (void)rfm95w_set_transmit(dev, c.transmit);
     (void)rfm95w_set_modulation(dev, c.modulation);
+    // W4: no receiver evidence crosses a TRANSMIT edge. After TRANSMIT goes
+    // off, only polls taken after RX entry reach the MAC.
+    if (rc::radio_top::receiver_off_for_transmit(dev->top) != off_was) {
+        g_modemSample = rc::radio_top::ModemSample{};
+    }
+    if (rx_was_allowed && !ao_radio_rx_allowed(s)) {
+        radio_ao_receiver_off(&g_radioAo);
+    }
 }
 
 rc::radio_top::ModemSample AO_Radio_take_modem_sample() {

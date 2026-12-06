@@ -993,6 +993,17 @@ bool rfm95w_receiver_on(const rfm95w_t* dev) {
     return rc::radio_top::receiver_on(dev->top);
 }
 
+bool rfm95w_receiver_off(rfm95w_t* dev) {
+    if (!dev->initialized) {
+        return false;
+    }
+    if (dev->mode != rfm95w::mode::kRxContinuous) {
+        return true;
+    }
+    begin_writes(dev);
+    return set_mode(dev, rfm95w::mode::kStandby) && dev->reg_write_ok;
+}
+
 bool rfm95w_transmitter_on(const rfm95w_t* dev) {
     return rc::radio_top::transmitter_state(dev->top) !=
            rc::radio_top::TxState::off;

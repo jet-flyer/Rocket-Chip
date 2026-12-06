@@ -225,6 +225,9 @@ struct BytePump {
   // loss is Tail_Idle_Duration with no evidence (C4), checked in pump_tick. phy.contact holds this contact's receive
   // counts; pump_init ends the contact and keeps its counts in phy.last_contact.
   rc::radio_top::SignalTracker phy{};
+  // W4: the receiver is off for our own transmit (radio_top::receiver_off_for_transmit of the MAC controls), as
+  // the pump last followed it. While true, receiver evidence sets neither signal.
+  bool rx_off_for_tx = false;
   // The one clock for phy: the latest time a caller gave (pump_tick, pump_note_modem_sample), never earlier. A decoded
   // frame carries no time of its own, so it is stamped with this, not with mac.last_now (one tick old).
   starcom::ccsds::Tick phy_now = 0;

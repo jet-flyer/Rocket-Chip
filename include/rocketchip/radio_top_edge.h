@@ -89,6 +89,15 @@ constexpr bool receiver_on(Controls const& c) noexcept {
     }
 }
 
+// W4. Table 3-3 (211.1-B-4 §3.2.3.1): half duplex, TRANSMIT on means the
+// receiver is off, so CARRIER_ACQUIRED (§3.2.3.3.2) and SYMBOL_INLOCK_STATUS
+// (§3.2.3.4.2) cannot be true. Any MODE but inactive (the MAC drives TRANSMIT
+// in the connecting modes too).
+constexpr bool receiver_off_for_transmit(Controls const& c) noexcept {
+    return (c.mode != Mode::inactive) && (c.duplex == Duplex::half) &&
+           c.transmit;
+}
+
 // C6: LoRa cannot radiate a carrier with no data.
 constexpr bool lora_supports(Controls const& c) noexcept {
     return transmitter_state(c) != TxState::carrier_only;
@@ -216,6 +225,13 @@ constexpr void tracker_tick(SignalTracker& t, uint32_t now_ms,
     if (!t.out.carrier_acquired) {
         t.out.symbol_inlock = false;
     }
+}
+
+// W4. The receiver went off for our own transmit: both signals are false at
+// once, not after a hold. Contact counts stay. They come back only from new
+// evidence (tracker_note).
+constexpr void tracker_receiver_off(SignalTracker& t) noexcept {
+    t.out = Signals{};
 }
 
 // Ends the contact: its counts move to last_contact, and the signals and

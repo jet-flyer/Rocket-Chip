@@ -229,11 +229,38 @@ starcom::ccsds::Tick phy_clock(BytePump& p, starcom::ccsds::Tick now) noexcept {
   return p.phy_now;
 }
 
+// W4. 211.1-B-4 Table 3-3 (§3.2.3.1): half duplex, TRANSMIT on means the receiver is off. At that edge both §3.2
+// signals go false at once (CARRIER_ACQUIRED §3.2.3.3.2, SYMBOL_INLOCK_STATUS §3.2.3.4.2). The MAC starts no
+// carrier-loss timer for it: that timer runs only while TRANSMIT is off (211.0-B-6 §6.3.1.3.2 d; macSetCarrierAcquired
+// checks transmit_on). Called on every pump entry (note_state) and before any evidence is taken.
+void follow_transmit(BytePump& p) noexcept {
+  const bool off = rc::radio_top::receiver_off_for_transmit(pump_radio_controls(p));
+  if (off && !p.rx_off_for_tx) {
+    rc::radio_top::tracker_receiver_off(p.phy);
+    if (p.mac.symbol_inlock) {
+      starcom::ccsds::macSetSymbolInlock(p.mac, false, p.phy_now);
+    }
+    if (p.mac.carrier_acquired) {
+      starcom::ccsds::macSetCarrierAcquired(p.mac, false, p.phy_now);
+    }
+  }
+  p.rx_off_for_tx = off;
+}
+
 // 211.1-B-4 §3.2 signals to the MAC (item 3 phase 3.1, rows C2, C3). Each new piece of evidence sets the signal
 // true again: Table 6-10 E47 (S62 to S61 on carrier) is checked in macSetCarrierAcquired each time it is set true.
-// Carrier comes before symbol lock. now is on the phy clock.
+// Carrier comes before symbol lock. now is on the phy clock. W4: while the receiver is off for our own transmit, no
+// evidence sets a signal (a sample or frame from before the edge must not carry over); the counts are still kept.
 void note_phy_evidence(BytePump& p, rc::radio_top::ModemSample const& s,
                        starcom::ccsds::Tick now) noexcept {
+  follow_transmit(p);
+  if (p.rx_off_for_tx) {
+    rc::radio_top::ModemSample counts{};
+    counts.header_count = s.header_count;
+    counts.packet_count = s.packet_count;
+    rc::radio_top::tracker_note(p.phy, counts, now);
+    return;
+  }
   rc::radio_top::tracker_note(p.phy, s, now);
   if (rc::radio_top::carrier_evidence(s)) {
     starcom::ccsds::macSetCarrierAcquired(p.mac, true, now);
@@ -251,8 +278,10 @@ void note_frame_evidence(BytePump& p) noexcept {
   note_phy_evidence(p, s, p.phy_now);
 }
 
-// C4: carrier loss is Tail_Idle_Duration with no evidence (211.1-B-4 §3.2.3.3.2: false when not in lock). Symbol
-// lock goes false first, or with the carrier.
+// C4: carrier loss is a hold time with no evidence (211.1-B-4 §3.2.3.3.2: false when not in lock). Symbol lock goes
+// false first, or with the carrier. The hold value is Tail_Idle_Duration, a project reuse: that parameter is
+// send-side idle (211.0-B-6 §6.2.4.5), not a receiver timer. Kept after W4: the TRANSMIT edge (follow_transmit)
+// covers only our own transmit; this is the only drop while TRANSMIT stays off (a long receive with no evidence).
 void tick_phy_signals(BytePump& p, starcom::ccsds::Tick now_in) noexcept {
   const starcom::ccsds::Tick now = phy_clock(p, now_in);
   const rc::radio_top::Signals before = p.phy.out;
@@ -268,6 +297,7 @@ void tick_phy_signals(BytePump& p, starcom::ccsds::Tick now_in) noexcept {
 
 // R-37 logs. Record entry to S50 (send) or S60, S61, S62 (receive).
 void note_state(BytePump& p) noexcept {
+  follow_transmit(p);
   const auto st = p.mac.state;
   if (st == p.ev_state) {
     return;
@@ -538,6 +568,7 @@ void pump_init(BytePump& p, starcom::ccsds::Scid local,
   p.cc_held = false;
   p.air_heard = false;
   p.last_air_tick = 0;
+  p.rx_off_for_tx = false;
   rc::radio_top::tracker_close_contact(p.phy);  // macInit below clears the MAC's copy of both signals
   p.defer_spdu_fifo_empty = false;
   p.spdu_on_air = false;

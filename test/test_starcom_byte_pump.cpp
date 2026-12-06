@@ -1888,3 +1888,64 @@ TEST(StarcomBytePump, CarrierLossKeepsWallLengthAcrossTickSkip) {
             << "gap at +" << (gap_at - t0) << " ms";
     }
 }
+
+// W4. 211.1-B-4 Table 3-3 (§3.2.3.1): half duplex, TRANSMIT on means the receiver is off, so CARRIER_ACQUIRED
+// (§3.2.3.3.2) and SYMBOL_INLOCK_STATUS (§3.2.3.4.2) read false at once. After TRANSMIT goes off, neither is true
+// again until a new modem sample shows it: no lock from before or during the transmit carries over.
+namespace {
+rc::radio_top::ModemSample w4_lock_sample() {
+    rc::radio_top::ModemSample s{};
+    s.carrier_seen = true;
+    s.lock_seen = true;
+    return s;
+}
+void w4_half_active(BytePump& p, bool transmit) {
+    p.mac.mode = sc::MacMode::active;
+    p.mac.duplex = sc::MacDuplex::half;
+    p.mac.transmit_on = transmit;
+}
+void w4_expect_signals(BytePump const& p, bool on) {
+    EXPECT_EQ(p.phy.out.carrier_acquired, on);
+    EXPECT_EQ(p.phy.out.symbol_inlock, on);
+    EXPECT_EQ(p.mac.carrier_acquired, on);
+    EXPECT_EQ(p.mac.symbol_inlock, on);
+}
+}  // namespace
+
+TEST(StarcomBytePump, TransmitOnDropsBothSignalsAtOnce) {
+    static BytePump pump{};
+    pump_init(pump, starcom::ccsds::Scid{1}, starcom::ccsds::Scid{2});
+    w4_half_active(pump, false);
+    rc::starcom_adapt::pump_note_modem_sample(pump, w4_lock_sample(), 1000U);
+    w4_expect_signals(pump, true);
+
+    w4_half_active(pump, true);
+    // The next pump entry after the edge, 1 ms later: far inside Tail_Idle_Duration.
+    rc::starcom_adapt::pump_note_modem_sample(pump, rc::radio_top::ModemSample{}, 1001U);
+    w4_expect_signals(pump, false);
+    // Our own transmit is not a carrier loss (211.0-B-6 §6.3.1.3.2 d).
+    EXPECT_EQ(pump.mac.carrier_loss_left, 0U);
+
+    // Evidence while the receiver is off sets nothing.
+    rc::starcom_adapt::pump_note_modem_sample(pump, w4_lock_sample(), 1002U);
+    w4_expect_signals(pump, false);
+}
+
+TEST(StarcomBytePump, TransmitOffNeedsFreshLockSample) {
+    static BytePump pump{};
+    pump_init(pump, starcom::ccsds::Scid{1}, starcom::ccsds::Scid{2});
+    w4_half_active(pump, false);
+    rc::starcom_adapt::pump_note_modem_sample(pump, w4_lock_sample(), 1000U);
+    w4_half_active(pump, true);
+    rc::starcom_adapt::pump_note_modem_sample(pump, w4_lock_sample(), 1001U);
+    w4_expect_signals(pump, false);
+
+    w4_half_active(pump, false);
+    rc::radio_top::ModemSample no_lock{};
+    no_lock.header_count = 1U;  // counts alone are not lock
+    rc::starcom_adapt::pump_note_modem_sample(pump, no_lock, 1002U);
+    w4_expect_signals(pump, false);
+
+    rc::starcom_adapt::pump_note_modem_sample(pump, w4_lock_sample(), 1003U);
+    w4_expect_signals(pump, true);
+}

@@ -285,3 +285,20 @@ TEST(AoRadioStates, E63E64StagesPendingRxUntilEcho) {
     EXPECT_EQ(rfm95w_chip_settings(&dev)->bw, rfm95w::kBw500);
     EXPECT_EQ(cfg1_bw(g_regs[rfm95w::reg::kModemConfig1]), rfm95w::kBw500);
 }
+
+// W4. Receiver off (211.1-B-4 Table 3-3): the chip leaves RX Continuous for
+// Standby. Out of RX already, nothing is written.
+TEST(AoRadioStates, ReceiverOffLeavesRxForStandby) {
+    reset_fake();
+    rfm95w_t dev = make_dev(rfm95w::mode::kRxContinuous);
+    g_regs[rfm95w::reg::kOpMode] = static_cast<uint8_t>(
+        rfm95w::kLoRaMode | rfm95w::mode::kRxContinuous);
+    EXPECT_TRUE(rfm95w_receiver_off(&dev));
+    EXPECT_EQ(dev.mode, rfm95w::mode::kStandby);
+    EXPECT_EQ(g_regs[rfm95w::reg::kOpMode] & kOpModeModeMask,
+              rfm95w::mode::kStandby);
+
+    g_writes.clear();
+    EXPECT_TRUE(rfm95w_receiver_off(&dev));
+    EXPECT_TRUE(g_writes.empty());
+}

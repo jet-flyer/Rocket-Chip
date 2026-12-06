@@ -542,6 +542,11 @@ bool rfm95w_set_modulation(rfm95w_t* dev, bool modulation);
 
 // Table 3-3 receiver state from the stored controls. No SPI.
 bool rfm95w_receiver_on(const rfm95w_t* dev);
+// W4. Takes the chip out of RX Continuous into Standby (receiver off,
+// 211.1-B-4 Table 3-3, §3.2.3.1). The caller reads out any frame whose
+// RxDone is already set first: Standby abandons a frame still coming in.
+// True when the chip is now out of RX (or was not in RX).
+bool rfm95w_receiver_off(rfm95w_t* dev);
 // Table 3-2: true when the transmitter is on (modulated, or carrier-only,
 // which LoRa runs as on with no frame, C6). No SPI.
 bool rfm95w_transmitter_on(const rfm95w_t* dev);
