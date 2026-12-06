@@ -30,10 +30,17 @@ person writes this record.
 Record lines from this script (rev 3, PRELIMINARY: under testing until the
 pre-FSK plan item 3 pushes are done and Nathan marks them active):
 
-- image_check_radio: the flight-<hash> of BOTH boards, read after the MCU
-  reset (connect banner, or CLI t "ID: flight-<hash>"), checked against
-  the gate build (--vehicle-image, --station-image). A hash that differs
-  is a setup fault: exit 2. A hash that is not read writes no record.
+- image_check_radio: before any 12/12 or --checks step, the flight-<hash>
+  of BOTH boards (connect banner, or CLI t "ID: flight-<hash>") is checked
+  against the expected build. Default: the worktree HEAD short SHA. The
+  gate passes --vehicle-image and --station-image; --expect-image VEH=..,STA=..
+  overrides either. A mismatch or an unreadable banner is a setup fault:
+  hard FAIL, exit 2, naming the board, the expected hash and the actual
+  hash. The check is not a counted STEP, so a full run is still 12 steps.
+  Standalone runs, including --checks, do this check by default. After a
+  fresh flash, the pre-push gate banner-verifies the boards and passes
+  --image-verified-by-flash (vehicle, station, or both) so this script
+  skips its own read for those boards.
 - station_rssi_snr: the last station dashboard status line
   ("RSSI: -62 dBm  SNR: 10 dB") seen in the station serial log during each
   check. "none" means no status line came during that check.
@@ -71,13 +78,20 @@ Opt-in W2b checks (--checks, after the 12 default steps, only when all of them
 passed; plan step W2b in docs/plans/ITEMS_3_4_RADIO_STATES_AND_BYTE_PUMP_PLAN_
 2026-11-28.md). The gate does not pass --checks, a run with them never writes
 the 12/12 record, and the default deadline becomes 1200 s. Each check ends in
-a pass rule that a dead or broken link cannot meet (a locked and active link
-before the check, rising counters, an ACK'd DISARM). They need the W2b
-firmware image on both boards (ROCKETCHIP_DEV_MODE):
+a pass rule that a dead or broken link cannot meet (the link up now on
+both ends before the check, rising counters, an ACK'd DISARM). "Link up
+now" on each end is: peer PLCW heard this session, MAC mode active, and
+last-RX age under RX_FRESH_S. The firmware word "lock" on the COP-P line
+is only that latch (fop.plcw_heard), not a live book state; a bad PLCW
+leaves it set. Vehicle CLI t prints the COP-P line but no last-RX age, so
+freshness is taken from two t samples whose RX packet count rises.
+Station last-RX and COP-P come from debug q then s (cli_print_station_status;
+"Last:  N.Ds ago"), not from station t (no COP-P line). They need
+the W2b firmware image on both boards (ROCKETCHIP_DEV_MODE):
 
 - station-tx-timeout (e). Station debug q, o (armed line), a pad D to start a
   TX, "RADIO: TX timeout fired" in the STATION log. Then a second D is ACK'd
-  and vehicle TX, station Pkts and COP-P lock still run.
+  and vehicle TX, station Pkts and peer PLCW heard / MAC active still run.
 - false-lock (d). Passive window (--false-lock-window). Reads the cumulative
   "RADIO: post-TX lock polls=.. false=.." lines of both boards (first
   receiver poll after our own TxDone). Passes on a valid measurement: link
@@ -161,6 +175,7 @@ import argparse
 import datetime as dt
 import os
 import re
+import subprocess
 import sys
 import threading
 import time
@@ -223,6 +238,20 @@ LINK_RE = re.compile(
 )
 LINK_KEYS = ("delivered", "missing", "crc_fail", "copp_rtx", "air_ms",
              "air_bytes", "copp_sync_loss")
+# Station CLI t (cmd_radio_status, kRadioModeRx): "    last=N.Ds ago".
+# Firmware prints tenths of a second: (gap/1000) and ((gap%1000)/100).
+LAST_RX_AGE_RE = re.compile(r"\blast(?:=|:\s+)(\d+)\.(\d+)s(?:\s+ago)?", re.I)
+# Station last-RX must be strictly under this many seconds. The slowest
+# catalog nav is 2 Hz (500 ms). The 2026-12-05 W2b station log at 10 Hz
+# showed last=0.0s and last=0.2s between polls. 3.0 s is six 2 Hz periods:
+# enough slack for a missed packet, tight enough that a stale last-RX fails.
+# When rx_count is 0 the firmware still prints last=0.0s, so readiness also
+# needs a positive RX packet count. LINK delivered is cumulative since boot
+# and is not enough by itself.
+# Last-RX must be strictly under this many seconds (six periods at the
+# slowest catalog nav of 2 Hz). Used on both ends.
+RX_FRESH_S = 3.0
+STATION_RX_FRESH_S = RX_FRESH_S  # alias
 CFG_RE = re.compile(
     r"CFG:\s*BW=(\d+)\s+SF=(\d+)\s+CR=(\d+)\s+nav=(\d+)Hz\s+pwr=(\d+)dBm",
     re.I,
@@ -250,9 +279,12 @@ TX_ARMED_LINE = "RADIO: TX timeout armed"
 TX_FIRED_LINE = "RADIO: TX timeout fired"
 
 # --- W2b opt-in checks (--checks) --------------------------------------
-# CLI t COP-P line (rc_os_commands.cpp): lock flag, COP-P counters and the MAC
-# mode (I L T A: inactive, connecting-L, connecting-T, active) and state.
-# The dashboard form has no V(R) and is not matched.
+# CLI COP-P line (vehicle t, and station debug s / cli_print_station_status).
+# The firmware prints "lock" for fop.plcw_heard: peer PLCW heard this session,
+# a latch, not a live book state. Counters: N(R)/V(S) are FOP, V(R) is FARM
+# (211.0 §7). MAC mode I L T A (inactive, connecting-L, connecting-T, active)
+# and the MAC S-number. The dashboard form ("COP-P lock", no colon) is not
+# matched by this regex.
 COPP_RE = re.compile(
     r"COP-P:\s+(lock|waiting peer PLCW)\s+N\(R\)=(\d+)\s+V\(S\)=(\d+)\s+"
     r"V\(R\)=(\d+)\s+MAC\s+([ILTA])/s(\d+)"
@@ -360,12 +392,16 @@ def last_hop_accept(text: str) -> tuple[int, int, int] | None:
 
 
 def has_copp_lock(text: str) -> bool:
-    # Dashboard: "COP-P lock". CLI t / banner: "COP-P: lock".
+    # Dashboard phrase "COP-P lock" (no colon) is printed only when peer
+    # PLCW heard, MAC active and RF live. CLI "COP-P: lock" is the heard
+    # latch only. This helper is for the 12/12 observe window, which reads
+    # those printed phrases as they appear.
     return bool(re.search(r"COP-P:?\s+lock", text, re.I))
 
 
 def last_pkts(text: str) -> int | None:
-    return last_int(text, DASH_PKTS_RE) or last_int(text, RX_PKTS_RE)
+    v = last_int(text, DASH_PKTS_RE)
+    return v if v is not None else last_int(text, RX_PKTS_RE)
 
 # ----------------------------------------------------------------------
 # W2b parsers and pass rules. Pure: they read text and numbers and open no
@@ -373,8 +409,8 @@ def last_pkts(text: str) -> int | None:
 # ----------------------------------------------------------------------
 @dataclass
 class CoppState:
-    """One CLI t COP-P line."""
-    lock: bool
+    """One CLI COP-P line (vehicle t or station debug s)."""
+    heard: bool  # peer PLCW heard this session (firmware prints "lock")
     nr: int
     vs: int
     vr: int
@@ -393,16 +429,61 @@ def last_copp(text: str) -> CoppState | None:
     return hits[-1] if hits else None
 
 
-def copp_active(c: CoppState | None) -> bool:
-    """COP-P locked and the MAC active. None (no line) is not active."""
-    return c is not None and c.lock and c.mode == "A"
+def copp_heard_and_active(c: CoppState | None) -> bool:
+    """Peer PLCW heard this session and MAC mode A. Not a live last-RX check."""
+    return c is not None and c.heard and c.mode == "A"
 
 
 def fmt_copp(c: CoppState | None) -> str:
     if c is None:
         return "no COP-P line"
-    return (f"{'lock' if c.lock else 'no-lock'} N(R)={c.nr} V(S)={c.vs} "
+    heard = "peer PLCW heard" if c.heard else "peer PLCW not heard"
+    return (f"{heard} N(R)={c.nr} V(S)={c.vs} "
             f"V(R)={c.vr} MAC {c.mode}/s{c.state}")
+
+
+def last_rx_age_s(text: str) -> float | None:
+    """Last last=N.Ds ago or Last: N.Ds ago value, or None."""
+    hits = list(LAST_RX_AGE_RE.finditer(text))
+    if not hits:
+        return None
+    m = hits[-1]
+    frac = m.group(2)
+    return int(m.group(1)) + int(frac) / (10 ** len(frac))
+
+
+def link_up_now(text: str = "", last_rx_s: float | None = None,
+                copp: CoppState | None = None) -> tuple[bool, str]:
+    """Link up now: peer PLCW heard, MAC mode active, last-RX age under
+    RX_FRESH_S. Fail if any of the three is missing. Matches the dashboard
+    rule (peer_plcw and MAC A and RF live) using CLI text. last_rx_s, if
+    given, is the age already measured (including a two-sample RX count)."""
+    c = copp if copp is not None else last_copp(text)
+    age = last_rx_s if last_rx_s is not None else last_rx_age_s(text)
+    pkts = last_pkts(text)
+    if c is None:
+        return False, "no COP-P line"
+    if not c.heard:
+        return False, "peer PLCW not heard this session"
+    if c.mode != "A":
+        return False, f"MAC {c.mode}/s{c.state}, not active"
+    if age is None:
+        return False, "no last-RX age"
+    if pkts is not None and pkts <= 0:
+        return False, "no RX packets"
+    if age >= RX_FRESH_S:
+        return False, (f"last RX {age:.1f}s ago "
+                       f"(limit {RX_FRESH_S:.1f}s)")
+    return True, (f"peer PLCW heard, MAC {c.mode}/s{c.state}, "
+                  f"last RX {age:.1f}s ago")
+
+
+def end_link_up(state: dict, role: str) -> tuple[bool, str]:
+    """link_up_now for one end of a copp_both / verdict state dict."""
+    text = state.get("vehicle_t") if role == "vehicle" else (
+        state.get("station_s") or state.get("station_t") or "")
+    return link_up_now(text or "", last_rx_s=state.get(f"{role}_rx_s"),
+                       copp=state.get(role))
 
 
 def seq_forward(before: int, after: int) -> int:
@@ -416,21 +497,30 @@ def seq_carried(before: int, after: int) -> bool:
 
 def reboot_verdict(end: str, before: dict, after: dict, ack_ok: bool,
                    min_before: int = REBOOT_DISARMS) -> tuple[bool, list[str]]:
-    """W2b (a). before: CLI t COP-P of both ends just before the reboot (after
-    the baseline DISARMs). after: the same once the DISARM that followed the
-    reboot was ACK'd. {"vehicle": CoppState|None, "station": ...}. end is the
-    rebooted board. The surviving board's uplink counter must carry over:
-    station V(S) when the vehicle rebooted, vehicle V(R) when the station
-    rebooted. Returns (ok, problems)."""
+    """W2b (a). before / after: COP-P of both ends (and optional
+    vehicle_rx_s / station_rx_s last-RX ages). end is the rebooted board.
+    The rebooted end clears plcw_heard; the surviving end keeps 'heard'
+    unless its session restarts, so the survivor's line is never proof of
+    recovery. Recovery is: the rebooted end hears a peer PLCW again, and
+    both ends show live signals (MAC active, fresh last-RX). The surviving
+    board's uplink counter must also carry over: station V(S) when the
+    vehicle rebooted, vehicle V(R) when the station rebooted."""
     problems: list[str] = []
     for role in ("vehicle", "station"):
         a = after.get(role)
         if a is None:
             problems.append(f"{role}: no COP-P line after the reboot")
-        elif not a.lock:
-            problems.append(f"{role}: COP-P not locked after the reboot")
         elif a.mode != "A":
             problems.append(f"{role}: MAC {a.mode}/s{a.state}, not active")
+        age = after.get(f"{role}_rx_s")
+        if age is None:
+            problems.append(f"{role}: no last-RX age after the reboot")
+        elif age >= RX_FRESH_S:
+            problems.append(f"{role}: last RX {age:.1f}s ago after the reboot "
+                            f"(limit {RX_FRESH_S:.1f}s)")
+    reb = after.get(end)
+    if reb is not None and not reb.heard:
+        problems.append(f"{end}: peer PLCW not heard again after the reboot")
     if not ack_ok:
         problems.append("the DISARM after the reboot was not ACK'd")
     survivor = "station" if end == "vehicle" else "vehicle"
@@ -462,14 +552,20 @@ def carrier_drop_verdict(pre: dict, samples: list, relinked: bool,
     seen in S2 (Waiting for Hail), the link back to lock and MAC active, and
     an ACK'd DISARM. Returns (ok, problems, s2_seen)."""
     problems: list[str] = []
-    for role in ("vehicle", "station"):
-        if not copp_active(pre.get(role)):
-            problems.append(f"{role}: not locked and active before the drop")
+    v_ok, v_why = end_link_up(pre, "vehicle")
+    if not v_ok:
+        problems.append("vehicle: link not up now before the drop "
+                        f"({v_why})")
+    s_ok, s_why = end_link_up(pre, "station")
+    if not s_ok:
+        problems.append("station: link not up now before the drop "
+                        f"({s_why})")
     s2 = any(c is not None and c.state == 2 for c in samples)
     if not s2:
         problems.append("responder S2 not seen in the CLI t polls")
     if not relinked:
-        problems.append("link did not return to lock and MAC active")
+        problems.append("link did not return (peer PLCW heard, MAC active, "
+                        "fresh last-RX)")
     if not ack_ok:
         problems.append("the DISARM after the reconnect was not ACK'd")
     return not problems, problems, s2
@@ -550,7 +646,7 @@ def sweep_verdict(presses: int, hops_ok: int, v_contacts: int, s_contacts: int,
             problems.append(f"{role}: CFG {final_cfg.get(role)} at the end, "
                             f"want {want}")
     if not link_active:
-        problems.append("link not locked and active after the last hop")
+        problems.append("link not up now after the last hop")
     if not ack_ok:
         problems.append("the DISARM after the last hop was not ACK'd")
     return not problems, problems
@@ -603,7 +699,7 @@ def false_lock_verdict(reps: dict, max_false: int | None,
     its fix)."""
     problems: list[str] = []
     if not link_active:
-        problems.append("link not locked and active at the start or the end "
+        problems.append("link not up now at the start or the end "
                         "of the window")
     for role in ("vehicle", "station"):
         r = reps.get(role)
@@ -973,6 +1069,42 @@ class Bench:
         )
         return self.stn.snapshot_from(mark)
 
+    def station_rx_status(self, timeout: float = 6.0) -> str:
+        """Station debug q then s (RX status): cli_print_station_status.
+        From the pad: x to [main], q to [debug], s. Returns to [main] with z.
+        This is the CLI output that prints the station COP-P line and
+        Last: N.Ds ago. Station t does not print COP-P."""
+        if not self.return_station_main(timeout):
+            return ""
+        mark = self.stn.mark()
+        self.send_stn("q")
+        if not self.wait(
+            timeout,
+            lambda: "[debug]" in self.stn.snapshot_from(mark),
+            "station [debug] after q",
+        ):
+            return ""
+        mark = self.stn.mark()
+        self.send_stn("s")
+        self.wait(
+            timeout,
+            lambda: (
+                "=== RocketChip Station ===" in self.stn.snapshot_from(mark)
+                or "COP-P:" in self.stn.snapshot_from(mark)
+                or "Radio: not initialized" in self.stn.snapshot_from(mark)
+            ),
+            "station RX status after debug s",
+        )
+        text = self.stn.snapshot_from(mark)
+        back = self.stn.mark()
+        self.send_stn("z")
+        self.wait(
+            timeout,
+            lambda: "[main]" in self.stn.snapshot_from(back),
+            "[main] after z from debug",
+        )
+        return text
+
     def vehicle_menu(self, timeout: float = 4.0) -> str | None:
         """Name of the vehicle menu from its newest prompt. h is help in
         every menu, so it is safe and gives a fresh prompt."""
@@ -1193,36 +1325,143 @@ def board_images(veh_text: str, stn_text: str) -> dict:
     return out
 
 
-def image_check(seen: dict, want: dict) -> tuple[str | None, bool, list[str]]:
-    """Check the image of both boards against the gate build. Returns
-    (reason the record may not be written or None, mismatch, note lines).
-    A mismatch means a board runs another build: the caller exits 2."""
+def normalize_image_hash(value: str | None) -> str | None:
+    """Strip an optional flight- prefix. None if the value is empty."""
+    if not value:
+        return None
+    h = value.strip()
+    if h.lower().startswith("flight-"):
+        h = h[7:]
+    h = h.strip()
+    return h.lower() if h else None
+
+
+def head_short_sha(repo: str | None = None) -> str | None:
+    """Worktree HEAD short SHA (8 hex digits when git can abbreviate that far)."""
+    repo = repo or os.getcwd()
+    try:
+        out = subprocess.check_output(
+            ["git", "-C", repo, "rev-parse", "--short=8", "HEAD"],
+            text=True, stderr=subprocess.DEVNULL)
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    sha = out.strip().lower()
+    return sha if len(sha) >= 7 else None
+
+
+def parse_expect_image(spec: str) -> dict[str, str] | str:
+    """'VEH=<hash>,STA=<hash>' -> {vehicle, station} hashes, or an error string.
+    Either role may be omitted. The flight- prefix is optional."""
+    out: dict[str, str] = {}
+    for part in spec.split(","):
+        p = part.strip()
+        if not p:
+            continue
+        if "=" not in p:
+            return (f"bad --expect-image part {p!r}; want VEH=<hash>,STA=<hash>")
+        key, raw = p.split("=", 1)
+        role = {"VEH": "vehicle", "STA": "station",
+                "VEHICLE": "vehicle", "STATION": "station"}.get(key.strip().upper())
+        if role is None:
+            return f"bad --expect-image role {key.strip()!r}; use VEH or STA"
+        h = normalize_image_hash(raw)
+        if not h or not re.fullmatch(r"[0-9a-f]{7,40}", h):
+            return f"bad --expect-image hash {raw!r}"
+        out[role] = h
+    if not out:
+        return "empty --expect-image"
+    return out
+
+
+def expected_images(args: argparse.Namespace, repo: str | None = None,
+                    head_fn=head_short_sha) -> dict[str, str] | str:
+    """Expected flight-<hash> for each board. Default is the worktree HEAD
+    short SHA. --vehicle-image / --station-image (the gate) overlay that;
+    --expect-image VEH=..,STA=.. overrides either."""
+    head = head_fn(repo)
+    want: dict[str, str] = {}
+    if head:
+        want = {"vehicle": head, "station": head}
+    for role, flag in (("vehicle", "vehicle_image"), ("station", "station_image")):
+        h = normalize_image_hash(getattr(args, flag, None))
+        if h:
+            want[role] = h
+    spec = getattr(args, "expect_image", None)
+    if spec:
+        parsed = parse_expect_image(spec)
+        if isinstance(parsed, str):
+            return parsed
+        want.update(parsed)
+    missing = [r for r in ("vehicle", "station") if r not in want]
+    if missing:
+        return ("no expected image for " + " and ".join(missing)
+                + " (not a git repo, and no --expect-image / --"
+                + "-image / --".join(missing) + "-image)")
+    return want
+
+
+def parse_verified_by_flash(spec: str | None) -> set[str] | str:
+    """Boards whose image was already flashed and verified just before this
+    run. None (flag omitted) is an empty set: check both. A bare flag or
+    'all'/'both' skips both boards."""
+    if spec is None:
+        return set()
+    raw = spec.strip()
+    if raw == "" or raw.lower() in ("all", "both"):
+        return {"vehicle", "station"}
+    out: set[str] = set()
+    for part in raw.split(","):
+        p = part.strip()
+        if not p:
+            continue
+        role = {"VEH": "vehicle", "STA": "station",
+                "VEHICLE": "vehicle", "STATION": "station"}.get(p.upper())
+        if role is None:
+            return (f"bad --image-verified-by-flash role {p!r}; "
+                    "use vehicle, station, or both")
+        out.add(role)
+    return out or {"vehicle", "station"}
+
+
+def image_check(seen: dict, want: dict,
+                skip: set[str] | None = None) -> tuple[str | None, bool, list[str]]:
+    """Check the image of both boards against the expected build. Returns
+    (reason or None, hard_fail, note lines). A mismatch or an unreadable
+    banner is a hard fail: the caller exits 2. Each line names the board,
+    the expected hash and the actual hash. ``skip`` boards were flashed
+    and verified just before this run, so they are not read again."""
     lines: list[str] = []
     errs: list[str] = []
-    mismatch = False
+    hard = False
+    skip = skip or set()
     for role in ("vehicle", "station"):
+        if role in skip:
+            lines.append(f"image_check_radio: {role}: skipped "
+                         f"(verified by flash)")
+            continue
         w, g = want.get(role), seen.get(role)
         if not w:
-            lines.append(f"image_check_radio: {role} flight-{g or '?'}: NOT checked "
-                         f"(no gate build hash given; --{role}-image)")
-            errs.append(f"{role} not checked")
+            lines.append(f"image_check_radio: {role}: no expected image given")
+            errs.append(f"{role}: no expected image given")
+            hard = True
         elif not g:
-            lines.append(f"image_check_radio: {role}: hash NOT read from the board "
-                         f"(no flight-<hash> in its banner or CLI t); gate build "
-                         f"flight-{w}")
-            errs.append(f"{role} hash not read")
+            lines.append(f"image_check_radio: {role}: expected flight-{w}, "
+                         f"actual not readable (no flight-<hash> in the "
+                         f"banner or CLI t)")
+            errs.append(f"{role}: expected flight-{w}, actual not readable")
+            hard = True
         elif bench_record.same_image(g, w):
             lines.append(f"image_check_radio: {role} flight-{g} = gate build "
-                         f"flight-{w} (read after the MCU reset)")
+                         f"flight-{w}")
         else:
-            lines.append(f"image_check_radio: {role} flight-{g} DIFFERS from the "
-                         f"gate build flight-{w}")
-            errs.append(f"{role} runs another build")
-            mismatch = True
+            lines.append(f"image_check_radio: {role}: expected flight-{w}, "
+                         f"actual flight-{g}")
+            errs.append(f"{role}: expected flight-{w}, actual flight-{g}")
+            hard = True
     if not errs:
         lines.append("partner: each board is the partner of the other; both "
                      "images are checked above")
-    return ("; ".join(errs) or None), mismatch, lines
+    return ("; ".join(errs) or None), hard, lines
 
 
 def station_rf_line(steps: list) -> str:
@@ -1347,16 +1586,64 @@ def run_self_check() -> int:
     seen = board_images(v_txt, s_txt)
     check(seen == {"vehicle": "abc1234def", "station": "abc1234"},
           f"image: CLI t ID beats the banner; banner when no ID ({seen})")
-    err, bad, lines = image_check(seen, {"vehicle": "abc1234", "station": "abc1234def"})
+    err, bad, lines = image_check(seen, {"vehicle": "abc1234def", "station": "abc1234"})
     check(err is None and not bad and len(lines) == 3 and "partner:" in lines[-1],
-          "image: both boards match the gate build -> record allowed")
-    err, bad, _ = image_check(seen, {"vehicle": "abc1234", "station": "fff9999"})
-    check(err is not None and bad, "image: a board with another build -> mismatch")
-    err, bad, _ = image_check({"vehicle": "abc1234", "station": None},
+          "image: both boards match the expected build -> pass")
+    err, bad, lines = image_check(seen, {"vehicle": "abc1234def", "station": "fff9999"})
+    check(err is not None and bad and "station: expected flight-fff9999, actual flight-abc1234" in err,
+          "image: a board with another build -> hard FAIL, names expected and actual")
+    err, bad, lines = image_check({"vehicle": "abc1234", "station": None},
                               {"vehicle": "abc1234", "station": "abc1234"})
-    check(err is not None and not bad, "image: hash not read -> no record, no mismatch")
-    err, bad, _ = image_check(seen, {})
-    check(err is not None and not bad, "image: no gate build hash -> no record")
+    check(err is not None and bad
+          and "station: expected flight-abc1234, actual not readable" in err,
+          "image: missing banner / unreadable hash -> hard FAIL")
+    parsed = parse_expect_image("VEH=abc1234def,STA=flight-abc1234")
+    check(parsed == {"vehicle": "abc1234def", "station": "abc1234"},
+          "image: --expect-image VEH=..,STA=.. parses (flight- prefix optional)")
+    ns = argparse.Namespace(vehicle_image="gateveh0", station_image=None,
+                            expect_image="STA=abc1234")
+    got = expected_images(ns, head_fn=lambda repo: "headsha0")
+    check(got == {"vehicle": "gateveh0", "station": "abc1234"},
+          "image: default is HEAD; --vehicle-image overlays it; --expect-image wins")
+    check(isinstance(parse_expect_image("VEH=zz"), str)
+          and isinstance(parse_expect_image("FOO=abc1234"), str),
+          "image: a bad --expect-image hash or role is refused")
+    check(parse_verified_by_flash(None) == set(),
+          "image: standalone default is to check both boards")
+    check(parse_verified_by_flash("vehicle,station")
+          == {"vehicle", "station"}
+          and parse_verified_by_flash("all") == {"vehicle", "station"}
+          and parse_verified_by_flash("STA") == {"station"},
+          "image: --image-verified-by-flash parses per board or both")
+    err, bad, lines = image_check(
+        {"vehicle": "deadbeef", "station": "deadbeef"},
+        {"vehicle": "abc1234", "station": "abc1234"},
+        skip={"vehicle", "station"})
+    check(err is None and not bad
+          and all("verified by flash" in ln for ln in lines
+                  if ln.startswith("image_check_radio:")),
+          "image: both boards verified by flash -> check skipped, no hard FAIL")
+    err, bad, _ = image_check(
+        {"vehicle": "abc1234def", "station": "fff9999"},
+        {"vehicle": "abc1234def", "station": "abc1234"},
+        skip={"station"})
+    check(err is None and not bad,
+          "image: a skipped board is not judged; the other board still checked")
+    err, bad, _ = image_check(
+        {"vehicle": "deadbeef", "station": "abc1234"},
+        {"vehicle": "abc1234", "station": "abc1234"},
+        skip={"station"})
+    check(err is not None and bad and "vehicle:" in err,
+          "image: skip one board; a mismatch on the other still hard FAILs")
+    a0 = parse_args([])
+    a_flash = parse_args(["--image-verified-by-flash"])
+    a_checks = parse_args(["--checks", "all"])
+    check(a0.verified_by_flash == set()
+          and a_flash.verified_by_flash == {"vehicle", "station"}
+          and a_checks.verified_by_flash == set()
+          and a_checks.check_list == list(CHECK_ORDER),
+          "image: standalone and --checks check by default; "
+          "a bare --image-verified-by-flash skips both")
     check(bench_record.last_rssi_snr("RSSI: -70 dBm  SNR: 8 dB\nRSSI: -62 dBm  SNR: 10 dB")
           == "-62 dBm / 10 dB", "rf: last RSSI and SNR of the status line")
     stn = _FakeLog()
@@ -1408,8 +1695,14 @@ class _SimBench:
         self.vs = 0   # station V(S)
         self.vr = 0   # vehicle V(R)
         self.state = 60          # responder MAC state
-        self.down = False        # link down (no lock)
+        self.down = False        # link down (not up now)
         self.polls_down = 0
+        # Station debug-s last-RX age in seconds.
+        self.stn_last_s = 0.2
+        self.stn_pkts = 1038
+        self.veh_pkts = 200
+        self.veh_heard = True
+        self.stn_heard = True
 
     def remain(self) -> float:
         return 1000.0
@@ -1443,20 +1736,68 @@ class _SimBench:
     def return_station_main(self, timeout: float = 6.0) -> bool:
         return True
 
-    def _line(self, vs: int, vr: int) -> str:
-        if self.down:
-            return f"COP-P: waiting peer PLCW  N(R)=0 V(S)={vs} V(R)={vr}  MAC L/s{self.state}\n"
-        return f"COP-P: lock  N(R)=0 V(S)={vs} V(R)={vr}  MAC A/s{self.state}\n"
+    def _age_text(self, last: float) -> tuple[int, int]:
+        whole = int(last)
+        tenth = int(round((last - whole) * 10))
+        if tenth >= 10:
+            whole += 1
+            tenth = 0
+        return whole, tenth
+
+    def _copp_line(self, vs: int, vr: int, heard: bool) -> str:
+        if self.down or not heard:
+            word, mode, st = "waiting peer PLCW", "L", self.state
+        else:
+            word, mode, st = "lock", "A", self.state
+        return (f"COP-P: {word}  N(R)=0 V(S)={vs} V(R)={vr}  "
+                f"MAC {mode}/s{st}\n")
 
     def vehicle_t(self) -> str:
+        """Real vehicle CLI t: COP-P line, RX pkts, no last-RX age."""
         if self.down:
             self.polls_down += 1
             if self.show_s2 and self.polls_down >= 1:
                 self.state = 2
-        return self._line(0, self.vr)
+        elif self.veh_heard:
+            self.veh_pkts += 1
+        return (
+            "TX: 10 sent  0 fail  tx=idle\n"
+            f"RX: {self.veh_pkts} pkts  0 CRC err\n"
+            + self._copp_line(0, self.vr, self.veh_heard and not self.down)
+            + "CFG: BW=250 SF=7 CR=5 nav=10Hz pwr=2dBm\n"
+            "ID: flight-deadbeef tree=deadbeef\n"
+            f"LINK delivered={self.veh_pkts} missing=0 crc_fail=0 copp_rtx=0 "
+            "air_ms=100 air_bytes=100 copp_sync_loss=0\n"
+        )
 
     def station_t(self) -> str:
-        return self._line(self.vs, 0)
+        """Real station CLI t (cmd_radio_status RX path): no COP-P line."""
+        last = 30.0 if self.down else self.stn_last_s
+        pkts = self.stn_pkts
+        whole, tenth = self._age_text(last)
+        return (
+            f"RX: {pkts} pkts  seq=0  -61dBm  10dB SNR  3 CRC err\n"
+            f"    last={whole}.{tenth}s ago  tx=idle\n"
+            "CFG: BW=250 SF=7 CR=5 nav=10Hz pwr=2dBm\n"
+            "ID: flight-deadbeef tree=deadbeef\n"
+            "PA: 2 dBm (reg)  OCP=0x31 Imax=140 mA\n"
+            f"LINK delivered={pkts} missing=3 crc_fail=3 copp_rtx=0 "
+            f"air_ms=3510 air_bytes=2088 copp_sync_loss=0\n"
+        )
+
+    def station_rx_status(self, timeout: float = 6.0) -> str:
+        """Real station debug-s / cli_print_station_status format."""
+        last = 30.0 if self.down else self.stn_last_s
+        whole, tenth = self._age_text(last)
+        heard = self.stn_heard and not self.down
+        return (
+            "\n=== RocketChip Station ===\n"
+            + self._copp_line(self.vs, self.vr, heard)
+            + "Link age: -- (needs GPS time on both)\n"
+            f"State: PAD       Pkts: {self.stn_pkts} (0 lost)\n"
+            "RSSI:  -61 dBm  SNR: 10 dB\n"
+            f"Last:  {whole}.{tenth}s ago  MET: 10.0s  seq=0\n"
+        )
 
     def reboot_role(self, role: str):
         if not self.reboot_ok:
@@ -1464,12 +1805,20 @@ class _SimBench:
         if self.drop:
             # Carrier drop: the station is off the air for a while. After one
             # CLI t poll the responder shows S2 (if show_s2), then the link
-            # comes back.
+            # comes back. The rebooted station clears plcw_heard.
+            self.stn_heard = False
             self.down = True
             time.sleep(1.0)
             self.down = not self.relink
             self.state = 60
+            if self.relink:
+                self.stn_heard = True
             return None
+        # The rebooted end clears plcw_heard (coppReset). The survivor keeps it.
+        if role == "vehicle":
+            self.veh_heard = False
+        else:
+            self.stn_heard = False
         if not self.survive:
             self.vs = self.vr = 0
         elif role == "vehicle":
@@ -1477,6 +1826,12 @@ class _SimBench:
         else:
             self.vs = self.vr
         self.down = not self.relink
+        if self.relink:
+            # After a recovered hail the rebooted end hears a peer PLCW again.
+            if role == "vehicle":
+                self.veh_heard = True
+            else:
+                self.stn_heard = True
         return None
 
 
@@ -1485,26 +1840,91 @@ def run_w2b_self_check(check) -> None:
     simulated boards. Opens no port. Each pass rule is tried on bad input as
     well as good."""
     def tline(vs: int, vr: int, mode: str = "A", st: int = 60,
-              lock: str = "lock") -> str:
-        return f"COP-P: {lock}  N(R)=3 V(S)={vs} V(R)={vr}  MAC {mode}/s{st}\n"
+              heard: str = "lock", last: str = "0.2", pkts: int = 10) -> str:
+        # Firmware still prints the word "lock" for peer PLCW heard.
+        return (f"COP-P: {heard}  N(R)=3 V(S)={vs} V(R)={vr}  MAC {mode}/s{st}\n"
+                f"RX: {pkts} pkts\n"
+                f"    last={last}s ago  tx=idle\n")
 
     c = last_copp("x\n" + tline(7, 9) + tline(8, 9, "T", 2, "waiting peer PLCW"))
     check(c is not None and c.vs == 8 and c.vr == 9 and c.mode == "T"
-          and c.state == 2 and not c.lock,
-          "copp: the last CLI t COP-P line parses (lock flag, V(S), V(R), MAC)")
+          and c.state == 2 and not c.heard,
+          "copp: the last CLI COP-P line parses (heard flag, V(S), V(R), MAC)")
     check(last_copp("COP-P: lock  N(R)=1 V(S)=2%\n") is None
           and last_copp("Air: starcom  COP-P lock  N(R)=0 V(S)=0 V(R)=0  MAC A/s60\n") is None,
           "copp: the dashboard form (no V(R), no colon) is not read")
-    check(copp_active(last_copp(tline(1, 1))) and not copp_active(last_copp(tline(1, 1, "T")))
-          and not copp_active(last_copp(tline(1, 1, lock="waiting peer PLCW")))
-          and not copp_active(None), "copp: active means lock and MAC mode A")
+    check(copp_heard_and_active(last_copp(tline(1, 1)))
+          and not copp_heard_and_active(last_copp(tline(1, 1, "T")))
+          and not copp_heard_and_active(last_copp(tline(1, 1, heard="waiting peer PLCW")))
+          and not copp_heard_and_active(None),
+          "copp: heard-and-active means peer PLCW heard and MAC mode A")
+
+    # Real station debug s / cli_print_station_status format.
+    STN_S_FRESH = (
+        "\n=== RocketChip Station ===\n"
+        "COP-P: lock  N(R)=0 V(S)=3 V(R)=4  MAC A/s60  nav\n"
+        "Link age: -- (needs GPS time on both)\n"
+        "State: PAD       Pkts: 1038 (3 lost)\n"
+        "RSSI:  -61 dBm  SNR: 10 dB\n"
+        "Last:  0.2s ago  MET: 10.0s  seq=0\n"
+    )
+
+    def stn_s(heard: str = "lock", last: str = "0.2", pkts: int = 1038,
+              mode: str = "A", st: int = 60) -> str:
+        return (
+            "\n=== RocketChip Station ===\n"
+            f"COP-P: {heard}  N(R)=0 V(S)=3 V(R)=4  MAC {mode}/s{st}\n"
+            "Link age: -- (needs GPS time on both)\n"
+            f"State: PAD       Pkts: {pkts} (0 lost)\n"
+            "RSSI:  -61 dBm  SNR: 10 dB\n"
+            f"Last:  {last}s ago  MET: 10.0s  seq=0\n"
+        )
+
+    # Real vehicle CLI t: COP-P line, RX pkts, no last-RX age print.
+    VEH_T_REAL = (
+        "TX: 500 sent  0 fail  tx=idle\n"
+        "RX: 200 pkts  0 CRC err\n"
+        "COP-P: lock  N(R)=0 V(S)=0 V(R)=3  MAC A/s60\n"
+        "CFG: BW=250 SF=7 CR=5 nav=10Hz pwr=2dBm\n"
+        "LINK delivered=200 missing=0 crc_fail=0 copp_rtx=0 "
+        "air_ms=100 air_bytes=100 copp_sync_loss=0\n"
+    )
+
+    ok_s, why_s = link_up_now(STN_S_FRESH)
+    check(ok_s and "peer PLCW heard" in why_s and "last RX 0.2s" in why_s
+          and last_rx_age_s(STN_S_FRESH) == 0.2,
+          "station s: real firmware format, heard + MAC A + fresh Last: -> up now")
+    ok_s, why_s = link_up_now(stn_s(last="30.0"))
+    check(not ok_s and "30.0s ago" in why_s,
+          "station s: stale last-RX -> not up now")
+    ok_s, why_s = link_up_now(stn_s(last="8.0"))
+    check(not ok_s and "last RX 8.0s" in why_s,
+          "link up now: peer PLCW heard and MAC A but stale last-RX -> FAIL")
+    ok_s, why_s = link_up_now(stn_s(mode="T", st=3))
+    check(not ok_s and "not active" in why_s,
+          "link up now: peer PLCW heard but MAC inactive -> FAIL")
+    ok_s, why_s = link_up_now("COP-P: lock  N(R)=0 V(S)=3 V(R)=0  MAC A/s60\n"
+                               "RX: 10 pkts\n")
+    check(not ok_s and "no last-RX age" in why_s,
+          "link up now: heard + MAC A but no last-RX age -> FAIL")
+    ok_s, why_s = link_up_now(VEH_T_REAL)
+    check(not ok_s and "no last-RX age" in why_s,
+          "vehicle t: real firmware format has no last-RX age, so one sample is not up now")
+    ok_s, why_s = link_up_now(stn_s(pkts=0, last="0.0"))
+    check(not ok_s and "no RX packets" in why_s,
+          "station s: zero Pkts is not up now even if Last: 0.0s")
+    check(not link_up_now(stn_s(last="3.0"))[0]
+          and link_up_now(stn_s(last="2.9"))[0],
+          "link up now: last-RX at the 3.0s limit is not fresh; 2.9s is")
     check(seq_carried(10, 11) and seq_carried(10, 18) and not seq_carried(10, 10)
           and not seq_carried(10, 19) and not seq_carried(10, 9)
           and seq_carried(254, 3) and not seq_carried(37, 0) and not seq_carried(3, 2),
           "seq: forward 1..8 mod 256 is carried; no move, a step back and a restart are not")
 
-    def pair(sv, st):
-        return {"vehicle": last_copp(sv), "station": last_copp(st)}
+    def pair(sv, st, v_rx=0.2, s_rx=0.2):
+        return {"vehicle": last_copp(sv), "station": last_copp(st),
+                "vehicle_t": sv, "station_s": st,
+                "vehicle_rx_s": v_rx, "station_rx_s": s_rx}
 
     # Vehicle rebooted: the station V(S) is the surviving counter.
     ok, why = reboot_verdict("vehicle", pair(tline(0, 3), tline(3, 0)),
@@ -1536,8 +1956,19 @@ def run_w2b_self_check(check) -> None:
                              pair(tline(0, 4, "L"), tline(4, 0)), True)
     check(not ok, "reboot: a board not in MAC mode A after the reboot -> fail")
     ok, why = reboot_verdict("vehicle", pair(tline(0, 3), tline(3, 0)),
-                             pair(tline(0, 4, lock="waiting peer PLCW"), tline(4, 0)), True)
-    check(not ok, "reboot: a board without COP-P lock after the reboot -> fail")
+                             pair(tline(0, 4, heard="waiting peer PLCW"), tline(4, 0)), True)
+    check(not ok and any("peer PLCW not heard again" in w for w in why),
+          "reboot: rebooted end did not hear a peer PLCW again -> fail")
+    # Survivor still heard + MAC A + fresh RX is not proof of recovery.
+    ok, why = reboot_verdict("vehicle", pair(tline(0, 3), tline(3, 0)),
+                             pair(tline(0, 4, heard="waiting peer PLCW"), tline(4, 0)), True)
+    check(not ok and any("not heard again" in w for w in why)
+          and not any("station: peer PLCW not heard" in w for w in why),
+          "reboot: survivor-only evidence (heard still set on survivor) is not recovery")
+    ok, why = reboot_verdict("vehicle", pair(tline(0, 3), tline(3, 0)),
+                             pair(tline(0, 4), tline(4, 0), v_rx=8.0, s_rx=0.2), True)
+    check(not ok and any("vehicle: last RX 8.0s" in w for w in why),
+          "reboot: heard and MAC A but stale last-RX on an end -> not recovered")
     ok, why = reboot_verdict("vehicle", pair(tline(0, 3), tline(3, 0)),
                              {"vehicle": None, "station": None}, True)
     check(not ok and len(why) >= 2, "reboot: no COP-P line after the reboot -> fail")
@@ -1546,20 +1977,30 @@ def run_w2b_self_check(check) -> None:
     check(not ok and any("baseline" in w for w in why),
           "reboot: a counter under the DISARMs sent before the reboot -> baseline not valid")
 
-    ok, why, s2 = carrier_drop_verdict(pair(tline(0, 3), tline(3, 0)),
+    def drop_pre(sv: str, stn: str) -> dict:
+        return {"vehicle": last_copp(sv), "station": last_copp(stn),
+                "vehicle_t": sv, "station_s": stn,
+                "vehicle_rx_s": last_rx_age_s(sv),
+                "station_rx_s": last_rx_age_s(stn)}
+
+    ok, why, s2 = carrier_drop_verdict(drop_pre(tline(0, 3), STN_S_FRESH),
                                        [last_copp(tline(0, 3)), last_copp(tline(0, 3, "L", 2))],
                                        True, True)
     check(ok and s2, "carrier drop: S2 seen, relinked, ACK'd -> pass")
-    ok, why, s2 = carrier_drop_verdict(pair(tline(0, 3), tline(3, 0)),
+    ok, why, s2 = carrier_drop_verdict(drop_pre(tline(0, 3), STN_S_FRESH),
                                        [last_copp(tline(0, 3)), None], True, True)
     check(not ok and not s2 and any("S2" in w for w in why),
           "carrier drop: S2 never seen -> fail")
-    ok, _, _ = carrier_drop_verdict(pair(tline(0, 3), tline(3, 0)),
+    ok, _, _ = carrier_drop_verdict(drop_pre(tline(0, 3), STN_S_FRESH),
                                     [last_copp(tline(0, 3, "L", 2))], False, False)
     check(not ok, "carrier drop: S2 seen but no relink and no ACK -> fail")
-    ok, _, _ = carrier_drop_verdict(pair(tline(0, 3, "L"), tline(3, 0)),
+    ok, _, _ = carrier_drop_verdict(drop_pre(tline(0, 3, "L"), STN_S_FRESH),
                                     [last_copp(tline(0, 3, "L", 2))], True, True)
-    check(not ok, "carrier drop: link not active before the drop -> fail")
+    check(not ok, "carrier drop: vehicle not up now before the drop -> fail")
+    ok, why, _ = carrier_drop_verdict(drop_pre(tline(0, 3), stn_s(last="8.0")),
+                                      [last_copp(tline(0, 3, "L", 2))], True, True)
+    check(not ok and any("last RX" in w for w in why),
+          "carrier drop: stale last-RX before the drop -> fail")
 
     check(parse_hop_pair("500/10:3000") == ((500, 10), 3000)
           and parse_sweep("500/10:100, 125/2:0") == [((500, 10), 100), ((125, 2), 0)],
@@ -1631,8 +2072,8 @@ def run_w2b_self_check(check) -> None:
     check(not ok and any("no post-TX poll" in w for w in why),
           "false-lock verdict: counters did not move in the window -> fail")
     ok, why = false_lock_verdict({"vehicle": good, "station": good}, None, False)
-    check(not ok and any("not locked" in w for w in why),
-          "false-lock verdict: link not active -> fail (a dead link prints lines too)")
+    check(not ok and any("not up now" in w for w in why),
+          "false-lock verdict: link not up now -> fail (a dead link prints lines too)")
     r3 = {"polls": 32, "false": 3}
     check(false_lock_verdict({"vehicle": good, "station": r3}, None, True)[0]
           and not false_lock_verdict({"vehicle": good, "station": r3}, 2, True)[0]
@@ -1669,21 +2110,22 @@ def run_w2b_self_check(check) -> None:
     check('send_stn("o"' in body and "send_veh" not in body,
           "station-tx-timeout: sends o to the station, not the vehicle")
 
-    # The step flow on simulated boards.
+    # The step flow on simulated boards. Station debug s supplies the COP-P
+    # line and Last: age; vehicle t freshness is a rising RX packet count.
     sim = _SimBench(survive=True)
     ok = step_reboot_one_end(sim, "vehicle", relink_s=1.0)
-    check(ok and sim.steps[-1].name == "reboot-one-end-vehicle",
-          f"reboot step flow: session kept across a vehicle reboot -> pass ({sim.steps[-1].detail[-120:]})")
+    check(ok, "reboot step flow: session carried, rebooted end heard again, both up now")
     sim = _SimBench(survive=True)
     check(step_reboot_one_end(sim, "station", relink_s=1.0),
-          "reboot step flow: session kept across a station reboot -> pass")
+          "reboot step flow: station reboot, vehicle V(R) carried, both up now")
     sim = _SimBench(survive=False)
     ok = step_reboot_one_end(sim, "vehicle", relink_s=1.0)
-    check(not ok and "did not carry over" in sim.steps[-1].detail,
-          "reboot step flow: PA7 restart (counters back to 0) -> fail, as expected today")
+    check(not ok and "did not carry" in sim.steps[-1].detail,
+          "reboot step flow: session restart (PA7) -> fail on counter carry-over")
     sim = _SimBench(survive=False)
-    check(not step_reboot_one_end(sim, "station", relink_s=1.0),
-          "reboot step flow: PA7 restart after a station reboot -> fail")
+    check(not step_reboot_one_end(sim, "station", relink_s=1.0)
+          and "did not carry" in sim.steps[-1].detail,
+          "reboot step flow: station reboot with session restart (PA7) -> fail")
     sim = _SimBench(survive=True, reboot_ok=False)
     check(not step_reboot_one_end(sim, "vehicle", relink_s=1.0)
           and "reset not verified" in sim.steps[-1].detail,
@@ -1697,9 +2139,27 @@ def run_w2b_self_check(check) -> None:
           and "did not return" in sim.steps[-1].detail,
           "reboot step flow: link never comes back -> fail")
     sim = _SimBench(survive=True)
+    ok_l, st_l = link_is_active(sim)
+    check(ok_l and end_is_ready(st_l, "vehicle") and end_is_ready(st_l, "station")
+          and "peer PLCW heard" in end_link_up(st_l, "station")[1]
+          and "last RX 0.2s" in end_link_up(st_l, "station")[1]
+          and "last RX 0.2s" in end_link_up(st_l, "vehicle")[1],
+          "precondition: both ends up now (heard, MAC A, fresh last-RX)")
+    sim = _SimBench(survive=True)
+    sim.stn_last_s = 8.0
+    ok_l, st_l = link_is_active(sim)
+    check(not ok_l and "last RX 8.0s" in end_link_up(st_l, "station")[1],
+          "precondition: heard and MAC A but stale last-RX -> not up now")
+    sim = _SimBench(survive=True)
+    sim.stn_last_s = 8.0
+    check(not step_reboot_one_end(sim, "vehicle", relink_s=0.0)
+          and "not up now before" in sim.steps[-1].detail
+          and "last RX" in sim.steps[-1].detail,
+          "reboot step flow: stale last-RX -> fail without a reboot")
+    sim = _SimBench(survive=True)
     sim.down = True
     check(not step_reboot_one_end(sim, "vehicle", relink_s=0.0)
-          and "not locked and active before" in sim.steps[-1].detail,
+          and "not up now before" in sim.steps[-1].detail,
           "reboot step flow: a dead link before the check -> fail without a reboot")
     sim = _SimBench(survive=True, drop=True)
     ok = step_carrier_drop(sim, relink_s=1.0)
@@ -1822,16 +2282,29 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
                     help="false-lock: fail when a board counts more false locks "
                          "than this (default: the count is recorded, not limited)")
     ap.add_argument("--vehicle-image", default=None,
-                    help="flight-<hash> of the gate build for the vehicle; "
-                         "the board must run it (the gate passes it)")
+                    help="flight-<hash> of the expected vehicle image "
+                         "(the gate passes it); overrides the HEAD default")
     ap.add_argument("--station-image", default=None,
-                    help="flight-<hash> of the gate build for the station; "
-                         "the board must run it (the gate passes it)")
+                    help="flight-<hash> of the expected station image "
+                         "(the gate passes it); overrides the HEAD default")
+    ap.add_argument("--expect-image", default=None,
+                    help="override expected images: VEH=<hash>,STA=<hash> "
+                         "(either role may be omitted; flight- prefix optional)")
+    ap.add_argument("--image-verified-by-flash", nargs="?",
+                    const="vehicle,station", default=None, metavar="ROLES",
+                    help="skip the image check for these boards (vehicle, "
+                         "station, or both). The pre-push gate passes this "
+                         "after it has flashed and banner-verified the "
+                         "boards. Standalone runs do the check by default.")
     args = ap.parse_args(argv)
     names = parse_checks(args.checks)
     if isinstance(names, str):
         ap.error(names)
     args.check_list = names
+    verified = parse_verified_by_flash(args.image_verified_by_flash)
+    if isinstance(verified, str):
+        ap.error(verified)
+    args.verified_by_flash = verified
     ends = parse_reboot_ends(args.reboot_ends)
     if isinstance(ends, str):
         ap.error(ends)
@@ -2009,20 +2482,34 @@ def main(argv: list[str] | None = None) -> int:
     extra: list[str] | None = None
     image_err: str | None = None
     if bench is not None:
+        skip = getattr(args, "verified_by_flash", set())
         seen = board_images(bench.veh.snapshot_text(), bench.stn.snapshot_text())
-        want = {"vehicle": args.vehicle_image, "station": args.station_image}
-        image_err, mismatch, img_lines = image_check(seen, want)
-        for ln in img_lines:
-            print(ln, flush=True)
+        want = expected_images(args)
+        if skip == {"vehicle", "station"}:
+            image_err, img_lines = None, [
+                "image_check_radio: vehicle: skipped (verified by flash)",
+                "image_check_radio: station: skipped (verified by flash)",
+            ]
+            for ln in img_lines:
+                print(ln, flush=True)
+        elif isinstance(want, str):
+            print(f"image check: FAIL  {want}", flush=True)
+            image_err, img_lines = want, []
+            rc = 2
+        else:
+            image_err, hard, img_lines = image_check(seen, want, skip=skip)
+            for ln in img_lines:
+                print(ln, flush=True)
+            if hard:
+                print("image check: FAIL. A board does not run the expected "
+                      "image, so this run would test another image. Setup "
+                      f"fault: exit 2. {image_err}. Flash the expected build "
+                      "and run again.", flush=True)
+                rc = 2
         extra = [*img_lines, station_rf_line(bench.steps),
                  bench_record.VEHICLE_RF_LINE]
         print(extra[-2], flush=True)
         print(extra[-1], flush=True)
-        if mismatch:
-            print("image check: FAIL. A board does not run the gate build, so "
-                  "this run tests another image. Setup fault: exit 2. Flash the "
-                  "gate build and run again.", flush=True)
-            rc = 2
     if args.record_key and bench is not None:
         try:
             print(write_record(args, bench.steps if rc == 0 else [],
@@ -2070,6 +2557,39 @@ def run_bench(bench: Bench, args: argparse.Namespace) -> int:
     v_up = last_int(bench.veh.snapshot_text(), UPTIME_RE)
     if v_up is not None:
         bench.log(f"  vehicle Uptime: {v_up}s (banner, not CLI b)")
+
+    # Board image check before any 12/12 or --checks step (the user, 2026-12-05).
+    # Not a counted STEP, so a full run is still 12 steps. A mismatch or an
+    # unreadable banner is a setup fault (exit 2). Skipped for boards the
+    # pre-push gate has just flashed and banner-verified
+    # (--image-verified-by-flash). Standalone runs, including --checks, do
+    # the check by default.
+    skip = getattr(args, "verified_by_flash", set())
+    if skip == {"vehicle", "station"}:
+        bench.log("  image check skipped: both boards verified by flash")
+    else:
+        want = expected_images(args)
+        if isinstance(want, str):
+            print(f"image check: FAIL  {want}", flush=True)
+            return finish(bench, 2)
+        seen = board_images(bench.veh.snapshot_text(), bench.stn.snapshot_text())
+        need_t = [r for r in ("vehicle", "station")
+                  if r not in skip and not seen.get(r)]
+        if need_t:
+            if "vehicle" in need_t and bench.vehicle_to_main():
+                bench.vehicle_t()
+            if "station" in need_t:
+                bench.station_t()
+            seen = board_images(bench.veh.snapshot_text(),
+                                bench.stn.snapshot_text())
+            _return_to_pad(bench)
+        image_err, hard, img_lines = image_check(seen, want, skip=skip)
+        for ln in img_lines:
+            bench.log("  " + ln)
+        if hard:
+            print("image check: FAIL. " + (image_err or "board image mismatch")
+                  + ". Flash the expected build and run again.", flush=True)
+            return finish(bench, 2)
 
     # Desk power rule on both boards. A wrong or unread value fails the run.
     # CLI t takes the station off the pad, so go back before link-up.
@@ -2452,19 +2972,62 @@ def _hop_until(
 # W2b opt-in checks (--checks). They run after the default steps, only when
 # every default step passed. None of them writes the 12/12 record.
 # ----------------------------------------------------------------------
+def _vehicle_rx_age(bench: "Bench", first: str) -> tuple[str, float | None]:
+    """Vehicle t has no last-RX age print. If the text already has one, use
+    it. Otherwise take a second t and treat a rising RX packet count in
+    under RX_FRESH_S as fresh (age = the interval, or a short stand-in
+    when the second sample is instant, as in the self-check sim)."""
+    age = last_rx_age_s(first)
+    if age is not None:
+        return first, age
+    pk0 = last_pkts(first)
+    instant = type(bench).__name__ == "_SimBench"
+    t0 = time.monotonic()
+    if not instant:
+        time.sleep(min(1.0, bench.cap(1.0)))
+    second = bench.vehicle_t()
+    dt = time.monotonic() - t0
+    if instant:
+        dt = 0.2
+    pk1 = last_pkts(second)
+    if pk0 is not None and pk1 is not None and pk1 > pk0 and 0 <= dt < RX_FRESH_S:
+        return second, dt
+    return second, None
+
+
 def copp_both(bench: "Bench") -> dict:
-    """CLI t on both ends: the COP-P line of each. Leaves the station off the
-    pad."""
-    out: dict = {"vehicle": None, "station": None}
+    """Vehicle CLI t (COP-P line; last-RX age from a second sample if
+    needed) and station debug q/s (COP-P line and Last: age). Leaves the
+    station at [main], off the pad."""
+    out: dict = {"vehicle": None, "station": None,
+                 "vehicle_t": "", "station_t": "", "station_s": "",
+                 "vehicle_rx_s": None, "station_rx_s": None}
     if bench.vehicle_to_main():
-        out["vehicle"] = last_copp(bench.vehicle_t())
-    out["station"] = last_copp(bench.station_t())
+        vt = bench.vehicle_t()
+        vt, v_age = _vehicle_rx_age(bench, vt)
+        out["vehicle_t"] = vt
+        out["vehicle"] = last_copp(vt)
+        out["vehicle_rx_s"] = v_age
+    st_s = bench.station_rx_status()
+    out["station_s"] = st_s
+    out["station"] = last_copp(st_s)
+    out["station_rx_s"] = last_rx_age_s(st_s)
     return out
 
 
+def fmt_end(state: dict, role: str) -> str:
+    return end_link_up(state, role)[1]
+
+
+def end_is_ready(state: dict, role: str) -> bool:
+    return end_link_up(state, role)[0]
+
+
 def link_is_active(bench: "Bench") -> tuple[bool, dict]:
+    """Link up now on both ends: peer PLCW heard, MAC mode active, and a
+    last-RX age under RX_FRESH_S. Fail if any of the three is missing."""
     state = copp_both(bench)
-    return copp_active(state["vehicle"]) and copp_active(state["station"]), state
+    return end_is_ready(state, "vehicle") and end_is_ready(state, "station"), state
 
 
 def send_disarm(bench: "Bench") -> tuple[bool, int | None]:
@@ -2486,14 +3049,15 @@ def send_disarm(bench: "Bench") -> tuple[bool, int | None]:
 
 
 def wait_relink(bench: "Bench", timeout_s: float, on_poll=None) -> tuple[bool, dict]:
-    """Poll CLI t on both ends until both show COP-P lock and MAC mode A.
-    on_poll(state) sees every poll. Harness patience, not a link limit."""
+    """Poll both ends until the link is up now (peer PLCW heard, MAC
+    active, fresh last-RX) on each. on_poll(state) sees every poll.
+    Harness patience, not a link limit."""
     end = time.monotonic() + bench.cap(timeout_s)
     while True:
         state = copp_both(bench)
         if on_poll is not None:
             on_poll(state)
-        if copp_active(state["vehicle"]) and copp_active(state["station"]):
+        if end_is_ready(state, "vehicle") and end_is_ready(state, "station"):
             return True, state
         if time.monotonic() >= end:
             return False, state
@@ -2502,9 +3066,9 @@ def wait_relink(bench: "Bench", timeout_s: float, on_poll=None) -> tuple[bool, d
 
 def fail_inactive(bench: "Bench", name: str, state: dict) -> bool:
     bench.record(name, False,
-                 f"link not locked and active before the check "
-                 f"(vehicle: {fmt_copp(state['vehicle'])}; "
-                 f"station: {fmt_copp(state['station'])})")
+                 f"link not up now before the check "
+                 f"(vehicle: {fmt_end(state, 'vehicle')}; "
+                 f"station: {fmt_end(state, 'station')})")
     return False
 
 
@@ -2535,8 +3099,8 @@ def step_reboot_one_end(bench: "Bench", end: str,
     if not relinked:
         bench.record(name, False,
                      f"link did not return within {relink_s:.0f}s of the "
-                     f"{end} reboot (vehicle: {fmt_copp(mid['vehicle'])}; "
-                     f"station: {fmt_copp(mid['station'])})")
+                     f"{end} reboot (vehicle: {fmt_end(mid, 'vehicle')}; "
+                     f"station: {fmt_end(mid, 'station')})")
         return False
     ack_ok, seq_after = send_disarm(bench)
     after = copp_both(bench)
@@ -2604,7 +3168,7 @@ def step_sweep(bench: "Bench", pairs: list) -> bool:
     detail = (f"{len(presses)} hops over {len(pairs)} targets, "
               f"{start[0]}/{start[1]} -> {cur[0]}/{cur[1]}; contact lines "
               f"vehicle {len(v_rows)} station {len(s_rows)}; after: vehicle "
-              f"[{fmt_copp(post['vehicle'])}] station [{fmt_copp(post['station'])}]; "
+              f"[{fmt_end(post, 'vehicle')}] station [{fmt_end(post, 'station')}]; "
               f"DISARM ACK'd={ack_ok}")
     if problems:
         detail += "; PROBLEM: " + "; ".join(problems)
@@ -2646,7 +3210,7 @@ def step_carrier_drop(bench: "Bench", relink_s: float = RELINK_S) -> bool:
                               on_poll=lambda st: samples.append(st["vehicle"]))
     ack_ok, _seq = send_disarm(bench) if relinked else (False, None)
     ok, problems, s2 = carrier_drop_verdict(pre, samples, relinked, ack_ok)
-    seen = sorted({f"{c.mode}/s{c.state}" + ("" if c.lock else " no-lock")
+    seen = sorted({f"{c.mode}/s{c.state}" + ("" if c.heard else " peer-PLCW-not-heard")
                    for c in samples if c is not None})
     detail = (f"station off the air for its reboot ({result['t']:.1f}s); "
               f"responder samples {len(samples)}, seen: {', '.join(seen) or 'none'}; "
@@ -2795,7 +3359,7 @@ def run_checks(bench: Bench, args: argparse.Namespace) -> int:
                 if not oks[-1] and not link_is_active(bench)[0]:
                     break
         if not all(oks) and not link_is_active(bench)[0]:
-            bench.log(f"  link is not locked and active after {name}; the "
+            bench.log(f"  link is not up now after {name}; the "
                       f"remaining checks are skipped")
             break
     if bench.remain() <= 0:

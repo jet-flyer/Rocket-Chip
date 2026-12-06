@@ -700,7 +700,7 @@ def bench_key_v2_tests(repo, td, ft, pg, f, d, base,
     print('test_pass_note_format (bench steps faked, no board)')
     saved = {n: getattr(pg, n) for n in ('openocd_listening', 'prepare_worktree',
                                           'build_role', 'flash_recorded', 'run_bench',
-                                          'early_board_check')}
+                                          'early_board_check', 'read_board_flight_hash')}
     saved_tree = ft.elf_tree_id
     try:
         pg.openocd_listening = lambda: True
@@ -709,6 +709,7 @@ def bench_key_v2_tests(repo, td, ft, pg, f, d, base,
         ft.elf_tree_id = lambda *a, **k: 'feedface' * 5
         pg.build_role = lambda wt, r, want, keyed: (wt / 'rocketchip.elf', 'abc123')
         pg.flash_recorded = lambda elf: True
+        pg.read_board_flight_hash = lambda role, **k: 'abc123'
         pg.run_bench = lambda wt, script, sha, label, **k: (
             '2/2 PASS', 'SER1' if label.startswith('vehicle') else 'SER2')
         with env_set(RC_BENCH_FRESH='1'):
@@ -1413,6 +1414,18 @@ def statechart_replay(pg, bc, sb, vb) -> None:
             _json.dumps({'sha256': _hl.sha256(b'old build').hexdigest()}))
         check('R8: a flash record for an older ELF -> not recorded',
               pg.flash_recorded(elf) is False)
+    ok, why = pg.flash_skip_ok(True, 'abc1234', 'abc1234')
+    check('flash skip: sidecar plus matching banner -> skip flash',
+          ok and why == 'flash already recorded')
+    ok, why = pg.flash_skip_ok(True, 'abc1234', 'deadbeef')
+    check('flash skip: sidecar present but banner is another image -> do not skip',
+          (not ok) and 'deadbeef' in why and 'abc1234' in why)
+    ok, why = pg.flash_skip_ok(True, 'abc1234', None)
+    check('flash skip: sidecar present but banner unreadable -> do not skip',
+          (not ok) and 'no flight-' in why)
+    ok, why = pg.flash_skip_ok(False, 'abc1234', 'abc1234')
+    check('flash skip: no sidecar -> do not skip, even if the banner matches',
+          (not ok) and why == 'no flash record')
     pg.WARN_INHIBITS.clear()
     pg.WARN_INHIBITS['unknown-serial'] = 'r'
     out = captured(lambda: (pg.warn('x', 'unknown-serial'),

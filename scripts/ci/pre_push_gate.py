@@ -732,6 +732,52 @@ def flash_recorded(elf: Path) -> bool:
         return False
 
 
+def flash_skip_ok(recorded: bool, want_hash: str,
+                  banner_hash: Optional[str]) -> Tuple[bool, str]:
+    """A sidecar flash record is not enough to skip the flash step: the
+    board must also show the expected flight-<hash> on its banner. Returns
+    (ok_to_skip_flash, reason)."""
+    if not recorded:
+        return False, 'no flash record'
+    if not banner_hash:
+        return False, 'flash recorded, but the banner has no flight-<hash>'
+    if (banner_hash.lower() != want_hash.lower()
+            and not bench_record.same_image(banner_hash, want_hash)):
+        return False, (f'flash recorded, but the board runs flight-{banner_hash}, '
+                       f'not flight-{want_hash}')
+    return True, 'flash already recorded'
+
+
+def read_board_flight_hash(role: str, ports_fn=None,
+                           cfg_fn=None,
+                           peek_fn=None) -> Optional[str]:
+    """flight-<hash> from the connect banner of the attached board for
+    ``role``, or None if it cannot be read."""
+    if ports_fn is None:
+        ports_fn = board_ports
+    if cfg_fn is None:
+        cfg_fn = board_config.load
+    cfg = cfg_fn() or {}
+    ports = ports_fn()
+    serials = [s for s, b in cfg.items() if getattr(b, 'role', None) == role]
+    if len(serials) != 1:
+        return None
+    port = ports.get(serials[0])
+    if not port:
+        return None
+    if peek_fn is None:
+        try:
+            from _rc_test_common import peek_banner
+            peek_fn = peek_banner
+        except Exception:  # noqa: BLE001
+            return None
+    try:
+        banner = peek_fn(port)
+    except Exception:  # noqa: BLE001
+        return None
+    return getattr(banner, 'git_hash', None)
+
+
 def flash_instructions(main: Optional[Path], wt: Path, role: str, elf: Path,
                        picotool: str = 'picotool', probe: bool = True) -> str:
     """Flash text for one role. Both setups flash by Path 1 (picotool over
@@ -1374,13 +1420,28 @@ def bench_one(repo: Path, ctx: BenchCtx, sha: str, record: bool) -> None:
                 built[r] = build_role(wt, r, want, versions)
     # Flash with the picotool whose version is in the bench key.
     picotool = str(ft.resolve_tool('picotool', repo, sha))
-    need = [r for r, (elf, _) in built.items() if not flash_recorded(elf)]
+    # A sidecar flash record is not enough: also read the board banner.
+    # The record can say the ELF was flashed while the board runs another
+    # image (W2b bench, 2026-12-05).
+    need = []
+    skip_why: Dict[str, str] = {}
+    for r, (elf, img) in built.items():
+        ok, why = flash_skip_ok(flash_recorded(elf), img,
+                                read_board_flight_hash(r))
+        if ok:
+            skip_why[r] = why
+        else:
+            need.append(r)
+            skip_why[r] = why
     # Identify the probe board only when a flash step is printed (the gate
     # blocks then, so the one banner peek never runs before a bench).
     probe_role = identify_probe_role() if (need and listening) else None
     for r in built:
-        say(f'{r} flash transport: ' + (flash_transport(r, probe_role, listening)
-                                         if r in need else 'flash already recorded'))
+        if r in need:
+            say(f'{r} flash transport: ' + flash_transport(r, probe_role, listening)
+                + f' ({skip_why[r]})')
+        else:
+            say(f'{r} flash transport: {skip_why[r]}')
     missing = [flash_instructions(main_wt, wt, r, built[r][0], picotool,
                                   probe_role == r) for r in need]
     if missing:
@@ -1438,6 +1499,13 @@ def bench_one(repo: Path, ctx: BenchCtx, sha: str, record: bool) -> None:
         extra = same + ['--mcu-reset', '--picotool', picotool,
                         '--vehicle-image', built['vehicle'][1],
                         '--station-image', built['station'][1]]
+        # We only reach here when flash_skip_ok passed for every built
+        # role: the sidecar matched and this run banner-verified the
+        # boards (just flashed, or the record plus a matching banner).
+        # The radio bench then skips its own image read for those boards.
+        verified = [r for r in built if r not in need]
+        if verified:
+            extra += ['--image-verified-by-flash', ','.join(verified)]
         base_file = _git_dir_file(repo, 'rc-bench-record-base.txt')
         if record:
             base_file.write_text('\n'.join(lines) + '\n', encoding='utf-8')

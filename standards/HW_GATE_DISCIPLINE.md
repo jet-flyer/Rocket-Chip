@@ -230,6 +230,14 @@ Only a tagged, bench-passed commit flies. The pre-push gate refuses a release ta
 
 ---
 
+## Rule 9. Confirm the board image before a bench or test run
+
+Before any bench or test run, confirm each board runs the expected image. Read the `flight-<hash>` from the connect banner (or from CLI `t`, `ID: flight-<hash>`) and compare it to the image this run is meant to test. If they differ, or the banner cannot be read, stop: do not bench or test that board. No check is needed when the board was flashed and verified as the step just before the run. The user, 2026-12-05.
+
+Standalone runs, including the radio-link bench `--checks`, do this check by default. After a fresh flash, the pre-push gate banner-verifies the boards and passes `--image-verified-by-flash` so the radio-link bench skips its own read for those boards. The gate's role-bench banner check is unchanged. The gate does not treat a sidecar flash record as enough on its own: it also reads the banner, because a record can say the ELF was flashed while the board still runs another image.
+
+---
+
 ## How this interacts with existing standards
 
 - **Extends `standards/CODING_STANDARDS.md` Pre-Commit Checklist** - Items 1-4 become "and the commit message cites the observed control signal."
