@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2025-2026 Rocket Chip Project
 //
-// Hand-written hook bodies for the generated Prox machine (src/starcom_adapt/prox_gen). Actions of every row OUTSIDE Table 6-11 E62-E69, PA1 and PA2. NOT WIRED: mac.cpp owns these rows until phase 3.3. A hook writes a plain MacSession variable (X, NEED_PLCW, PERSISTENCE, TRANSMIT, MODULATION) or records a request for the mechanics.
+// Hand-written hook bodies for the generated Prox machine (src/starcom_adapt/prox_gen). Actions of every row OUTSIDE Table 6-11 E62-E69, PA1 and PA2. When the chart is bound, these hooks run for the row the chart takes. A hook writes a plain MacSession variable (X, NEED_PLCW, PERSISTENCE, TRANSMIT, MODULATION) or records a request; the dispatcher drops hook-requested WT, MAC-queue and RNMD actions, and mac.cpp still owns rows the chart does not handle.
 // Every hook carries its book words as a tag (// <row>: <book text> [ruling <id>: <why>]), checked word for word against the book
 // by tools/stars_prox/prox_check.py. Do not edit prox_gen. A new or renamed hook is a link error here.
 

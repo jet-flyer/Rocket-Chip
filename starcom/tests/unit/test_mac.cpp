@@ -101,6 +101,13 @@ int g_fails = 0;
   }                                                                            \
   while (0)
 
+void drainNotifies(MacSession& s)
+{
+  while (macPollNotify(s) != MacNotify::none)
+  {
+  }
+}
+
 MacMib test_mib()
 {
   MacMib m{};
@@ -740,6 +747,7 @@ void test_half_e48_e49_carrier()
   macOnFifoEmpty(s, 4);
   macTick(s, 6);
   macOnValidFrame(s, 6);
+  drainNotifies(s);
   macSetCarrierAcquired(s, true, 6);
   macTick(s, 11);
   CHECK(s.state == MacState::s60);  // E44
@@ -784,6 +792,7 @@ void test_half_e83_rehail()
   macTick(s, 6);
   macOnValidFrame(s, 6);
   CHECK(s.state == MacState::s60);
+  drainNotifies(s);
   s.role = starcom::ccsds::MacRole::caller;
   s.token_fail_n = 2;
   macSetCarrierAcquired(s, false, 6);
@@ -813,6 +822,7 @@ void test_half_e83_responder_listens()
   macTick(s, 3);
   macTick(s, 5);
   CHECK(s.state == MacState::s50);
+  drainNotifies(s);
   s.token_fail_n = 2;
   macTick(s, 10);
   CHECK(s.state == MacState::s2);
@@ -955,17 +965,13 @@ void test_half_token_octets()
   CHECK(ctl->pass);
 }
 
-void test_half_s50_e39_before_e53_e55()
+void test_half_s50_e53_e55_before_e39()
 {
-  // W1 finding 1, 2026-12-05. Book/chart (PC1): in S50, E53 (X=1) and E55
-  // (X=4) come before E39 (Y=0 and NEED_PLCW false). Duke: this is a book
-  // reading where the book is silent, not a deviation, and it is the only
-  // order that lets the RNMD go out. The hand-coded path at
-  // macOnNoFramesPending (mac.cpp:1088) takes E39 first and has no X guard.
-  // W1 does not change mac.cpp. W5 will make the hand-coded path match the
-  // chart; flip the CHECKs below to the book result when that lands.
-  // The repo has no expected-failure helper, so this test pins the current
-  // starvation (it must not fail the host suite until W5).
+  // W5: the hand-coded path matches the chart (PC1). In S50, E53 (X=1) and
+  // E55 (X=4) come before E39 (Y=0 and NEED_PLCW false). Duke: this is a
+  // book reading where the book is silent, not a deviation, and it is the
+  // only order that lets the RNMD go out. R-56 (E65 B mixed path) is not
+  // closed by this reorder.
 
   // X=1, NEED_PLCW already false. Book: E53, stay in S50, X=2, RNMD queued.
   MacSession a{};
@@ -982,16 +988,8 @@ void test_half_s50_e39_before_e53_e55()
   macOnNoFramesPending(a, 6);
   const bool book_e53 = (a.state == MacState::s50 && a.x == 2);
   const bool starved_e39_x1 = (a.state == MacState::s56 && a.x == 1);
-  if (starved_e39_x1)
-  {
-    std::fprintf(stderr,
-                 "W1: E39 taken before E53 at mac.cpp:1088 (expected until W5)\n");
-  }
-  else if (book_e53)
-  {
-    std::fprintf(stderr, "W1: E53 taken before E39 (book/chart order)\n");
-  }
-  CHECK(starved_e39_x1);
+  CHECK(book_e53);
+  CHECK(!starved_e39_x1);
 
   // X=4, NEED_PLCW already false. Book: E55, to S54, X=5, RNMD queued.
   MacSession b{};
@@ -1015,16 +1013,8 @@ void test_half_s50_e39_before_e53_e55()
   macOnNoFramesPending(b, 11);
   const bool book_e55 = (b.state == MacState::s54 && b.x == 5);
   const bool starved_e39_x4 = (b.state == MacState::s56 && b.x == 4);
-  if (starved_e39_x4)
-  {
-    std::fprintf(stderr,
-                 "W1: E39 taken before E55 at mac.cpp:1088 (expected until W5)\n");
-  }
-  else if (book_e55)
-  {
-    std::fprintf(stderr, "W1: E55 taken before E39 (book/chart order)\n");
-  }
-  CHECK(starved_e39_x4);
+  CHECK(book_e55);
+  CHECK(!starved_e39_x4);
 }
 
 void test_half_comm_change_and_revert()
@@ -1042,6 +1032,7 @@ void test_half_comm_change_and_revert()
   cv.tx.frequency = 1;
   cv.rx.frequency = 1;
   macLoadPendingCommValue(s, cv);
+  drainNotifies(s);
   macLocalCommChange(s, 5);
   CHECK(s.y == 2);
   CHECK(macPollNotify(s) == MacNotify::comm_change_apply_rx);
@@ -1078,6 +1069,7 @@ void test_half_comm_change_ok()
   cv.tx.encoding = kPhyEncodingBypass;
   cv.rx.encoding = kPhyEncodingBypass;
   macLoadPendingCommValue(s, cv);
+  drainNotifies(s);
   macLocalCommChange(s, 5);
   CHECK(macPollNotify(s) == MacNotify::comm_change_apply_rx);
   s.need_plcw = false;
@@ -1267,6 +1259,7 @@ Tick half_caller_to_s50(MacSession& s)
   CHECK(!s.persistence);
   CHECK(s.wait_armed);
   CHECK(s.wait_left == s.mib.send_duration);
+  drainNotifies(s);
   return now;
 }
 
@@ -1284,6 +1277,7 @@ Tick half_responder_to_s50(MacSession& s)
   CHECK(s.y == 0);
   CHECK(s.wait_armed);
   CHECK(s.wait_left == s.mib.send_duration);
+  drainNotifies(s);
   return now;
 }
 
@@ -1364,8 +1358,7 @@ void test_half_s50_e38_token_below_and_off()
     check_half_expiry(s, MacState::s50, 0, true, true, true, true, 1, false, false, 0,
                       MacNotify::none);
   }
-  // Project behavior: 211.0-B-6 does not define this case.
-  // Same limit, one below, Y!=0: the Y==0 assignment does not run.
+  // J28 / W5: E38 has no Y guard. Y!=0 still sets PERSISTENCE.
   {
     MacMib mb = test_mib();
     mb.maximum_failed_token_passes = 2;
@@ -1377,7 +1370,7 @@ void test_half_s50_e38_token_below_and_off()
     (void)macPollNotify(s);
     now += s.mib.send_duration;
     macTick(s, now);
-    check_half_expiry(s, MacState::s50, 1, false, true, true, true, 1, false, false, 0,
+    check_half_expiry(s, MacState::s50, 1, true, true, true, true, 1, false, false, 0,
                       MacNotify::none);
   }
   // Project behavior: 211.0-B-6 does not define this case.
@@ -1394,8 +1387,7 @@ void test_half_s50_e38_token_below_and_off()
     check_half_expiry(s, MacState::s50, 0, true, true, true, true, 9, false, false, 0,
                       MacNotify::none);
   }
-  // Project behavior: 211.0-B-6 does not define this case.
-  // Limit 0 and Y!=0: no token-fail and no PERSISTENCE write.
+  // J28 / W5: E38 has no Y guard. Limit 0 and Y!=0 still sets PERSISTENCE.
   {
     MacSession s{};
     macInit(s, test_mib(), MacDuplex::half, nullptr);
@@ -1405,7 +1397,7 @@ void test_half_s50_e38_token_below_and_off()
     (void)macPollNotify(s);
     now += s.mib.send_duration;
     macTick(s, now);
-    check_half_expiry(s, MacState::s50, 1, false, true, true, true, 9, false, false, 0,
+    check_half_expiry(s, MacState::s50, 1, true, true, true, true, 9, false, false, 0,
                       MacNotify::none);
   }
 }
@@ -1517,6 +1509,7 @@ void test_half_s55_e57_enter_s1()
   CHECK(s.x == 0);
   CHECK(s.wait_armed);
   CHECK(s.wait_left == s.mib.tail_idle_duration);
+  s.hail_life_left = 1000;  // sentinel: c9(i) already stopped Hail_Lifetime at hail_ok
   CHECK(s.hail_life_left != 0);
   CHECK(s.plcw_left != 0);
   CHECK(s.carrier_loss_left != 0);
@@ -1856,6 +1849,7 @@ void test_half_s50_token_limit_resets_y_and_cvb()
       CHECK(s.comm_change_sends == 0);
       CHECK(!s.pending_cv_valid);
       CHECK(!s.transmit_on);
+      CHECK(macPollNotify(s) == MacNotify::comm_change_failed);  // Annex D #1, in flight
       CHECK(macPollNotify(s) == MacNotify::token_pass_limit);
     }
   }
@@ -2321,6 +2315,140 @@ void run_book_octet_tests()
   test_book_octets_set_vr_plcw_header();
 }
 
+
+void test_hail_lifetime_fail_keeps_hail_fail()
+{
+  // c9(ii) / PA8: Hail_Lifetime expiry notifies hail_fail (Annex D #1),
+  // sets PERSISTENCE false, and goes to S1 without end_session overwriting it.
+  MacMib mb = test_mib();
+  mb.hail_lifetime = 5;
+  MacSession s{};
+  macInit(s, mb, MacDuplex::half, nullptr);
+  macSetMode(s, MacMode::connecting_t, 0);
+  CHECK(s.hail_life_left == 5);
+  CHECK(s.persistence);
+  macTick(s, 0);
+  CHECK(s.state != MacState::s1);
+  macTick(s, 6);
+  CHECK(s.state == MacState::s1);
+  CHECK(!s.persistence);
+  CHECK(s.hail_life_left == 0);
+  CHECK(macPollNotify(s) == MacNotify::hail_fail);
+  CHECK(macPollNotify(s) == MacNotify::none);
+}
+
+void test_hail_ok_stops_hail_lifetime()
+{
+  // c9(i): a successful hail (E9) stops Hail_Lifetime so a later tick cannot
+  // abort a live session.
+  MacMib mb = test_mib();
+  mb.hail_lifetime = 20;
+  MacSession s{};
+  macInit(s, mb, MacDuplex::full, nullptr);
+  macSetMode(s, MacMode::connecting_t, 0);
+  CHECK(s.hail_life_left == 20);
+  macTick(s, 2);
+  macTick(s, 4);
+  macOnFifoEmpty(s, 4);
+  macTick(s, 6);
+  CHECK(s.state == MacState::s35);
+  macOnValidFrame(s, 6);  // E9
+  CHECK(s.state == MacState::s41);
+  CHECK(s.hail_life_left == 0);
+  CHECK(macPollNotify(s) == MacNotify::hail_ok);
+  macTick(s, 40);
+  CHECK(s.state != MacState::s1);
+  CHECK(macPollNotify(s) != MacNotify::hail_fail);
+}
+
+void test_half_e38_sets_persistence_when_y_not_0()
+{
+  // J28: E38 has no Y guard. Send_Duration expiry in S50 at Y=2 sets
+  // PERSISTENCE.
+  MacSession s{};
+  macInit(s, test_mib(), MacDuplex::half, nullptr);
+  Tick now = half_caller_to_s50(s);
+  CHECK(s.state == MacState::s50);
+  s.y = 2;
+  s.persistence = false;
+  now += s.mib.send_duration;
+  macTick(s, now);
+  CHECK(s.state == MacState::s50);
+  CHECK(s.persistence);
+}
+
+void test_e36_carrier_only_notice()
+{
+  // Table 6-10 E36: Annex D #11 only when CARRIER ONLY RECEIVED.
+  MacSession s{};
+  macInit(s, test_mib(), MacDuplex::half, nullptr);
+  macSetMode(s, MacMode::connecting_t, 0);
+  macTick(s, 2);
+  macTick(s, 4);
+  macOnFifoEmpty(s, 4);
+  macTick(s, 6);
+  CHECK(s.state == MacState::s36);
+  (void)macPollNotify(s);
+  macTick(s, 9);  // E36, no carrier
+  CHECK(s.state == MacState::s11);
+  CHECK(macPollNotify(s) == MacNotify::none);
+
+  MacSession t{};
+  macInit(t, test_mib(), MacDuplex::half, nullptr);
+  macSetMode(t, MacMode::connecting_t, 0);
+  macTick(t, 2);
+  macTick(t, 4);
+  macOnFifoEmpty(t, 4);
+  macTick(t, 6);
+  CHECK(t.state == MacState::s36);
+  (void)macPollNotify(t);
+  macSetCarrierAcquired(t, true, 6);
+  CHECK(t.carrier_only_received);
+  macTick(t, 9);
+  CHECK(t.state == MacState::s11);
+  CHECK(macPollNotify(t) == MacNotify::carrier_only_heard);
+}
+
+void test_e85_notifies_carrier_loss_timer()
+{
+  MacSession s{};
+  CoppEndpoint e{};
+  coppInit(e, CoppMib{}, Pcid{0}, Scid{1}, Scid{2}, PortId{0});
+  macInit(s, test_mib(), MacDuplex::half, &e);
+  macSetMode(s, MacMode::connecting_t, 0);
+  macTick(s, 2);
+  macTick(s, 4);
+  macOnFifoEmpty(s, 4);
+  macTick(s, 6);
+  macOnValidFrame(s, 6);
+  CHECK(s.state == MacState::s60);
+  s.role = starcom::ccsds::MacRole::responder;
+  (void)macPollNotify(s);
+  macSetCarrierAcquired(s, true, 6);
+  macSetCarrierAcquired(s, false, 7);
+  macTick(s, 12);
+  CHECK(s.state == MacState::s2);  // E85
+  CHECK(macPollNotify(s) == MacNotify::carrier_loss_timer);
+}
+
+void test_token_pass_limit_notifies_comm_change_failed()
+{
+  MacMib mb = test_mib();
+  mb.maximum_failed_token_passes = 1;
+  MacSession s{};
+  macInit(s, mb, MacDuplex::half, nullptr);
+  Tick now = half_caller_to_s50(s);
+  s.y = 2;
+  s.pending_cv_valid = true;
+  s.token_fail_n = 1;
+  (void)macPollNotify(s);
+  now += s.mib.send_duration;
+  macTick(s, now);
+  CHECK(macPollNotify(s) == MacNotify::comm_change_failed);
+  CHECK(macPollNotify(s) == MacNotify::token_pass_limit);
+}
+
+
 }  // namespace
 
 int run_mac_tests()
@@ -2349,7 +2477,7 @@ int run_mac_tests()
   test_half_e83_responder_listens();
   test_half_rehail_while_active();
   test_half_token_octets();
-  test_half_s50_e39_before_e53_e55();
+  test_half_s50_e53_e55_before_e39();
   test_half_comm_change_and_revert();
   test_half_comm_change_ok();
   test_half_comm_change_lifetime_repeats();
@@ -2383,6 +2511,12 @@ int run_mac_tests()
   test_valid_frame_s62_y3_e47_then_e68();
   test_valid_frame_s62_y3_bound_decline_falls_back();
   test_valid_frame_s62_y0();
+  test_hail_lifetime_fail_keeps_hail_fail();
+  test_hail_ok_stops_hail_lifetime();
+  test_half_e38_sets_persistence_when_y_not_0();
+  test_e36_carrier_only_notice();
+  test_e85_notifies_carrier_loss_timer();
+  test_token_pass_limit_notifies_comm_change_failed();
   test_heap();
   return g_fails;
 }

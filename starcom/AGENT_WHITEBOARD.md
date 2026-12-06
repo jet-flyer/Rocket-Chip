@@ -198,7 +198,7 @@ The current cites do not always name the issue. Line 185 of `pltu.cpp` writes `2
 
 Nathan asked on 2026-12-06 to go over each point where a CCSDS book says the choice is ours. He is not sure these choices got enough thought. Make a list of each such point, the book text, what Starcom does today, and the reason. Then go over the list with Nathan. Examples found so far (Duke, 2026-12-06), not a full list:
 
-- Hailing channel: "enterprise specific", set by the default Physical Layer configuration (211.0-B-6 6.2.4.15; 211.1-B-4 3.3.2.3.1 NOTE). Today the boot seed can come from a saved row.
+- Hailing channel: "enterprise specific", set by the default Physical Layer configuration (211.0-B-6 6.2.4.15; 211.1-B-4 3.3.2.3.1 NOTE). Today the hail value is the boot default (ruling HC1), loaded only at session init (`byte_pump.cpp:595-596`). AO_Radio does not read a saved radio config (`ao_radio.cpp:625-627`, `main.cpp:228-229`).
 - Hail_Lifetime: "may be locally defined" as a duration or a repeat count (211.0-B-6 6.2.4.14.2).
 - How the service primitives are made available to the user: "not constrained" (211.2-B-3 B1).
 - APID-to-path assignment: see the APID row above (133.0-B-2 2.1.3).

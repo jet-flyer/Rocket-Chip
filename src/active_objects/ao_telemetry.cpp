@@ -477,31 +477,38 @@ static void starcom_back_to_hail(bool limit) {
 static void starcom_poll_mac_radio() {
     rc::flash_gate_note_mac_poll();  // Measurement only (FSK item 2)
     starcom_log_comm_change_air();
-    const auto n = rc::starcom_adapt::pump_poll_mac_notify(g_pump);
-    if (n == starcom::ccsds::MacNotify::comm_change_apply_rx &&
-        g_pump.pending_catalog_valid) {
-        g_commChangePending = radio_from_catalog(g_pump.pending_catalog_idx);
-        g_commChangeArmed = true;
-        // E63/E64: stage a pending RX set only. The chip and the active
-        // holds stay on the old settings until the echo (comm_change_ok
-        // -> apply_config_now), same as 3.2. Live RX retune is step 4.
-        AO_Radio_load_rx_config(g_commChangePending);
-        rc::rc_log("[SC] COMM_CHANGE RX armed idx=%u BW=%u nav=%u\n",
-                   static_cast<unsigned>(g_pump.pending_catalog_idx),
-                   static_cast<unsigned>(g_commChangePending.bandwidth_khz),
-                   static_cast<unsigned>(g_commChangePending.nav_rate_hz));
-    } else if (n == starcom::ccsds::MacNotify::comm_change_revert ||
-               n == starcom::ccsds::MacNotify::token_pass_limit) {
-        starcom_back_to_hail(n == starcom::ccsds::MacNotify::token_pass_limit);
-    } else if (n == starcom::ccsds::MacNotify::hail_ok) {
-        rc::rc_log("[SC] hail ok\n");
-    } else if (n == starcom::ccsds::MacNotify::hail_fail) {
-        rc::rc_log("[SC] hail fail, retry session\n");
-        constexpr bool kCaller = job::kRadioModeRx;
-        rc::starcom_adapt::pump_start_session(
-            g_pump, kCaller, static_cast<starcom::ccsds::Tick>(now_ms()));
+    // Drain the Annex D queue and the PHY request (W5: a 4-entry ring plus
+    // one extra poll, so a second notification in the same tick is not lost).
+    for (;;) {
+        const auto n = rc::starcom_adapt::pump_poll_mac_notify(g_pump);
+        if (n == starcom::ccsds::MacNotify::none) {
+            break;
+        }
+        if (n == starcom::ccsds::MacNotify::comm_change_apply_rx &&
+            g_pump.pending_catalog_valid) {
+            g_commChangePending = radio_from_catalog(g_pump.pending_catalog_idx);
+            g_commChangeArmed = true;
+            // E63/E64: stage a pending RX set only. The chip and the active
+            // holds stay on the old settings until the echo (comm_change_ok
+            // -> apply_config_now), same as 3.2. Live RX retune is step 4.
+            AO_Radio_load_rx_config(g_commChangePending);
+            rc::rc_log("[SC] COMM_CHANGE RX armed idx=%u BW=%u nav=%u\n",
+                       static_cast<unsigned>(g_pump.pending_catalog_idx),
+                       static_cast<unsigned>(g_commChangePending.bandwidth_khz),
+                       static_cast<unsigned>(g_commChangePending.nav_rate_hz));
+        } else if (n == starcom::ccsds::MacNotify::comm_change_revert ||
+                   n == starcom::ccsds::MacNotify::token_pass_limit) {
+            starcom_back_to_hail(n == starcom::ccsds::MacNotify::token_pass_limit);
+        } else if (n == starcom::ccsds::MacNotify::hail_ok) {
+            rc::rc_log("[SC] hail ok\n");
+        } else if (n == starcom::ccsds::MacNotify::hail_fail) {
+            // c10: 211.0 4.2.2.5.4-5 is abort + notify only. Do not restart
+            // the session on the current preset. The local controller hails
+            // again after the failure notice.
+            rc::rc_log("[SC] hail fail\n");
+        }
+        starcom_end_hop(n);
     }
-    starcom_end_hop(n);
     // E69: stay on the old PHY through the following send so the
     // initiator can hear a frame (E68) before anyone retunes.
     if (g_pump.remote_apply_now && g_pump.pending_catalog_valid) {

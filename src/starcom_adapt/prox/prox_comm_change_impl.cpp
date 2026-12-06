@@ -33,7 +33,7 @@ void request(ProxImpl* self, const char* name) noexcept {
 }
 
 void paNotify(ProxImpl* self) noexcept {
-  mac(self).notify = sc::MacNotify::comm_change_failed;
+  sc::macPostNotify(mac(self), sc::MacNotify::comm_change_failed);
 }
 
 // The value the event carries goes into the CVB.
@@ -75,7 +75,7 @@ void ProxImpl_E63_PERSISTENCE_set_true(ProxImpl* self) {
 // event's value, so it goes into the CVB here, then the receiver change is posted to the adapter (comm_change_apply_rx).
 void ProxImpl_E63_SET_RECEIVER_PARAMETERS_FROM_CVB(ProxImpl* self) {
   loadCvbFromRequest(self);
-  mac(self).notify = sc::MacNotify::comm_change_apply_rx;
+  sc::macPostNotify(mac(self), sc::MacNotify::comm_change_apply_rx);
 }
 
 // E63: Y=2 [ruling U3: a result-cell value is an assignment]
@@ -92,7 +92,7 @@ void ProxImpl_E64_entry(ProxImpl* self) {
   if (m.y == 1 || m.y == 3) {
     m.y = 2;
     m.persistence = true;
-    m.notify = sc::MacNotify::comm_change_apply_rx;
+    sc::macPostNotify(m, sc::MacNotify::comm_change_apply_rx);
   }
 }
 
@@ -139,7 +139,7 @@ void ProxImpl_E68_SET_TRANSMITTER_PARAMETERS_FROM_CVB(ProxImpl* self) {
   ProxImpl_note_hook(self, "E68_SET_TRANSMITTER_PARAMETERS_FROM_CVB");
   sc::MacSession& m = mac(self);
   m.pending_cv_valid = false;
-  m.notify = sc::MacNotify::comm_change_ok;
+  sc::macPostNotify(m, sc::MacNotify::comm_change_ok);
 }
 
 // E68: Set Y = 0

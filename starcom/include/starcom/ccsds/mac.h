@@ -77,17 +77,17 @@ enum class MacNotify : std::uint8_t
   none = 0,
   hail_ok,
   hail_repeat,          // Hail_Wait timeout; activity still live
-  hail_fail,            // Hail_Lifetime elapsed
-  comm_change_apply_rx, // 6-11 E63/E64: apply pending RX now; TX still old
-  comm_change_ok,       // 6-11 E68: valid frame on new RX; apply pending TX
-  comm_change_revert,   // no E68 in receive_duration: restore hail/boot PHY
-  end_session,
-  carrier_only_heard,
-  sender_overran,       // E44
-  no_data_this_contact, // E45 / E50
-  no_carrier_this_contact,
-  resync_ok,
-  resync_fail,
+  hail_fail,            // Annex D #1 (DLL-186): Hail_Lifetime elapsed
+  comm_change_apply_rx, // PHY request, 6-11 E63/E64: apply pending RX now; TX still old
+  comm_change_ok,       // PHY request, 6-11 E68: valid frame on new RX; apply pending TX
+  comm_change_revert,   // PHY request, no E68 in receive_duration: restore hail/boot PHY
+  end_session,          // Annex D #10 (DLL-195)
+  carrier_only_heard,   // Annex D #11 (DLL-196)
+  sender_overran,       // Annex D #7 (DLL-192), E44
+  no_data_this_contact, // Annex D #6 (DLL-191), E45 / E50
+  no_carrier_this_contact,  // Annex D #5 (DLL-190)
+  resync_ok,            // Annex D #1 (DLL-186)
+  resync_fail,          // Annex D #1 (DLL-186)
   // 211.0 4.2.2.5.4-4.2.2.5.5: Comm_Change_Lifetime ran out after a token
   // pass (E49) with no Comm_Change_Response. The activity is aborted.
   comm_change_failed,
@@ -95,7 +95,11 @@ enum class MacNotify : std::uint8_t
   // project addition PA4 (to S2). Both reconfigure the transceiver back to the initial Hail settings (hail_cv); the
   // core does not drive the PHY, so the adapter applies hail_cv on this notify.
   token_pass_limit,
+  // Annex D #9 (DLL-194): CARRIER_LOSS_TIMER underflows (E85; E80/E82 full duplex).
+  carrier_loss_timer,
 };
+
+inline constexpr std::size_t kMacNotifyQueueCap = 4;
 
 enum class MacFifoSource : std::uint8_t
 {
@@ -119,7 +123,7 @@ struct MacMib
   Tick acquisition_idle_duration = 0;
   Tick tail_idle_duration = 0;
   Tick hail_wait_duration = 0;
-  Tick hail_lifetime = 0;  // 0 = no abort (6.2.4.14.2 may also be a count)
+  Tick hail_lifetime = 0;  // 0 = no abort is a project convention, not book text (6.2.4.14.2)
   Tick drop_carrier_duration = 0;  // S80; tables also say Reconnect_Wait_Duration
   Tick carrier_loss_timer_duration = 0;
   Tick persistence_wait_time = 0;  // table 6-8 E18
@@ -310,7 +314,13 @@ struct MacSession
   MacCommValue hail_cv{};     // session / S80 revert target
   MacCommValue pending_cv{};  // 6-11 Comm Value Buffer
   bool pending_cv_valid = false;
-  MacNotify notify = MacNotify::none;
+  MacNotify notify = MacNotify::none;  // last posted; poll the queue via macPollNotify
+  // PHY requests (latest wins) plus a 4-entry ring for Annex D notifications.
+  MacNotify radio_request = MacNotify::none;
+  std::array<MacNotify, kMacNotifyQueueCap> notify_q{};
+  std::uint8_t notify_q_head = 0;
+  std::uint8_t notify_q_len = 0;
+  bool carrier_only_received = false;  // E36 / Annex D #11, during Hail_Wait in S36
   CoppEndpoint* copp = nullptr;  // caller-owned; null = no COP this sitting
   // Core event seam (item 3 phase 3.3). Sans-I/O, no RC or QP types. The
   // adapter may register a dispatcher that runs the STARS-generated
@@ -350,6 +360,7 @@ void macSetChartDispatch(MacSession& m, MacChartDispatch fn) noexcept;
 [[nodiscard]] Result<std::size_t> macCopySpdu(MacSession const& m, std::span<std::byte> out) noexcept;
 
 void macTick(MacSession& m, Tick now) noexcept;
+void macPostNotify(MacSession& m, MacNotify n) noexcept;
 MacNotify macPollNotify(MacSession& m) noexcept;
 MacPhy macPhy(MacSession const& m) noexcept;
 MacFifoSource macFifoSource(MacSession const& m) noexcept;  // table 6-14

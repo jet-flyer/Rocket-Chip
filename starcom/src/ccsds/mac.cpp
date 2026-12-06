@@ -24,9 +24,31 @@ void clearWait(MacSession& m) noexcept
   m.wait_armed = false;
 }
 
+bool isRadioRequest(MacNotify n) noexcept
+{
+  return n == MacNotify::comm_change_apply_rx || n == MacNotify::comm_change_ok ||
+         n == MacNotify::comm_change_revert || n == MacNotify::token_pass_limit;
+}
+
 void notify(MacSession& m, MacNotify n) noexcept
 {
+  if (n == MacNotify::none)
+  {
+    return;
+  }
   m.notify = n;
+  if (isRadioRequest(n))
+  {
+    m.radio_request = n;  // latest PHY request wins
+    return;
+  }
+  if (m.notify_q_len < kMacNotifyQueueCap)
+  {
+    const std::size_t i =
+        (static_cast<std::size_t>(m.notify_q_head) + m.notify_q_len) % kMacNotifyQueueCap;
+    m.notify_q[i] = n;
+    ++m.notify_q_len;
+  }
 }
 
 void applyTable66(MacSession& m) noexcept
@@ -50,6 +72,9 @@ void applyTable66(MacSession& m) noexcept
   m.fifo_empty = true;
   m.need_plcw = true;
   m.need_status_report = true;
+  m.radio_request = MacNotify::none;
+  m.carrier_only_received = false;
+  // Annex D notices already posted (hail_fail at PA8) must survive enterS1.
 }
 
 struct StateFx
@@ -265,6 +290,9 @@ void queueControl(MacSession& m, bool pass, bool rnmd) noexcept
 
 void enterS1(MacSession& m, Tick /*now*/, bool end) noexcept
 {
+  // Annex D #10 is the end of a session, not a no-op return to S1 (pump_start_session
+  // first sets MODE inactive while already in S1).
+  const bool was_session = (m.state != MacState::s1);
   applyTable66(m);
   applyState(m, MacState::s1);
   if (m.copp != nullptr)
@@ -272,7 +300,7 @@ void enterS1(MacSession& m, Tick /*now*/, bool end) noexcept
     farmPInit(m.copp->farm);
     fopPInit(m.copp->fop, m.copp->fop.mib);
   }
-  if (end)
+  if (end && was_session)
   {
     notify(m, MacNotify::end_session);
   }
@@ -317,8 +345,13 @@ bool macTickHail(MacSession& m, Tick now, Tick dt) noexcept
 {
   if (m.hail_life_left != 0 && tickDec(m.hail_life_left, dt))
   {
+    // PA8 / 211.0-B-6 section 4.2.2.5.4-5 and Annex D #1 (DLL-186): abort, notify
+    // failure, PERSISTENCE false. Destination S1 is a project choice.
+    // enterS1(..., false) so hail_fail is not overwritten by end_session (c9(ii)).
+    m.persistence = false;
+    m.hail_life_left = 0;
     notify(m, MacNotify::hail_fail);
-    enterS1(m, now, true);
+    enterS1(m, now, false);
     return true;
   }
   return false;
@@ -363,6 +396,7 @@ bool macTickCarrierLoss(MacSession& m, Tick dt) noexcept
       applyState(m, MacState::s2);
     }
     m.transmit_on = false;
+    notify(m, MacNotify::carrier_loss_timer);
     return true;
   }
   // 211.0 table 6-10 E85 is the *responder's* carrier-loss, S60->S2.
@@ -372,6 +406,7 @@ bool macTickCarrierLoss(MacSession& m, Tick dt) noexcept
   {  // E85
     applyState(m, MacState::s2);
     m.transmit_on = false;
+    notify(m, MacNotify::carrier_loss_timer);  // Annex D #9, DLL-194
     return true;
   }
   return false;
@@ -415,13 +450,19 @@ void macWaitExpiredConnect(MacSession& m) noexcept
       applyState(m, MacState::s36);
       m.modulation = false;
       m.transmit_on = false;
+      m.carrier_only_received = false;
       loadWait(m, m.mib.hail_wait_duration);
       break;
     case MacState::s36:  // E36
       applyState(m, MacState::s11);
       m.transmit_on = true;
       loadWait(m, m.mib.carrier_only_duration);
-      notify(m, MacNotify::hail_repeat);
+      // Table 6-10 E36: send Annex D #11 only if CARRIER ONLY RECEIVED.
+      if (m.carrier_only_received)
+      {
+        notify(m, MacNotify::carrier_only_heard);
+        m.carrier_only_received = false;
+      }
       break;
     default:
       break;
@@ -562,6 +603,7 @@ bool tokenPassLimitReached(MacSession const& m) noexcept
 // The PHY change is the adapter's: MacNotify::token_pass_limit asks it to apply hail_cv.
 void onTokenPassLimit(MacSession& m) noexcept
 {
+  const bool comm_change_in_flight = (m.y != 0) || m.pending_cv_valid;
   m.transmit_on = false;
   m.y = 0;
   m.comm_change_sends = 0;
@@ -579,6 +621,10 @@ void onTokenPassLimit(MacSession& m) noexcept
     m.persistence = false;
     m.token_fail_n = 0;
   }
+  if (comm_change_in_flight)
+  {
+    notify(m, MacNotify::comm_change_failed);  // Annex D #1, DLL-186
+  }
   notify(m, MacNotify::token_pass_limit);
 }
 
@@ -592,10 +638,8 @@ void halfExpiredS50(MacSession& m) noexcept
   // Table 6-10 E38 sets PERSISTENCE and does not reload Send_Duration.
   // E39 still waits until NEED_PLCW is false. The PLCW is a MAC frame,
   // so macFifoSource still offers it while persistence is set.
-  if (m.y == 0)
-  {
-    m.persistence = true;
-  }
+  // J28 / W1: the book has no Y guard (Y=0 is in the resulting-state column).
+  m.persistence = true;
 }
 
 void halfExpiredS52ApplyE64E65(MacSession& m) noexcept
@@ -935,6 +979,7 @@ void macOnHailReceived(MacSession& m, Tick now) noexcept
     m.need_plcw = true;
     m.transmit_on = true;
     loadWait(m, m.mib.carrier_only_duration);
+    m.hail_life_left = 0;  // c9(i): stop Hail_Lifetime once the hail succeeds
     notify(m, MacNotify::hail_ok);
     return;
   }
@@ -952,6 +997,7 @@ void macOnHailReceived(MacSession& m, Tick now) noexcept
     {
       coppStartSession(*m.copp);
     }
+    m.hail_life_left = 0;  // c9(i): stop Hail_Lifetime once the hail succeeds
     notify(m, MacNotify::hail_ok);
   }
 }
@@ -970,6 +1016,7 @@ void macOnValidFrame(MacSession& m, Tick now) noexcept
     m.modulation = false;
     m.persistence = false;
     loadWait(m, m.mib.carrier_only_duration);
+    m.hail_life_left = 0;  // c9(i): stop Hail_Lifetime once the hail succeeds (E9)
     notify(m, MacNotify::hail_ok);
     return;
   }
@@ -979,6 +1026,7 @@ void macOnValidFrame(MacSession& m, Tick now) noexcept
     m.persistence = false;
     clearMacQueue(m);  // 6.3.2: hail SPDUs already left the FIFO (E34)
     loadWait(m, m.mib.receive_duration);
+    m.hail_life_left = 0;  // c9(i): stop Hail_Lifetime once the hail succeeds (E37)
     notify(m, MacNotify::hail_ok);
     return;
   }
@@ -1085,6 +1133,30 @@ void macOnNoFramesPending(MacSession& m, Tick now) noexcept
     m.mac_frame_pending = true;
     return;
   }
+  // PC1 / W5: in S50, E53 and E55 first, then E65, then E39. The book gives
+  // no priority; this is the only order that lets the RNMD go out (J8).
+  if (m.state == MacState::s50 && m.x == 1)
+  {  // E53
+    m.x = 2;
+    queueControl(m, false, true);
+    return;
+  }
+  if (m.state == MacState::s50 && m.x == 4)
+  {  // E55
+    m.x = kMacXNoMoreData;
+    applyState(m, MacState::s54);
+    queueControl(m, false, true);
+    return;
+  }
+  if (m.state == MacState::s50 && m.y == 2)
+  {  // E65
+    if (!runChart(m, MacChartEvent::no_frames_pending))
+    {
+      applyState(m, MacState::s56);
+    }
+    queueCommChangeSpdus(m);
+    return;
+  }
   if (m.state == MacState::s50 && m.y == 0 && !m.need_plcw)
   {  // E39
     applyState(m, MacState::s56);
@@ -1097,15 +1169,6 @@ void macOnNoFramesPending(MacSession& m, Tick now) noexcept
     loadWait(m, m.mib.tail_idle_duration);
     return;
   }
-  if (m.state == MacState::s50 && m.y == 2)
-  {  // E65
-    if (!runChart(m, MacChartEvent::no_frames_pending))
-    {
-      applyState(m, MacState::s56);
-    }
-    queueCommChangeSpdus(m);
-    return;
-  }
   if (m.state == MacState::s56 && m.y == 2)
   {  // E66
     if (!runChart(m, MacChartEvent::no_frames_pending))
@@ -1113,19 +1176,6 @@ void macOnNoFramesPending(MacSession& m, Tick now) noexcept
       applyState(m, MacState::s58);
     }
     loadWait(m, m.mib.tail_idle_duration);
-    return;
-  }
-  if (m.state == MacState::s50 && m.x == 1)
-  {  // E53
-    m.x = 2;
-    queueControl(m, false, true);
-    return;
-  }
-  if (m.state == MacState::s50 && m.x == 4)
-  {  // E55
-    m.x = kMacXNoMoreData;
-    applyState(m, MacState::s54);
-    queueControl(m, false, true);
     return;
   }
   if (m.state == MacState::s54 && m.x == kMacXNoMoreData)
@@ -1266,7 +1316,7 @@ void macOnRemoteCommChange(MacSession& m, Tick now) noexcept
     }
     // Project echo, not in the E69 row: Y=2 makes the responder send the
     // COMM_CHANGE back (E65). See CONFORMANCE.md, "COMM_CHANGE echo".
-    // Unchanged in step 1 (removed in step 4).
+    // Still set here; W7 removes the echo gate.
     m.y = 2;
     m.comm_change_sends = 0;
     m.persistence = true;
@@ -1291,6 +1341,10 @@ void macSetCarrierAcquired(MacSession& m, bool acquired, Tick now) noexcept
   if (acquired)
   {
     m.carrier_loss_left = 0;
+    if (m.state == MacState::s36)
+    {
+      m.carrier_only_received = true;  // E36 / Annex D #11
+    }
     if (m.state == MacState::s62)
     {  // E47
       applyState(m, MacState::s61);
@@ -1359,9 +1413,31 @@ void macTick(MacSession& m, Tick now) noexcept
   macOnWaitExpired(m, now);
 }
 
+void macPostNotify(MacSession& m, MacNotify n) noexcept
+{
+  notify(m, n);
+}
+
 MacNotify macPollNotify(MacSession& m) noexcept
 {
-  const MacNotify n = m.notify;
+  if (m.notify_q_len > 0)
+  {
+    const MacNotify n = m.notify_q[m.notify_q_head];
+    m.notify_q_head = static_cast<std::uint8_t>(
+        (static_cast<std::size_t>(m.notify_q_head) + 1U) % kMacNotifyQueueCap);
+    --m.notify_q_len;
+    if (m.notify_q_len > 0)
+    {
+      m.notify = m.notify_q[m.notify_q_head];
+    }
+    else
+    {
+      m.notify = m.radio_request;
+    }
+    return n;
+  }
+  const MacNotify n = m.radio_request;
+  m.radio_request = MacNotify::none;
   m.notify = MacNotify::none;
   return n;
 }
