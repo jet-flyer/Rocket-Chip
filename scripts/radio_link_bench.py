@@ -58,13 +58,46 @@ Steps. Each step prints "STEP <name>: PASS|FAIL". The last line is
    "RADIO: TX timeout armed" and "RADIO: TX timeout fired" must appear.
    Then the link must still run: vehicle TX rises, the TX fail count does
    not rise, station packets rise, and COP-P lock stays if it was there.
-   Vehicle only. The station has no o command (src/cli/cli_menus.h).
+   Vehicle only. The station o command (W2b firmware) is used by the opt-in
+   station-tx-timeout check below.
 6. hop-500/10, then hop-back-250/10. One NAV_PRESET hop (COMM_CHANGE)
    from 250/10 to 500/10, and the hops back to 250/10.
 7. power-2dBm-after-hop. Same check as step 2, after the hops.
 
 The script records the LINK counters (delivered, missing, crc_fail, ...)
 of both boards in its output. It does not use them as pass limits.
+
+Opt-in W2b checks (--checks, after the 12 default steps, only when all of them
+passed; plan step W2b in docs/plans/ITEMS_3_4_RADIO_STATES_AND_BYTE_PUMP_PLAN_
+2026-11-28.md). The gate does not pass --checks, a run with them never writes
+the 12/12 record, and the default deadline becomes 1200 s. Each check ends in
+a pass rule that a dead or broken link cannot meet (a locked and active link
+before the check, rising counters, an ACK'd DISARM). They need the W2b
+firmware image on both boards (ROCKETCHIP_DEV_MODE):
+
+- station-tx-timeout (e). Station debug q, o (armed line), a pad D to start a
+  TX, "RADIO: TX timeout fired" in the STATION log. Then a second D is ACK'd
+  and vehicle TX, station Pkts and COP-P lock still run.
+- false-lock (d). Passive window (--false-lock-window). Reads the cumulative
+  "RADIO: post-TX lock polls=.. false=.." lines of both boards (first
+  receiver poll after our own TxDone). Passes on a valid measurement: link
+  active at both ends of the window, and each board's poll count moved. The
+  false-lock count (and P08/P09, the RegModemStat bit 0 and 1 rates) is
+  printed and limits nothing unless --max-false-locks is given.
+- sweep (b). n presses over the next --sweep-hops presets from 250/10 (20),
+  or --sweep BW/NAV:MS,.... Each hop is a recorded step with the hop
+  lines on both ends. Then: contact lines ("[SC] contact rx hdr= pkt=", the
+  receive counts before each retune) on each board for each hop, both CFG at
+  the last preset, lock and MAC active, an ACK'd DISARM.
+- carrier-drop (c). The station is rebooted (off the air), the responder
+  (vehicle) is polled with CLI t and must show S2, then the link must come
+  back and a DISARM must be ACK'd. The drop is as long as the reboot. A drop
+  shorter than the responder's carrier-loss timer fails with "S2 not seen".
+- reboot-one-end (a). After 3 ACK'd DISARMs, reboot ONE board (--reboot-ends,
+  picotool, verified like --mcu-reset), then the link must relink, a DISARM
+  must be ACK'd, and the SURVIVING board's uplink counter (station V(S) or
+  vehicle V(R)) must have moved forward by 1 to 8, not back to 0. Expected to
+  FAIL while PA7 is in the tree (W6 and W6b remove it).
 
 Exit codes: 0 all steps passed. 1 a step failed. 2 setup failed (board
 not found, serial mismatch, no banner, bad boards.local.json).
@@ -103,9 +136,8 @@ n only advances. Hop-back to 250/10 therefore transits
 125/10, whose nav PLTU does not fit a 100 ms slot). Those 125 transits
 are required for hop-back; --include-125 reports them as named steps.
 
-Later list (not in this script): a station TX-timeout hook, and a hook to
-drop the vehicle COMM_CHANGE echo (host test only today:
-test_starcom_comm_change.cpp Sim.drop_vehicle_echoes).
+Later list (not in this script): a hook to drop the vehicle COMM_CHANGE echo
+(host test only today: test_starcom_comm_change.cpp Sim.drop_vehicle_echoes).
 
 Wait budgets in this file are harness patience. A step fails when the
 expected line does not arrive in time. No wait budget is a link-quality
@@ -217,6 +249,52 @@ PROMPT_RE = re.compile(r"\[(main|cal|flight|debug|settings|clock|gps)\]")
 TX_ARMED_LINE = "RADIO: TX timeout armed"
 TX_FIRED_LINE = "RADIO: TX timeout fired"
 
+# --- W2b opt-in checks (--checks) --------------------------------------
+# CLI t COP-P line (rc_os_commands.cpp): lock flag, COP-P counters and the MAC
+# mode (I L T A: inactive, connecting-L, connecting-T, active) and state.
+# The dashboard form has no V(R) and is not matched.
+COPP_RE = re.compile(
+    r"COP-P:\s+(lock|waiting peer PLCW)\s+N\(R\)=(\d+)\s+V\(S\)=(\d+)\s+"
+    r"V\(R\)=(\d+)\s+MAC\s+([ILTA])/s(\d+)"
+)
+# Receive counts of the contact a retune ended (ao_telemetry.cpp,
+# AO_Telemetry_on_radio_phy_applied). One line on each board for each PHY
+# apply. The chip counters reset in Sleep, so the line is the only record.
+CONTACT_RE = re.compile(r"\[SC\] contact rx hdr=(\d+) pkt=(\d+)")
+# W2b (d) firmware line (ao_radio.cpp, ROCKETCHIP_DEV_MODE images only; the
+# format is post_tx_lock_format in src/active_objects/radio_post_tx_lock.h):
+#   RADIO: post-TX lock polls=N false=N carrier=N lock=N hdr=N last_dt=N
+# Cumulative counts of the first receiver poll after our own TxDone (within
+# 50 ms). false = polls with any evidence; carrier, lock, hdr = per-flag
+# counts (RegModemStat bit 0, bit 1, RegIrqFlags ValidHeader). Printed on
+# each false hit and on every 16th checked poll.
+POST_TX_RE = re.compile(
+    r"RADIO: post-TX lock polls=(\d+) false=(\d+) carrier=(\d+) lock=(\d+) "
+    r"hdr=(\d+) last_dt=(\d+)"
+)
+
+# Uplink counters. Only a pad D (DISARM) moves the station V(S) and the
+# vehicle V(R): one accepted frame each (bench logs, 2026-11-28 and 12-04).
+# The reboot check sends one DISARM after the reboot, so a counter that was
+# carried over moves forward by one. SEQ_FORWARD_MAX leaves room for a few
+# extra frames. A session restart puts the counter back to 0, so after the one
+# DISARM it is a small number. Before the reboot it shows REBOOT_DISARMS or
+# more (the baseline DISARMs), so a restart does not land one to
+# SEQ_FORWARD_MAX above it: it reads as a restart, not a carry-over.
+SEQ_MOD = 256
+SEQ_FORWARD_MAX = 8
+
+# Opt-in checks (--checks). Canonical order for "all": the checks that do not
+# reboot a board first.
+CHECK_ORDER = ("station-tx-timeout", "false-lock", "sweep", "carrier-drop",
+               "reboot-one-end")
+DEFAULT_RUNTIME_S = 120.0
+CHECKS_RUNTIME_S = 1200.0
+SWEEP_HOPS = 20
+SWEEP_DWELL_MS = 3000
+FALSE_LOCK_WINDOW_S = 30.0
+RELINK_S = 60.0
+REBOOT_DISARMS = 3
 def catalog_index(bw: int, nav: int) -> int | None:
     for i, row in enumerate(CATALOG):
         if row == (bw, nav):
@@ -288,6 +366,281 @@ def has_copp_lock(text: str) -> bool:
 
 def last_pkts(text: str) -> int | None:
     return last_int(text, DASH_PKTS_RE) or last_int(text, RX_PKTS_RE)
+
+# ----------------------------------------------------------------------
+# W2b parsers and pass rules. Pure: they read text and numbers and open no
+# port, so run_self_check tests them (with bad input as well as good).
+# ----------------------------------------------------------------------
+@dataclass
+class CoppState:
+    """One CLI t COP-P line."""
+    lock: bool
+    nr: int
+    vs: int
+    vr: int
+    mode: str   # I, L, T or A
+    state: int  # MAC state number (2 = S2, Waiting for Hail)
+
+
+def all_copp(text: str) -> list[CoppState]:
+    return [CoppState(m.group(1) == "lock", int(m.group(2)), int(m.group(3)),
+                      int(m.group(4)), m.group(5), int(m.group(6)))
+            for m in COPP_RE.finditer(text)]
+
+
+def last_copp(text: str) -> CoppState | None:
+    hits = all_copp(text)
+    return hits[-1] if hits else None
+
+
+def copp_active(c: CoppState | None) -> bool:
+    """COP-P locked and the MAC active. None (no line) is not active."""
+    return c is not None and c.lock and c.mode == "A"
+
+
+def fmt_copp(c: CoppState | None) -> str:
+    if c is None:
+        return "no COP-P line"
+    return (f"{'lock' if c.lock else 'no-lock'} N(R)={c.nr} V(S)={c.vs} "
+            f"V(R)={c.vr} MAC {c.mode}/s{c.state}")
+
+
+def seq_forward(before: int, after: int) -> int:
+    return (after - before) % SEQ_MOD
+
+
+def seq_carried(before: int, after: int) -> bool:
+    """The counter moved forward by 1 to SEQ_FORWARD_MAX frames."""
+    return 1 <= seq_forward(before, after) <= SEQ_FORWARD_MAX
+
+
+def reboot_verdict(end: str, before: dict, after: dict, ack_ok: bool,
+                   min_before: int = REBOOT_DISARMS) -> tuple[bool, list[str]]:
+    """W2b (a). before: CLI t COP-P of both ends just before the reboot (after
+    the baseline DISARMs). after: the same once the DISARM that followed the
+    reboot was ACK'd. {"vehicle": CoppState|None, "station": ...}. end is the
+    rebooted board. The surviving board's uplink counter must carry over:
+    station V(S) when the vehicle rebooted, vehicle V(R) when the station
+    rebooted. Returns (ok, problems)."""
+    problems: list[str] = []
+    for role in ("vehicle", "station"):
+        a = after.get(role)
+        if a is None:
+            problems.append(f"{role}: no COP-P line after the reboot")
+        elif not a.lock:
+            problems.append(f"{role}: COP-P not locked after the reboot")
+        elif a.mode != "A":
+            problems.append(f"{role}: MAC {a.mode}/s{a.state}, not active")
+    if not ack_ok:
+        problems.append("the DISARM after the reboot was not ACK'd")
+    survivor = "station" if end == "vehicle" else "vehicle"
+    b, a = before.get(survivor), after.get(survivor)
+    if b is None or a is None:
+        problems.append(f"{survivor}: counter not read before and after")
+    else:
+        label = "V(S)" if survivor == "station" else "V(R)"
+        sb, sa = (b.vs, a.vs) if survivor == "station" else (b.vr, a.vr)
+        if sb < min_before:
+            problems.append(f"{survivor} {label} was {sb} before the reboot, "
+                            f"under the {min_before} DISARMs sent: the "
+                            f"baseline is not valid")
+        elif not seq_carried(sb, sa):
+            problems.append(f"{survivor} {label} did not carry over "
+                            f"({sb} -> {sa}); the session restarted")
+    st, ve = after.get("station"), after.get("vehicle")
+    if st is not None and ve is not None and st.vs != ve.vr:
+        problems.append(f"station V(S)={st.vs} and vehicle V(R)={ve.vr} "
+                        f"do not agree")
+    return not problems, problems
+
+
+def carrier_drop_verdict(pre: dict, samples: list, relinked: bool,
+                         ack_ok: bool) -> tuple[bool, list[str], bool]:
+    """W2b (c). pre: both ends before the drop. samples: the responder's
+    (vehicle) CoppState polls while the caller was off the air and until the
+    link came back. Pass needs a link that was active before, the responder
+    seen in S2 (Waiting for Hail), the link back to lock and MAC active, and
+    an ACK'd DISARM. Returns (ok, problems, s2_seen)."""
+    problems: list[str] = []
+    for role in ("vehicle", "station"):
+        if not copp_active(pre.get(role)):
+            problems.append(f"{role}: not locked and active before the drop")
+    s2 = any(c is not None and c.state == 2 for c in samples)
+    if not s2:
+        problems.append("responder S2 not seen in the CLI t polls")
+    if not relinked:
+        problems.append("link did not return to lock and MAC active")
+    if not ack_ok:
+        problems.append("the DISARM after the reconnect was not ACK'd")
+    return not problems, problems, s2
+
+
+def parse_hop_pair(text: str) -> tuple[tuple[int, int], int]:
+    """'500/10:3000' -> ((500, 10), 3000): target preset, dwell in ms."""
+    m = re.fullmatch(r"\s*(\d+)/(\d+)\s*:\s*(\d+)\s*", text)
+    if not m:
+        raise ValueError(f"bad sweep pair {text!r}; want BW/NAV:MS, e.g. 500/10:3000")
+    dest = (int(m.group(1)), int(m.group(2)))
+    if catalog_index(*dest) is None or dest in SKIP_FIT:
+        raise ValueError(f"{dest[0]}/{dest[1]} is not a usable catalog preset")
+    return dest, int(m.group(3))
+
+
+def parse_sweep(spec: str) -> list[tuple[tuple[int, int], int]]:
+    pairs = [parse_hop_pair(p) for p in spec.split(",") if p.strip()]
+    if not pairs:
+        raise ValueError("empty sweep list")
+    return pairs
+
+
+def default_sweep(start: tuple[int, int], hops: int,
+                  dwell_ms: int) -> list[tuple[tuple[int, int], int]]:
+    """The next `hops` presets on the forward n path from start."""
+    out = []
+    i = catalog_index(*start)
+    if i is None:
+        raise ValueError(f"preset not in catalog: {start}")
+    for _ in range(hops):
+        i = next_fit(i)
+        out.append((CATALOG[i], dwell_ms))
+    return out
+
+
+def sweep_presses(start: tuple[int, int], pairs: list) -> list:
+    """One entry per n press: (preset, dwell_ms after it). Transit presses
+    on the way to a target dwell 0."""
+    out = []
+    cur = start
+    for dest, ms in pairs:
+        path = hop_path(cur, dest)
+        for k, p in enumerate(path):
+            out.append((p, ms if k == len(path) - 1 else 0))
+        cur = dest
+    return out
+
+
+def contact_rows(text: str) -> list[tuple[int, int]]:
+    """(headers, packets) of each contact a retune ended."""
+    return [(int(m.group(1)), int(m.group(2))) for m in CONTACT_RE.finditer(text)]
+
+
+def contact_note(rows: list[tuple[int, int]]) -> str:
+    if not rows:
+        return "no contact lines"
+    silent = sum(1 for h, p in rows if h == 0 and p == 0)
+    shown = " ".join(f"{h}/{p}" for h, p in rows)
+    return f"{len(rows)} retunes, hdr/pkt: {shown} ({silent} with 0/0)"
+
+
+def sweep_verdict(presses: int, hops_ok: int, v_contacts: int, s_contacts: int,
+                  final_cfg: dict, want: tuple[int, int], link_active: bool,
+                  ack_ok: bool) -> tuple[bool, list[str]]:
+    """W2b (b). hops_ok: hops that passed _one_hop (each needs the hop lines on
+    both ends, both CFG lines at the new preset and a live link). Contact
+    lines are the per-retune receive counts: each PHY apply prints one on each
+    board, so fewer than `presses` means a board did not print them. final_cfg:
+    {"vehicle": (bw, nav)|None, "station": ...}."""
+    problems: list[str] = []
+    if hops_ok != presses:
+        problems.append(f"{hops_ok} of {presses} hops passed")
+    for role, n in (("vehicle", v_contacts), ("station", s_contacts)):
+        if n < presses:
+            problems.append(f"{role}: {n} contact lines for {presses} retunes")
+        if final_cfg.get(role) != want:
+            problems.append(f"{role}: CFG {final_cfg.get(role)} at the end, "
+                            f"want {want}")
+    if not link_active:
+        problems.append("link not locked and active after the last hop")
+    if not ack_ok:
+        problems.append("the DISARM after the last hop was not ACK'd")
+    return not problems, problems
+
+
+@dataclass
+class PostTx:
+    polls: int
+    false_n: int
+    carrier: int
+    lock: int
+    hdr: int
+    last_dt: int
+
+
+def parse_post_tx(text: str) -> list[PostTx]:
+    return [PostTx(*(int(g) for g in m.groups())) for m in POST_TX_RE.finditer(text)]
+
+
+def false_lock_report(before_text: str, window_text: str) -> dict | None:
+    """Counts of one board over the window, from the cumulative post-TX
+    lines, or None when the board printed none (no hook in its image)."""
+    lines_b = parse_post_tx(before_text)
+    lines_w = parse_post_tx(window_text)
+    if not lines_b and not lines_w:
+        return None
+    if lines_b:
+        base, how = lines_b[-1], "last line before the window"
+    else:
+        base, how = lines_w[0], "first line in the window"
+    end = lines_w[-1] if lines_w else base
+    if end.polls < base.polls or end.false_n < base.false_n:
+        base, how = PostTx(0, 0, 0, 0, 0, 0), "zero (counters restarted)"
+    return {"polls": end.polls - base.polls, "false": end.false_n - base.false_n,
+            "carrier": end.carrier - base.carrier, "lock": end.lock - base.lock,
+            "hdr": end.hdr - base.hdr, "last_dt": end.last_dt, "baseline": how}
+
+
+def ratio(n: int, d: int) -> str:
+    return f"{n}/{d}" if d > 0 else "n/a"
+
+
+def false_lock_verdict(reps: dict, max_false: int | None,
+                       link_active: bool) -> tuple[bool, list[str]]:
+    """W2b (d). The check passes when the measurement is valid: the link was
+    locked and active at the start and the end of the window, and each board
+    printed post-TX lines that moved during the window (the hook ran and its
+    polls were counted). The false-lock count itself is recorded and limits
+    nothing unless max_false is given (W4 compares the count before and after
+    its fix)."""
+    problems: list[str] = []
+    if not link_active:
+        problems.append("link not locked and active at the start or the end "
+                        "of the window")
+    for role in ("vehicle", "station"):
+        r = reps.get(role)
+        if r is None:
+            problems.append(f"{role}: no 'RADIO: post-TX lock' line "
+                            f"(needs the W2b firmware image, ROCKETCHIP_DEV_MODE)")
+        elif r["polls"] <= 0:
+            problems.append(f"{role}: no post-TX poll counted in the window "
+                            f"(a line prints every 16 polls)")
+        elif max_false is not None and r["false"] > max_false:
+            problems.append(f"{role}: {r['false']} false locks, limit {max_false}")
+    return not problems, problems
+
+
+def parse_checks(spec: str | None) -> list[str] | str:
+    """--checks list -> names, or an error string."""
+    names: list[str] = []
+    for part in (spec or "").split(","):
+        p = part.strip()
+        if not p:
+            continue
+        if p == "all":
+            names.extend(n for n in CHECK_ORDER if n not in names)
+        elif p not in CHECK_ORDER:
+            return (f"unknown check {p!r}; choose from "
+                    f"{', '.join(CHECK_ORDER)} or all")
+        elif p not in names:
+            names.append(p)
+    return names
+
+
+def parse_reboot_ends(spec: str) -> list[str] | str:
+    ends = [p.strip() for p in spec.split(",") if p.strip()]
+    bad = [e for e in ends if e not in ("vehicle", "station")]
+    if bad or not ends:
+        return f"--reboot-ends wants vehicle, station or both; got {spec!r}"
+    return list(dict.fromkeys(ends))
 
 
 def open_cdc(port: str) -> serial.Serial:
@@ -482,6 +835,12 @@ class Bench:
     steps: list[Step] = field(default_factory=list)
     # Station log position at the end of the last check (RSSI/SNR window).
     stn_mark: int = 0
+    # For reboot_role (W2b checks): the board picks, the picotool to use, a
+    # stand-in for the reset (host tests) and the number of resets so far.
+    picks: dict | None = None
+    picotool: str = "picotool"
+    reboot_fn: object = None
+    reboots: int = 0
 
     def remain(self) -> float:
         return max(0.0, self.deadline - time.monotonic())
@@ -644,6 +1003,44 @@ class Bench:
                 "[main] after z",
             )
         return False
+
+    def reboot_role(self, role: str) -> str | None:
+        """Reset the MCU of ONE board (picotool reboot -f --ser, verified the
+        way mcu_reset does) and reopen its port with a new logger. The other
+        board is not touched. None on success, else the reason."""
+        if self.picks is None:
+            return "no board picks (reboot_role needs a live run)"
+        pick = self.picks[role]
+        if not pick.serial:
+            return (f"{role}: no USB serial, so picotool cannot pick the "
+                    f"board (name it in boards.local.json or --{role}-serial)")
+        old = self.veh if role == "vehicle" else self.stn
+        old.stop()
+        try:
+            old.ser.close()
+        except OSError:
+            pass
+        reboot = self.reboot_fn or picotool_reboot_fn(self.picotool)
+        why = None
+        if not reboot(role, pick.serial, pick.port):
+            why = f"{role} board {pick.serial}: reset not verified (see above)"
+        port = attached_ports().get(pick.serial.upper(), pick.port)
+        try:
+            ser = open_cdc(port)
+        except (serial.SerialException, OSError, PermissionError) as exc:
+            return f"{role}: could not reopen {port} after the reset: {exc}"
+        pick.port = port
+        self.reboots += 1
+        base = old.path[:-4] if old.path.endswith(".txt") else old.path
+        new = PortLogger(old.name, ser, f"{base}.reboot{self.reboots}.txt")
+        new.start()
+        if role == "vehicle":
+            self.veh = new
+        else:
+            self.stn = new
+            self.stn_mark = 0
+        return why
+
 
 def last_link(text: str) -> dict[str, int] | None:
     """Last LINK line of a CLI t dump as {name: value}, or None."""
@@ -975,10 +1372,393 @@ def run_self_check() -> int:
         "station_rssi_snr: a=-62dBm/10dB b=none c=-80dBm/-2.5dB"),
           "rf: note line names each check")
 
+    run_w2b_self_check(check)
+
     passed = sum(1 for ok, _ in checks if ok)
     total = len(checks)
     print(f"RESULT: {passed}/{total} {'PASS' if passed == total else 'FAIL'}")
     return 0 if passed == total else 1
+
+
+class _FakeSerial:
+    """Serial stand-in for the self-check: no data, close is safe."""
+
+    def read(self, _n: int = 1) -> bytes:
+        time.sleep(0.01)
+        return b""
+
+    def close(self) -> None:
+        pass
+
+
+class _SimBench:
+    """Bench stand-in for the W2b step flow: two boards with COP-P counters
+    that move the way the bench logs show (a pad D moves the station V(S) and
+    the vehicle V(R) by one). No port, no sleep. survive: a reboot keeps the
+    session (the W6 goal); False: a reboot restarts it (PA7, today)."""
+
+    def __init__(self, survive: bool, ack: bool = True, reboot_ok: bool = True,
+                 relink: bool = True, drop: bool = False,
+                 show_s2: bool = True) -> None:
+        self.survive, self.ack, self.reboot_ok, self.relink = survive, ack, reboot_ok, relink
+        self.drop, self.show_s2 = drop, show_s2
+        self.stn = _FakeLog()
+        self.veh = _FakeLog()
+        self.steps: list = []
+        self.vs = 0   # station V(S)
+        self.vr = 0   # vehicle V(R)
+        self.state = 60          # responder MAC state
+        self.down = False        # link down (no lock)
+        self.polls_down = 0
+
+    def remain(self) -> float:
+        return 1000.0
+
+    def cap(self, seconds: float) -> float:
+        return seconds
+
+    def log(self, msg: str) -> None:
+        pass
+
+    def record(self, name: str, ok: bool, detail: str):
+        self.steps.append(Step(name, ok, detail))
+        return self.steps[-1]
+
+    def wait(self, timeout: float, pred, label: str) -> bool:
+        return bool(pred())
+
+    def stn_on_pad(self, text=None) -> bool:
+        return True  # the sim station takes a D wherever it is
+
+    def send_stn(self, keys: str, after=None) -> None:
+        if keys == "D" and not self.down:
+            self.vs = (self.vs + 1) % 256
+            self.vr = (self.vr + 1) % 256
+            if self.ack:
+                self.stn.text += f"[CMD] ACK'd (seq={self.vs})\n"
+
+    def vehicle_to_main(self, timeout: float = 4.0) -> bool:
+        return True
+
+    def return_station_main(self, timeout: float = 6.0) -> bool:
+        return True
+
+    def _line(self, vs: int, vr: int) -> str:
+        if self.down:
+            return f"COP-P: waiting peer PLCW  N(R)=0 V(S)={vs} V(R)={vr}  MAC L/s{self.state}\n"
+        return f"COP-P: lock  N(R)=0 V(S)={vs} V(R)={vr}  MAC A/s{self.state}\n"
+
+    def vehicle_t(self) -> str:
+        if self.down:
+            self.polls_down += 1
+            if self.show_s2 and self.polls_down >= 1:
+                self.state = 2
+        return self._line(0, self.vr)
+
+    def station_t(self) -> str:
+        return self._line(self.vs, 0)
+
+    def reboot_role(self, role: str):
+        if not self.reboot_ok:
+            return "reset not verified"
+        if self.drop:
+            # Carrier drop: the station is off the air for a while. After one
+            # CLI t poll the responder shows S2 (if show_s2), then the link
+            # comes back.
+            self.down = True
+            time.sleep(1.0)
+            self.down = not self.relink
+            self.state = 60
+            return None
+        if not self.survive:
+            self.vs = self.vr = 0
+        elif role == "vehicle":
+            self.vr = self.vs   # rebooted end is resynchronised to the survivor
+        else:
+            self.vs = self.vr
+        self.down = not self.relink
+        return None
+
+
+def run_w2b_self_check(check) -> None:
+    """W2b opt-in checks: parsers, pass rules and the step flow on canned and
+    simulated boards. Opens no port. Each pass rule is tried on bad input as
+    well as good."""
+    def tline(vs: int, vr: int, mode: str = "A", st: int = 60,
+              lock: str = "lock") -> str:
+        return f"COP-P: {lock}  N(R)=3 V(S)={vs} V(R)={vr}  MAC {mode}/s{st}\n"
+
+    c = last_copp("x\n" + tline(7, 9) + tline(8, 9, "T", 2, "waiting peer PLCW"))
+    check(c is not None and c.vs == 8 and c.vr == 9 and c.mode == "T"
+          and c.state == 2 and not c.lock,
+          "copp: the last CLI t COP-P line parses (lock flag, V(S), V(R), MAC)")
+    check(last_copp("COP-P: lock  N(R)=1 V(S)=2%\n") is None
+          and last_copp("Air: starcom  COP-P lock  N(R)=0 V(S)=0 V(R)=0  MAC A/s60\n") is None,
+          "copp: the dashboard form (no V(R), no colon) is not read")
+    check(copp_active(last_copp(tline(1, 1))) and not copp_active(last_copp(tline(1, 1, "T")))
+          and not copp_active(last_copp(tline(1, 1, lock="waiting peer PLCW")))
+          and not copp_active(None), "copp: active means lock and MAC mode A")
+    check(seq_carried(10, 11) and seq_carried(10, 18) and not seq_carried(10, 10)
+          and not seq_carried(10, 19) and not seq_carried(10, 9)
+          and seq_carried(254, 3) and not seq_carried(37, 0) and not seq_carried(3, 2),
+          "seq: forward 1..8 mod 256 is carried; no move, a step back and a restart are not")
+
+    def pair(sv, st):
+        return {"vehicle": last_copp(sv), "station": last_copp(st)}
+
+    # Vehicle rebooted: the station V(S) is the surviving counter.
+    ok, why = reboot_verdict("vehicle", pair(tline(0, 3), tline(3, 0)),
+                             pair(tline(0, 4), tline(4, 0)), True)
+    check(ok and not why, "reboot: station V(S) 3 -> 4 and V(R)=4 agree, ACK'd -> pass")
+    ok, why = reboot_verdict("vehicle", pair(tline(0, 3), tline(3, 0)),
+                             pair(tline(0, 1), tline(1, 0)), True)
+    check(not ok and any("did not carry" in w for w in why),
+          "reboot: surviving station V(S) back to 1 (restart) -> fail")
+    ok, why = reboot_verdict("vehicle", pair(tline(0, 200), tline(200, 0)),
+                             pair(tline(0, 3), tline(3, 0)), True)
+    check(not ok, "reboot: restart plus a few frames, counter high before (200 -> 3) -> fail")
+    # Station rebooted: the vehicle V(R) is the surviving counter.
+    ok, why = reboot_verdict("station", pair(tline(0, 3), tline(3, 0)),
+                             pair(tline(0, 4), tline(4, 0)), True)
+    check(ok, "reboot: station rebooted, vehicle V(R) 3 -> 4 -> pass")
+    ok, why = reboot_verdict("station", pair(tline(0, 5), tline(5, 0)),
+                             pair(tline(0, 1), tline(1, 0)), True)
+    check(not ok and any("vehicle V(R)" in w for w in why),
+          "reboot: surviving vehicle V(R) back to 1 -> fail")
+    ok, why = reboot_verdict("vehicle", pair(tline(0, 3), tline(3, 0)),
+                             pair(tline(0, 4), tline(5, 0)), True)
+    check(not ok and any("do not agree" in w for w in why),
+          "reboot: station V(S) and vehicle V(R) must agree after the ACK")
+    ok, why = reboot_verdict("vehicle", pair(tline(0, 3), tline(3, 0)),
+                             pair(tline(0, 4), tline(4, 0)), False)
+    check(not ok and any("not ACK" in w for w in why), "reboot: no ACK -> fail")
+    ok, why = reboot_verdict("vehicle", pair(tline(0, 3), tline(3, 0)),
+                             pair(tline(0, 4, "L"), tline(4, 0)), True)
+    check(not ok, "reboot: a board not in MAC mode A after the reboot -> fail")
+    ok, why = reboot_verdict("vehicle", pair(tline(0, 3), tline(3, 0)),
+                             pair(tline(0, 4, lock="waiting peer PLCW"), tline(4, 0)), True)
+    check(not ok, "reboot: a board without COP-P lock after the reboot -> fail")
+    ok, why = reboot_verdict("vehicle", pair(tline(0, 3), tline(3, 0)),
+                             {"vehicle": None, "station": None}, True)
+    check(not ok and len(why) >= 2, "reboot: no COP-P line after the reboot -> fail")
+    ok, why = reboot_verdict("vehicle", pair(tline(0, 1), tline(1, 0)),
+                             pair(tline(0, 2), tline(2, 0)), True)
+    check(not ok and any("baseline" in w for w in why),
+          "reboot: a counter under the DISARMs sent before the reboot -> baseline not valid")
+
+    ok, why, s2 = carrier_drop_verdict(pair(tline(0, 3), tline(3, 0)),
+                                       [last_copp(tline(0, 3)), last_copp(tline(0, 3, "L", 2))],
+                                       True, True)
+    check(ok and s2, "carrier drop: S2 seen, relinked, ACK'd -> pass")
+    ok, why, s2 = carrier_drop_verdict(pair(tline(0, 3), tline(3, 0)),
+                                       [last_copp(tline(0, 3)), None], True, True)
+    check(not ok and not s2 and any("S2" in w for w in why),
+          "carrier drop: S2 never seen -> fail")
+    ok, _, _ = carrier_drop_verdict(pair(tline(0, 3), tline(3, 0)),
+                                    [last_copp(tline(0, 3, "L", 2))], False, False)
+    check(not ok, "carrier drop: S2 seen but no relink and no ACK -> fail")
+    ok, _, _ = carrier_drop_verdict(pair(tline(0, 3, "L"), tline(3, 0)),
+                                    [last_copp(tline(0, 3, "L", 2))], True, True)
+    check(not ok, "carrier drop: link not active before the drop -> fail")
+
+    check(parse_hop_pair("500/10:3000") == ((500, 10), 3000)
+          and parse_sweep("500/10:100, 125/2:0") == [((500, 10), 100), ((125, 2), 0)],
+          "sweep: pairs parse")
+    for bad in ("500/10", "125/10:1", "300/10:1", "x"):
+        try:
+            parse_hop_pair(bad)
+            check(False, f"sweep: bad pair {bad!r} is refused")
+        except ValueError:
+            check(True, f"sweep: bad pair {bad!r} is refused")
+    d = default_sweep(DEFAULT_PRESET, 20, 3000)
+    check(len(d) == 20 and d[0][0] == (500, 10) and d[1][0] == (125, 2)
+          and all(p not in SKIP_FIT for p, _ in d) and all(ms == 3000 for _, ms in d),
+          "sweep: the default list is 20 forward n presses and skips 125/10")
+    pr = sweep_presses(DEFAULT_PRESET, [((250, 10), 500)])
+    check(pr == [((500, 10), 0), ((125, 2), 0), ((250, 5), 0), ((125, 5), 0),
+                 ((250, 10), 500)], "sweep: transit presses dwell 0, the target dwells")
+    check(len(sweep_presses(DEFAULT_PRESET, default_sweep(DEFAULT_PRESET, 20, 1))) == 20,
+          "sweep: a list of next presets is one press each")
+    fin = {"vehicle": (250, 10), "station": (250, 10)}
+    ok, why = sweep_verdict(20, 20, 20, 21, fin, (250, 10), True, True)
+    check(ok, "sweep verdict: all hops, contact lines, CFG, link, ACK -> pass")
+    ok, why = sweep_verdict(20, 19, 20, 20, fin, (250, 10), True, True)
+    check(not ok, "sweep verdict: a hop short -> fail")
+    ok, why = sweep_verdict(20, 20, 19, 20, fin, (250, 10), True, True)
+    check(not ok and any("vehicle: 19 contact" in w for w in why),
+          "sweep verdict: a board with fewer contact lines than retunes -> fail")
+    ok, why = sweep_verdict(20, 20, 20, 20, {"vehicle": (250, 10), "station": (500, 10)},
+                            (250, 10), True, True)
+    check(not ok and any("station: CFG" in w for w in why),
+          "sweep verdict: a board on another preset at the end -> fail")
+    ok, _ = sweep_verdict(20, 20, 20, 20, fin, (250, 10), False, True)
+    check(not ok, "sweep verdict: link not active after the last hop -> fail")
+    ok, _ = sweep_verdict(20, 20, 20, 20, fin, (250, 10), True, False)
+    check(not ok, "sweep verdict: DISARM not ACK'd -> fail")
+    check(contact_rows("[SC] contact rx hdr=3 pkt=2\n[SC] contact rx hdr=0 pkt=0\n")
+          == [(3, 2), (0, 0)] and "2 retunes" in contact_note([(3, 2), (0, 0)])
+          and "1 with 0/0" in contact_note([(3, 2), (0, 0)])
+          and contact_note([]) == "no contact lines", "contact: lines parse, 0/0 counted")
+
+    # The firmware line, as post_tx_lock_format prints it.
+    fw = "RADIO: post-TX lock polls=32 false=3 carrier=2 lock=1 hdr=3 last_dt=10\n"
+    pt = parse_post_tx("junk\n" + fw)
+    check(len(pt) == 1 and pt[0] == PostTx(32, 3, 2, 1, 3, 10),
+          "false-lock: the firmware line parses")
+
+    def ptx(*n):
+        return "RADIO: post-TX lock polls=%d false=%d carrier=%d lock=%d hdr=%d last_dt=%d\n" % n
+
+    rep_ = false_lock_report(ptx(16, 1, 1, 0, 1, 8), ptx(32, 2, 1, 1, 2, 9) + ptx(48, 2, 1, 1, 2, 9))
+    check(rep_ is not None and rep_["polls"] == 32 and rep_["false"] == 1
+          and rep_["carrier"] == 0 and rep_["lock"] == 1 and rep_["hdr"] == 1
+          and "before the window" in rep_["baseline"],
+          "false-lock: counts are the delta from the last line before the window")
+    rep_ = false_lock_report("", ptx(16, 0, 0, 0, 0, 8) + ptx(48, 1, 0, 1, 0, 8))
+    check(rep_ is not None and rep_["polls"] == 32 and "first line" in rep_["baseline"],
+          "false-lock: no earlier line, baseline is the first in the window")
+    rep_ = false_lock_report(ptx(500, 9, 9, 9, 9, 1), ptx(32, 0, 0, 0, 0, 8))
+    check(rep_ is not None and rep_["polls"] == 32 and "restarted" in rep_["baseline"],
+          "false-lock: counters that go down mean a reboot, baseline zero")
+    check(false_lock_report("junk", "junk") is None, "false-lock: no line is None (no hook)")
+    good = {"polls": 32, "false": 0}
+    ok, why = false_lock_verdict({"vehicle": good, "station": good}, None, True)
+    check(ok, "false-lock verdict: lines on both boards, polls moved, link active -> pass")
+    ok, why = false_lock_verdict({"vehicle": good, "station": None}, None, True)
+    check(not ok and "station" in why[0], "false-lock verdict: a board with no line -> fail")
+    ok, why = false_lock_verdict({"vehicle": good, "station": {"polls": 0, "false": 0}},
+                                 None, True)
+    check(not ok and any("no post-TX poll" in w for w in why),
+          "false-lock verdict: counters did not move in the window -> fail")
+    ok, why = false_lock_verdict({"vehicle": good, "station": good}, None, False)
+    check(not ok and any("not locked" in w for w in why),
+          "false-lock verdict: link not active -> fail (a dead link prints lines too)")
+    r3 = {"polls": 32, "false": 3}
+    check(false_lock_verdict({"vehicle": good, "station": r3}, None, True)[0]
+          and not false_lock_verdict({"vehicle": good, "station": r3}, 2, True)[0]
+          and false_lock_verdict({"vehicle": good, "station": good}, 0, True)[0],
+          "false-lock verdict: a count limit applies only with --max-false-locks")
+    check(ratio(3, 0) == "n/a" and ratio(3, 120) == "3/120", "false-lock: ratio text")
+
+    check(parse_checks(None) == [] and parse_checks("") == [],
+          "checks: none given means the default 12-step run")
+    check(parse_checks("sweep, false-lock") == ["sweep", "false-lock"],
+          "checks: a list keeps its order")
+    check(parse_checks("all") == list(CHECK_ORDER), "checks: all is the canonical order")
+    check(isinstance(parse_checks("bogus"), str), "checks: an unknown name is an error")
+    check(parse_reboot_ends("vehicle, station") == ["vehicle", "station"]
+          and parse_reboot_ends("station") == ["station"]
+          and isinstance(parse_reboot_ends("both"), str)
+          and isinstance(parse_reboot_ends(""), str), "checks: --reboot-ends parses")
+    a0 = parse_args([])
+    a1 = parse_args(["--checks", "all"])
+    check(a0.check_list == [] and a0.max_runtime == DEFAULT_RUNTIME_S
+          and a1.check_list == list(CHECK_ORDER) and a1.max_runtime == CHECKS_RUNTIME_S
+          and len(a1.sweep_pairs) == SWEEP_HOPS,
+          "args: no --checks keeps the 120 s run; --checks raises the deadline")
+    ns3 = argparse.Namespace(check_list=["sweep"], include_125=False,
+                             record_base="x")
+    check(write_record(ns3, [Step("s", True)] * 12, ".", [], None).startswith(
+        "record: not written (extra"),
+          "record: a run with extra checks never writes the 12/12 record")
+    check(all(ord(c) not in FORBIDDEN_KEYS for c in "DqozntsxZ"),
+          "checks: keys the new checks send are allowed (D q o z n t s x)")
+    src_text = open(os.path.abspath(__file__), encoding="utf-8").read()
+    body = src_text[src_text.index("\ndef step_station_tx_timeout("):
+                    src_text.index("\ndef run_checks(")]
+    check('send_stn("o"' in body and "send_veh" not in body,
+          "station-tx-timeout: sends o to the station, not the vehicle")
+
+    # The step flow on simulated boards.
+    sim = _SimBench(survive=True)
+    ok = step_reboot_one_end(sim, "vehicle", relink_s=1.0)
+    check(ok and sim.steps[-1].name == "reboot-one-end-vehicle",
+          f"reboot step flow: session kept across a vehicle reboot -> pass ({sim.steps[-1].detail[-120:]})")
+    sim = _SimBench(survive=True)
+    check(step_reboot_one_end(sim, "station", relink_s=1.0),
+          "reboot step flow: session kept across a station reboot -> pass")
+    sim = _SimBench(survive=False)
+    ok = step_reboot_one_end(sim, "vehicle", relink_s=1.0)
+    check(not ok and "did not carry over" in sim.steps[-1].detail,
+          "reboot step flow: PA7 restart (counters back to 0) -> fail, as expected today")
+    sim = _SimBench(survive=False)
+    check(not step_reboot_one_end(sim, "station", relink_s=1.0),
+          "reboot step flow: PA7 restart after a station reboot -> fail")
+    sim = _SimBench(survive=True, reboot_ok=False)
+    check(not step_reboot_one_end(sim, "vehicle", relink_s=1.0)
+          and "reset not verified" in sim.steps[-1].detail,
+          "reboot step flow: an unverified reset -> fail")
+    sim = _SimBench(survive=True, ack=False)
+    check(not step_reboot_one_end(sim, "vehicle", relink_s=1.0)
+          and "not ACK" in sim.steps[-1].detail,
+          "reboot step flow: DISARM never ACK'd -> fail")
+    sim = _SimBench(survive=True, relink=False)
+    check(not step_reboot_one_end(sim, "vehicle", relink_s=0.0)
+          and "did not return" in sim.steps[-1].detail,
+          "reboot step flow: link never comes back -> fail")
+    sim = _SimBench(survive=True)
+    sim.down = True
+    check(not step_reboot_one_end(sim, "vehicle", relink_s=0.0)
+          and "not locked and active before" in sim.steps[-1].detail,
+          "reboot step flow: a dead link before the check -> fail without a reboot")
+    sim = _SimBench(survive=True, drop=True)
+    ok = step_carrier_drop(sim, relink_s=1.0)
+    check(ok and "S2 seen=True" in sim.steps[-1].detail,
+          f"carrier drop step flow: S2 seen, link back, ACK'd -> pass ({sim.steps[-1].detail[:90]})")
+    sim = _SimBench(survive=True, drop=True, show_s2=False)
+    check(not step_carrier_drop(sim, relink_s=1.0)
+          and "S2 not seen" in sim.steps[-1].detail,
+          "carrier drop step flow: responder never reaches S2 -> fail")
+    sim = _SimBench(survive=True, drop=True, relink=False)
+    check(not step_carrier_drop(sim, relink_s=0.0)
+          and "did not return" in sim.steps[-1].detail,
+          "carrier drop step flow: link never comes back -> fail")
+    sim = _SimBench(survive=True, drop=True, reboot_ok=False)
+    check(not step_carrier_drop(sim, relink_s=1.0)
+          and "reset not verified" in sim.steps[-1].detail,
+          "carrier drop step flow: an unverified reset -> fail")
+
+    # reboot_role on stand-in ports: a new logger, the other board untouched.
+    import tempfile
+    real_open, real_ports = open_cdc, attached_ports
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            globals()["open_cdc"] = lambda port: _FakeSerial()
+            globals()["attached_ports"] = lambda: {"S1": "COM_NEW"}
+            veh = PortLogger("veh", _FakeSerial(), os.path.join(tmp, "v.txt"))
+            stn = PortLogger("stn", _FakeSerial(), os.path.join(tmp, "s.txt"))
+            veh.start()
+            stn.start()
+            picks = {"vehicle": BoardPick("COM_V", "V1", "v"),
+                     "station": BoardPick("COM_S", "S1", "s")}
+            calls: list = []
+            b = Bench(veh=veh, stn=stn, deadline=time.monotonic() + 5.0, picks=picks,
+                      reboot_fn=lambda r, s, p: calls.append((r, s, p)) or True)
+            b.stn_mark = 99
+            why = b.reboot_role("station")
+            check(why is None and calls == [("station", "S1", "COM_S")]
+                  and b.stn is not stn and b.veh is veh and b.stn_mark == 0
+                  and picks["station"].port == "COM_NEW"
+                  and b.stn.path.endswith("s.reboot1.txt"),
+                  f"reboot_role: resets only the named board, new logger and port ({why})")
+            b2 = Bench(veh=veh, stn=b.stn, deadline=time.monotonic() + 5.0, picks=picks,
+                       reboot_fn=lambda r, s, p: False)
+            why = b2.reboot_role("station")
+            check(why is not None and "not verified" in why,
+                  "reboot_role: an unverified reset is reported")
+            picks["vehicle"].serial = None
+            b3 = Bench(veh=veh, stn=b2.stn, deadline=time.monotonic() + 5.0, picks=picks,
+                       reboot_fn=lambda r, s, p: True)
+            why = b3.reboot_role("vehicle")
+            check(why is not None and "serial" in why,
+                  "reboot_role: no USB serial -> refused before any reset")
+            check(Bench(veh=veh, stn=stn, deadline=0.0).reboot_role("vehicle") is not None,
+                  "reboot_role: no board picks -> refused")
+            for lg in (veh, stn, b.stn, b2.stn):
+                lg.stop()
+        finally:
+            globals()["open_cdc"] = real_open
+            globals()["attached_ports"] = real_ports
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
@@ -996,8 +1776,10 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
                     help="station USB serial (default: boards.local.json)")
     ap.add_argument("--include-125", action="store_true",
                     help="name the 125 kHz transits on the hop-back path as steps")
-    ap.add_argument("--max-runtime", type=float, default=120.0,
-                    help="overall deadline in seconds (default 120)")
+    ap.add_argument("--max-runtime", type=float, default=None,
+                    help=f"overall deadline in seconds (default "
+                         f"{DEFAULT_RUNTIME_S:.0f}, or {CHECKS_RUNTIME_S:.0f} "
+                         f"with --checks)")
     ap.add_argument("--log-dir", default=None,
                     help="log directory (default <repo>/logs/radio_link_bench)")
     ap.add_argument("--self-check", action="store_true",
@@ -1016,13 +1798,53 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
                          "note on it (the gate passes it for the push tip)")
     ap.add_argument("--record-base", default=None,
                     help="file with the gate's note lines for --record-key")
+    ap.add_argument("--checks", default=None,
+                    help="opt-in W2b checks after the default steps (comma list "
+                         "or 'all'): " + ", ".join(CHECK_ORDER) + ". They are "
+                         "not part of the gate run, and a run with them never "
+                         "writes the 12/12 record")
+    ap.add_argument("--reboot-ends", default="vehicle,station",
+                    help="reboot-one-end: which board to reboot, vehicle, "
+                         "station or both (default both, vehicle first)")
+    ap.add_argument("--sweep", default=None,
+                    help="sweep: BW/NAV:MS,... target presets and the dwell "
+                         "after each (default: the next --sweep-hops presets "
+                         "on the n path from 250/10)")
+    ap.add_argument("--sweep-hops", type=int, default=SWEEP_HOPS,
+                    help=f"sweep: hops of the default list (default {SWEEP_HOPS})")
+    ap.add_argument("--sweep-dwell-ms", type=int, default=SWEEP_DWELL_MS,
+                    help=f"sweep: dwell after each hop of the default list "
+                         f"(default {SWEEP_DWELL_MS})")
+    ap.add_argument("--false-lock-window", type=float, default=FALSE_LOCK_WINDOW_S,
+                    help=f"false-lock: window in seconds (default "
+                         f"{FALSE_LOCK_WINDOW_S:.0f})")
+    ap.add_argument("--max-false-locks", type=int, default=None,
+                    help="false-lock: fail when a board counts more false locks "
+                         "than this (default: the count is recorded, not limited)")
     ap.add_argument("--vehicle-image", default=None,
                     help="flight-<hash> of the gate build for the vehicle; "
                          "the board must run it (the gate passes it)")
     ap.add_argument("--station-image", default=None,
                     help="flight-<hash> of the gate build for the station; "
                          "the board must run it (the gate passes it)")
-    return ap.parse_args(argv)
+    args = ap.parse_args(argv)
+    names = parse_checks(args.checks)
+    if isinstance(names, str):
+        ap.error(names)
+    args.check_list = names
+    ends = parse_reboot_ends(args.reboot_ends)
+    if isinstance(ends, str):
+        ap.error(ends)
+    args.reboot_ends = ends
+    try:
+        args.sweep_pairs = (parse_sweep(args.sweep) if args.sweep else
+                            default_sweep(DEFAULT_PRESET, args.sweep_hops,
+                                          args.sweep_dwell_ms))
+    except ValueError as exc:
+        ap.error(str(exc))
+    if args.max_runtime is None:
+        args.max_runtime = CHECKS_RUNTIME_S if names else DEFAULT_RUNTIME_S
+    return args
 
 
 def mcu_reset(picks: dict, picotool: str, reboot=None) -> str | None:
@@ -1035,20 +1857,28 @@ def mcu_reset(picks: dict, picotool: str, reboot=None) -> str | None:
             return (f"{role}: no USB serial, so picotool cannot pick the "
                     f"board (name it in boards.local.json or --{role}-serial)")
     if reboot is None:
-        import warm_reboot_audit as wra
-
-        def reboot(role: str, ser: str, port: str) -> bool:
-            board = wra.Board(port=port, usb_serial=ser)
-            return wra.reboot_step(
-                "mcu-reset", f"{role} picotool reboot -f", board,
-                lambda: wra._popen([picotool, "reboot", "-f", "--ser", ser]),
-                wra.PICOTOOL_TIMEOUT_S, wra.PICOTOOL_RESET_SETTLE_S)
+        reboot = picotool_reboot_fn(picotool)
     for role in ("vehicle", "station"):
         p = picks[role]
         if not reboot(role, p.serial, p.port):
             return f"{role} board {p.serial}: reset not verified (see above)"
     return None
 
+
+def picotool_reboot_fn(picotool: str):
+    """reboot(role, usb_serial, port) -> bool: one verified MCU reset with
+    picotool reboot -f --ser, as scripts/warm_reboot_audit.reboot_step checks
+    it (the port leaves the bus and comes back, and the banner uptime shows a
+    new boot). Sensors and the radio stay powered."""
+    import warm_reboot_audit as wra
+
+    def reboot(role: str, ser: str, port: str) -> bool:
+        board = wra.Board(port=port, usb_serial=ser)
+        return wra.reboot_step(
+            "mcu-reset", f"{role} picotool reboot -f", board,
+            lambda: wra._popen([picotool, "reboot", "-f", "--ser", ser]),
+            wra.PICOTOOL_TIMEOUT_S, wra.PICOTOOL_RESET_SETTLE_S)
+    return reboot
 
 def write_record(args: argparse.Namespace, steps: list, repo: str,
                  extra: list[str] | None = None,
@@ -1057,6 +1887,9 @@ def write_record(args: argparse.Namespace, steps: list, repo: str,
     12/12 and the image of both boards matches the gate build. ``extra``:
     this script's record lines (image check, RSSI and SNR); None means no
     image check was done, so no record. Returns the line to print."""
+    if getattr(args, "check_list", None):
+        return ("record: not written (extra checks ran: --checks "
+                + ",".join(args.check_list) + ")")
     passed = sum(1 for s in steps if s.ok)
     total = len(steps)
     if not bench_record.radio_full_pass(passed, total, args.include_125):
@@ -1148,12 +1981,18 @@ def main(argv: list[str] | None = None) -> int:
         stn = PortLogger("stn", stn_ser, stn_path)
         veh.start()
         stn.start()
-        bench = Bench(veh=veh, stn=stn, deadline=deadline, key_gap_s=args.key_gap)
+        bench = Bench(veh=veh, stn=stn, deadline=deadline, key_gap_s=args.key_gap,
+                      picks=picks, picotool=args.picotool)
         bench.record("open-ports", True, f"vehicle {veh_port}, station {stn_port}")
 
         rc = run_bench(bench, args)
     finally:
         time.sleep(0.3)
+        if bench is not None:
+            # A W2b reboot check replaces a logger and its port: close the
+            # current ones, not the ones the run opened.
+            veh, stn = bench.veh, bench.stn
+            veh_ser, stn_ser = veh.ser, stn.ser
         if veh is not None:
             veh.stop()
         if stn is not None:
@@ -1407,6 +2246,10 @@ def run_bench(bench: Bench, args: argparse.Namespace) -> int:
     step_power(bench, "power-2dBm-after-hop")
     _return_to_pad(bench)
 
+    # W2b opt-in checks run only on top of a clean default run.
+    if args.check_list and all(s.ok for s in bench.steps):
+        return run_checks(bench, args)
+
     if bench.remain() <= 0:
         bench.record(
             "deadline", False,
@@ -1604,6 +2447,362 @@ def _hop_until(
         return False
     return _follow_path(bench, current, path, name, name_125, setup=setup)
 
+
+# ----------------------------------------------------------------------
+# W2b opt-in checks (--checks). They run after the default steps, only when
+# every default step passed. None of them writes the 12/12 record.
+# ----------------------------------------------------------------------
+def copp_both(bench: "Bench") -> dict:
+    """CLI t on both ends: the COP-P line of each. Leaves the station off the
+    pad."""
+    out: dict = {"vehicle": None, "station": None}
+    if bench.vehicle_to_main():
+        out["vehicle"] = last_copp(bench.vehicle_t())
+    out["station"] = last_copp(bench.station_t())
+    return out
+
+
+def link_is_active(bench: "Bench") -> tuple[bool, dict]:
+    state = copp_both(bench)
+    return copp_active(state["vehicle"]) and copp_active(state["station"]), state
+
+
+def send_disarm(bench: "Bench") -> tuple[bool, int | None]:
+    """Pad D (DISARM) and wait for its uplink ACK. Returns (acked, seq)."""
+    if not bench.stn_on_pad() and not _return_to_pad(bench):
+        return False, None
+    mark = bench.stn.mark()
+    bench.send_stn("D", after=0.2)
+    got = bench.wait(
+        10.0,
+        lambda: bool(ACK_CMD_RE.search(bench.stn.snapshot_from(mark)))
+        or bool(ACK_MS_RE.search(bench.stn.snapshot_from(mark))),
+        "[CMD] ACK'd or ACK <ms> after pad D",
+    )
+    tail = bench.stn.snapshot_from(mark)
+    if NO_ACK_RE.search(tail):
+        got = False
+    return got, last_int(tail, ACK_CMD_RE)
+
+
+def wait_relink(bench: "Bench", timeout_s: float, on_poll=None) -> tuple[bool, dict]:
+    """Poll CLI t on both ends until both show COP-P lock and MAC mode A.
+    on_poll(state) sees every poll. Harness patience, not a link limit."""
+    end = time.monotonic() + bench.cap(timeout_s)
+    while True:
+        state = copp_both(bench)
+        if on_poll is not None:
+            on_poll(state)
+        if copp_active(state["vehicle"]) and copp_active(state["station"]):
+            return True, state
+        if time.monotonic() >= end:
+            return False, state
+        time.sleep(min(1.0, max(0.0, end - time.monotonic())))
+
+
+def fail_inactive(bench: "Bench", name: str, state: dict) -> bool:
+    bench.record(name, False,
+                 f"link not locked and active before the check "
+                 f"(vehicle: {fmt_copp(state['vehicle'])}; "
+                 f"station: {fmt_copp(state['station'])})")
+    return False
+
+
+def step_reboot_one_end(bench: "Bench", end: str,
+                        disarms: int = REBOOT_DISARMS,
+                        relink_s: float = RELINK_S) -> bool:
+    """W2b (a). Reboot one board only, then check the session and the uplink
+    frame counter carry over (reboot_verdict). Expected to FAIL on a tree that
+    still has PA7: a hail heard in S2 starts a new session, so the surviving
+    counter goes back to 0. W6 and W6b change that; this is their pass/fail."""
+    name = f"reboot-one-end-{end}"
+    active, pre = link_is_active(bench)
+    if not active:
+        return fail_inactive(bench, name, pre)
+    seqs: list = []
+    for _ in range(disarms):
+        ok, seq = send_disarm(bench)
+        if not ok:
+            bench.record(name, False, "a DISARM before the reboot was not ACK'd")
+            return False
+        seqs.append(seq)
+    before = copp_both(bench)
+    why = bench.reboot_role(end)
+    if why:
+        bench.record(name, False, f"reboot: {why}")
+        return False
+    relinked, mid = wait_relink(bench, relink_s)
+    if not relinked:
+        bench.record(name, False,
+                     f"link did not return within {relink_s:.0f}s of the "
+                     f"{end} reboot (vehicle: {fmt_copp(mid['vehicle'])}; "
+                     f"station: {fmt_copp(mid['station'])})")
+        return False
+    ack_ok, seq_after = send_disarm(bench)
+    after = copp_both(bench)
+    ok, problems = reboot_verdict(end, before, after, ack_ok, disarms)
+    detail = (f"rebooted {end} only; DISARM seq before {seqs}, after {seq_after}; "
+              f"before: vehicle [{fmt_copp(before['vehicle'])}] "
+              f"station [{fmt_copp(before['station'])}]; "
+              f"after: vehicle [{fmt_copp(after['vehicle'])}] "
+              f"station [{fmt_copp(after['station'])}]")
+    if problems:
+        detail += "; PROBLEM: " + "; ".join(problems)
+    bench.record(name, ok, detail)
+    return ok
+
+
+def step_sweep(bench: "Bench", pairs: list) -> bool:
+    """W2b (b). One n press per hop over a list of (preset, dwell ms) pairs.
+    Each hop is a recorded step (_one_hop: the hop lines on both ends, both
+    CFG lines at the new preset and a live link). Then the summary step
+    (sweep_verdict) needs a counted contact line on each board for each hop,
+    both CFG at the last preset, lock and MAC active, and an ACK'd DISARM."""
+    active, pre = link_is_active(bench)
+    if not active:
+        return fail_inactive(bench, "sweep", pre)
+    cur = _read_vehicle_preset(bench)
+    if cur is None:
+        bench.record("sweep", False, "could not read vehicle CFG via CLI t")
+        return False
+    if cur != DEFAULT_PRESET:
+        if not _hop_until(bench, cur, DEFAULT_PRESET, "sweep-setup-250/10",
+                          name_125=False, setup=True):
+            return False
+        cur = DEFAULT_PRESET
+    try:
+        presses = sweep_presses(cur, pairs)
+    except (ValueError, RuntimeError) as exc:
+        bench.record("sweep", False, str(exc))
+        return False
+    v_mark, s_mark = bench.veh.mark(), bench.stn.mark()
+    start = cur
+    hops_ok = 0
+    for n, (dest, dwell_ms) in enumerate(presses, 1):
+        name = f"sweep-{n:02d}-{dest[0]}/{dest[1]}"
+        t0 = time.monotonic()
+        if not _one_hop(bench, cur, dest, name):
+            return False
+        hops_ok += 1
+        bench.log(f"  {name}: n press to link resume {time.monotonic() - t0:.1f}s "
+                  f"(recorded, not a pass limit)")
+        cur = dest
+        if dwell_ms:
+            time.sleep(bench.cap(dwell_ms / 1000.0))
+    v_rows = contact_rows(bench.veh.snapshot_from(v_mark))
+    s_rows = contact_rows(bench.stn.snapshot_from(s_mark))
+    bench.log(f"  contact rx before each retune, vehicle: {contact_note(v_rows)}")
+    bench.log(f"  contact rx before each retune, station: {contact_note(s_rows)}")
+    active, post = link_is_active(bench)
+    ack_ok, _seq = send_disarm(bench) if active else (False, None)
+    v_cfg = last_cfg(bench.veh.snapshot_text())
+    s_cfg = last_cfg(bench.stn.snapshot_text())
+    final = {"vehicle": v_cfg[:2] if v_cfg else None,
+             "station": s_cfg[:2] if s_cfg else None}
+    ok, problems = sweep_verdict(len(presses), hops_ok, len(v_rows), len(s_rows),
+                                 final, cur, active, ack_ok)
+    detail = (f"{len(presses)} hops over {len(pairs)} targets, "
+              f"{start[0]}/{start[1]} -> {cur[0]}/{cur[1]}; contact lines "
+              f"vehicle {len(v_rows)} station {len(s_rows)}; after: vehicle "
+              f"[{fmt_copp(post['vehicle'])}] station [{fmt_copp(post['station'])}]; "
+              f"DISARM ACK'd={ack_ok}")
+    if problems:
+        detail += "; PROBLEM: " + "; ".join(problems)
+    bench.record("sweep", ok, detail)
+    return ok
+
+
+def step_carrier_drop(bench: "Bench", relink_s: float = RELINK_S) -> bool:
+    """W2b (c). Forced carrier drop. There is no transmitter-off hook, so the
+    station (the caller) is rebooted: it is off the air until it boots and
+    hails again. The responder (vehicle) is polled with CLI t; it must show
+    S2 (Waiting for Hail), then the link must come back and a DISARM must be
+    ACK'd. The drop lasts as long as the reboot, which is printed. A drop that
+    ends before the responder's Carrier_Loss_Timer expires fails with 'S2 not
+    seen': that is a drop too short for the timer, and it is reported as is."""
+    name = "carrier-drop"
+    active, pre = link_is_active(bench)
+    if not active:
+        return fail_inactive(bench, name, pre)
+    result: dict = {}
+    t_drop = time.monotonic()
+
+    def reboot() -> None:
+        result["why"] = bench.reboot_role("station")
+        result["t"] = time.monotonic() - t_drop
+
+    thr = threading.Thread(target=reboot, name="carrier-drop-reboot", daemon=True)
+    samples: list = []
+    thr.start()
+    while thr.is_alive() and bench.remain() > 0:
+        samples.append(last_copp(bench.vehicle_t()))
+        time.sleep(0.3)
+    thr.join(timeout=5.0)
+    why = result.get("why")
+    if why or "why" not in result:
+        bench.record(name, False, f"station reboot: {why or 'did not finish'}")
+        return False
+    relinked, _ = wait_relink(bench, relink_s,
+                              on_poll=lambda st: samples.append(st["vehicle"]))
+    ack_ok, _seq = send_disarm(bench) if relinked else (False, None)
+    ok, problems, s2 = carrier_drop_verdict(pre, samples, relinked, ack_ok)
+    seen = sorted({f"{c.mode}/s{c.state}" + ("" if c.lock else " no-lock")
+                   for c in samples if c is not None})
+    detail = (f"station off the air for its reboot ({result['t']:.1f}s); "
+              f"responder samples {len(samples)}, seen: {', '.join(seen) or 'none'}; "
+              f"S2 seen={s2}; relinked={relinked}; DISARM ACK'd={ack_ok}")
+    if problems:
+        detail += "; PROBLEM: " + "; ".join(problems)
+    bench.record(name, ok, detail)
+    return ok
+
+
+def step_false_lock(bench: "Bench", window_s: float = FALSE_LOCK_WINDOW_S,
+                    max_false: int | None = None) -> bool:
+    """W2b (d). Count false carrier locks right after our own transmit from
+    the firmware's 'RADIO: post-TX lock' lines on both boards (the first
+    receiver poll after our own TxDone). P08 and P09 are the RegModemStat bit 0
+    and bit 1 hit rates at that poll. Real-reception stability per poll is not
+    covered. The step passes on a valid measurement (false_lock_verdict); the
+    count limits nothing unless --max-false-locks is given."""
+    name = "false-lock"
+    active0, pre = link_is_active(bench)
+    if not active0:
+        return fail_inactive(bench, name, pre)
+    v_before, s_before = bench.veh.snapshot_text(), bench.stn.snapshot_text()
+    time.sleep(bench.cap(window_s))
+    v_win = bench.veh.snapshot_from(len(v_before))
+    s_win = bench.stn.snapshot_from(len(s_before))
+    active1, _post = link_is_active(bench)
+    reps = {"vehicle": false_lock_report(v_before, v_win),
+            "station": false_lock_report(s_before, s_win)}
+    parts = []
+    for role in ("vehicle", "station"):
+        r = reps[role]
+        if r is None:
+            parts.append(f"{role}: no post-TX line")
+            continue
+        line = (f"{role}: post-TX polls {r['polls']}, false locks {r['false']}, "
+                f"P08 carrier bit {ratio(r['carrier'], r['polls'])}, "
+                f"P09 lock bit {ratio(r['lock'], r['polls'])}, "
+                f"ValidHeader {ratio(r['hdr'], r['polls'])} "
+                f"(baseline: {r['baseline']})")
+        parts.append(line)
+        bench.log("  " + line)
+    bench.log("  contact rx before each retune, vehicle: "
+              + contact_note(contact_rows(v_win)))
+    bench.log("  contact rx before each retune, station: "
+              + contact_note(contact_rows(s_win)))
+    ok, problems = false_lock_verdict(reps, max_false, active1)
+    detail = f"window {window_s:.0f}s; " + "; ".join(parts)
+    if problems:
+        detail += "; PROBLEM: " + "; ".join(problems)
+    bench.record(name, ok, detail)
+    return ok
+
+
+def step_station_tx_timeout(bench: "Bench") -> bool:
+    """W2b (e). Force one radio TX timeout on the station (station debug o,
+    needs the W2b firmware image) and see it fire, as the vehicle step does.
+    The latch fires on the station's next TX start; a pad D DISARM makes one.
+    Then a second D must be ACK'd and the link must still run."""
+    name = "station-tx-timeout"
+    active, pre = link_is_active(bench)
+    if not active:
+        return fail_inactive(bench, name, pre)
+    vt0 = bench.vehicle_t()
+    cfg = last_cfg(vt0)
+    tx0 = last_int(vt0, TX_SENT_RE)
+    if cfg is None or tx0 is None:
+        bench.record(name, False, "could not read CFG and TX count from vehicle t")
+        return False
+    window = forced_tx_window_s(cfg[1])
+    lock0 = has_copp_lock(vt0)
+    if not bench.return_station_main():
+        bench.record(name, False, "station did not reach its [main] prompt")
+        return False
+    mark_q = bench.stn.mark()
+    bench.send_stn("q")
+    in_debug = bench.wait(4.0, lambda: "[debug]" in bench.stn.snapshot_from(mark_q),
+                          "station [debug] prompt")
+    armed = fired = False
+    if in_debug:
+        mark_o = bench.stn.mark()
+        bench.send_stn("o", after=0.1)
+        armed = bench.wait(3.0, lambda: TX_ARMED_LINE in bench.stn.snapshot_from(mark_o),
+                           TX_ARMED_LINE)
+        bench.send_stn("z")
+        if armed and _return_to_pad(bench):
+            send_disarm(bench)  # starts a station TX; its own ACK is not judged
+            fired = bench.wait(window,
+                               lambda: TX_FIRED_LINE in bench.stn.snapshot_from(mark_o),
+                               TX_FIRED_LINE)
+    if not (in_debug and armed and fired):
+        bench.record(name, False,
+                     f"debug menu={in_debug} armed={armed} fired={fired} "
+                     f"(window {window:.1f}s). Station o needs the W2b firmware "
+                     f"image (ROCKETCHIP_DEV_MODE).")
+        return False
+    if not _return_to_pad(bench):
+        bench.record(name, False, "station did not return to the ANSI pad")
+        return False
+    ack2, seq2 = send_disarm(bench)
+    pk_a = last_pkts(bench.stn.snapshot_text())
+    s_mark = bench.stn.mark()
+    time.sleep(min(OBSERVE_S, bench.cap(OBSERVE_S)))
+    pk_b = last_pkts(bench.stn.snapshot_text())
+    s_lock = has_copp_lock(bench.stn.snapshot_from(s_mark))
+    vt1 = bench.vehicle_t()
+    tx1 = last_int(vt1, TX_SENT_RE)
+    lock1 = has_copp_lock(vt1)
+    problems = []
+    if not ack2:
+        problems.append("the DISARM after the forced timeout was not ACK'd")
+    if tx1 is None or tx1 <= tx0:
+        problems.append(f"vehicle TX did not rise ({tx0} -> {tx1})")
+    if pk_a is None or pk_b is None or pk_b <= pk_a:
+        problems.append(f"station Pkts did not rise ({pk_a} -> {pk_b})")
+    if lock0 and not (lock1 and s_lock):
+        problems.append(f"COP-P lock was up and is not (vehicle={lock1} station={s_lock})")
+    detail = (f"armed, fired (window {window:.1f}s, nav {cfg[1]}Hz); second DISARM "
+              f"ACK'd={ack2} seq={seq2}; vehicle TX {tx0} -> {tx1}; station Pkts "
+              f"{pk_a} -> {pk_b}; COP-P lock before={lock0} after vehicle={lock1} "
+              f"station={s_lock}")
+    if problems:
+        detail += "; PROBLEM: " + "; ".join(problems)
+    bench.record(name, not problems, detail)
+    return not problems
+
+
+def run_checks(bench: Bench, args: argparse.Namespace) -> int:
+    """The opt-in W2b checks, after the default steps. A failed check does not
+    stop the next one while the link is still locked and active on both ends.
+    Never writes a record."""
+    for name in args.check_list:
+        if name == "station-tx-timeout":
+            oks = [step_station_tx_timeout(bench)]
+        elif name == "false-lock":
+            oks = [step_false_lock(bench, args.false_lock_window,
+                                   args.max_false_locks)]
+        elif name == "sweep":
+            oks = [step_sweep(bench, args.sweep_pairs)]
+        elif name == "carrier-drop":
+            oks = [step_carrier_drop(bench)]
+        else:
+            oks = []
+            for end in args.reboot_ends:
+                oks.append(step_reboot_one_end(bench, end))
+                if not oks[-1] and not link_is_active(bench)[0]:
+                    break
+        if not all(oks) and not link_is_active(bench)[0]:
+            bench.log(f"  link is not locked and active after {name}; the "
+                      f"remaining checks are skipped")
+            break
+    if bench.remain() <= 0:
+        bench.record("deadline", False,
+                     f"overall deadline ({args.max_runtime:.0f}s) was reached; "
+                     f"the run is not complete")
+    return finish(bench, 0 if all(s.ok for s in bench.steps) else 1)
 
 def finish(bench: Bench, code: int) -> int:
     passed = sum(1 for s in bench.steps if s.ok)
