@@ -102,11 +102,16 @@ the W2b firmware image on both boards (ROCKETCHIP_DEV_MODE):
   or --sweep BW/NAV:MS,.... Each hop is a recorded step with the hop
   lines on both ends. Then: contact lines ("[SC] contact rx hdr= pkt=", the
   receive counts before each retune) on each board for each hop, both CFG at
-  the last preset, lock and MAC active, an ACK'd DISARM.
+  the last preset, link up now (peer PLCW heard, MAC active, fresh
+  last-RX), an ACK'd DISARM.
 - carrier-drop (c). The station is rebooted (off the air), the responder
-  (vehicle) is polled with CLI t and must show S2, then the link must come
-  back and a DISARM must be ACK'd. The drop is as long as the reboot. A drop
-  shorter than the responder's carrier-loss timer fails with "S2 not seen".
+  (vehicle) must reach S2, then the link must come back and a DISARM must be
+  ACK'd. S2 is latched from anything the vehicle printed between the drop
+  and the ACK: a CLI t COP-P line with MAC x/s2, or the firmware line
+  "[SC] token pass limit, back to hail" (PA4 to S2). S2 can last well under
+  one t poll, so a point sample alone missed it. The drop is as long as the
+  reboot. A drop shorter than the responder's carrier-loss timer fails with
+  "S2 not seen".
 - reboot-one-end (a). After 3 ACK'd DISARMs, reboot ONE board (--reboot-ends,
   picotool, verified like --mcu-reset), then the link must relink, a DISARM
   must be ACK'd, and the SURVIVING board's uplink counter (station V(S) or
@@ -240,6 +245,18 @@ LINK_KEYS = ("delivered", "missing", "crc_fail", "copp_rtx", "air_ms",
              "air_bytes", "copp_sync_loss")
 # Station CLI t (cmd_radio_status, kRadioModeRx): "    last=N.Ds ago".
 # Firmware prints tenths of a second: (gap/1000) and ((gap%1000)/100).
+# Responder S2 evidence in the vehicle serial stream (carrier-drop). The PA4
+# line goes with the move to S2 (ao_telemetry.cpp starcom_back_to_hail); a
+# COP-P line prints the state as MAC <mode>/s<n>. /s20 and the like do not
+# match.
+S2_LOG_RE = re.compile(r"\[SC\] token pass limit, back to hail|\bMAC [ILTA]/s2\b")
+
+
+def s2_in_stream(text: str) -> bool:
+    """True if the vehicle printed S2 evidence anywhere in text."""
+    return bool(S2_LOG_RE.search(text or ""))
+
+
 LAST_RX_AGE_RE = re.compile(r"\blast(?:=|:\s+)(\d+)\.(\d+)s(?:\s+ago)?", re.I)
 # Station last-RX must be strictly under this many seconds. The slowest
 # catalog nav is 2 Hz (500 ms). The 2026-12-05 W2b station log at 10 Hz
@@ -545,12 +562,15 @@ def reboot_verdict(end: str, before: dict, after: dict, ack_ok: bool,
 
 
 def carrier_drop_verdict(pre: dict, samples: list, relinked: bool,
-                         ack_ok: bool) -> tuple[bool, list[str], bool]:
+                         ack_ok: bool,
+                         stream_s2: bool = False) -> tuple[bool, list[str], bool]:
     """W2b (c). pre: both ends before the drop. samples: the responder's
     (vehicle) CoppState polls while the caller was off the air and until the
-    link came back. Pass needs a link that was active before, the responder
-    seen in S2 (Waiting for Hail), the link back to lock and MAC active, and
-    an ACK'd DISARM. Returns (ok, problems, s2_seen)."""
+    link came back. stream_s2: S2 evidence latched from the vehicle serial
+    stream over the same window (s2_in_stream). Pass needs a link that was up
+    now before, the responder seen in S2 (Waiting for Hail) by either route,
+    the link up now again, and an ACK'd DISARM. Returns (ok, problems,
+    s2_seen)."""
     problems: list[str] = []
     v_ok, v_why = end_link_up(pre, "vehicle")
     if not v_ok:
@@ -560,9 +580,9 @@ def carrier_drop_verdict(pre: dict, samples: list, relinked: bool,
     if not s_ok:
         problems.append("station: link not up now before the drop "
                         f"({s_why})")
-    s2 = any(c is not None and c.state == 2 for c in samples)
+    s2 = stream_s2 or any(c is not None and c.state == 2 for c in samples)
     if not s2:
-        problems.append("responder S2 not seen in the CLI t polls")
+        problems.append("responder S2 not seen (CLI t polls and vehicle log)")
     if not relinked:
         problems.append("link did not return (peer PLCW heard, MAC active, "
                         "fresh last-RX)")
@@ -1686,9 +1706,9 @@ class _SimBench:
 
     def __init__(self, survive: bool, ack: bool = True, reboot_ok: bool = True,
                  relink: bool = True, drop: bool = False,
-                 show_s2: bool = True) -> None:
+                 show_s2: bool = True, log_s2: bool = False) -> None:
         self.survive, self.ack, self.reboot_ok, self.relink = survive, ack, reboot_ok, relink
-        self.drop, self.show_s2 = drop, show_s2
+        self.drop, self.show_s2, self.log_s2 = drop, show_s2, log_s2
         self.stn = _FakeLog()
         self.veh = _FakeLog()
         self.steps: list = []
@@ -1808,6 +1828,9 @@ class _SimBench:
             # comes back. The rebooted station clears plcw_heard.
             self.stn_heard = False
             self.down = True
+            if self.log_s2:
+                # S2 between two polls: only the firmware line shows it.
+                self.veh.text += "[SC] token pass limit, back to hail\n"
             time.sleep(1.0)
             self.down = not self.relink
             self.state = 60
@@ -2001,6 +2024,24 @@ def run_w2b_self_check(check) -> None:
                                       [last_copp(tline(0, 3, "L", 2))], True, True)
     check(not ok and any("last RX" in w for w in why),
           "carrier drop: stale last-RX before the drop -> fail")
+    ok, why, s2 = carrier_drop_verdict(drop_pre(tline(0, 3), STN_S_FRESH),
+                                       [last_copp(tline(0, 3)), None], True, True,
+                                       stream_s2=True)
+    check(ok and s2,
+          "carrier drop: S2 only in the vehicle log (between polls) -> pass")
+    ok, why, s2 = carrier_drop_verdict(drop_pre(tline(0, 3), STN_S_FRESH),
+                                       [last_copp(tline(0, 3))], False, False,
+                                       stream_s2=True)
+    check(not ok and s2 and len(why) == 2,
+          "carrier drop: S2 in the log but no relink and no ACK -> fail")
+    check(s2_in_stream("[23:50:02.370] [SC] token pass limit, back to hail\n")
+          and s2_in_stream("COP-P: lock  N(R)=0 V(S)=0 V(R)=0  MAC L/s2\n")
+          and s2_in_stream("COP-P: lock  N(R)=0 V(S)=0 V(R)=0  MAC L/s2  nav\n"),
+          "s2 log: the PA4 line and a MAC x/s2 COP-P line are S2")
+    check(not s2_in_stream("COP-P: lock  N(R)=0 V(S)=1 V(R)=1  MAC A/s20\n"
+                           "COP-P: lock  N(R)=0 V(S)=1 V(R)=1  MAC A/s62\n"
+                           "[SC] MAC enter S62 t=80363\n[SC] COMM_CHANGE revert hail\n"),
+          "s2 log: s20, s62, MAC enter lines and a COMM_CHANGE revert are not S2")
 
     check(parse_hop_pair("500/10:3000") == ((500, 10), 3000)
           and parse_sweep("500/10:100, 125/2:0") == [((500, 10), 100), ((125, 2), 0)],
@@ -2169,6 +2210,11 @@ def run_w2b_self_check(check) -> None:
     check(not step_carrier_drop(sim, relink_s=1.0)
           and "S2 not seen" in sim.steps[-1].detail,
           "carrier drop step flow: responder never reaches S2 -> fail")
+    sim = _SimBench(survive=True, drop=True, show_s2=False, log_s2=True)
+    check(step_carrier_drop(sim, relink_s=1.0)
+          and "vehicle log=True" in sim.steps[-1].detail
+          and "t polls=False" in sim.steps[-1].detail,
+          "carrier drop step flow: S2 only in the vehicle log, between polls -> pass")
     sim = _SimBench(survive=True, drop=True, relink=False)
     check(not step_carrier_drop(sim, relink_s=0.0)
           and "did not return" in sim.steps[-1].detail,
@@ -3179,10 +3225,12 @@ def step_sweep(bench: "Bench", pairs: list) -> bool:
 def step_carrier_drop(bench: "Bench", relink_s: float = RELINK_S) -> bool:
     """W2b (c). Forced carrier drop. There is no transmitter-off hook, so the
     station (the caller) is rebooted: it is off the air until it boots and
-    hails again. The responder (vehicle) is polled with CLI t; it must show
-    S2 (Waiting for Hail), then the link must come back and a DISARM must be
-    ACK'd. The drop lasts as long as the reboot, which is printed. A drop that
-    ends before the responder's Carrier_Loss_Timer expires fails with 'S2 not
+    hails again. The responder (vehicle) must reach S2 (Waiting for Hail),
+    then the link must come back and a DISARM must be ACK'd. S2 is latched
+    from the CLI t polls and from the whole vehicle serial stream between the
+    drop and the ACK (s2_in_stream), since S2 can be shorter than one poll.
+    The drop lasts as long as the reboot, which is printed. A drop that ends
+    before the responder's Carrier_Loss_Timer expires fails with 'S2 not
     seen': that is a drop too short for the timer, and it is reported as is."""
     name = "carrier-drop"
     active, pre = link_is_active(bench)
@@ -3197,6 +3245,7 @@ def step_carrier_drop(bench: "Bench", relink_s: float = RELINK_S) -> bool:
 
     thr = threading.Thread(target=reboot, name="carrier-drop-reboot", daemon=True)
     samples: list = []
+    v_mark = bench.veh.mark()
     thr.start()
     while thr.is_alive() and bench.remain() > 0:
         samples.append(last_copp(bench.vehicle_t()))
@@ -3209,12 +3258,16 @@ def step_carrier_drop(bench: "Bench", relink_s: float = RELINK_S) -> bool:
     relinked, _ = wait_relink(bench, relink_s,
                               on_poll=lambda st: samples.append(st["vehicle"]))
     ack_ok, _seq = send_disarm(bench) if relinked else (False, None)
-    ok, problems, s2 = carrier_drop_verdict(pre, samples, relinked, ack_ok)
+    poll_s2 = any(c is not None and c.state == 2 for c in samples)
+    stream_s2 = s2_in_stream(bench.veh.snapshot_from(v_mark))
+    ok, problems, s2 = carrier_drop_verdict(pre, samples, relinked, ack_ok,
+                                            stream_s2=stream_s2)
     seen = sorted({f"{c.mode}/s{c.state}" + ("" if c.heard else " peer-PLCW-not-heard")
                    for c in samples if c is not None})
     detail = (f"station off the air for its reboot ({result['t']:.1f}s); "
               f"responder samples {len(samples)}, seen: {', '.join(seen) or 'none'}; "
-              f"S2 seen={s2}; relinked={relinked}; DISARM ACK'd={ack_ok}")
+              f"S2 seen={s2} (t polls={poll_s2}, vehicle log={stream_s2}); "
+              f"relinked={relinked}; DISARM ACK'd={ack_ok}")
     if problems:
         detail += "; PROBLEM: " + "; ".join(problems)
     bench.record(name, ok, detail)
