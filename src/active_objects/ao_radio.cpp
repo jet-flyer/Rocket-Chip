@@ -302,6 +302,7 @@ static void handle_tx_timeout(RadioAoState& s) {
     if (!radio_tx_timeout_counts(g_txForce, s.tx_consec_fail)) {
         rc::rc_log("RADIO: TX timeout fired\n");
         s.tx_active = false;
+        (void)AO_Telemetry_drain_after_tx();  // W3: close the send contact
         return;
     }
 #else

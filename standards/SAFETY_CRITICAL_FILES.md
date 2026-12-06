@@ -403,8 +403,8 @@ TX hard timeout, token-pass failure limit, and the forced-ACQ lost-link action. 
 | `src/drivers/rfm95w.cpp` | hard TX timeout poll | H5, H7 | safety-critical | 2 | `src/drivers/rfm95w.cpp:515` |
 | `src/drivers/rfm95w.h` | TX timeout constant | H5, H7 | safety-critical | 2 | `src/drivers/rfm95w.h:111` |
 | `include/rocketchip/radio_top_edge.h` | Companion header of `rfm95w.h` and `byte_pump.h`: the radio top-edge types (MODE, TRANSMIT, MODULATION, carrier and lock signals) that both include | H5, H7 | safety-critical | 2 | included by `src/drivers/rfm95w.h:22` and `src/starcom_adapt/byte_pump.h:30` |
-| `src/active_objects/ao_radio.cpp` | TX timeout handling | H5, H7 | safety-critical | 2 | `src/active_objects/ao_radio.cpp:311` |
-| `src/drivers/rfm95w_airtime.cpp` | airtime that sets the TX timeout and the ACK-retry timeout | H5, H7 | safety-critical | 2 | `ao_radio.cpp:408–412` (TX timeout), `:418–426` (ACK-retry timeout) |
+| `src/active_objects/ao_radio.cpp` | TX timeout handling | H5, H7 | safety-critical | 2 | `src/active_objects/ao_radio.cpp:312` |
+| `src/drivers/rfm95w_airtime.cpp` | airtime that sets the TX timeout and the ACK-retry timeout | H5, H7 | safety-critical | 2 | `ao_radio.cpp:397–401` (TX timeout), `:407–414` (ACK-retry timeout) |
 | `starcom/src/ccsds/mac.cpp` | token pass (turnaround) failures: `maximum_failed_token_passes` | H7 | safety-critical | 2 | `starcom/src/ccsds/mac.cpp:549` |
 | `starcom/include/starcom/ccsds/mac.h` | `maximum_failed_token_passes` | H7 | safety-critical | 2 | `starcom/include/starcom/ccsds/mac.h:131` |
 | `src/safety/rf_link_health.h` | forced-ACQ / `rf_next_state` (the acting lost-link failsafe). `rf_deadman_fired` at 202 is test-only and is not the flight caller | H7 | safety-critical | 2 | `rf_next_state` at 148; `handle_tick` uses it at `ao_rf_manager.cpp:249` |
