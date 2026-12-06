@@ -5,6 +5,10 @@
 
 // PIO-based backup deployment timers.
 //
+// WIP (R-39): unvetted evaluation code — compiled only with
+// ROCKETCHIP_DEV_MODE=ON and ROCKETCHIP_ENABLE_PIO_BACKUP_TIMER=ON, and gated
+// by MissionProfile::pio_backup_timer_en (default false in all profiles).
+//
 // Two autonomous countdown timers (drogue + main) on PIO2.
 // Loaded at ARM time, fire pyro GPIOs on expiry.
 // Cancelled on successful smart deployment.

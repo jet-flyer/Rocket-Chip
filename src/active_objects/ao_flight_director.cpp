@@ -18,7 +18,9 @@
 #include "flight_director/go_nogo_checks.h"
 #include "safety/inject_arm_gate.h"    // inject/test-mode: phase cell + IDLE-exit clear
 #include "flight_director/mission_profile_data.h"
+#if defined(ROCKETCHIP_PIO_BACKUP_TIMER_ENABLED)
 #include "safety/pio_backup_timer.h"
+#endif
 #include "safety/health_monitor.h"
 #include "fusion/eskf_runner.h"
 #include "rocketchip/board.h"
@@ -48,8 +50,10 @@ struct FdAo {
     rc::FlightDirector director;    // Flight Director QHsm
     bool initialized;               // true after ctor + init
     uint32_t last_tick_ms;          // Rate limiter for 100Hz tick
+#if defined(ROCKETCHIP_PIO_BACKUP_TIMER_ENABLED)
     bool pio_drogue_reported;       // PIO backup drogue fire already published
     bool pio_main_reported;         // PIO backup main fire already published
+#endif
 };
 
 static FdAo g_fdAo;
@@ -70,6 +74,7 @@ extern sensor_seqlock_t g_sensorSeqlock;
 static QState fd_ao_initial(FdAo * const me, QEvt const * const e);
 static QState fd_ao_running(FdAo * const me, QEvt const * const e);
 
+#if defined(ROCKETCHIP_PIO_BACKUP_TIMER_ENABLED)
 // ============================================================================
 // PIO backup timer fire detection — publish SIG_PYRO_FIRED (source=1: PIO)
 // ============================================================================
@@ -97,6 +102,7 @@ static void fd_check_pio_backup(FdAo* me) {
         rc::rc_log("[PIO] Backup main fired — SIG_PYRO_FIRED published\n");
     }
 }
+#endif
 
 // ============================================================================
 // Tick logic
@@ -140,11 +146,13 @@ static void fd_tick(FdAo* me) {
         rc::flight_director_set_launch_abort();
     }
 
+#if defined(ROCKETCHIP_PIO_BACKUP_TIMER_ENABLED)
     // No pyro hardware: the backup timers were never initialized, so there
     // is nothing to poll.
     if constexpr (board::kPyroAvailable) {
         fd_check_pio_backup(me);
     }
+#endif
 }
 
 // ============================================================================
@@ -192,11 +200,15 @@ void fd_effect_log_pyro(PyroChannel ch) {
     if (ch == PyroChannel::kDrogue) {
         g_fdAo.director.state.drogue_fired = true;
         AO_Logger_log_event(LogEventId::kPyroFiredDrogue, 0, 0, 0, 0);
+#if defined(ROCKETCHIP_PIO_BACKUP_TIMER_ENABLED)
         pio_backup_timer_cancel(BackupTimerId::kDrogue);
+#endif
     } else {
         g_fdAo.director.state.main_fired = true;
         AO_Logger_log_event(LogEventId::kPyroFiredMain, 0, 0, 0, 0);
+#if defined(ROCKETCHIP_PIO_BACKUP_TIMER_ENABLED)
         pio_backup_timer_cancel(BackupTimerId::kMain);
+#endif
     }
     static PyroFiredEvt g_pyroEvt;
     g_pyroEvt.super.sig = SIG_PYRO_FIRED;
@@ -243,8 +255,10 @@ void AO_FlightDirector_start(uint8_t prio) {
     rc::flight_director_init(&me->director);
     me->initialized = true;
     me->last_tick_ms = 0;
+#if defined(ROCKETCHIP_PIO_BACKUP_TIMER_ENABLED)
     me->pio_drogue_reported = false;
     me->pio_main_reported = false;
+#endif
 
     fd_note_inject_arm_phase();
 
@@ -288,29 +302,35 @@ bool AO_FlightDirector_process_command(int cmd) {
     if (result.accepted) {
         rc::flight_director_dispatch_signal(&g_fdAo.director, result.signal);
 
-        // PIO backup timer arm/disarm hooks
         if (result.signal == rc::SIG_ARM) {
+#if defined(ROCKETCHIP_PIO_BACKUP_TIMER_ENABLED)
             const auto* p = g_fdAo.director.profile;
-            if (p->has_pyro && board::kPyroAvailable) {
+            if (p->pio_backup_timer_en && p->has_pyro && board::kPyroAvailable) {
                 rc::pio_backup_timer_arm(p->drogue_timer_s, p->main_timer_s);
                 rc::rc_log("[PIO] Backup timers armed: drogue=%.0fs main=%.0fs\n",
                            static_cast<double>(p->drogue_timer_s),
                            static_cast<double>(p->main_timer_s));
             }
+#endif
             eskf_runner_end_mahony_startup();
         } else if (result.signal == rc::SIG_ABORT) {
             AO_Logger_log_event(rc::LogEventId::kAbortTriggered,
                              static_cast<uint8_t>(phase), 0, 0, 0);
-        } else if (result.signal == rc::SIG_DISARM ||
-                   result.signal == rc::SIG_RESET) {
+        }
+#if defined(ROCKETCHIP_PIO_BACKUP_TIMER_ENABLED)
+        else if (result.signal == rc::SIG_DISARM ||
+                 result.signal == rc::SIG_RESET) {
             // Symmetric with ARM: no pyro hardware, no backup timers to
             // disarm. Gated on the board only (not has_pyro) so a pyro
             // board always stops its timers and parks the pins low.
+            g_fdAo.pio_drogue_reported = false;
+            g_fdAo.pio_main_reported = false;
             if constexpr (board::kPyroAvailable) {
                 rc::pio_backup_timer_disarm();
                 rc::rc_log("[PIO] Backup timers disarmed\n");
             }
         }
+#endif
     } else {
         rc::rc_log("[FD] Command rejected: %s\n", result.reason);
     }

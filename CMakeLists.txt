@@ -25,6 +25,12 @@ option(ROCKETCHIP_FLASH_STALL_SCRATCH
 option(ROCKETCHIP_RADIO_OFF
     "Bench build: radio and Starcom MAC pump disabled"
     OFF)
+# WIP (R-39, SAFETY_CRITICAL_FILES_EVAL F1/A5): PIO backup deploy timer is
+# unvetted evaluation code. Off by default and locked behind ROCKETCHIP_DEV_MODE
+# so field images (ROCKETCHIP_DEV_MODE=OFF) never link or init it.
+option(ROCKETCHIP_ENABLE_PIO_BACKUP_TIMER
+    "WIP: compile PIO backup deploy timers into DEV_MODE ELF (requires ROCKETCHIP_DEV_MODE=ON)"
+    OFF)
 
 # Starcom is core RC air (COP-P + nav/cmd/ACK SDUs). Always nested.
 # Nested ctest stays in the library tree. Host adapters (UDP/file) are
@@ -469,9 +475,8 @@ else()
         src/fusion/innovation_monitor.cpp
         src/fusion/confidence_gate.cpp
 
-        # IVP-88: PIO heartbeat watchdog + IVP-89: Backup timers
+        # IVP-88: PIO heartbeat watchdog (IVP-89 backup timer is WIP opt-in below)
         src/safety/pio_watchdog.cpp
-        src/safety/pio_backup_timer.cpp
         src/safety/pyro_edge_logger.cpp
         src/safety/fault_protection.cpp  # OPT-IVP-01: shared MPU + fault handlers
         src/safety/crash_record.cpp      # R-3 audit 2026-05-07: capture-state-then-reset + flight-in-progress sentinel
@@ -664,7 +669,6 @@ else()
         src/notify/notify_backend_led.cpp
         src/notify/notify_backend_audio.cpp
         src/safety/pio_watchdog.cpp
-        src/safety/pio_backup_timer.cpp
         src/safety/pyro_edge_logger.cpp
         src/safety/fault_protection.cpp  # OPT-IVP-01: shared MPU + fault handlers
         src/safety/crash_record.cpp      # R-3 audit 2026-05-07: capture-state-then-reset + flight-in-progress sentinel
@@ -700,6 +704,14 @@ else()
     if(ROCKETCHIP_DEV_MODE)
         target_sources(rocketchip PRIVATE src/diag/station_dio_bench.cpp)
         list(APPEND ROCKETCHIP_SOURCES src/diag/station_dio_bench.cpp)
+    endif()
+    if(ROCKETCHIP_ENABLE_PIO_BACKUP_TIMER AND NOT ROCKETCHIP_DEV_MODE)
+        message(FATAL_ERROR
+            "ROCKETCHIP_ENABLE_PIO_BACKUP_TIMER is WIP and requires ROCKETCHIP_DEV_MODE=ON")
+    endif()
+    if(ROCKETCHIP_DEV_MODE AND ROCKETCHIP_ENABLE_PIO_BACKUP_TIMER)
+        target_sources(rocketchip PRIVATE src/safety/pio_backup_timer.cpp)
+        list(APPEND ROCKETCHIP_SOURCES src/safety/pio_backup_timer.cpp)
     endif()
     # L2-P5 (2026-06-24): -Wshadow / -Wfloat-equal finalized as hard errors (via the
     # global -Werror) after remediation cleared all sites — was warning-only (-Wno-error)
@@ -768,10 +780,12 @@ else()
         ${CMAKE_CURRENT_LIST_DIR}/pio/heartbeat_watchdog.pio
     )
 
-    # IVP-89: PIO backup deployment timer
-    pico_generate_pio_header(rocketchip
-        ${CMAKE_CURRENT_LIST_DIR}/pio/backup_timer.pio
-    )
+    # IVP-89: PIO backup deployment timer (WIP opt-in, DEV_MODE only)
+    if(ROCKETCHIP_DEV_MODE AND ROCKETCHIP_ENABLE_PIO_BACKUP_TIMER)
+        pico_generate_pio_header(rocketchip
+            ${CMAKE_CURRENT_LIST_DIR}/pio/backup_timer.pio
+        )
+    endif()
 
     # Link libraries
     target_link_libraries(rocketchip
@@ -891,6 +905,13 @@ else()
     if(ROCKETCHIP_RADIO_OFF)
         target_compile_definitions(rocketchip PRIVATE ROCKETCHIP_RADIO_OFF=1)
         message(STATUS "ROCKETCHIP_RADIO_OFF: ON (BENCH BUILD: no radio, no Starcom MAC pump)")
+    endif()
+
+    if(ROCKETCHIP_DEV_MODE AND ROCKETCHIP_ENABLE_PIO_BACKUP_TIMER)
+        target_compile_definitions(rocketchip PRIVATE ROCKETCHIP_PIO_BACKUP_TIMER_ENABLED=1)
+        message(STATUS "ROCKETCHIP_ENABLE_PIO_BACKUP_TIMER: ON (WIP, DEV_MODE only)")
+    else()
+        message(STATUS "ROCKETCHIP_ENABLE_PIO_BACKUP_TIMER: OFF (WIP, omitted from ELF)")
     endif()
 
     # Bench channel override (CRC-burst A/B on a second channel). Default

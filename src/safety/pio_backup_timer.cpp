@@ -110,6 +110,7 @@ void pio_backup_timer_cancel(BackupTimerId id) {
     uint8_t pin = (id == BackupTimerId::kDrogue) ? g_droguePin : g_mainPin;
     if (pin != 0xFF) {
         gpio_set_function(pin, GPIO_FUNC_SIO);
+        gpio_set_dir(pin, GPIO_OUT);
         gpio_put(pin, 0);
     }
 
@@ -134,10 +135,12 @@ void pio_backup_timer_disarm() {
     // function on the pin via backup_timer_program_init() on the next ARM.
     if (g_droguePin != 0xFF) {
         gpio_set_function(g_droguePin, GPIO_FUNC_SIO);
+        gpio_set_dir(g_droguePin, GPIO_OUT);
         gpio_put(g_droguePin, 0);
     }
     if (g_mainPin != 0xFF) {
         gpio_set_function(g_mainPin, GPIO_FUNC_SIO);
+        gpio_set_dir(g_mainPin, GPIO_OUT);
         gpio_put(g_mainPin, 0);
     }
 

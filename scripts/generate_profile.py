@@ -251,6 +251,7 @@ def validate_and_convert(params):
     known.add('QR_RAMP_STEPS')
     known.add('MET_START')
     known.add('MET_DAYS')
+    known.add('PIO_BACKUP_TIMER')
     met_raw = '0'
     if 'MET_START' in params and params['MET_START']:
         met_raw = params['MET_START'][0].lower()
@@ -271,6 +272,16 @@ def validate_and_convert(params):
     else:
         errors.append(f'MET_DAYS = {days_raw}: use yes or no')
         result['met_show_days'] = ('bool', False)
+    pio_raw = '0'
+    if 'PIO_BACKUP_TIMER' in params and params['PIO_BACKUP_TIMER']:
+        pio_raw = params['PIO_BACKUP_TIMER'][0].lower()
+    if pio_raw in ('1', 'yes', 'true', 'on'):
+        result['pio_backup_timer_en'] = ('bool', True)
+    elif pio_raw in ('0', 'no', 'false', 'off'):
+        result['pio_backup_timer_en'] = ('bool', False)
+    else:
+        errors.append(f'PIO_BACKUP_TIMER = {pio_raw}: use 0 or 1')
+        result['pio_backup_timer_en'] = ('bool', False)
     # HAB lockout skip is not implemented (WN-195). Re-adding the cfg key
     # must fail, not silently ignore, until a named HAB sitting wires it.
     rejected = {
@@ -421,6 +432,7 @@ def generate_header(name, values, qr_data, ramp_steps, cfg_path, symbol,
     lines.append(f'    .has_default_location = {"true" if (_dlat != 0 or _dlon != 0) else "false"},')
     lines.append(f'    .met_start_phase = {values["met_start_phase"][1]},')
     lines.append(f'    .met_show_days = {"true" if values["met_show_days"][1] else "false"},')
+    lines.append(f'    .pio_backup_timer_en = {"true" if values["pio_backup_timer_en"][1] else "false"},')
 
     # Emit phase Q/R table
     lines.append('')

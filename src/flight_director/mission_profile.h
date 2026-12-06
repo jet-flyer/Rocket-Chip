@@ -120,6 +120,7 @@ struct MissionProfile {
     uint8_t met_start_phase;
     // True: NASA day/hh:mm:ss (HAB). False: hh:mm:ss only (rocket).
     bool met_show_days;
+    bool pio_backup_timer_en;           // WIP (R-39): enable PIO backup deploy timers (default false)
 
     // --- Phase Q/R ---
     // Per-phase noise model for ESKF adaptive estimation.

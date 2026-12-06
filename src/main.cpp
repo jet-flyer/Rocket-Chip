@@ -31,7 +31,9 @@
 #include "fusion/confidence_gate.h"
 #include "safety/pio_watchdog.h"
 #include "safety/crash_record.h"    // [RESET] boot line peeks the record
+#if defined(ROCKETCHIP_PIO_BACKUP_TIMER_ENABLED)
 #include "safety/pio_backup_timer.h"
+#endif
 #include "safety/fault_protection.h"
 #include "safety/inject_arm_gate.h"    // R-25-exec inject-arm gate
 #include "safety/anomalous_boot.h"     // Fault-recovery 2026-05-14: confidence gate at boot
@@ -316,13 +318,14 @@ static void init_pio_safety() {
     if (!rc::pio_watchdog_init()) {
         DBG_ERROR("PIO watchdog init failed — PIO2 SM unavailable");
     }
-    // Backup deployment timers. Claim pins only when the pack has pyro
-    // hardware (Feather bench channels today; Tiny/Jam/Pico 2 do not).
+#if defined(ROCKETCHIP_PIO_BACKUP_TIMER_ENABLED)
+    // WIP (R-39): unvetted backup deployment timers, opt-in DEV_MODE only.
     if constexpr (board::kPyroAvailable) {
         if (!rc::pio_backup_timer_init(board::kPyroDroguePin, board::kPyroMainPin)) {
             DBG_ERROR("PIO backup timer init failed");
         }
     }
+#endif
     // pyro_edge_logger_init() is WIP (WN-274 / rem WB R-14). Do not arm the
     // GPIO IRQ from flight boot until pyro HW is on these pins and a real
     // log consumer exists.
