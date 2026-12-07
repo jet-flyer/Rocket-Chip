@@ -471,6 +471,16 @@ The "Blocks" column is an inference (Hamilton) from the Where column and §4. Cl
 
 ---
 
+### 9.5 Listen-before-hail and FSK-only energy sense [new 2026-12-07]
+
+The user accepted a station listen-before-hail check for the FSK pivot (2026-12-07).
+
+**FSK-only (accepted, 2026-12-07).** At power-on the station listens for one vehicle cycle (one token-pass cycle; about 2331 ms on today's LoRa timing; the FSK cycle will differ). If the channel is quiet, it hails at once. If it hears the vehicle, it keeps the full boot wait. This version uses the modem's channel-activity / RSSI sense: the FSK RSSI threshold register and the preamble detector. The LoRa path has no live RSSI (`rfm95w_rssi` is last-packet only), so this sense is FSK-specific. The sense must feed the MAC only through CARRIER_ACQUIRED / `macSetCarrierAcquired`, so the Starcom core stays modem-agnostic.
+
+**Modem-agnostic variant (option under consideration, not decided, 2026-12-07).** The station listens one vehicle cycle (about 2.3 s on today's link) and checks only whether it decodes any valid frame on the normal receive path. It does not use LoRa preamble or detect flags, and it does not use RSSI. This could replace the fixed post-boot wait before the FSK pivot. It is not accepted yet.
+
+**Limit that applies to both.** A rebooted station comes up on the hailing settings. If the stuck vehicle had switched to other working settings mid-session, the station cannot decode it. Energy sense can cover a data-rate change but not a frequency change. A quiet listen only proves there is no live session on the hailing settings. The full token-pass wait is still needed whenever the vehicle could be on other settings.
+
 ## Appendix A. Closed and removed
 
 IDs are kept. Nothing here is open.
