@@ -471,7 +471,7 @@ Order: record and analysis first, then the bench tooling (W2b), then the fixes t
   4. From scratch where the book gives guidance: none found.
 - **Sources:** scope note item 1; room, 2026-11-29, 10:32 PM, 11:07 PM, 11:47 PM; Duke report, step 3 row; checklist item 6b.
 
-**W6b. Synch_Timeout > 0 (J11) and remove PA7 (J14).** *Label: adapter (`byte_pump.cpp`). Safety-critical.* **Fix written (branch `grok/w6b`), not yet benched. After W6, before W8.**
+**W6b. Synch_Timeout > 0 (J11) and remove PA7 (J14).** *Label: adapter (`byte_pump.cpp`). Safety-critical.* **Benched (38/38 full run plus a clean gate bench) and pushed to main as `90d227ff` on 2026-12-08. After W6, before W8.**
 - J14 (removing PA7) goes with J11 (Synch_Timeout > 0) in `byte_pump.cpp`, which R5 lists as safety-critical. This is its own numbered step: own commit, own push, two-board bench. It is not folded into W6.
 - After W6, today's only COP-P reset is gone. A reboot at one end leaves mismatched V(S)/V(R) unless PA7 stays or SE3, SE4 and SET V(R) are turned on (J11). This step turns on Synch_Timeout > 0 (and Resync_Local or SE7) and removes PA7. Do not remove PA7 before J11 is live.
 - **Bench pass/fail:** both boards, the W2b (a) check: reboot one end only. Vehicle reboot: the station V(S) carries over. Station reboot: the Resync_Response result (Duke, 2026-12-08, 211.0-B-6 §7.2.3.2). The vehicle V(R) goes to the station NN(R) (0), the counters agree, and a command gets through. `scripts/radio_link_bench.py` `reboot_verdict` checks this.

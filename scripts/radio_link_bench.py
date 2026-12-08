@@ -426,9 +426,65 @@ def has_copp_lock(text: str) -> bool:
     return bool(re.search(r"COP-P:?\s+lock", text, re.I))
 
 
+STATION_PAD_MARK = "=== RocketChip Ground Station ==="
+
+
+def latest_station_pad(text: str) -> str | None:
+    """Text of the latest station pad frame (from its header to the next
+    pad header or the end), or None when the text has no pad frame."""
+    start = text.rfind(STATION_PAD_MARK)
+    return None if start < 0 else text[start:]
+
+
 def last_pkts(text: str) -> int | None:
+    """Station packet count from the latest pad frame only.
+
+    The pad shows "Pkts: N" only once it has vehicle packets; before that it
+    says "Waiting for vehicle packets...". An earlier CLI t "RX: n pkts" or an
+    earlier pad frame is not the current count, so it is not used: the result
+    is None ("no data"). Text with no pad frame (a CLI t sample) keeps the old
+    rule: the last "Pkts:" line, else the last "RX: n pkts" line."""
+    pad = latest_station_pad(text)
+    if pad is not None:
+        return last_int(pad, DASH_PKTS_RE)
     v = last_int(text, DASH_PKTS_RE)
     return v if v is not None else last_int(text, RX_PKTS_RE)
+
+
+def fmt_pkts(v: int | None) -> str:
+    return "no data" if v is None else str(v)
+
+
+# Expected "Hardware: P/T OK" totals on the connect banner (today's desk:
+# vehicle Feather with IMU and baro 13, Fruit Jam station 11).
+EXPECTED_HW_TOTAL = {"vehicle": 13, "station": 11}
+HW_COUNT_RE = re.compile(r"Hardware:\s+(\d+)/(\d+)\s+OK", re.I)
+
+
+def last_hw_count(text: str) -> tuple[int, int] | None:
+    """Last banner "Hardware: P/T OK" as (pass, total), or None."""
+    hits = list(HW_COUNT_RE.finditer(text))
+    if not hits:
+        return None
+    return int(hits[-1].group(1)), int(hits[-1].group(2))
+
+
+def hw_count_problem(role: str, text: str) -> str | None:
+    """None when the latest banner hardware count is the expected N/N.
+    Otherwise a message: the count is short (a sensor did not ACK at boot,
+    for example after a warm reset, docs/FLASHING.md hard rule 2) or no
+    hardware line was read."""
+    want = EXPECTED_HW_TOTAL[role]
+    got = last_hw_count(text)
+    if got is None:
+        return (f"{role}: no 'Hardware: P/T OK' line in the banner; "
+                f"expected {want}/{want}")
+    if got[0] < want or got[1] != want:
+        return (f"{role}: banner Hardware {got[0]}/{got[1]} OK, expected "
+                f"{want}/{want}. A sensor did not ACK at boot (a warm reset "
+                f"or picotool flash can latch the I2C slaves; docs/FLASHING.md "
+                f"hard rule 2). USB power-cycle the board and run again.")
+    return None
 
 # ----------------------------------------------------------------------
 # W2b parsers and pass rules. Pure: they read text and numbers and open no
@@ -1396,12 +1452,12 @@ def step_forced_tx_timeout(bench: "Bench") -> bool:
     if fail1 is None or fail1 > fail0:
         problems.append(f"vehicle TX fail count rose ({fail0} -> {fail1})")
     if pk_a is None or pk_b is None or pk_b <= pk_a:
-        problems.append(f"station Pkts did not rise ({pk_a} -> {pk_b})")
+        problems.append(f"station Pkts did not rise ({fmt_pkts(pk_a)} -> {fmt_pkts(pk_b)})")
     if lock0 and not (lock1 and s_lock):
         problems.append(f"COP-P lock was up and is not (vehicle={lock1} station={s_lock})")
     detail = (f"armed, fired after {fired_after:.2f}s (window {window:.1f}s, "
               f"nav {cfg[1]}Hz); vehicle TX {tx0} -> {tx1}, fail {fail0} -> {fail1}; "
-              f"station Pkts {pk_a} -> {pk_b}; COP-P lock before={lock0} "
+              f"station Pkts {fmt_pkts(pk_a)} -> {fmt_pkts(pk_b)}; COP-P lock before={lock0} "
               f"after vehicle={lock1} station={s_lock}")
     if problems:
         detail += "; PROBLEM: " + "; ".join(problems)
@@ -1753,6 +1809,41 @@ def run_self_check() -> int:
     check(station_rf_line(fake.steps).startswith(
         "station_rssi_snr: a=-62dBm/10dB b=none c=-80dBm/-2.5dB"),
           "rf: note line names each check")
+
+    # Stale packet count (444dda3a bench, 2026-12-08): the pad had no
+    # "Pkts:" line, and last_pkts fell back to an earlier CLI t "RX: 33 pkts".
+    pad_hdr = "=== RocketChip Ground Station ===\n"
+    stale = ("RX: 33 pkts  seq=0  -57dBm  10dB SNR  0 CRC err\n"
+             + pad_hdr + "Waiting for vehicle packets...\n"
+             + pad_hdr + "Waiting for vehicle packets...\n")
+    check(last_pkts(stale) is None and fmt_pkts(last_pkts(stale)) == "no data",
+          "pkts: pad without a Pkts line -> no data, not an earlier RX: 33 pkts")
+    older_pad = (pad_hdr + "Pkts: 33     CRC: 0     Last: 0.0s\n"
+                 + pad_hdr + "Waiting for vehicle packets...\n")
+    check(last_pkts(older_pad) is None,
+          "pkts: latest pad without a Pkts line -> no data, not an earlier pad's 33")
+    live_pad = ("RX: 33 pkts  seq=0\n" + pad_hdr + "Pkts: 40     CRC: 0\n")
+    check(last_pkts(live_pad) == 40,
+          "pkts: latest pad with a Pkts line -> that value")
+    check(last_pkts("RX: 7 pkts  seq=0\n") == 7,
+          "pkts: a CLI t sample with no pad frame still reads RX: n pkts")
+
+    # Short hardware count on the banner (vehicle 11/11 on the 444dda3a bench).
+    v_ok = "  RocketChip 0.16.3-dev flight-90d227ff\nHardware: 13/13 OK\n"
+    v_short = "  RocketChip 0.16.3-dev flight-444dda3a\nHardware: 11/11 OK\n"
+    s_ok = "  board: adafruit fruit jam\nHardware: 11/11 OK\n"
+    check(hw_count_problem("vehicle", v_ok) is None
+          and hw_count_problem("station", s_ok) is None,
+          "hardware: vehicle 13/13 and station 11/11 pass")
+    msg = hw_count_problem("vehicle", v_short)
+    check(msg is not None and "11/11" in msg and "13/13" in msg,
+          "hardware: vehicle 11/11 -> abort message names 11/11 and 13/13")
+    check(hw_count_problem("station", "Hardware: 10/11 OK (1 FAIL)\n") is not None,
+          "hardware: station 10/11 -> abort")
+    check(hw_count_problem("vehicle", v_ok + v_short) is not None,
+          "hardware: the latest banner counts, not an earlier good one")
+    check(hw_count_problem("vehicle", "no banner here\n") is not None,
+          "hardware: no Hardware line -> abort")
 
     run_w2b_self_check(check)
 
@@ -2834,6 +2925,22 @@ def run_bench(bench: Bench, args: argparse.Namespace) -> int:
                   + ". Flash the expected build and run again.", flush=True)
             return finish(bench, 2)
 
+    # Hardware count on the connect banner of each board, before any step.
+    # A short count means a sensor did not ACK at boot, so the vehicle sends
+    # no nav packets and the run would bench a setup fault (444dda3a bench,
+    # 2026-12-08: vehicle 11/11). Not a counted STEP; exit 2 = setup fault.
+    hw_problems = [m for m in (
+        hw_count_problem("vehicle", bench.veh.snapshot_text()),
+        hw_count_problem("station", bench.stn.snapshot_text())) if m]
+    for role, port in (("vehicle", bench.veh), ("station", bench.stn)):
+        c = last_hw_count(port.snapshot_text())
+        bench.log(f"  {role} banner Hardware: "
+                  + (f"{c[0]}/{c[1]} OK" if c else "no line")
+                  + f" (expected {EXPECTED_HW_TOTAL[role]}/{EXPECTED_HW_TOTAL[role]})")
+    if hw_problems:
+        print("hardware check: FAIL. " + "; ".join(hw_problems), flush=True)
+        return finish(bench, 2)
+
     # Desk power rule on both boards. A wrong or unread value fails the run.
     # CLI t takes the station off the pad, so go back before link-up.
     if not step_power(bench, "power-2dBm"):
@@ -2874,7 +2981,7 @@ def run_bench(bench: Bench, args: argparse.Namespace) -> int:
         bench.record(
             "link-up",
             False,
-            f"station Pkts={last_pkts(s)} (start {pkts0}), "
+            f"station Pkts={fmt_pkts(last_pkts(s))} (start {fmt_pkts(pkts0)}), "
             f"COP-P lock={has_copp_lock(s)}, vehicle TX={tx}",
         )
         return finish(bench, 1)
@@ -2895,13 +3002,13 @@ def run_bench(bench: Bench, args: argparse.Namespace) -> int:
             "link-up",
             False,
             f"vehicle TX={tx1} (start {tx0}), COP-P lock={v_lock}; "
-            f"station Pkts={pkts1} COP-P lock={stn_lock}",
+            f"station Pkts={fmt_pkts(pkts1)} COP-P lock={stn_lock}",
         )
         return finish(bench, 1)
     bench.record(
         "link-up",
         True,
-        f"station Pkts={pkts1} (was {pkts0}) COP-P lock={stn_lock}; "
+        f"station Pkts={fmt_pkts(pkts1)} (was {fmt_pkts(pkts0)}) COP-P lock={stn_lock}; "
         f"vehicle TX={tx1} (was {tx0}) COP-P lock={v_lock}",
     )
 
@@ -2934,7 +3041,7 @@ def run_bench(bench: Bench, args: argparse.Namespace) -> int:
             "round-trip",
             False,
             f"station telemetry did not advance in the listen window "
-            f"(Pkts {pkts_a} -> {pkts_b})",
+            f"(Pkts {fmt_pkts(pkts_a)} -> {fmt_pkts(pkts_b)})",
         )
         return finish(bench, 1)
 
@@ -2954,12 +3061,12 @@ def run_bench(bench: Bench, args: argparse.Namespace) -> int:
             "round-trip",
             False,
             "telemetry advanced, but no uplink ACK after pad D (DISARM). "
-            f"Pkts {pkts_a} -> {pkts_b}. QUERY_RADIO_CONFIG has no CLI key.",
+            f"Pkts {fmt_pkts(pkts_a)} -> {fmt_pkts(pkts_b)}. QUERY_RADIO_CONFIG has no CLI key.",
         )
         return finish(bench, 1)
     ack_seq = disarm_ack_seq(tail, None)
     bench.last_ack_seq = ack_seq
-    detail = f"station Pkts {pkts_a} -> {pkts_b}"
+    detail = f"station Pkts {fmt_pkts(pkts_a)} -> {fmt_pkts(pkts_b)}"
     if ack_seq is not None:
         detail += f", [CMD] ACK'd (seq={ack_seq})"
     bench.record("round-trip", True, detail)
@@ -3614,12 +3721,12 @@ def step_station_tx_timeout(bench: "Bench") -> bool:
     if tx1 is None or tx1 <= tx0:
         problems.append(f"vehicle TX did not rise ({tx0} -> {tx1})")
     if pk_a is None or pk_b is None or pk_b <= pk_a:
-        problems.append(f"station Pkts did not rise ({pk_a} -> {pk_b})")
+        problems.append(f"station Pkts did not rise ({fmt_pkts(pk_a)} -> {fmt_pkts(pk_b)})")
     if lock0 and not (lock1 and s_lock):
         problems.append(f"COP-P lock was up and is not (vehicle={lock1} station={s_lock})")
     detail = (f"armed, fired (window {window:.1f}s, nav {cfg[1]}Hz); second DISARM "
               f"ACK'd={ack2} seq={seq2}; vehicle TX {tx0} -> {tx1}; station Pkts "
-              f"{pk_a} -> {pk_b}; COP-P lock before={lock0} after vehicle={lock1} "
+              f"{fmt_pkts(pk_a)} -> {fmt_pkts(pk_b)}; COP-P lock before={lock0} after vehicle={lock1} "
               f"station={s_lock}")
     if problems:
         detail += "; PROBLEM: " + "; ".join(problems)

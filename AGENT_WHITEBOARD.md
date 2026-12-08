@@ -262,6 +262,9 @@ Some agent tools write their output to `C:\Users\pow-w\agent-tools`. This folder
 
 ## Later
 
+### Check Hackaday for posts that are relevant to Rocket Chip (LATER) (Nathan, 2026-12-08)
+ (https://hackaday.com) can have more posts that are useful to the project. Example: "Making Sense Of RP2350 DMA Data Requests" (2026-12-08) covers bench tests by Linus Akesson of RP2350 DMA data requests (DREQ). These tests show that two DMA channels can share one DREQ in a ping-pong configuration. The tests used only one A2-stepping chip, and the results are not in the published errata. Rocket Chip does not use DMA now. Thus this post is input only if DMA is added later (for example SX1276 SPI, logging, or PIO). Look through Hackaday for other posts about the RP2350, LoRa and SX127x radios, flight computers, I2C sensor faults, and related subjects. Make a list of the posts that are relevant, with a short note about each.
+
 ### Test our other scripts the way scf_graph.py was validated (LATER) (Nathan, 2026-12-02)
 
 Use the `scripts/audit/scf_graph.py` validation as the model for testing our other scripts: a written requirements list (R1–R14 in its docstring), bad and good twin fixtures as permanent tests (`scripts/audit/scf_fixture/`, `scripts/test_scf_graph.py`), planted faults on the real tree, and a check against an independent source (compiler deps and the linker map). Claude's and Gemini's `scf_graph.py` suggestions are parked for that deeper dive: `standards/SCF_GRAPH_SCRIPT_EVAL.md`, 2026-12-02 entries (Claude D and F, Gemini A and C). Ties in with "Deep-dive review of scripts/, scripts/ci, and tools/" above.
