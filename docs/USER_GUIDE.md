@@ -324,5 +324,7 @@ Live help is SSOT (`src/cli/cli_menus.h`). Main:
 
 ---
 
+**SCID caveat.** Every spacecraft ID (SCID) that this project uses is set by the project for a private link. It is not registered. Under CCSDS 320.0-M-7 (with Corrigendum 1) §3.4.1, only SANA assigns spacecraft IDs ([SANA spacecraft ID registry](https://sanaregistry.org/r/spacecraftid/)). A real SCID is qualified by the frame version and the frequency band. Section 3.3 gives the steps to request an SCID. Our IDs can clash with registered IDs, and you must never use them on a real space link. A team that needs a real space link must request its own SCID. The default IDs in the code are also internal only.
+
 *See also: `docs/AO_ARCHITECTURE.md` for system architecture,
 `docs/RADIO_TELEMETRY_STATUS.md` for telemetry details.*

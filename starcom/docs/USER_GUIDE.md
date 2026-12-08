@@ -111,6 +111,8 @@ When a call is not in that list, you own that work.
 
 Sent copies use the book window. `kFopPSentCap` is 127. `kFop1SentCap` is 255. Do not use a 256-entry sequence table for those copies. `kCoppHold` and `kCoppSeqSlots` are caps for the host loop. Do not put those caps in the MIB.
 
+**SCID caveat.** Every spacecraft ID (SCID) that this project uses is set by the project for a private link. It is not registered. Under CCSDS 320.0-M-7 (with Corrigendum 1) §3.4.1, only SANA assigns spacecraft IDs ([SANA spacecraft ID registry](https://sanaregistry.org/r/spacecraftid/)). A real SCID is qualified by the frame version and the frequency band. Section 3.3 gives the steps to request an SCID. Our IDs can clash with registered IDs, and you must never use them on a real space link. A team that needs a real space link must request its own SCID. The default IDs in the code are also internal only.
+
 ---
 
 ## First loop, with no radio

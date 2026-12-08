@@ -16,6 +16,8 @@ Full acronym list with Blue Book section cites: [`docs/GLOSSARY.md`](docs/GLOSSA
 
 **Using it:** [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md). Agents: [`docs/WORKING_HERE.md`](docs/WORKING_HERE.md). Map: [`docs/SAD.md`](docs/SAD.md). Handshake: [`docs/ICD.md`](docs/ICD.md). Proof order: [`docs/IVP.md`](docs/IVP.md). Phase: [`STATUS.md`](STATUS.md). Claims: [`docs/CONFORMANCE.md`](docs/CONFORMANCE.md). Clause walk: [`docs/COVERAGE.md`](docs/COVERAGE.md).
 
+**SCID caveat.** Every spacecraft ID (SCID) that this project uses is set by the project for a private link. It is not registered. Under CCSDS 320.0-M-7 (with Corrigendum 1) §3.4.1, only SANA assigns spacecraft IDs ([SANA spacecraft ID registry](https://sanaregistry.org/r/spacecraftid/)). A real SCID is qualified by the frame version and the frequency band. Section 3.3 gives the steps to request an SCID. Our IDs can clash with registered IDs, and you must never use them on a real space link. A team that needs a real space link must request its own SCID. The default IDs in the code are also internal only.
+
 ```
 starcom/
   include/starcom/   public API
