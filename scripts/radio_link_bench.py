@@ -285,8 +285,11 @@ TX_SENT_RE = re.compile(r"TX:\s+(\d+)\s+sent", re.I)
 TX_FAIL_RE = re.compile(r"TX:\s+\d+\s+sent\s+(\d+)\s+fail", re.I)
 RX_PKTS_RE = re.compile(r"RX:\s+(\d+)\s+pkts", re.I)
 DASH_PKTS_RE = re.compile(r"Pkts:\s+(\d+)", re.I)
-ACK_MS_RE = re.compile(r"ACK\s+(\d+)\s*ms", re.I)
 ACK_CMD_RE = re.compile(r"\[CMD\]\s+ACK'd\s+\(seq=(\d+)\)", re.I)
+# The station refuses a new command while its sender still has one pending.
+SKIP_SUBMIT_RE = re.compile(r"\[CMD\]\s+skip submit", re.I)
+# The screen row "CMD: ARM/DISARM ACK <n>ms" is NOT ACK evidence: the station
+# holds it for about 3 s and redraws it, so it can show an older ACK (R-60).
 NO_ACK_RE = re.compile(r"\[CMD\]\s+pending cleared \(no ACK", re.I)
 ID_FLIGHT_RE = re.compile(r"\bID:\s+flight-([0-9a-f]{7,40})\b", re.I)
 BANNER_RE = re.compile(r"RocketChip\s+(\S+)\s+(\S+)-(\S+)")
@@ -667,15 +670,21 @@ def contact_note(rows: list[tuple[int, int]]) -> str:
 def sweep_verdict(presses: int, hops_ok: int, v_contacts: int, s_contacts: int,
                   final_cfg: dict, want: tuple[int, int], link_active: bool,
                   ack_ok: bool, before: dict, after: dict,
-                  min_before: int = REBOOT_DISARMS) -> tuple[bool, list[str]]:
+                  min_before: int = REBOOT_DISARMS,
+                  seqs: list | None = None) -> tuple[bool, list[str]]:
     """W2b (b). hops_ok: hops that passed _one_hop (each needs the hop lines on
     both ends, both CFG lines at the new preset and a live link). Contact
     lines are the per-retune receive counts: each PHY apply prints one on each
     board, so fewer than `presses` means a board did not print them. final_cfg:
     {"vehicle": (bw, nav)|None, "station": ...}. before / after: COP-P of both
     ends after the baseline DISARMs and after the last DISARM. Both uplink
-    counters (station V(S), vehicle V(R)) must carry over the hops and agree."""
+    counters (station V(S), vehicle V(R)) must carry over the hops and agree.
+    link_active False means the DISARM was not sent: the verdict says so and
+    does not judge the ACK or the counter carry-over. seqs: the ACK'd seq of
+    each baseline DISARM; a None means that press had no seq-checked ACK."""
     problems: list[str] = []
+    if seqs is not None and any(q is None for q in seqs):
+        problems.append(f"a baseline DISARM had no ACK'd seq (seqs {seqs})")
     if hops_ok != presses:
         problems.append(f"{hops_ok} of {presses} hops passed")
     for role, n in (("vehicle", v_contacts), ("station", s_contacts)):
@@ -685,12 +694,15 @@ def sweep_verdict(presses: int, hops_ok: int, v_contacts: int, s_contacts: int,
             problems.append(f"{role}: CFG {final_cfg.get(role)} at the end, "
                             f"want {want}")
     if not link_active:
-        problems.append("link not up now after the last hop")
-    if not ack_ok:
-        problems.append("the DISARM after the last hop was not ACK'd")
-    for role in ("station", "vehicle"):
-        problems += counter_carry_problems(role, before, after, min_before,
-                                           "sweep")
+        # step_sweep sends the DISARM only after the link is up, so no DISARM
+        # went out: there is no ACK to judge and no counter movement to expect.
+        problems.append("link not up, DISARM not sent")
+    else:
+        if not ack_ok:
+            problems.append("the DISARM after the last hop was not ACK'd")
+        for role in ("station", "vehicle"):
+            problems += counter_carry_problems(role, before, after, min_before,
+                                               "sweep")
     problems += counters_agree_problems(after)
     return not problems, problems
 
@@ -980,6 +992,9 @@ class Bench:
     picotool: str = "picotool"
     reboot_fn: object = None
     reboots: int = 0
+    # Seq of the last DISARM ACK'd by send_disarm (R-60). None after a reboot:
+    # a session restart can start the seq count again.
+    last_ack_seq: int | None = None
 
     def remain(self) -> float:
         return max(0.0, self.deadline - time.monotonic())
@@ -1183,6 +1198,7 @@ class Bench:
         """Reset the MCU of ONE board (picotool reboot -f --ser, verified the
         way mcu_reset does) and reopen its port with a new logger. The other
         board is not touched. None on success, else the reason."""
+        self.last_ack_seq = None
         if self.picks is None:
             return "no board picks (reboot_role needs a live run)"
         pick = self.picks[role]
@@ -1729,9 +1745,18 @@ class _SimBench:
 
     def __init__(self, survive: bool, ack: bool = True, reboot_ok: bool = True,
                  relink: bool = True, drop: bool = False,
-                 show_s2: bool = True, log_s2: bool = False) -> None:
+                 show_s2: bool = True, log_s2: bool = False,
+                 flat_polls: int = 0, d_reply: str | None = None) -> None:
         self.survive, self.ack, self.reboot_ok, self.relink = survive, ack, reboot_ok, relink
         self.drop, self.show_s2, self.log_s2 = drop, show_s2, log_s2
+        # The next flat_polls vehicle t polls show an unchanged RX count
+        # (R-60: a sample pair taken between two receptions).
+        self.flat_polls = flat_polls
+        # What a pad D prints besides the counter move: None = the normal
+        # "[CMD] ACK'd (seq=N)"; "stale" = only the held screen row
+        # "ACK 350ms" (R-60); "skip" = "skip submit" (a command is pending).
+        self.d_reply = d_reply
+        self.last_ack_seq: int | None = None
         self.stn = _FakeLog()
         self.veh = _FakeLog()
         self.steps: list = []
@@ -1770,7 +1795,11 @@ class _SimBench:
         if keys == "D" and not self.down:
             self.vs = (self.vs + 1) % 256
             self.vr = (self.vr + 1) % 256
-            if self.ack:
+            if self.d_reply == "stale":
+                self.stn.text += "CMD: ARM/DISARM ACK 350ms\n"
+            elif self.d_reply == "skip":
+                self.stn.text += "[CMD] skip submit, FOP resends pending 400\n"
+            elif self.ack:
                 self.stn.text += f"[CMD] ACK'd (seq={self.vs})\n"
 
     def vehicle_to_main(self, timeout: float = 4.0) -> bool:
@@ -1801,6 +1830,8 @@ class _SimBench:
             self.polls_down += 1
             if self.show_s2 and self.polls_down >= 1:
                 self.state = 2
+        elif self.flat_polls > 0:
+            self.flat_polls -= 1
         elif self.veh_heard:
             self.veh_pkts += 1
         return (
@@ -1843,6 +1874,7 @@ class _SimBench:
         )
 
     def reboot_role(self, role: str):
+        self.last_ack_seq = None
         if not self.reboot_ok:
             return "reset not verified"
         if self.drop:
@@ -2260,6 +2292,78 @@ def run_w2b_self_check(check) -> None:
     check(not step_carrier_drop(sim, relink_s=1.0)
           and "reset not verified" in sim.steps[-1].detail,
           "carrier drop step flow: an unverified reset -> fail")
+
+    # sweep step flow (R-60). The hops are stubbed: this checks the last part,
+    # the link poll before the DISARM and the verdict.
+    def sweep_sim(flat: int = 0, down: bool = False, relink_s: float = 3.0):
+        sim = _SimBench(survive=True)
+        sim.vs = sim.vr = 0
+
+        def fake_hop(bench, src, dest, name):
+            for log in (bench.veh, bench.stn):
+                log.text += (f"[SC] contact rx hdr=5 pkt=9\n"
+                             f"CFG: BW={dest[0]} SF=7 CR=5 nav={dest[1]}Hz pwr=2dBm\n")
+            bench.flat_polls = flat
+            bench.down = down
+            return True
+
+        real_hop = globals()["_one_hop"]
+        try:
+            globals()["_one_hop"] = fake_hop
+            ok = step_sweep(sim, [((500, 10), 0)], relink_s=relink_s)
+        finally:
+            globals()["_one_hop"] = real_hop
+        return sim, ok
+
+    probe = _SimBench(survive=True, flat_polls=2)
+    check(not link_is_active(probe)[0],
+          "sweep step flow: one sample pair on a flat RX count reads the link as down")
+    sim, ok = sweep_sim(flat=2)
+    detail = sim.steps[-1].detail
+    check(ok and "DISARM sent=True ACK'd=True" in detail and sim.vs == 4 and sim.vr == 4
+          and "not ACK" not in detail and "restarted" not in detail,
+          f"sweep step flow: first vehicle t pair flat, a later pair rises -> DISARM sent and pass ({detail[-60:]})")
+    sim, ok = sweep_sim(down=True, relink_s=0.0)
+    detail = sim.steps[-1].detail
+    check(not ok and "link not up, DISARM not sent" in detail and sim.vs == 3
+          and "not ACK" not in detail and "restarted" not in detail
+          and "did not carry" not in detail,
+          f"sweep step flow: link never comes up -> DISARM not sent, no 'not ACK'd' or 'session restarted' ({detail[-90:]})")
+
+    # send_disarm takes only a seq-checked `[CMD] ACK'd (seq=N)` (R-60).
+    sim = _SimBench(survive=True, d_reply="stale")
+    sim.last_ack_seq = 1
+    check(send_disarm(sim) == (False, None) and sim.last_ack_seq == 1,
+          "send_disarm: only a stale 'ACK 350ms' screen row after the press -> not ACK'd")
+    sim = _SimBench(survive=True, d_reply="skip")
+    sim.last_ack_seq = 1
+    check(send_disarm(sim) == (False, None) and sim.last_ack_seq == 1,
+          "send_disarm: 'skip submit' after the press -> not submitted, no ACK")
+    sim = _SimBench(survive=True)
+    sim.vs = sim.vr = 1
+    sim.last_ack_seq = 1
+    check(send_disarm(sim) == (True, 2) and sim.last_ack_seq == 2,
+          "send_disarm: [CMD] ACK'd (seq=2) after last seq 1 -> ACK'd, seq 2")
+    sim = _SimBench(survive=True)
+    sim.stn.text = "[CMD] ACK'd (seq=2)\n"
+    sim.last_ack_seq = 2
+    sim.ack = False
+    check(send_disarm(sim) == (False, None),
+          "send_disarm: only the ACK of an earlier seq (not newer) -> not ACK'd")
+    check(disarm_ack_seq("[CMD] ACK'd (seq=1)\n", 255) == 1
+          and disarm_ack_seq("[CMD] ACK'd (seq=255)\n", 1) is None
+          and disarm_ack_seq("CMD: ARM/DISARM ACK 350ms\n", None) is None,
+          "disarm_ack_seq: newer seq counts (8-bit wrap), older or the ms row does not")
+    sim = _SimBench(survive=True, d_reply="stale")
+    check(not step_reboot_one_end(sim, "vehicle", relink_s=1.0)
+          and "not ACK" in sim.steps[-1].detail,
+          "reboot step flow: a held 'ACK 350ms' row is not an ACK -> fail")
+    ok_v, why_v = sweep_verdict(1, 1, 1, 1, {"vehicle": (250, 10), "station": (250, 10)},
+                                (250, 10), True, True,
+                                {"station": None, "vehicle": None},
+                                {"station": None, "vehicle": None}, seqs=[1, None, 2])
+    check(not ok_v and any("no ACK'd seq" in w for w in why_v),
+          "sweep verdict: a baseline DISARM seq of None -> FAIL")
 
     # reboot_role on stand-in ports: a new logger, the other board untouched.
     import tempfile
@@ -2783,9 +2887,8 @@ def run_bench(bench: Bench, args: argparse.Namespace) -> int:
     bench.send_stn("D", after=0.2)
     ack_ok = bench.wait(
         10.0,
-        lambda: bool(ACK_CMD_RE.search(bench.stn.snapshot_from(mark_ack)))
-        or bool(ACK_MS_RE.search(bench.stn.snapshot_from(mark_ack))),
-        "[CMD] ACK'd or dashboard ACK <ms> after pad D",
+        lambda: disarm_ack_seq(bench.stn.snapshot_from(mark_ack), None) is not None,
+        "[CMD] ACK'd (seq=N) after pad D",
     )
     tail = bench.stn.snapshot_from(mark_ack)
     if NO_ACK_RE.search(tail):
@@ -2798,13 +2901,11 @@ def run_bench(bench: Bench, args: argparse.Namespace) -> int:
             f"Pkts {pkts_a} -> {pkts_b}. QUERY_RADIO_CONFIG has no CLI key.",
         )
         return finish(bench, 1)
-    ack_ms = last_int(tail, ACK_MS_RE)
-    ack_seq = last_int(tail, ACK_CMD_RE)
+    ack_seq = disarm_ack_seq(tail, None)
+    bench.last_ack_seq = ack_seq
     detail = f"station Pkts {pkts_a} -> {pkts_b}"
     if ack_seq is not None:
         detail += f", [CMD] ACK'd (seq={ack_seq})"
-    if ack_ms is not None:
-        detail += f", ACK {ack_ms}ms"
     bench.record("round-trip", True, detail)
 
     # ------------------------------------------------------------------
@@ -3113,22 +3214,45 @@ def link_is_active(bench: "Bench") -> tuple[bool, dict]:
     return end_is_ready(state, "vehicle") and end_is_ready(state, "station"), state
 
 
+def disarm_ack_seq(tail: str, last_seq: int | None) -> int | None:
+    """The seq of a `[CMD] ACK'd (seq=N)` line in tail that is newer than
+    last_seq (8-bit serial order), or None. Only this line is ACK evidence.
+    The screen row `ACK <n>ms` is held for about 3 s and redrawn, so it can
+    show an older ACK (R-60). last_seq None: any seq counts."""
+    newest = None
+    for m in ACK_CMD_RE.finditer(tail):
+        n = int(m.group(1))
+        if last_seq is None or 0 < (n - last_seq) % 256 < 128:
+            newest = n
+    return newest
+
+
 def send_disarm(bench: "Bench") -> tuple[bool, int | None]:
-    """Pad D (DISARM) and wait for its uplink ACK. Returns (acked, seq)."""
+    """Pad D (DISARM) and wait for its uplink ACK. Returns (acked, seq).
+    Acked only for a `[CMD] ACK'd (seq=N)` line after the press where N is
+    newer than the last ACK'd seq (bench.last_ack_seq). A `skip submit` line
+    means the station did not send this press: (False, None) at once."""
     if not bench.stn_on_pad() and not _return_to_pad(bench):
         return False, None
+    last = getattr(bench, "last_ack_seq", None)
     mark = bench.stn.mark()
     bench.send_stn("D", after=0.2)
-    got = bench.wait(
-        10.0,
-        lambda: bool(ACK_CMD_RE.search(bench.stn.snapshot_from(mark)))
-        or bool(ACK_MS_RE.search(bench.stn.snapshot_from(mark))),
-        "[CMD] ACK'd or ACK <ms> after pad D",
-    )
+
+    def settled() -> bool:
+        tail = bench.stn.snapshot_from(mark)
+        return bool(SKIP_SUBMIT_RE.search(tail)) or disarm_ack_seq(tail, last) is not None
+
+    bench.wait(10.0, settled, "[CMD] ACK'd (seq=N) or skip submit after pad D")
     tail = bench.stn.snapshot_from(mark)
-    if NO_ACK_RE.search(tail):
-        got = False
-    return got, last_int(tail, ACK_CMD_RE)
+    if SKIP_SUBMIT_RE.search(tail):
+        bench.log("  DISARM not submitted: the station printed 'skip submit' "
+                  "(its sender still has a command pending)")
+        return False, None
+    seq = disarm_ack_seq(tail, last)
+    if seq is None or NO_ACK_RE.search(tail):
+        return False, None
+    bench.last_ack_seq = seq
+    return True, seq
 
 
 def wait_relink(bench: "Bench", timeout_s: float, on_poll=None) -> tuple[bool, dict]:
@@ -3199,12 +3323,16 @@ def step_reboot_one_end(bench: "Bench", end: str,
     return ok
 
 
-def step_sweep(bench: "Bench", pairs: list) -> bool:
+def step_sweep(bench: "Bench", pairs: list, relink_s: float = RELINK_S) -> bool:
     """W2b (b). One n press per hop over a list of (preset, dwell ms) pairs.
     Each hop is a recorded step (_one_hop: the hop lines on both ends, both
     CFG lines at the new preset and a live link). Then the summary step
     (sweep_verdict) needs a counted contact line on each board for each hop,
-    both CFG at the last preset, lock and MAC active, and an ACK'd DISARM."""
+    both CFG at the last preset, lock and MAC active, and an ACK'd DISARM.
+    After the last hop the link is polled with wait_relink (up to relink_s)
+    before the DISARM goes out. One sample pair can land on flat RX counts and
+    miss a live link (R-60). If the link never comes up the DISARM is not sent
+    and the verdict says so."""
     active, pre = link_is_active(bench)
     if not active:
         return fail_inactive(bench, "sweep", pre)
@@ -3225,7 +3353,7 @@ def step_sweep(bench: "Bench", pairs: list) -> bool:
     seqs: list = []
     for _ in range(REBOOT_DISARMS):
         ok_d, seq = send_disarm(bench)
-        if not ok_d:
+        if not ok_d or seq is None:
             bench.record("sweep", False, "a DISARM before the first hop was not ACK'd")
             return False
         seqs.append(seq)
@@ -3248,7 +3376,7 @@ def step_sweep(bench: "Bench", pairs: list) -> bool:
     s_rows = contact_rows(bench.stn.snapshot_from(s_mark))
     bench.log(f"  contact rx before each retune, vehicle: {contact_note(v_rows)}")
     bench.log(f"  contact rx before each retune, station: {contact_note(s_rows)}")
-    active, post = link_is_active(bench)
+    active, post = wait_relink(bench, relink_s)
     ack_ok, seq_after = send_disarm(bench) if active else (False, None)
     after = copp_both(bench)
     v_cfg = last_cfg(bench.veh.snapshot_text())
@@ -3256,12 +3384,13 @@ def step_sweep(bench: "Bench", pairs: list) -> bool:
     final = {"vehicle": v_cfg[:2] if v_cfg else None,
              "station": s_cfg[:2] if s_cfg else None}
     ok, problems = sweep_verdict(len(presses), hops_ok, len(v_rows), len(s_rows),
-                                 final, cur, active, ack_ok, before, after)
+                                 final, cur, active, ack_ok, before, after,
+                                 seqs=seqs)
     detail = (f"{len(presses)} hops over {len(pairs)} targets, "
               f"{start[0]}/{start[1]} -> {cur[0]}/{cur[1]}; contact lines "
               f"vehicle {len(v_rows)} station {len(s_rows)}; after: vehicle "
               f"[{fmt_end(post, 'vehicle')}] station [{fmt_end(post, 'station')}]; "
-              f"DISARM ACK'd={ack_ok}; DISARM seq before {seqs}, after {seq_after}; "
+              f"DISARM sent={active} ACK'd={ack_ok}; DISARM seq before {seqs}, after {seq_after}; "
               f"counters before: vehicle [{fmt_copp(before['vehicle'])}] "
               f"station [{fmt_copp(before['station'])}]; "
               f"after: vehicle [{fmt_copp(after['vehicle'])}] "
