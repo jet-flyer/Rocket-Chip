@@ -39,7 +39,8 @@ TEST(CmdLatch, IdleLatchDoesNothing) {
 TEST(CmdLatch, DisplayTimeoutOnlyChangesTheDisplay) {
     rc::CmdLatch latch{};
     const rc::CmdLatchFopView fop{0U, 1U, 0U};
-    rc::cmd_latch_arm(latch, 0U, fop, 1000U);
+    rc::cmd_latch_arm(latch, fop, 1000U);
+    rc::cmd_latch_note_new_seq(latch, 0U);
     auto step = rc::cmd_latch_step(latch, fop, 1000U + kDisplayTimeoutMs - 1U,
                                    kDisplayTimeoutMs);
     EXPECT_EQ(step.event, rc::CmdLatchEvent::kNone);
@@ -60,7 +61,8 @@ TEST(CmdLatch, DisplayTimeoutOnlyChangesTheDisplay) {
 TEST(CmdLatch, TimeoutCompareSurvivesClockWrap) {
     rc::CmdLatch latch{};
     const rc::CmdLatchFopView fop{0U, 1U, 0U};
-    rc::cmd_latch_arm(latch, 0U, fop, 0xFFFFFF00U);
+    rc::cmd_latch_arm(latch, fop, 0xFFFFFF00U);
+    rc::cmd_latch_note_new_seq(latch, 0U);
     const auto step = rc::cmd_latch_step(latch, fop, 0xFFFFFF00U + 3000U,
                                          kDisplayTimeoutMs);
     EXPECT_TRUE(step.awaiting_confirmation);
@@ -70,7 +72,8 @@ TEST(CmdLatch, InitializeBeatsNnrEvenWhenNnrLooksLikeADelivery) {
     // ns = 255 and NN(R) = 0 after an Initialize reads as "255 < 0" in modulo
     // 256. The Initialize count must win.
     rc::CmdLatch latch{};
-    rc::cmd_latch_arm(latch, 255U, rc::CmdLatchFopView{255U, 4U, 0U}, 0U);
+    rc::cmd_latch_arm(latch, rc::CmdLatchFopView{255U, 4U, 0U}, 0U);
+    rc::cmd_latch_note_new_seq(latch, 255U);
     const auto step = rc::cmd_latch_step(latch, rc::CmdLatchFopView{0U, 5U, 0U},
                                          10U, kDisplayTimeoutMs);
     EXPECT_EQ(step.event, rc::CmdLatchEvent::kNotConfirmed);
@@ -79,12 +82,14 @@ TEST(CmdLatch, InitializeBeatsNnrEvenWhenNnrLooksLikeADelivery) {
 
 TEST(CmdLatch, ArmClearsTheDisplayTimeoutAndResendBase) {
     rc::CmdLatch latch{};
-    rc::cmd_latch_arm(latch, 0U, rc::CmdLatchFopView{0U, 1U, 10U}, 0U);
+    rc::cmd_latch_arm(latch, rc::CmdLatchFopView{0U, 1U, 10U}, 0U);
+    rc::cmd_latch_note_new_seq(latch, 0U);
     (void)rc::cmd_latch_step(latch, rc::CmdLatchFopView{0U, 1U, 13U}, 5000U,
                              kDisplayTimeoutMs);
     EXPECT_TRUE(latch.display_timeout);
     EXPECT_EQ(latch.resends, 3U);
-    rc::cmd_latch_arm(latch, 1U, rc::CmdLatchFopView{1U, 1U, 13U}, 6000U);
+    rc::cmd_latch_arm(latch, rc::CmdLatchFopView{1U, 1U, 13U}, 6000U);
+    rc::cmd_latch_note_new_seq(latch, 1U);
     EXPECT_FALSE(latch.display_timeout);
     EXPECT_EQ(latch.resends, 0U);
     const auto step = rc::cmd_latch_step(latch, rc::CmdLatchFopView{1U, 1U, 13U},
@@ -139,7 +144,8 @@ TEST(CmdLatchFop, AcknowledgedOnTimeWhenSe2TakesTheFrame) {
     Loop l;
     l.warm_up();
     rc::CmdLatch latch{};
-    rc::cmd_latch_arm(latch, l.tx->fop.v_s, view_of(*l.tx), 0U);
+    rc::cmd_latch_arm(latch, view_of(*l.tx), 0U);
+    rc::cmd_latch_note_new_seq(latch, l.tx->fop.v_s);
     l.submit();
 
     EXPECT_GT(l.air(*l.tx, *l.rx), 0U);  // the command frame
@@ -158,7 +164,8 @@ TEST(CmdLatchFop, AcknowledgedAfterTheOld3840msMark) {
     Loop l;
     l.warm_up();
     rc::CmdLatch latch{};
-    rc::cmd_latch_arm(latch, l.tx->fop.v_s, view_of(*l.tx), 0U);
+    rc::cmd_latch_arm(latch, view_of(*l.tx), 0U);
+    rc::cmd_latch_note_new_seq(latch, l.tx->fop.v_s);
     l.submit();
     EXPECT_GT(l.air(*l.tx, *l.rx), 0U);
 
@@ -182,14 +189,15 @@ TEST(CmdLatchFop, SentQueueClearedByInitializeIsNeverSuccess) {
         Loop l;
         l.warm_up();
         rc::CmdLatch latch{};
-        rc::cmd_latch_arm(latch, l.tx->fop.v_s, view_of(*l.tx), 0U);
+        rc::cmd_latch_arm(latch, view_of(*l.tx), 0U);
+        rc::cmd_latch_note_new_seq(latch, l.tx->fop.v_s);
         l.submit();
         EXPECT_GT(l.air(*l.tx, *l.rx), 0U);
 
         switch (how) {
-        case How::kStartSession: sc::coppStartSession(*l.tx); break;  // SE0, PA5 and hail in S2
+        case How::kStartSession: sc::coppStartSession(*l.tx); break;  // SE0, PA5
         case How::kReset: sc::coppReset(*l.tx); break;                // SE0 on a session start
-        case How::kFopReset: sc::fopPReset(l.tx->fop); break;         // SE7, Resync_Lifetime expiry
+        case How::kFopReset: sc::fopPReset(l.tx->fop); break;         // SE7 "Reset Request"; the controller issues it on Resync_Lifetime expiry
         }
         EXPECT_EQ(l.tx->fop.sent_n, 0U);  // the Sent queue is empty
         const auto step = rc::cmd_latch_step(latch, view_of(*l.tx), 50U, kDisplayTimeoutMs);
@@ -205,7 +213,8 @@ TEST(CmdLatchFop, SentQueueClearedByInitializeAtN255IsNeverSuccess) {
     l.tx->fop.v_s = l.tx->fop.vv_s = l.tx->fop.nn_r = l.tx->fop.n_r = 255U;
     sc::farmPSetVr(l.rx->farm, 255U);
     rc::CmdLatch latch{};
-    rc::cmd_latch_arm(latch, l.tx->fop.v_s, view_of(*l.tx), 0U);
+    rc::cmd_latch_arm(latch, view_of(*l.tx), 0U);
+    rc::cmd_latch_note_new_seq(latch, l.tx->fop.v_s);
     EXPECT_EQ(latch.ns, 255U);
     l.submit();
     EXPECT_GT(l.air(*l.tx, *l.rx), 0U);
@@ -220,7 +229,8 @@ TEST(CmdLatchFop, InvalidPlcwIsIgnored) {
     Loop l;
     l.warm_up();
     rc::CmdLatch latch{};
-    rc::cmd_latch_arm(latch, l.tx->fop.v_s, view_of(*l.tx), 0U);
+    rc::cmd_latch_arm(latch, view_of(*l.tx), 0U);
+    rc::cmd_latch_note_new_seq(latch, l.tx->fop.v_s);
     l.submit();
     EXPECT_GT(l.air(*l.tx, *l.rx), 0U);
     ASSERT_EQ(l.tx->fop.v_s, 1U);
@@ -254,7 +264,8 @@ TEST(CmdLatchFop, NrWrapsPast255) {
     l.tx->fop.v_s = l.tx->fop.vv_s = l.tx->fop.nn_r = l.tx->fop.n_r = 255U;
     sc::farmPSetVr(l.rx->farm, 255U);
     rc::CmdLatch latch{};
-    rc::cmd_latch_arm(latch, l.tx->fop.v_s, view_of(*l.tx), 0U);
+    rc::cmd_latch_arm(latch, view_of(*l.tx), 0U);
+    rc::cmd_latch_note_new_seq(latch, l.tx->fop.v_s);
     l.submit();
     EXPECT_GT(l.air(*l.tx, *l.rx), 0U);
     EXPECT_EQ(l.tx->fop.v_s, 0U);  // V(S) wrapped
@@ -271,7 +282,8 @@ TEST(CmdLatchFop, CountsEachSe1ResendAndNeverGivesUp) {
     Loop l;
     l.warm_up();
     rc::CmdLatch latch{};
-    rc::cmd_latch_arm(latch, l.tx->fop.v_s, view_of(*l.tx), 0U);
+    rc::cmd_latch_arm(latch, view_of(*l.tx), 0U);
+    rc::cmd_latch_note_new_seq(latch, l.tx->fop.v_s);
     l.submit();
 
     // New frame lost on the air (nobody receives it): not a resend.
@@ -301,7 +313,8 @@ TEST(CmdLatchFop, ResendCountKeepsCountingAcrossAReset) {
     Loop l;
     l.warm_up();
     rc::CmdLatch latch{};
-    rc::cmd_latch_arm(latch, l.tx->fop.v_s, view_of(*l.tx), 0U);
+    rc::cmd_latch_arm(latch, view_of(*l.tx), 0U);
+    rc::cmd_latch_note_new_seq(latch, l.tx->fop.v_s);
     l.submit();
     EXPECT_GT(sc::coppBytesToSend(*l.tx, l.wire).value_or(0U), 0U);
     EXPECT_GT(sc::coppBytesToSend(*l.tx, l.wire).value_or(0U), 0U);  // one resend
@@ -312,3 +325,82 @@ TEST(CmdLatchFop, ResendCountKeepsCountingAcrossAReset) {
 }
 
 }  // namespace
+TEST(CmdLatchFop, LatchArmsFromTheNsThatFopPReports) {
+    Loop l;
+    l.warm_up();
+    // Move the sender on, so the next new SEQ frame is not N(S) = 0.
+    l.submit();
+    EXPECT_GT(l.air(*l.tx, *l.rx), 0U);
+    EXPECT_GT(l.air(*l.rx, *l.tx), 0U);  // PLCW covers it
+    ASSERT_EQ(l.tx->fop.v_s, 1U);
+
+    rc::CmdLatch latch{};
+    rc::cmd_latch_arm(latch, view_of(*l.tx), 0U);
+    EXPECT_TRUE(latch.active);
+    EXPECT_FALSE(latch.ns_known);  // the frame is not built yet
+    l.submit();
+
+    // Nothing is built while the latch waits: no delivery, even if NN(R) moves.
+    EXPECT_EQ(rc::cmd_latch_step(latch, view_of(*l.tx), 10U, kDisplayTimeoutMs).event,
+              rc::CmdLatchEvent::kNone);
+
+    EXPECT_GT(l.air(*l.tx, *l.rx), 0U);  // FOP-P builds the new SEQ frame
+    EXPECT_EQ(l.tx->fop.last_send_kind, sc::FopPSend::new_seq);
+    rc::cmd_latch_note_new_seq(latch, l.tx->fop.last_send_fsn);  // the caller records the report
+    EXPECT_TRUE(latch.ns_known);
+    EXPECT_EQ(latch.ns, 1U);
+
+    // A later resend reports the same frame again; the first report stays.
+    rc::cmd_latch_note_new_seq(latch, 7U);
+    EXPECT_EQ(latch.ns, 1U);
+
+    EXPECT_GT(l.air(*l.rx, *l.tx), 0U);  // PLCW N(R) = 2: SE2
+    EXPECT_EQ(rc::cmd_latch_step(latch, view_of(*l.tx), 20U, kDisplayTimeoutMs).event,
+              rc::CmdLatchEvent::kDeliveredLink);
+}
+
+TEST(CmdLatchFop, NoDeliveryBeforeFopPReportsNs) {
+    // NN(R) past 0 must not deliver a latch whose frame is not built yet.
+    rc::CmdLatch latch{};
+    rc::cmd_latch_arm(latch, rc::CmdLatchFopView{0U, 1U, 0U}, 0U);
+    const auto step = rc::cmd_latch_step(latch, rc::CmdLatchFopView{3U, 1U, 0U}, 10U,
+                                         kDisplayTimeoutMs);
+    EXPECT_EQ(step.event, rc::CmdLatchEvent::kNone);
+    EXPECT_TRUE(latch.active);
+}
+
+TEST(CmdLatchFop, StartSessionClearsQueuedSeqFrameAndNothingIsDelivered) {
+    Loop l;
+    l.warm_up();
+    rc::CmdLatch latch{};
+    rc::cmd_latch_arm(latch, view_of(*l.tx), 0U);
+    l.submit();
+    ASSERT_EQ(l.tx->seq_n, 1U);  // queued, not built yet
+
+    sc::coppStartSession(*l.tx);  // SE0, PA5: Initialize (7.2.3.1.1 d clears both queues)
+    EXPECT_EQ(l.tx->seq_n, 0U);
+    EXPECT_EQ(l.tx->fop.sent_n, 0U);
+    auto step = rc::cmd_latch_step(latch, view_of(*l.tx), 10U, kDisplayTimeoutMs);
+    EXPECT_EQ(step.event, rc::CmdLatchEvent::kNotConfirmed);
+    EXPECT_FALSE(latch.active);
+
+    // The dropped frame does not go out later as N(S) = 0.
+    const std::size_t sent = l.air(*l.tx, *l.rx);
+    EXPECT_NE(l.tx->fop.last_send_kind, sc::FopPSend::new_seq);
+    (void)sent;
+
+    // A second command is armed and built after the Initialize. Its PLCW must not
+    // read as a delivery of the first command: the first latch stays released.
+    rc::CmdLatch second{};
+    rc::cmd_latch_arm(second, view_of(*l.tx), 20U);
+    l.submit();
+    EXPECT_GT(l.air(*l.tx, *l.rx), 0U);
+    EXPECT_EQ(l.tx->fop.last_send_kind, sc::FopPSend::new_seq);
+    rc::cmd_latch_note_new_seq(second, l.tx->fop.last_send_fsn);
+    EXPECT_GT(l.air(*l.rx, *l.tx), 0U);
+    EXPECT_EQ(rc::cmd_latch_step(second, view_of(*l.tx), 30U, kDisplayTimeoutMs).event,
+              rc::CmdLatchEvent::kDeliveredLink);
+    EXPECT_EQ(rc::cmd_latch_step(latch, view_of(*l.tx), 30U, kDisplayTimeoutMs).event,
+              rc::CmdLatchEvent::kNone);
+    EXPECT_FALSE(latch.active);
+}

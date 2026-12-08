@@ -104,10 +104,14 @@ struct FopP
   std::array<bool, kFopPSentCap> sent_payload_ud{};
   std::uint8_t sent_n = 0;
   std::uint8_t last_send_fsn = 0;  // FSN assigned by last Send EXP/SEQ/Resend
+  // Kind of the last frame coppBytesToSend built (none for a PLCW or nothing). Send New SEQ Frame reports V(S) to
+  // the I/O sublayer (211.0-B-6 7.2.3.1.8 f): when this is new_seq, last_send_fsn is that N(S).
+  FopPSend last_send_kind = FopPSend::none;
   bool synch_expired_latched = false;
   // Initialize count (211.0-B-6 7.2.3.1.1, SE0 and SE7). Each Initialize empties the Sent queue, so a caller that
   // waits on a frame must compare this count: after an Initialize, NN(R) restarts at 0 and says nothing about
-  // the old frame. fopPInit adds one and keeps the old value; coppReset keeps it too.
+  // the old frame. Every Initialize path adds one and keeps the old value: fopPInit, fopPReset, coppStartSession,
+  // coppReset, coppInit and coppInitUslp. Callers do not need to save and restore it.
   std::uint32_t initialize_n = 0;
 };
 
@@ -163,10 +167,15 @@ struct CoppEndpoint
 void coppInit(CoppEndpoint& e, CoppMib const& mib, Pcid pcid, Scid local,
                Scid remote, PortId port) noexcept;
 void coppReset(CoppEndpoint& e) noexcept;  // 211.0 7.2.3 SE0 / 7.3.1 RE0
-// The COP-P variables of a session startup, keeping the endpoint set-up and its
-// queues: FARM-P RE0 (211.0-B-6 7.3.1) and FOP-P SE0 'Initialize' (7.2.3.3
-// note 1, 7.2.3.1.1). Project ruling PA5 (coppOnPlcw, only while Synch_Timeout is 0).
+// The COP-P variables of a session startup, keeping the endpoint set-up:
+// FARM-P RE0 (211.0-B-6 7.3.1) and FOP-P SE0 'Initialize' (7.2.3.3
+// note 1, 7.2.3.1.1). Initialize clears the Sent queue and the Seq queue
+// (7.2.3.1.1 d). Project ruling PA5 (coppOnPlcw, only while Synch_Timeout is 0).
 void coppStartSession(CoppEndpoint& e) noexcept;
+// Clears the Sequence Controlled queue on the endpoint (211.0-B-6 7.2.3.1.1 d). coppStartSession
+// and the controller's SE7 (Reset Request) in the adapter call it. coppInit, coppInitUslp and
+// coppReset clear the whole endpoint, so they clear this queue too.
+void coppClearSeqQueue(CoppEndpoint& e) noexcept;
 // A received PLCW: project ruling PA5, then FOP-P (7.2.3.3 SE2/SE3).
 void coppOnPlcw(CoppEndpoint& e, Plcw16 const& plcw, bool format_ok) noexcept;
 void coppInitUslp(CoppEndpoint& e, CoppMib const& mib, UslpScid local,

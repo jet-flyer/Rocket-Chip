@@ -599,6 +599,15 @@ static bool starcom_drain_to_radio() {
         }
         starcom_post_pltu(std::span<const std::byte>(buf, *n));
         posted = true;
+#ifdef ROCKETCHIP_JOB_STATION
+        // Send New SEQ Frame reports V(S) to the I/O sublayer (211.0-B-6 7.2.3.1.8 f).
+        // Record that N(S) for the pending command. Only the first new SEQ frame
+        // after arming counts (cmd_latch_note_new_seq).
+        if (g_cmdLatch.active && !g_cmdLatch.ns_known &&
+            g_pump.copp.fop.last_send_kind == starcom::ccsds::FopPSend::new_seq) {
+            rc::cmd_latch_note_new_seq(g_cmdLatch, g_pump.copp.fop.last_send_fsn);
+        }
+#endif
         if constexpr (job::kRadioModeRx) {
             g_stationLastAirMs = now_ms();
         }
@@ -947,7 +956,7 @@ struct RetryStats {
     uint32_t sent_count;
     uint32_t first_try_ack_count;  // delivered or ACK'd with no SE1 resend
     uint32_t retry_ack_count;      // ACK after >=1 retry
-    uint32_t fail_count;           // all retries exhausted
+    uint32_t fail_count;           // not confirmed: FOP-P Initialize emptied the Sent queue (R-61)
     uint32_t total_retries_used;   // sum of SE1 resends over all deliveries and ACKs
 };
 static RetryStats g_retryStats[kCmdClassCount] = {};
@@ -1288,6 +1297,7 @@ static void note_seq_delivered(uint32_t now) {
         g_lastCmdResult.cmd_id = g_pendingCmd.cmd_id;
         g_lastCmdResult.rtt_ms = 0;
         g_lastCmdResult.at_ms = now;
+        g_retryStats[classify_tracked_cmd(g_pendingCmd.cmd_id, g_pendingCmd.p1)].fail_count++;
         g_pendingCmd.pending = false;
         g_pendingCmd.awaiting_confirmation = false;
         return;
@@ -1600,10 +1610,11 @@ static void populate_pending(uint16_t command, uint8_t seq,
     g_pendingCmd.sent_ms = to_ms_since_boot(get_absolute_time());
     g_pendingCmd.resends = 0U;
     g_pendingCmd.awaiting_confirmation = false;
-    // N(S) the frame takes: v_s is the next number FOP-P assigns (7.2.3.3). One
-    // command is one frame, so the frame with the last octet is this one.
-    rc::cmd_latch_arm(g_cmdLatch, g_pump.copp.fop.v_s, cmd_latch_fop_view(),
-                      g_pendingCmd.sent_ms);
+    // The frame is not built yet, so its N(S) is not known. starcom_drain_to_radio
+    // records the N(S) that FOP-P reports when it builds the new SEQ frame
+    // (211.0-B-6 7.2.3.1.8 f, 4.4.3.3 a). One command is one frame, so the frame
+    // with the last octet is this one.
+    rc::cmd_latch_arm(g_cmdLatch, cmd_latch_fop_view(), g_pendingCmd.sent_ms);
     g_pendingCmd.p1 = params.p1;
     g_pendingCmd.p2 = params.p2;
     g_pendingCmd.p3 = params.p3;

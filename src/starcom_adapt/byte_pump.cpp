@@ -593,11 +593,9 @@ void pump_init(BytePump& p, starcom::ccsds::Scid local,
   // setting change no longer calls pump_init, W6; the counts stay as before).
   const std::uint32_t retransmit_n = p.copp.retransmit_n;
   const std::uint32_t sync_loss_n = p.copp.sync_loss_n;
-  const std::uint32_t initialize_n = p.copp.fop.initialize_n;
-  starcom::ccsds::coppInit(p.copp, mib, kSoakPcid, local, remote, kSoakPort);
+  starcom::ccsds::coppInit(p.copp, mib, kSoakPcid, local, remote, kSoakPort);  // continues initialize_n
   p.copp.retransmit_n = retransmit_n;
   p.copp.sync_loss_n = sync_loss_n;
-  p.copp.fop.initialize_n = initialize_n + 1U;  // a station waiting on a command frame must see this Initialize
   starcom::ccsds::macInit(p.mac, flight_mac_mib(local),
                           starcom::ccsds::MacDuplex::half, &p.copp);
   // E64-E68 and E69 go through the generated machine (MacSession is the
@@ -930,8 +928,9 @@ void pump_tick(BytePump& p, starcom::ccsds::Tick now) noexcept {
   if (p.mac.resync_abort) {
     starcom::ccsds::fopPReset(p.copp.fop);
     // Initialize also clears the Seq queue (7.2.3.1.1 d). The Seq queue is on the endpoint, and fopPReset resets
-    // only FopP, so clear it here. The local FARM-P is not changed (SE7 is a FOP-P event).
-    p.copp.seq_n = 0;
+    // only FopP, so clear it here, with the same helper coppStartSession uses. The local FARM-P is not changed
+    // (SE7 is a FOP-P event).
+    starcom::ccsds::coppClearSeqQueue(p.copp);
     p.mac.resync_abort = false;
   }
   // 211.0 table 6-10 E39: NEED_PLCW clear and an empty queue => token.
@@ -1058,6 +1057,9 @@ static bool pump_copp_blocked(BytePump& p,
 
 static starcom::ccsds::Result<std::size_t> air_to_send(
     BytePump& p, std::span<std::byte> out) noexcept {
+  // last_send_kind describes the frame this call builds. A MAC SPDU is not a COP-P
+  // frame, so clear it here; coppBytesToSend sets it when it builds a COP-P frame.
+  p.copp.fop.last_send_kind = starcom::ccsds::FopPSend::none;
   const bool sdu_pending =
       p.copp.exp_full || p.copp.seq_n != 0;
   starcom::ccsds::macSetSduPending(p.mac, sdu_pending);

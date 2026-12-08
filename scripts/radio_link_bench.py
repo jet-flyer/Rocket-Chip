@@ -293,7 +293,6 @@ ACK_CMD_RE = re.compile(r"\[CMD\]\s+ACK'd\s+\(seq=(\d+)\)", re.I)
 SKIP_SUBMIT_RE = re.compile(r"\[CMD\]\s+skip submit", re.I)
 # The screen row "CMD: ARM/DISARM ACK <n>ms" is NOT ACK evidence: the station
 # holds it for about 3 s and redraws it, so it can show an older ACK (R-60).
-NO_ACK_RE = re.compile(r"\[CMD\]\s+pending cleared \(no ACK", re.I)
 ID_FLIGHT_RE = re.compile(r"\bID:\s+flight-([0-9a-f]{7,40})\b", re.I)
 BANNER_RE = re.compile(r"RocketChip\s+(\S+)\s+(\S+)-(\S+)")
 UPTIME_RE = re.compile(r"Uptime:\s+(\d+)s", re.I)
@@ -3054,8 +3053,6 @@ def run_bench(bench: Bench, args: argparse.Namespace) -> int:
         "[CMD] ACK'd (seq=N) after pad D",
     )
     tail = bench.stn.snapshot_from(mark_ack)
-    if NO_ACK_RE.search(tail):
-        ack_ok = False
     if not ack_ok:
         bench.record(
             "round-trip",
@@ -3412,7 +3409,7 @@ def send_disarm(bench: "Bench") -> tuple[bool, int | None]:
                   "(its sender still has a command pending)")
         return False, None
     seq = disarm_ack_seq(tail, last)
-    if seq is None or NO_ACK_RE.search(tail):
+    if seq is None:
         return False, None
     bench.last_ack_seq = seq
     return True, seq

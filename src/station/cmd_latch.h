@@ -9,7 +9,7 @@
 //  - 4.4.3.3 a-c: a frame is complete when the I/O sublayer reports it. Here
 //    that is SE2 taking the frame off the Sent queue on a valid PLCW with
 //    N(R) > NN(R) (7.2.3.1.2). The test is "ns < NN(R)" in modulo-256
-//    arithmetic (7.1), valid inside the window (Transmission_Window <= 127).
+//    arithmetic, valid inside the window (Transmission_Window <= 127, 7.2.3.3 note 4).
 //  - NN(R) comes from the stored valid PLCW only. FOP-P stores N(R) into
 //    NN(R) only after the PLCW passed the validity check, so an invalid PLCW
 //    never moves it.
@@ -19,9 +19,18 @@
 //  - A PLCW that covers the frame proves delivery over the link only (4.4.3.3 c,
 //    acknowledged transfer; 8.2 e). It does not prove the vehicle ran the
 //    command: only the vehicle's ACK SDU does. The events say "delivered (link)".
-//  - Initialize (7.2.3.1.1: SE0, or SE7 on Resync_Lifetime expiry) empties the
-//    Sent queue and sets NN(R) to 0. NN(R) then says nothing about the frame,
-//    so the latch is released as "not confirmed", never as success.
+//  - Initialize (7.2.3.1.1) empties the Sent queue and sets NN(R) to 0. SE0 is
+//    the Initialize event; SE7 is "Reset Request". The controller issues SE7
+//    when Resync_Lifetime expires; that is our choice, not a book rule. NN(R)
+//    then says nothing about the frame, so the latch is released as
+//    "not confirmed", never as success.
+//  - N(S) of the command frame comes from FOP-P, not from a guess. Send New SEQ
+//    Frame reports V(S) to the I/O sublayer (7.2.3.1.8 f), and the I/O sublayer
+//    keeps the SDU-to-frame-number link (4.4.3.3 a). The latch is armed when the
+//    command is submitted, before its frame is built, so N(S) is not known yet.
+//    The caller records it with cmd_latch_note_new_seq when FOP-P builds the new
+//    SEQ frame (FopP::last_send_kind == new_seq, N(S) = FopP::last_send_fsn).
+//    Until then the latch cannot read a delivery.
 //  - The latch keys on the frame that holds the last octet of the SDU. A
 //    command today is one frame, so that is the only frame.
 //  - Resends (SE1 "Resend SEQ Frame") are counted for statistics only. They
@@ -44,7 +53,8 @@ struct CmdLatchFopView {
 
 struct CmdLatch {
     bool     active;
-    uint8_t  ns;               // N(S) of the frame that holds the command
+    bool     ns_known;         // FOP-P built the new SEQ frame and reported its N(S)
+    uint8_t  ns;               // N(S) of the frame that holds the command, once known
     uint32_t initialize_n;     // Initialize count when armed
     uint32_t retransmit_base;  // Resend count when armed
     uint32_t armed_ms;
@@ -65,9 +75,12 @@ struct CmdLatchStep {
     uint32_t      resends;                // SE1 resends since armed
 };
 
-// Start waiting on the frame that FOP-P will send with N(S) = ns.
-void cmd_latch_arm(CmdLatch& latch, uint8_t ns, const CmdLatchFopView& fop,
-                   uint32_t now_ms);
+// Start waiting on the command. Its frame is not built yet, so N(S) is not known.
+void cmd_latch_arm(CmdLatch& latch, const CmdLatchFopView& fop, uint32_t now_ms);
+
+// FOP-P built the new SEQ frame for the command and reported N(S) = reported_ns
+// (7.2.3.1.8 f). Only the first report after arming counts.
+void cmd_latch_note_new_seq(CmdLatch& latch, uint8_t reported_ns);
 
 // Run after every received frame and on every tick. The latch ends itself
 // (active = false) on kDeliveredLink, kDeliveredLinkLate and kNotConfirmed.

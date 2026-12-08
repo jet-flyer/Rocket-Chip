@@ -55,7 +55,7 @@ struct CmdRetryStatsLine {
     uint32_t    sent;
     uint32_t    first_try;        // ACK with no retry needed
     uint32_t    retry_rescued;    // ACK after at least one retry
-    uint32_t    failed;           // all 3 retries exhausted
+    uint32_t    failed;           // not confirmed: FOP-P Initialize emptied the Sent queue
     uint32_t    total_retries_used;
 };
 // Returns count of rows. rows is filled with up to max_rows entries.

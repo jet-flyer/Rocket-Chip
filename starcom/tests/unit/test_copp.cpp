@@ -177,6 +177,27 @@ void test_fop_p_initialize_count()
   CHECK(e.fop.initialize_n == base + 1U);
   coppStartSession(e);
   CHECK(e.fop.initialize_n == base + 2U);
+  // coppInit and coppInitUslp continue the count too, so callers need no save and restore.
+  coppInit(e, mib, Pcid{0}, Scid{1}, Scid{2}, PortId{1});
+  CHECK(e.fop.initialize_n == base + 3U);
+  coppInitUslp(e, mib, UslpScid{1}, UslpScid{2}, Vcid{1}, MapId{0});
+  CHECK(e.fop.initialize_n == base + 4U);
+}
+
+// 211.0-B-6 7.2.3.1.1 d: Initialize clears the Sent queue and the Seq queue.
+// coppStartSession (SE0, PA5) used to reset only FopP and leave the Seq queue.
+void test_copp_start_session_clears_seq_queue()
+{
+  CoppMib mib{};
+  mib.transmission_window = 4;
+  CoppEndpoint e{};
+  coppInit(e, mib, Pcid{0}, Scid{1}, Scid{2}, PortId{1});
+  const std::array<std::byte, 4> sdu{std::byte{1}, std::byte{2}, std::byte{3}, std::byte{4}};
+  CHECK(coppSubmitSdu(e, std::span<const std::byte>(sdu.data(), sdu.size()), false).has_value());
+  CHECK(e.seq_n == 1U);
+  coppStartSession(e);
+  CHECK(e.seq_n == 0U);
+  CHECK(e.fop.sent_n == 0U);
 }
 
 void test_fop_p_invalid_plcw_and_timer()
@@ -613,6 +634,7 @@ int run_copp_tests()
   test_farm_p_table();
   test_fop_p_send_and_ack();
   test_fop_p_initialize_count();
+  test_copp_start_session_clears_seq_queue();
   test_fop_p_invalid_plcw_and_timer();
   test_canned_pltu_to_plcw();
   test_plcw_on_air_every_report_value();

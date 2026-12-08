@@ -8,15 +8,23 @@
 
 namespace rc {
 
-void cmd_latch_arm(CmdLatch& latch, uint8_t ns, const CmdLatchFopView& fop,
-                   uint32_t now_ms) {
+void cmd_latch_arm(CmdLatch& latch, const CmdLatchFopView& fop, uint32_t now_ms) {
     latch.active = true;
-    latch.ns = ns;
+    latch.ns_known = false;
+    latch.ns = 0U;
     latch.initialize_n = fop.initialize_n;
     latch.retransmit_base = fop.retransmit_n;
     latch.armed_ms = now_ms;
     latch.display_timeout = false;
     latch.resends = 0U;
+}
+
+void cmd_latch_note_new_seq(CmdLatch& latch, uint8_t reported_ns) {
+    if (!latch.active || latch.ns_known) {
+        return;
+    }
+    latch.ns = reported_ns;
+    latch.ns_known = true;
 }
 
 CmdLatchStep cmd_latch_step(CmdLatch& latch, const CmdLatchFopView& fop,
@@ -40,8 +48,9 @@ CmdLatchStep cmd_latch_step(CmdLatch& latch, const CmdLatchFopView& fop,
     }
 
     // 4.4.3.3 b, 7.2.3.1.2: SE2 removed the frame when NN(R) passed N(S).
-    // Modulo-256 compare, window <= 127 (7.1).
-    if (starcom::ccsds::seqLt(latch.ns, fop.nn_r)) {
+    // Modulo-256 compare, window <= 127 (7.2.3.3 note 4). Before FOP-P reports
+    // N(S), the frame is not built, so nothing can be delivered.
+    if (latch.ns_known && starcom::ccsds::seqLt(latch.ns, fop.nn_r)) {
         latch.active = false;
         step.event = latch.display_timeout ? CmdLatchEvent::kDeliveredLinkLate
                                            : CmdLatchEvent::kDeliveredLink;

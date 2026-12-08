@@ -256,10 +256,16 @@ void coppOnPlcw(CoppEndpoint& e, Plcw16 const& plcw, bool format_ok) noexcept
   fopPOnPlcw(e.fop, plcw, format_ok);
 }
 
+void coppClearSeqQueue(CoppEndpoint& e) noexcept
+{
+  e.seq_n = 0;
+}
+
 void coppStartSession(CoppEndpoint& e) noexcept
 {
   farmPInit(e.farm);  // RE0
   fopPReset(e.fop);   // SE0, Initialize
+  coppClearSeqQueue(e);  // Initialize clears the Seq queue too (7.2.3.1.1 d)
 }
 
 bool fopPTick(FopP& f, Tick now) noexcept
@@ -305,7 +311,10 @@ void coppClear(CoppEndpoint& e) noexcept
 void coppInit(CoppEndpoint& e, CoppMib const& mib, Pcid pcid, Scid local,
                Scid remote, PortId port) noexcept
 {
+  // coppClear zeroes the endpoint. Keep the Initialize count so fopPInit continues it.
+  const std::uint32_t initialize_n = e.fop.initialize_n;
   coppClear(e);
+  e.fop.initialize_n = initialize_n;
   e.pcid = pcid;
   e.local_scid = local;
   e.remote_scid = remote;
@@ -322,18 +331,19 @@ void coppReset(CoppEndpoint& e) noexcept
   // Resync_Local false and window 1 after every reset.
   const std::uint32_t retransmit_n = e.retransmit_n;
   const std::uint32_t sync_loss_n = e.sync_loss_n;
-  const std::uint32_t initialize_n = e.fop.initialize_n;
   const CoppMib mib = e.fop.mib;
-  coppInit(e, mib, e.pcid, e.local_scid, e.remote_scid, e.port_id);
+  coppInit(e, mib, e.pcid, e.local_scid, e.remote_scid, e.port_id);  // continues initialize_n
   e.retransmit_n = retransmit_n;
   e.sync_loss_n = sync_loss_n;
-  e.fop.initialize_n = initialize_n + 1U;  // coppInit counted one from zero; this reset continues the count
 }
 
 void coppInitUslp(CoppEndpoint& e, CoppMib const& mib, UslpScid local,
                     UslpScid remote, Vcid vcid, MapId map) noexcept
 {
+  // coppClear zeroes the endpoint. Keep the Initialize count so fopPInit continues it.
+  const std::uint32_t initialize_n = e.fop.initialize_n;
   coppClear(e);
+  e.fop.initialize_n = initialize_n;
   e.uslp = true;
   e.uslp_local = local;
   e.uslp_remote = remote;
@@ -741,6 +751,7 @@ std::uint32_t coppSyncLossCount(CoppEndpoint const& e) noexcept
                                        std::span<std::byte> out) noexcept
 {
   // 211.0 table 6-14: NEED_PLCW before any SDU. section 7.2.3 SE1 fills the SDU slot.
+  e.fop.last_send_kind = FopPSend::none;
   if (e.farm.need_plcw)
   {
     return coppSendPlcw(e, out);
@@ -773,6 +784,10 @@ std::uint32_t coppSyncLossCount(CoppEndpoint const& e) noexcept
   if (kind == FopPSend::resend_seq && n.has_value() && *n > 0)
   {
     ++e.retransmit_n;
+  }
+  if (n.has_value() && *n > 0)
+  {
+    e.fop.last_send_kind = kind;
   }
   return n;
 }
