@@ -145,8 +145,10 @@ Plcw16 farmPReport(FarmP const& f, Pcid pcid) noexcept
 void fopPInit(FopP& f, CoppMib const& mib) noexcept
 {
   const CoppMib keep = mib;
+  const std::uint32_t initialize_n = f.initialize_n;
   std::memset(static_cast<void*>(&f), 0, sizeof(f));
   f.mib = keep;
+  f.initialize_n = initialize_n + 1U;  // 7.2.3.1.1: count every Initialize (see FopP::initialize_n)
   if (f.mib.transmission_window > kFopPSentCap)
   {
     f.mib.transmission_window = static_cast<std::uint8_t>(kFopPSentCap);
@@ -320,10 +322,12 @@ void coppReset(CoppEndpoint& e) noexcept
   // Resync_Local false and window 1 after every reset.
   const std::uint32_t retransmit_n = e.retransmit_n;
   const std::uint32_t sync_loss_n = e.sync_loss_n;
+  const std::uint32_t initialize_n = e.fop.initialize_n;
   const CoppMib mib = e.fop.mib;
   coppInit(e, mib, e.pcid, e.local_scid, e.remote_scid, e.port_id);
   e.retransmit_n = retransmit_n;
   e.sync_loss_n = sync_loss_n;
+  e.fop.initialize_n = initialize_n + 1U;  // coppInit counted one from zero; this reset continues the count
 }
 
 void coppInitUslp(CoppEndpoint& e, CoppMib const& mib, UslpScid local,

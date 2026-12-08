@@ -278,6 +278,8 @@ src/cli/rc_os_dashboard.h
 src/cli/rc_os_dashboard_format.h
 src/station/gcs_mavlink.cpp
 src/station/gcs_mavlink.h
+src/station/cmd_latch.cpp
+src/station/cmd_latch.h
 # LED mode dispatch and the fault decode for the ARM indication (audit
 # 2026-12-02). status_led_set_mode picks the LED backend and sets the mode
 # (status_led.cpp:126-134; called by ao_led_engine.cpp:95); status_led_policy.h

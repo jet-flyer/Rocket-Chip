@@ -32,6 +32,7 @@
 #include "starcom_adapt/nav_sdu.h"
 #include "starcom_adapt/cmd_sdu.h"
 #include "station/gcs_mavlink.h"
+#include "station/cmd_latch.h"
 #include "rocketchip/sensor_seqlock.h"
 #include "rocketchip/time_sync.h"
 #include "cli/rc_os_dashboard.h"
@@ -75,10 +76,11 @@ enum class GcsState : uint8_t {
 
 // Airtime-scaled tracked-command retry timeout. AO_Radio pushes a value
 // from {SF, BW, max payload} on every SET_RADIO_CONFIG apply. Seed 250 ms
-// until first apply. 8 × 250 ms ≈ 2 s give-up window.
+// until first apply. 8 × 250 ms ≈ 2 s before the CMD row says "awaiting
+// confirmation". That is a display time only: FOP-P has no give-up (R-61).
 static uint32_t g_ackRetryTimeoutMs = 250U;
 
-static constexpr uint8_t kAckMaxRetries = 8U;
+static constexpr uint8_t kCmdDisplayTimeoutSteps = 8U;
 
 struct TelemAo {
     QActive super;
@@ -232,16 +234,21 @@ static uint8_t g_cmdRejectReason = 0;
 static struct {
     bool pending;
     uint8_t seq;
-    uint8_t ns;  // FOP N(S) of the queued AD
     uint16_t cmd_id;
     uint32_t sent_ms;
-    uint8_t retries_left;
+    // SE1 resends of the Sent queue since this command was sent. A statistic,
+    // never a cap (211.0-B-6 7.2.3: FOP-P has no retry limit). Saturates at 255.
+    uint8_t resends;
+    bool awaiting_confirmation;  // display timeout passed; FOP-P still holds the frame
     float p1;
     float p2;
     float p3;
     float p4;
     float p5;
 } g_pendingCmd = {};
+
+// R-61: FOP-P completion for the pending command (station/cmd_latch.h).
+static rc::CmdLatch g_cmdLatch = {};
 
 // Radio reconfigure lives in AO_Radio. After SET_RADIO_CONFIG validates,
 // AO_Radio_set_pending_config() applies on the next TxDone (outgoing ACK).
@@ -918,6 +925,8 @@ static struct {
     uint16_t cmd_id;
     uint16_t rtt_ms;
     uint32_t at_ms;
+    bool     not_confirmed;  // ok == false because FOP-P Initialize emptied the Sent queue (R-61)
+    bool     link_only;      // ok == true from a PLCW: FARM-P received the frame, not "the command ran" (R-61)
 } g_lastCmdResult = {};
 
 // ============================================================================
@@ -936,10 +945,10 @@ enum CmdClass : uint8_t {
 
 struct RetryStats {
     uint32_t sent_count;
-    uint32_t first_try_ack_count;  // ACK with retries_left == 3 (no retry used)
+    uint32_t first_try_ack_count;  // delivered or ACK'd with no SE1 resend
     uint32_t retry_ack_count;      // ACK after >=1 retry
     uint32_t fail_count;           // all retries exhausted
-    uint32_t total_retries_used;   // sum of (3 - retries_left) over all acks+fails
+    uint32_t total_retries_used;   // sum of SE1 resends over all deliveries and ACKs
 };
 static RetryStats g_retryStats[kCmdClassCount] = {};
 
@@ -999,11 +1008,13 @@ static void station_on_query_ack(const rc::ccsds::CommandAckPayload& ack) {
 
 // Post-ACK: dashboard latch + retry stats. Split out for function size.
 static void record_ack_outcome(uint16_t matched_cmd, float matched_p1,
-                               uint8_t retries_left_at_ack,
-                               uint32_t rtt_ms, bool accepted) {
+                               uint8_t resends_at_ack,
+                               uint32_t rtt_ms, bool accepted,
+                               bool link_only) {
     // Dashboard latch.
     g_lastCmdResult.valid  = true;
     g_lastCmdResult.ok     = accepted;
+    g_lastCmdResult.link_only = link_only;
     g_lastCmdResult.cmd_id = matched_cmd;
     g_lastCmdResult.rtt_ms = (rtt_ms > 0xFFFFU) ? 0xFFFFU
                                                    : static_cast<uint16_t>(rtt_ms);
@@ -1011,7 +1022,7 @@ static void record_ack_outcome(uint16_t matched_cmd, float matched_p1,
 
     // Retry stats.
     CmdClass cls = classify_tracked_cmd(matched_cmd, matched_p1);
-    uint8_t retries_used = kAckMaxRetries - retries_left_at_ack;
+    const uint8_t retries_used = resends_at_ack;
     g_retryStats[cls].total_retries_used += retries_used;
     if (retries_used == 0) {
         g_retryStats[cls].first_try_ack_count++;
@@ -1065,7 +1076,33 @@ static void log_cmd_ack_result(uint8_t seq, bool accepted, uint8_t reason) {
                rc::radio_power_reject_text(why));
 }
 
-static bool apply_cmd_ack_payload(const rc::ccsds::CommandAckPayload& ack) {
+// FOP-P values for the command latch. NN(R) is only ever stored from a valid
+// PLCW (fopPOnPlcw), so a raw or invalid PLCW cannot reach it (211.0-B-6 7.2.3.1.2).
+static rc::CmdLatchFopView cmd_latch_fop_view() {
+    return rc::CmdLatchFopView{
+        g_pump.copp.fop.nn_r,
+        g_pump.copp.fop.initialize_n,
+        starcom::ccsds::coppRetransmitCount(g_pump.copp),
+    };
+}
+
+// R-61: count each SE1 resend (7.2.3, Resend SEQ Frame) of the pending command.
+// Statistic only: nothing here ends the wait.
+static void cmd_latch_sync_resends() {
+    if (!g_pendingCmd.pending) {
+        return;
+    }
+    const uint32_t resends =
+        cmd_latch_fop_view().retransmit_n - g_cmdLatch.retransmit_base;
+    g_pendingCmd.resends = (resends > 255U) ? static_cast<uint8_t>(255)
+                                            : static_cast<uint8_t>(resends);
+}
+
+// link_only: the caller saw a PLCW cover the frame (FARM-P received it, 211.0-B-6
+// 4.4.3.3 c "acknowledged transfer"). That proves delivery over the link. It
+// does not prove the vehicle ran the command: only its ACK SDU (CmdAckResult) does.
+static bool apply_cmd_ack_payload(const rc::ccsds::CommandAckPayload& ack,
+                                  bool link_only = false) {
 #ifdef ROCKETCHIP_JOB_STATION
     // Inject ACK suppression (runtime-gated; 0 on production boots).
     if (g_fault_station_ack_suppress_remaining > 0) {
@@ -1090,17 +1127,24 @@ static bool apply_cmd_ack_payload(const rc::ccsds::CommandAckPayload& ack) {
     const float matched_p3 = g_pendingCmd.p3;
     const float matched_p4 = g_pendingCmd.p4;
     const float matched_p5 = g_pendingCmd.p5;
-    const uint8_t retries_left_at_ack = g_pendingCmd.retries_left;
+    cmd_latch_sync_resends();
+    const uint8_t resends_at_ack = g_pendingCmd.resends;
     const uint32_t rtt_ms =
         static_cast<uint32_t>(now_ms() - g_pendingCmd.sent_ms);
     g_pendingCmd.pending = false;
+    g_cmdLatch.active = false;
 
     const bool accepted = (ack.result ==
         static_cast<uint8_t>(rc::ccsds::CmdAckResult::kAccepted));
-    log_cmd_ack_result(ack.cmd_seq, accepted, ack.reserved);
+    if (link_only) {
+        rc::rc_log("[CMD] delivered (link, PLCW) seq=%u; the vehicle ACK says if it ran\n",
+                   static_cast<unsigned>(ack.cmd_seq));
+    } else {
+        log_cmd_ack_result(ack.cmd_seq, accepted, ack.reserved);
+    }
 
-    record_ack_outcome(matched_cmd, matched_p1, retries_left_at_ack,
-                       rtt_ms, accepted);
+    record_ack_outcome(matched_cmd, matched_p1, resends_at_ack,
+                       rtt_ms, accepted, link_only);
 
 #ifdef ROCKETCHIP_JOB_STATION
     if (accepted && matched_cmd == 31011 /* MAV_CMD_USER_2 */) {
@@ -1220,19 +1264,50 @@ static bool starcom_handle_sdu(TelemAo* me, std::span<const std::byte> sdu) {
 }
 
 #ifdef ROCKETCHIP_JOB_STATION
-static void note_seq_delivered() {
-    if (!g_pendingCmd.pending) {
+// R-61, 211.0-B-6 8.2 e and 4.4.3.3 c: a valid PLCW that covers the frame is the
+// acknowledged transfer: FOP-P SE2 takes the frame off the Sent queue (NN(R)
+// passes N(S), 7.2.3.1.2). That is delivery over the link, not execution. The
+// wall-clock timeout is display only. See station/cmd_latch.h for the rules.
+static void note_seq_delivered(uint32_t now) {
+    if (!g_pendingCmd.pending || !g_cmdLatch.active) {
         return;
     }
-    // 211.0 8.2.1 e: peer PLCW N(R) acknowledges the Sequence Controlled SDU.
-    if (!starcom::ccsds::seqLt(g_pendingCmd.ns, g_pump.copp.fop.nn_r)) {
+    const uint32_t display_timeout_ms =
+        static_cast<uint32_t>(kCmdDisplayTimeoutSteps) * g_ackRetryTimeoutMs;
+    const rc::CmdLatchStep step = rc::cmd_latch_step(
+        g_cmdLatch, cmd_latch_fop_view(), now, display_timeout_ms);
+    cmd_latch_sync_resends();
+    g_pendingCmd.awaiting_confirmation = step.awaiting_confirmation;
+    if (step.event == rc::CmdLatchEvent::kNotConfirmed) {
+        // 7.2.3.1.1: Initialize emptied the Sent queue. Not a success.
+        rc::rc_log("[CMD] seq=%u not confirmed: FOP-P Initialize emptied the Sent queue\n",
+                   static_cast<unsigned>(g_pendingCmd.seq));
+        g_lastCmdResult.valid = true;
+        g_lastCmdResult.ok = false;
+        g_lastCmdResult.not_confirmed = true;
+        g_lastCmdResult.cmd_id = g_pendingCmd.cmd_id;
+        g_lastCmdResult.rtt_ms = 0;
+        g_lastCmdResult.at_ms = now;
+        g_pendingCmd.pending = false;
+        g_pendingCmd.awaiting_confirmation = false;
         return;
+    }
+    if (step.event == rc::CmdLatchEvent::kNone) {
+        return;
+    }
+    if (step.event == rc::CmdLatchEvent::kDeliveredLinkLate) {
+        rc::rc_log("[CMD] seq=%u delivered late (link, PLCW)\n",
+                   static_cast<unsigned>(g_pendingCmd.seq));
     }
     rc::ccsds::CommandAckPayload ack{};
     ack.cmd_seq = g_pendingCmd.seq;
     ack.cmd_id = g_pendingCmd.cmd_id;
     ack.result = static_cast<uint8_t>(rc::ccsds::CmdAckResult::kAccepted);
-    (void)apply_cmd_ack_payload(ack);
+    (void)apply_cmd_ack_payload(ack, true);
+    g_pendingCmd.awaiting_confirmation = false;
+    // Fault injection can swallow the ACK and leave the command pending. Keep
+    // the latch on, so the next frame delivers it again.
+    g_cmdLatch.active = g_pendingCmd.pending;
 }
 #endif
 
@@ -1270,7 +1345,7 @@ static void starcom_handle_rx(TelemAo* me, const rc::RadioRxEvt* rx_evt) {
     rc::starcom_adapt::pump_handle_air(
         g_pump, std::span<const std::byte>(in, n));
 #ifdef ROCKETCHIP_JOB_STATION
-    note_seq_delivered();
+    note_seq_delivered(now_ms());
 #endif
 #ifndef ROCKETCHIP_HOST_TEST
     starcom_poll_mac_radio();
@@ -1521,10 +1596,14 @@ static void populate_pending(uint16_t command, uint8_t seq,
                              const MavCmdParams& params) {
     g_pendingCmd.pending = true;
     g_pendingCmd.seq = seq;
-    g_pendingCmd.ns = g_pump.copp.fop.v_s;
     g_pendingCmd.cmd_id = command;
     g_pendingCmd.sent_ms = to_ms_since_boot(get_absolute_time());
-    g_pendingCmd.retries_left = kAckMaxRetries;
+    g_pendingCmd.resends = 0U;
+    g_pendingCmd.awaiting_confirmation = false;
+    // N(S) the frame takes: v_s is the next number FOP-P assigns (7.2.3.3). One
+    // command is one frame, so the frame with the last octet is this one.
+    rc::cmd_latch_arm(g_cmdLatch, g_pump.copp.fop.v_s, cmd_latch_fop_view(),
+                      g_pendingCmd.sent_ms);
     g_pendingCmd.p1 = params.p1;
     g_pendingCmd.p2 = params.p2;
     g_pendingCmd.p3 = params.p3;
@@ -1537,6 +1616,8 @@ static void populate_pending(uint16_t command, uint8_t seq,
 
     // Clear last-result so dashboard shows pending, not stale ACK.
     g_lastCmdResult.valid = false;
+    g_lastCmdResult.not_confirmed = false;
+    g_lastCmdResult.link_only = false;
 }
 #endif  // !ROCKETCHIP_HOST_TEST
 
@@ -1569,6 +1650,20 @@ static bool station_set_presend_ok(uint16_t command, float p5) {
 }
 #endif
 
+#ifndef ROCKETCHIP_HOST_TEST
+// No frame left the station for this command, so FOP-P has nothing to confirm.
+// Release the latch now (it would wait forever) and show it as failed.
+static void release_unsent_command() {
+    g_lastCmdResult.valid = true;
+    g_lastCmdResult.ok = false;
+    g_lastCmdResult.cmd_id = g_pendingCmd.cmd_id;
+    g_lastCmdResult.rtt_ms = 0;
+    g_lastCmdResult.at_ms = to_ms_since_boot(get_absolute_time());
+    g_pendingCmd.pending = false;
+    g_cmdLatch.active = false;
+}
+#endif  // !ROCKETCHIP_HOST_TEST
+
 void AO_Telemetry_send_tracked_command(uint16_t command, float p1,
                                        float p2, float p3,
                                        float p4, float p5) {
@@ -1593,8 +1688,12 @@ void AO_Telemetry_send_tracked_command(uint16_t command, float p1,
             g_pump, std::span<const std::byte>(pkt, *n), false);
         if (!sub.has_value()) {
             rc::rc_log("[CMD] COP-P submit failed\n");
+            release_unsent_command();
         }
         starcom_drain_to_radio();
+    } else {
+        rc::rc_log("[CMD] command packet not built\n");
+        release_unsent_command();
     }
 #else
     (void)command; (void)p1; (void)p2; (void)p3; (void)p4; (void)p5;
@@ -1610,9 +1709,12 @@ void AO_Telemetry_get_pending_cmd_status(PendingCmdStatus* out) {
     if (out == nullptr) { return; }
     out->pending      = g_pendingCmd.pending;
     out->cmd_id       = g_pendingCmd.cmd_id;
-    out->retries_used = static_cast<uint8_t>(
-        kAckMaxRetries - g_pendingCmd.retries_left);
-    out->max_retries  = kAckMaxRetries;
+    cmd_latch_sync_resends();
+    out->resends = g_pendingCmd.resends;
+    out->awaiting_confirmation = g_pendingCmd.pending &&
+                                 g_pendingCmd.awaiting_confirmation;
+    out->last_result_not_confirmed = g_lastCmdResult.not_confirmed;
+    out->last_result_link_only = g_lastCmdResult.link_only;
     out->last_result_valid = g_lastCmdResult.valid;
     out->last_result_ok    = g_lastCmdResult.ok;
     out->last_cmd_id       = g_lastCmdResult.cmd_id;
@@ -1637,23 +1739,14 @@ uint8_t AO_Telemetry_get_retry_stats(CmdRetryStatsLine* rows, uint8_t max_rows) 
 
 void AO_Telemetry_cmd_retry_tick(uint32_t now_ms) {
 #ifndef ROCKETCHIP_HOST_TEST
-    // COP-P owns on-wire resend. Drop the CLI latch if no ACK
-    // (8 × 250 ms seed — same give-up window as homemade retry).
-    if (g_pendingCmd.pending) {
-        const uint32_t elapsed = now_ms - g_pendingCmd.sent_ms;
-        const uint32_t kPendingGiveUpMs =
-            static_cast<uint32_t>(kAckMaxRetries) * g_ackRetryTimeoutMs;
-        if (elapsed >= kPendingGiveUpMs) {
-            g_lastCmdResult.valid  = true;
-            g_lastCmdResult.ok     = false;
-            g_lastCmdResult.cmd_id = g_pendingCmd.cmd_id;
-            g_lastCmdResult.rtt_ms = 0;
-            g_lastCmdResult.at_ms  = now_ms;
-            g_pendingCmd.pending = false;
-            rc::rc_log("[CMD] pending cleared (no ACK in %u ms)\n",
-                       static_cast<unsigned>(kPendingGiveUpMs));
-        }
-    }
+    // COP-P owns on-wire resend and has no give-up (211.0-B-6 7.2.3). This tick
+    // only sets the display timeout ("awaiting confirmation") and notices an
+    // Initialize. It never removes the frame and never reports failure (R-61).
+#ifdef ROCKETCHIP_JOB_STATION
+    note_seq_delivered(now_ms);
+#else
+    (void)now_ms;
+#endif
 #else
     (void)now_ms;
 #endif

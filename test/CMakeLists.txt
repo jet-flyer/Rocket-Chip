@@ -262,6 +262,11 @@ add_executable(test_gcs_mavlink test_gcs_mavlink.cpp)
 target_link_libraries(test_gcs_mavlink PRIVATE rc_telemetry GTest::gtest_main)
 gtest_discover_tests(test_gcs_mavlink)
 
+# R-61: station command latch (FOP-P completion, 211.0-B-6 7.2.3)
+add_executable(test_cmd_latch test_cmd_latch.cpp)
+target_link_libraries(test_cmd_latch PRIVATE rc_telemetry Starcom::starcom GTest::gtest_main)
+gtest_discover_tests(test_cmd_latch)
+
 # IVP-62b: MAVLink RX parser
 add_executable(test_mavlink_rx test_mavlink_rx.cpp)
 target_link_libraries(test_mavlink_rx PRIVATE rc_telemetry GTest::gtest_main)

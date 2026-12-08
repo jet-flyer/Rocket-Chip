@@ -142,13 +142,15 @@ struct PendingCmdStatus {
     // Pending command state (valid when pending=true).
     bool     pending;
     uint16_t cmd_id;
-    uint8_t  retries_used;     // 0..kAckMaxRetries — how many retries sent
-    uint8_t  max_retries;      // Always kAckMaxRetries
+    uint8_t  resends;          // SE1 resends so far (statistic, not a cap; saturates at 255)
+    bool     awaiting_confirmation;  // display timeout passed; FOP-P still resends (R-61)
     // Most-recent ACK result (valid when last_result_valid=true), latched
     // until next send_tracked_command clears it. Dashboard displays this
     // for a brief "hold" window after ACK before reverting to idle.
     bool     last_result_valid;
-    bool     last_result_ok;   // true=ACK accepted, false=FAILED (retries exhausted)
+    bool     last_result_ok;   // true=ACK accepted or delivered (see link_only), false=not delivered
+    bool     last_result_link_only;  // ok result came from a PLCW: delivered over the link, not "ran"
+    bool     last_result_not_confirmed;  // false result: FOP-P Initialize emptied the Sent queue
     uint16_t last_cmd_id;
     uint16_t last_rtt_ms;      // Round-trip time from send to ACK
     uint32_t last_result_ms;   // to_ms_since_boot at the moment the result was latched

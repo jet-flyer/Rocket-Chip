@@ -593,9 +593,11 @@ void pump_init(BytePump& p, starcom::ccsds::Scid local,
   // setting change no longer calls pump_init, W6; the counts stay as before).
   const std::uint32_t retransmit_n = p.copp.retransmit_n;
   const std::uint32_t sync_loss_n = p.copp.sync_loss_n;
+  const std::uint32_t initialize_n = p.copp.fop.initialize_n;
   starcom::ccsds::coppInit(p.copp, mib, kSoakPcid, local, remote, kSoakPort);
   p.copp.retransmit_n = retransmit_n;
   p.copp.sync_loss_n = sync_loss_n;
+  p.copp.fop.initialize_n = initialize_n + 1U;  // a station waiting on a command frame must see this Initialize
   starcom::ccsds::macInit(p.mac, flight_mac_mib(local),
                           starcom::ccsds::MacDuplex::half, &p.copp);
   // E64-E68 and E69 go through the generated machine (MacSession is the

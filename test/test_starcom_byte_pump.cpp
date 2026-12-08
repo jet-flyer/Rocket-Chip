@@ -1750,6 +1750,20 @@ TEST(StarcomBytePump, PumpInitKeepsLinkCounts) {
     EXPECT_EQ(starcom::ccsds::coppSyncLossCount(pump.copp), 3u);
 }
 
+// R-61: pump_init is a FOP-P Initialize (SE0). The Initialize count only rises, so a
+// station that waits on a command frame sees the Initialize and does not read
+// NN(R) = 0 as a delivery.
+TEST(StarcomBytePump, PumpInitCountsEveryInitialize) {
+    static BytePump pump{};
+    pump_init(pump, starcom::ccsds::Scid{1}, starcom::ccsds::Scid{2});
+    const std::uint32_t first = pump.copp.fop.initialize_n;
+    EXPECT_GE(first, 1u);
+    pump_init(pump, starcom::ccsds::Scid{1}, starcom::ccsds::Scid{2});
+    EXPECT_EQ(pump.copp.fop.initialize_n, first + 1u);
+    starcom::ccsds::coppReset(pump.copp);
+    EXPECT_EQ(pump.copp.fop.initialize_n, first + 2u);
+}
+
 // Host build is the vehicle role. Local SCID 1, remote SCID 2.
 // The host build does not defer the empty FIFO.
 static_assert(rc::kHostTest);

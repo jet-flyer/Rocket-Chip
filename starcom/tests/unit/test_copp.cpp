@@ -22,6 +22,7 @@ using starcom::ccsds::CoppEndpoint;
 using starcom::ccsds::CoppEvent;
 using starcom::ccsds::coppInit;
 using starcom::ccsds::coppInitUslp;
+using starcom::ccsds::coppStartSession;
 using starcom::ccsds::CoppMib;
 using starcom::ccsds::coppPollEvent;
 using starcom::ccsds::coppReceiveBytes;
@@ -152,6 +153,30 @@ void test_fop_p_send_and_ack()
   fopPOnPlcw(f, ack, true);
   CHECK(f.nn_r == 1);
   CHECK(f.sent_n == 0);
+}
+
+// 211.0-B-6 7.2.3.1.1: every Initialize (SE0, SE7) is counted and the count never
+// goes back, so a caller that waits on a Sent-queue frame can see it.
+void test_fop_p_initialize_count()
+{
+  CoppMib mib{};
+  mib.transmission_window = 4;
+  FopP f{};
+  fopPInit(f, mib);
+  const std::uint32_t first = f.initialize_n;
+  CHECK(first >= 1U);
+  CHECK(fopPNeedFrame(f, false, true) == FopPSend::new_seq);
+  fopPReset(f);
+  CHECK(f.initialize_n == first + 1U);
+  CHECK(f.sent_n == 0);
+
+  CoppEndpoint e{};
+  coppInit(e, mib, Pcid{0}, Scid{1}, Scid{2}, PortId{1});
+  const std::uint32_t base = e.fop.initialize_n;
+  coppReset(e);
+  CHECK(e.fop.initialize_n == base + 1U);
+  coppStartSession(e);
+  CHECK(e.fop.initialize_n == base + 2U);
 }
 
 void test_fop_p_invalid_plcw_and_timer()
@@ -587,6 +612,7 @@ int run_copp_tests()
   test_seq_compare();
   test_farm_p_table();
   test_fop_p_send_and_ack();
+  test_fop_p_initialize_count();
   test_fop_p_invalid_plcw_and_timer();
   test_canned_pltu_to_plcw();
   test_plcw_on_air_every_report_value();

@@ -320,9 +320,10 @@ static const char* cmd_id_short_name(uint16_t cmd_id) {
 }
 
 // CMD row. Three display states:
-//  - pending: "CMD: ARM/DISARM  Try 3/8" (yellow while retrying, reset color on initial send)
-//  - ACK:     "CMD: ARM/DISARM  ACK 180ms" (green, held ~3s after ACK)
-//  - FAIL:    "CMD: ARM/DISARM  FAILED"    (red, held ~5s after exhaustion)
+//  - pending: "CMD: ARM/DISARM  sent, 3 resends" (yellow after a resend, reset color on initial send)
+//  - waiting: "CMD: ARM/DISARM  awaiting confirmation" (yellow, after the display timeout)
+//  - ACK:     "CMD: ARM/DISARM  ACK 180ms" (green, held ~3s after ACK) or "delivered 180ms" (PLCW only)
+//  - FAIL:    "CMD: ARM/DISARM  FAILED" or "NOT CONFIRMED" (red, held ~5s)
 //  - idle:    "CMD: ---"                   (reset color)
 static void format_cmd_status_row(char* out, size_t n, const char*& colour) {
     constexpr uint32_t kAckHoldMs  = 3000U;
@@ -337,12 +338,24 @@ static void format_cmd_status_row(char* out, size_t n, const char*& colour) {
     const uint32_t now = 0;
 #endif
 
+    if (st.pending && st.awaiting_confirmation) {
+        // The display timeout passed. FOP-P has no give-up, so this is not a failure.
+        colour = kYellow;
+        rc::rc_snprintf(out, n, "CMD: %-10s awaiting confirmation",
+                        cmd_id_short_name(st.cmd_id));
+        return;
+    }
     if (st.pending) {
-        colour = (st.retries_used == 0) ? kReset : kYellow;
-        rc::rc_snprintf(out, n, "CMD: %-10s Try %u/%u",
-                        cmd_id_short_name(st.cmd_id),
-                        static_cast<unsigned>(st.retries_used + 1),
-                        static_cast<unsigned>(st.max_retries + 1));
+        // A resend count, not a limit: FOP-P keeps resending until a PLCW covers the frame.
+        colour = (st.resends == 0) ? kReset : kYellow;
+        if (st.resends == 0) {
+            rc::rc_snprintf(out, n, "CMD: %-10s sent",
+                            cmd_id_short_name(st.cmd_id));
+        } else {
+            rc::rc_snprintf(out, n, "CMD: %-10s sent, %u resends",
+                            cmd_id_short_name(st.cmd_id),
+                            static_cast<unsigned>(st.resends));
+        }
         return;
     }
 
@@ -350,14 +363,19 @@ static void format_cmd_status_row(char* out, size_t n, const char*& colour) {
         const uint32_t age = now - st.last_result_ms;
         if (st.last_result_ok && age < kAckHoldMs) {
             colour = kGreen;
-            rc::rc_snprintf(out, n, "CMD: %-10s ACK %ums",
+            // A PLCW proves delivery over the link only. Only the vehicle's ACK says it ran.
+            rc::rc_snprintf(out, n, st.last_result_link_only
+                                        ? "CMD: %-10s delivered %ums"
+                                        : "CMD: %-10s ACK %ums",
                             cmd_id_short_name(st.last_cmd_id),
                             static_cast<unsigned>(st.last_rtt_ms));
             return;
         }
         if (!st.last_result_ok && age < kFailHoldMs) {
             colour = kRed;
-            rc::rc_snprintf(out, n, "CMD: %-10s FAILED",
+            rc::rc_snprintf(out, n, st.last_result_not_confirmed
+                                        ? "CMD: %-10s NOT CONFIRMED"
+                                        : "CMD: %-10s FAILED",
                             cmd_id_short_name(st.last_cmd_id));
             return;
         }

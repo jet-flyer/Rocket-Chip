@@ -105,6 +105,10 @@ struct FopP
   std::uint8_t sent_n = 0;
   std::uint8_t last_send_fsn = 0;  // FSN assigned by last Send EXP/SEQ/Resend
   bool synch_expired_latched = false;
+  // Initialize count (211.0-B-6 7.2.3.1.1, SE0 and SE7). Each Initialize empties the Sent queue, so a caller that
+  // waits on a frame must compare this count: after an Initialize, NN(R) restarts at 0 and says nothing about
+  // the old frame. fopPInit adds one and keeps the old value; coppReset keeps it too.
+  std::uint32_t initialize_n = 0;
 };
 
 void fopPInit(FopP& f, CoppMib const& mib) noexcept;
