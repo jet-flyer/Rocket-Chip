@@ -173,6 +173,7 @@ struct Sim {
   sc::MacState press_state = sc::MacState::s1;
   bool press_done = false;
   bool press_accepted = false;
+  bool veh_deaf = false;  // the vehicle hears nothing, so it never answers a station frame
 
   void start() {
     stn.station = true;
@@ -218,7 +219,7 @@ struct Sim {
     tx.air.busy = false;
     sa::pump_spdu_air_complete(tx.p, t);
     poll(tx, t);
-    if (!tx.air.lost && rx.phy == tx.air.phy) {
+    if (!tx.air.lost && rx.phy == tx.air.phy && !(veh_deaf && !rx.station)) {
       sa::pump_handle_air(rx.p,
                           std::span<const std::byte>(tx.air.buf.data(),
                                                      tx.air.n));
@@ -1371,24 +1372,36 @@ void commands_before_reboot(Sim& sim) {
   ASSERT_EQ(sim.stn.p.copp.fop.v_s, 3U);
 }
 
-// After the relock a sequence-controlled command from the station is accepted by the vehicle FARM-P: V(R) moves on
-// by one and equals the station V(S), and the vehicle PLCW acknowledges it (the station Sent queue empties and
-// NN(R) reaches V(S)). This is the COP-P half of the relock.
-// One end rebooted (V(S) = V(R) = 0), so the end that did not must not keep V(S) = V(R) = 3: with Synch_Timeout 0
-// there is no COP-P resynchronization, and the command would never be accepted (CONFORMANCE: the FARM-P and FOP-P
-// values at E83 and PA4).
+// After the relock a sequence-controlled command from the station is accepted by the vehicle FARM-P and acknowledged:
+// the station gives it the next V(S), the vehicle V(R) equals the station V(S), the station Sent queue empties and
+// NN(R) reaches V(S). This is the COP-P half of the relock.
+// If one end rebooted, its counters start at 0 and the other end keeps its own (no reset at E30, E83, E85 or PA4).
+// The book then resynchronizes (211.0-B-6 7.2.3.2, 7.2.3.3): the vehicle PLCWs are invalid at the station (SE3
+// starts SYNCH_TIMER), SE4 comes Synch_Timeout later, and the station SET V(R) sets the vehicle V(R) to the station
+// NN(R). FOP-P sends no data frame in S2 (SE1 N/A), so the command waits for the Resync_Response (a valid PLCW with
+// N(R) = NN(R) and R(R) = false, 7.2.3.2.1 c). After a station reboot the vehicle V(R) therefore goes to the new
+// station's NN(R), not forward from its old value.
 void expect_command_delivered(Sim& sim) {
-  const std::uint8_t vr0 = sim.veh.p.copp.farm.v_r;
+  const std::uint8_t vs0 = sim.stn.p.copp.fop.v_s;
   send_command(sim, 9);
-  sim.run_until(sim.t + 3000);
-  const sc::Tick limit = sim.t + 20000;
-  while (sim.stn.p.copp.fop.sent_n != 0 && sim.t < limit) {
+  const sc::Tick limit = sim.t + sa::pump_synch_timeout_ms() + 20000;
+  while ((sim.stn.p.copp.fop.sent_n != 0 || sim.stn.p.copp.seq_n != 0 ||
+          sim.stn.p.copp.fop.state != sc::FopPState::s1_active) &&
+         sim.t < limit) {
     sim.step();
   }
-  EXPECT_EQ(sim.veh.p.copp.farm.v_r, static_cast<std::uint8_t>(vr0 + 1U));
+  EXPECT_EQ(sim.stn.p.copp.fop.state, sc::FopPState::s1_active);
+  EXPECT_FALSE(sim.stn.p.copp.fop.resync);
+  EXPECT_EQ(sim.stn.p.copp.seq_n, 0U);
+  EXPECT_EQ(sim.stn.p.copp.fop.v_s, static_cast<std::uint8_t>(vs0 + 1U));
   EXPECT_EQ(sim.stn.p.copp.fop.v_s, sim.veh.p.copp.farm.v_r);
   EXPECT_EQ(sim.stn.p.copp.fop.sent_n, 0U);
   EXPECT_EQ(sim.stn.p.copp.fop.nn_r, sim.stn.p.copp.fop.v_s);
+}
+
+// The counters did not match after the reboot, so the station FOP-P ran SE4 (Annex D #8) at least once.
+void expect_station_resynced(Sim const& sim) {
+  EXPECT_GE(sim.stn.p.copp.sync_loss_n, 1U);
 }
 
 // Session on 250/10 (the hail preset, no hop), then k sequence-controlled commands, all acknowledged.
@@ -1459,6 +1472,7 @@ TEST(StarcomCommChange, StationRebootOn500Relocks) {
   EXPECT_EQ(sim.stn.phy, kIdx250);
   expect_link_carries(sim);
   expect_command_delivered(sim);
+  expect_station_resynced(sim);
 }
 
 // The mirror case: the vehicle reboots onto the hail preset and waits for a hail (S2). The station on 500 loses
@@ -1479,6 +1493,7 @@ TEST(StarcomCommChange, VehicleRebootOn500Relocks) {
   EXPECT_EQ(sim.veh.phy, kIdx250);
   expect_link_carries(sim);
   expect_command_delivered(sim);
+  expect_station_resynced(sim);
 }
 
 // Bench a1beaa83 (Buzz, 2026-11-28): the 4th sequence-controlled command hung. After the 3rd command the vehicle
@@ -1528,9 +1543,8 @@ TEST(StarcomCommChange, StationRebootOn250RelocksFast) {
 // or E83 and E84 if the station first ran out of token passes). Either way there is no PHY change, so nothing
 // re-initialized the station COP-P: it kept V(S) = 3 while the new vehicle FARM-P came up with V(R) = 0 (211.0-B-6
 // 7.3.1, RE0). With Synch_Timeout 0 nothing resynchronizes (7.2.3.1.3), so every later command was out of sequence.
-// Ruling PA5: the vehicle PLCW reports N(R) < NN(R) ('Invalid N(R)-too small', 7.2.3.3 note 5 b), which in one
-// session cannot happen, so the station takes it as the vehicle's new session and starts one too (FARM-P RE0, 7.3.1;
-// FOP-P Initialize, 7.2.3.1.1). Fails without PA5: the vehicle V(R) stays 0 and the station V(S) stays 3.
+// Now Synch_Timeout > 0: the vehicle PLCW reports N(R) < NN(R) ('Invalid N(R)-too small', 7.2.3.3 note 5 b), SE3
+// and SE4 run at the station, and its SET V(R) sets the vehicle V(R) to 3 (7.2.3.2). The station keeps V(S) = 3.
 TEST(StarcomCommChange, VehicleRebootOn250CommandDelivered) {
   static Sim sim{};
   sim = Sim{};
@@ -1548,6 +1562,7 @@ TEST(StarcomCommChange, VehicleRebootOn250CommandDelivered) {
   EXPECT_EQ(sim.veh.phy, kIdx250);
   expect_link_carries(sim);
   expect_command_delivered(sim);
+  expect_station_resynced(sim);
 }
 
 // Why the bench station reboot on 250/10 took DISARM and the sim (with three commands first) did not, before W6: a
@@ -1556,8 +1571,8 @@ TEST(StarcomCommChange, VehicleRebootOn250CommandDelivered) {
 // vehicle at V(R) = 0, the value the new station FOP-P starts from.
 // Since W6 the hops keep the session: after the hops both ends still hold V(S) = V(R) = 3. The station then powers on
 // as the firmware does (post-boot wait, ruling PA6). The vehicle gives up and waits for a hail in S2; the first hail
-// (E30) starts a new COP-P session there (ruling PA7), so the vehicle V(R) is 0 again, matching the new station, and
-// the next command is delivered and acknowledged.
+// (E30) keeps its V(R) = 3. The new station FOP-P resynchronizes it to its NN(R) = 0 (SE3, SE4, SET V(R), 211.0-B-6
+// 7.2.3.2), and the next command is delivered and acknowledged.
 // R-43: sweep the reboot moment over 150 points 10 ms apart (one vehicle cycle and more). A vehicle in S60/S61 takes
 // the new hail as E69 and echoes it; that directive-only P-frame is the station Hail_Response (E37, S36 to S60). The
 // bound: within one vehicle cycle (Send_Duration, then Receive_Duration) the vehicle either radiates a frame the
@@ -1586,6 +1601,7 @@ TEST(StarcomCommChange, StationRebootOn250AfterHopBackMatchesCounters) {
     EXPECT_LT(ms, bound);
     expect_link_carries(sim);
     expect_command_delivered(sim);
+    expect_station_resynced(sim);
   }
 }
 
@@ -1593,10 +1609,9 @@ TEST(StarcomCommChange, StationRebootOn250AfterHopBackMatchesCounters) {
 // hop. Without a wait the new station hails at once; the vehicle, still in its session, reads each hail in S60/S61 as
 // a COMM_CHANGE (Table 6-11 E69) and drops it in S50-S52, so a relock depends on timing. With the post-boot wait the
 // station stays off the air until the vehicle gives up (PA4 or E85, to S2); its first hail then meets the vehicle in
-// S2 (Table 6-10 E30). PA4 and E85 keep the vehicle FARM-P values ('Utilize (do not reset)'); ruling PA7 (Duke,
-// 2026-11-28) starts a new COP-P session at that E30 (FARM-P RE0, FOP-P SE0), so the vehicle V(R) is 0 again, the
-// value the new station FOP-P starts from, and the next command is delivered and acknowledged. Fails without PA7:
-// the vehicle keeps V(R) = 3.
+// S2 (Table 6-10 E30). PA4, E85 and E30 keep the vehicle FARM-P values ('Utilize (do not reset)'). The new station
+// FOP-P finds the mismatch (SE3, SE4) and its SET V(R) sets the vehicle V(R) to the station NN(R) = 0 (211.0-B-6
+// 7.2.3.2); then the next command is delivered and acknowledged.
 TEST(StarcomCommChange, StationPowerOnOn250AfterCommandsRelocks) {
   static Sim sim{};
   sim = Sim{};
@@ -1613,13 +1628,14 @@ TEST(StarcomCommChange, StationPowerOnOn250AfterCommandsRelocks) {
   EXPECT_EQ(sim.veh.phy, kIdx250);
   expect_link_carries(sim);
   expect_command_delivered(sim);
+  expect_station_resynced(sim);
 }
 
-// The gap ruling PA7 closes (Duke, 2026-11-28): the vehicle is in S60 (Data Services Receive) when the station dies.
+// The vehicle is in S60 (Data Services Receive) when the station dies.
 // The vehicle loses the carrier and Table 6-10 E85 (Responder's CARRIER_LOSS_TIMER expires) takes it to S2 with its
 // FARM-P and FOP-P values kept; it never reaches the token pass limit, so PA4 does not run. The station powers on
-// (post-boot wait, PA6) and hails; the hail meets the vehicle in S2 (E30), which starts a new COP-P session, and the
-// next command is delivered and acknowledged. Fails without PA7: the vehicle keeps V(R) = 3.
+// (post-boot wait, PA6) and hails; the hail meets the vehicle in S2 (E30), which keeps V(R) = 3. The station SET V(R)
+// then sets it to the station NN(R) (211.0-B-6 7.2.3.2), and the next command is delivered and acknowledged.
 // With the project windows the vehicle Receive_Duration (the WT of S60) is shorter than its CARRIER_LOSS_TIMER
 // duration, so a dead station is first seen by E48 (WT expires with no carrier, S60 to S51) and the vehicle reaches
 // S2 by PA4. To reach S2 by E85, as the book row allows, this test gives the vehicle a CARRIER_LOSS_TIMER of 100 ms.
@@ -1654,18 +1670,19 @@ TEST(StarcomCommChange, StationDiesWhileVehicleInS60E85ThenCommandDelivered) {
   EXPECT_EQ(sim.veh.token_limit, 0);  // E85, not PA4
   EXPECT_EQ(sim.veh.p.copp.farm.v_r, 3U);  // E85 keeps the FARM-P values
   EXPECT_NE(relock_ms(sim, t0, 30000), 0U);
-  EXPECT_EQ(sim.veh.p.copp.farm.v_r, 0U);  // E30, ruling PA7
+  EXPECT_EQ(sim.veh.p.copp.farm.v_r, 3U);  // E30 keeps the FARM-P values too
   EXPECT_EQ(sim.stn.phy, kIdx250);
   EXPECT_EQ(sim.veh.phy, kIdx250);
   expect_link_carries(sim);
   expect_command_delivered(sim);
+  expect_station_resynced(sim);
 }
 
 // The same at every phase of the vehicle's contact cycle and with 0 to 3 commands first: the timing-dependent
 // no-relock (the station looping S11-S14-S36 while the vehicle reads each hail as a COMM_CHANGE) does not happen,
 // because the vehicle is in S2 when the first hail comes. The phase step is 150 ms over one vehicle token cycle.
-// After each relock the next command is delivered and acknowledged (ruling PA7: the first hail starts a new session
-// at the vehicle, whether it reached S2 by PA4 or by E85).
+// After each relock the next command is delivered and acknowledged (the station SET V(R) resynchronizes the vehicle
+// V(R), whether it reached S2 by PA4 or by E85; 211.0-B-6 7.2.3.2).
 TEST(StarcomCommChange, StationPowerOnOn250EveryPhaseRelocks) {
   static Sim sim{};
   const sc::Tick wait = sa::pump_post_boot_wait_ms();
@@ -1684,6 +1701,9 @@ TEST(StarcomCommChange, StationPowerOnOn250EveryPhaseRelocks) {
       EXPECT_NE(r.relock_ms, 0U);
       EXPECT_LT(r.relock_ms, wait + 3000U);
       expect_command_delivered(sim);
+      if (k > 0U) {
+        expect_station_resynced(sim);
+      }
     }
   }
 }
@@ -1770,8 +1790,8 @@ TEST(StarcomCommChange, W6HopKeepsSessionAndCounters) {
 // reboots on 500, the station's failed token passes reach the limit, and E83
 // takes it to S80 with the radio back on 250. The station keeps its session
 // (Table 6-10 E83 "Utilize (do not reset)", Table 6-2 S80, the reconnect
-// defined in §1.5.1.2). The new vehicle starts COP-P from 0; ruling PA5 on the
-// station makes the counters match.
+// defined in §1.5.1.2). The new vehicle starts COP-P from 0; the station SET V(R)
+// (SE3, SE4, 211.0-B-6 7.2.3.2) makes the counters match.
 TEST(StarcomCommChange, W6TokenPassLimitRetuneKeepsCallerSession) {
   static Sim sim{};
   sim = Sim{};
@@ -1784,6 +1804,65 @@ TEST(StarcomCommChange, W6TokenPassLimitRetuneKeepsCallerSession) {
   EXPECT_EQ(sim.stn.phy, kIdx250);
   EXPECT_EQ(sim.veh.phy, kIdx250);
   expect_link_carries(sim);
-  EXPECT_EQ(sim.stn.p.copp.fop.v_s, sim.veh.p.copp.farm.v_r);
   expect_command_delivered(sim);
+  expect_station_resynced(sim);
+}
+
+// Resync_Lifetime runs out (211.0-B-6 4.2.2.5.4 and 4.2.2.5.5): the SET V(R) activity fails and ends, and FOP-P has
+// no S2 exit on failure (7.2.3.3: SE2 or SE7 only). The controller (the byte pump) issues the Reset Request (SE7),
+// so FOP-P returns to S1 and data can flow again. A later invalid PLCW starts SE3 and SE4 again, and the resync
+// then succeeds. Here the vehicle hears nothing for a while, so it never answers the SET V(R).
+TEST(StarcomCommChange, ResyncLifetimeExpiryLeavesS2ThenResyncSucceeds) {
+  static Sim sim{};
+  sim = Sim{};
+  session_on_250_with_commands(sim, 3);
+  const PowerOnResult r = station_power_on(sim);
+  ASSERT_NE(r.relock_ms, 0U);
+  sim.veh_deaf = true;
+  const sc::Tick limit_s2 = sim.t + sa::pump_synch_timeout_ms() + 20000;
+  while (sim.stn.p.copp.fop.state != sc::FopPState::s2_resync && sim.t < limit_s2) {
+    sim.step();
+  }
+  ASSERT_EQ(sim.stn.p.copp.fop.state, sc::FopPState::s2_resync);  // SE4
+  const std::uint32_t se4_first = sim.stn.p.copp.sync_loss_n;
+  // A command queued while FOP-P is in S2 waits in the Seq queue: FOP-P sends no data frame in S2 (SE1 N/A).
+  {
+    std::array<std::byte, 64> pkt{};
+    const auto pn = sa::pump_pack_cmd_packet(sim.stn.p, pkt,
+        rc::CmdSduFields{400, 7, {1.0F, 0.0F, 0.0F, 0.0F, 0.0F}});
+    ASSERT_TRUE(pn.has_value());
+    ASSERT_TRUE(sa::pump_submit_sdu(sim.stn.p, std::span<const std::byte>(pkt.data(), *pn), false).has_value());
+  }
+  sim.run_until(sim.t + 3000);
+  ASSERT_EQ(sim.stn.p.copp.fop.state, sc::FopPState::s2_resync);
+  ASSERT_EQ(sim.stn.p.copp.seq_n, 1U);
+  // The lifetime is the longest the activity runs; the failure then resets FOP-P (SE7).
+  const sc::Tick limit_life = sim.t + sim.stn.p.mac.mib.resync_lifetime + 20000;
+  while (sim.stn.p.copp.fop.state == sc::FopPState::s2_resync && sim.t < limit_life) {
+    sim.step();
+  }
+  EXPECT_EQ(sim.stn.p.copp.fop.state, sc::FopPState::s1_active);
+  EXPECT_FALSE(sim.stn.p.copp.fop.resync);
+  EXPECT_FALSE(sim.stn.p.mac.resync_running);
+  EXPECT_FALSE(sim.stn.p.mac.resync_abort);
+  EXPECT_FALSE(sim.stn.p.mac.persistence);
+  EXPECT_EQ(sim.stn.p.copp.fop.v_s, 0U);  // SE7 Initialize
+  EXPECT_EQ(sim.veh.p.copp.farm.v_r, 3U);  // the vehicle never heard the SET V(R)
+  EXPECT_EQ(sim.stn.p.copp.fop.sent_n, 0U);  // 7.2.3.1.1 d: CLEAR QUEUE (Sent queue)
+  EXPECT_EQ(sim.stn.p.copp.seq_n, 0U);  // 7.2.3.1.1 d: CLEAR QUEUE (Seq queue)
+  // The vehicle comes back: its PLCWs are invalid again (it keeps V(R) = 3), SE3 and SE4 run again.
+  sim.veh_deaf = false;
+  const sc::Tick limit_s2b = sim.t + sa::pump_synch_timeout_ms() + 20000;
+  while (sim.stn.p.copp.sync_loss_n == se4_first && sim.t < limit_s2b) {
+    sim.step();
+  }
+  EXPECT_GT(sim.stn.p.copp.sync_loss_n, se4_first);
+  EXPECT_EQ(sim.veh.p.copp.farm.v_r, 3U);  // still the old V(R): the new resync has not finished
+  EXPECT_NE(relock_ms(sim, sim.t, 120000), 0U);
+  expect_link_carries(sim);
+  // The resync sets the vehicle V(R) to the station NN(R) = 0. No command was sent after SE7, so the command
+  // queued in S2 was dropped by SE7.
+  EXPECT_EQ(sim.veh.p.copp.farm.v_r, 0U);
+  EXPECT_EQ(sim.stn.p.copp.fop.v_s, 0U);
+  expect_command_delivered(sim);  // a new command: V(S) 0 -> 1, delivered and acknowledged
 }

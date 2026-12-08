@@ -314,10 +314,14 @@ void coppInit(CoppEndpoint& e, CoppMib const& mib, Pcid pcid, Scid local,
 
 void coppReset(CoppEndpoint& e) noexcept
 {
-  // coppInit clears the endpoint. Keep both counts (since boot).
+  // coppInit clears the endpoint. Keep both counts (since boot), and copy the
+  // MIB first: coppInit zeroes the endpoint (e.fop.mib too) before it reads
+  // the MIB, so a reference to e.fop.mib would give Synch_Timeout 0,
+  // Resync_Local false and window 1 after every reset.
   const std::uint32_t retransmit_n = e.retransmit_n;
   const std::uint32_t sync_loss_n = e.sync_loss_n;
-  coppInit(e, e.fop.mib, e.pcid, e.local_scid, e.remote_scid, e.port_id);
+  const CoppMib mib = e.fop.mib;
+  coppInit(e, mib, e.pcid, e.local_scid, e.remote_scid, e.port_id);
   e.retransmit_n = retransmit_n;
   e.sync_loss_n = sync_loss_n;
 }

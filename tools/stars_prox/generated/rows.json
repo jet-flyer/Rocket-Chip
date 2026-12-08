@@ -1,6 +1,6 @@
 {
  "chart": "tools/stars_prox/ProxHalfDuplex.plantuml",
- "chart_sha256": "3412c6b608cc54079f3734a5579fd5981dc21ca836e273cab19bc5c7be4eb55f",
+ "chart_sha256": "9a1f50509ffa0f7f2d8e9c105a6f37e262f7e59aaab31b52472a80c2487d9f84",
  "root": "HalfDuplex",
  "init": "S1_Inactive",
  "states": {
@@ -220,8 +220,7 @@
     "E30_WT_set_Carrier_Only_Duration",
     "E30_SET_RECEIVER_AND_TRANSMITTER_VALUES_PER_HAIL",
     "E30_TRANSMIT_set_on",
-    "E30_NOTIFY_Hail_Notification_C_DH",
-    "E30_START_NEW_COP_P_SESSION"
+    "E30_NOTIFY_Hail_Notification_C_DH"
    ],
    "entry_fn": null
   },

@@ -55,11 +55,6 @@ void ProxImpl_E30_NOTIFY_Hail_Notification_C_DH(ProxImpl* self) {
   request(self, "E30_NOTIFY_Hail_Notification_C_DH");
 }
 
-// E30: Start a new COP-P session (FARM-P RE0, FOP-P SE0 Initialize) [ruling PA7: the hail alone does not tell a new session from a reconnect, so every hail heard in S2 starts one; coppStartSession in macOnHailReceived]
-void ProxImpl_E30_START_NEW_COP_P_SESSION(ProxImpl* self) {
-  request(self, "E30_START_NEW_COP_P_SESSION");
-}
-
 // E31: WT = Carrier_Only_Duration [ruling PA6: after power-on the local controller issues SET MODE connecting-T only after the post-boot wait, pump_power_on_session]
 void ProxImpl_E31_WT_set_Carrier_Only_Duration(ProxImpl* self) {
   request(self, "E31_WT_set_Carrier_Only_Duration");

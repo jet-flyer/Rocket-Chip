@@ -128,6 +128,16 @@ starcom::ccsds::MacMib flight_mac_mib(starcom::ccsds::Scid local) noexcept {
   m.comm_change_lifetime = kCommChangeLifetime;
   m.carrier_loss_timer_duration = w.carrier_loss;
   m.plcw_repeat_interval = w.veh_send;
+  // 211.0-B-6 SET V(R) persistent activity (7.2.3.2.1 b and e; Annex C, DLL-179 and DLL-176). Both values are
+  // implementation specific; the book gives none. The vehicle answers a SET V(R) with a PLCW in its next contact
+  // (RE2 sets NEED_PLCW), so the Resync_Response comes within one token cycle (the vehicle CARRIER_LOSS_TIMER
+  // duration plus its Receive_Duration, the PA6 cycle in pump_post_boot_wait_ms): Resync_Waiting_Period is one
+  // cycle. Resync_Lifetime is Maximum_Failed_Token_Passes + 1 cycles, the PA6 window; a peer silent that long has
+  // also reached the token-pass limit (project choice).
+  const starcom::ccsds::Tick token_cycle = w.carrier_loss + w.veh_recv;
+  m.resync_waiting_period = token_cycle;
+  m.resync_lifetime =
+      (static_cast<starcom::ccsds::Tick>(kMaxFailedTokenPasses) + 1U) * token_cycle;
   m.local_scid = local;
   m.local_pcid = kSoakPcid;
   return m;
@@ -577,7 +587,8 @@ void pump_init(BytePump& p, starcom::ccsds::Scid local,
   p.cc_drop_new = false;
   starcom::ccsds::CoppMib mib{};
   mib.transmission_window = 4;
-  mib.synch_timeout = 0;
+  mib.synch_timeout = pump_synch_timeout_ms();
+  mib.resync_local = true;  // 211.0-B-6 7.2.3.2.1 f, Annex C (DLL-175): SE4 starts SET V(R)
   // coppInit clears the endpoint. Keep the link counts since boot (a radio
   // setting change no longer calls pump_init, W6; the counts stay as before).
   const std::uint32_t retransmit_n = p.copp.retransmit_n;
@@ -911,6 +922,16 @@ void pump_tick(BytePump& p, starcom::ccsds::Tick now) noexcept {
   const auto notify_before = p.mac.notify;
   starcom::ccsds::macTick(p.mac, now);
   note_tick_turn(p, before, notify_before);
+  // The SET V(R) activity failed (Resync_Lifetime ran out, Annex D #1). FOP-P has no S2 exit on failure (7.2.3.3:
+  // SE2 or SE7 only), so the controller, this adapter, issues the Reset Request (SE7). FOP-P re-initializes and
+  // returns to S1; a later invalid PLCW starts SE3 and SE4 again.
+  if (p.mac.resync_abort) {
+    starcom::ccsds::fopPReset(p.copp.fop);
+    // Initialize also clears the Seq queue (7.2.3.1.1 d). The Seq queue is on the endpoint, and fopPReset resets
+    // only FopP, so clear it here. The local FARM-P is not changed (SE7 is a FOP-P event).
+    p.copp.seq_n = 0;
+    p.mac.resync_abort = false;
+  }
   // 211.0 table 6-10 E39: NEED_PLCW clear and an empty queue => token.
   if (p.mac.mode == starcom::ccsds::MacMode::active && p.mac.persistence &&
       !p.mac.mac_frame_pending) {
@@ -940,6 +961,21 @@ starcom::ccsds::Tick pump_post_boot_wait_ms() noexcept {
          cycle;
 }
 
+// 211.0-B-6 Synch_Timeout (7.2.2 i, Annex C, DLL-182): after an invalid PLCW (SE3) FOP-P waits this long for a
+// valid one, then SE4 notifies the controller (Annex D #8) and, with Resync_Local true, starts the SET V(R)
+// activity (7.2.3.2), which sets the far V(R) to this end's NN(R). The book gives no value. The vehicle sends a
+// PLCW at least once per token cycle (PLCW_Repeat_Interval is its Send_Duration, flight_mac_mib), so in a
+// synchronized session the next valid PLCW comes within one cycle (the PA6 cycle above). One more cycle rides out
+// one lost contact (project choice, same margin as the PA6 wait). After a one-end reboot every PLCW is invalid, so
+// SE4 comes after this time. The timer starts only at an invalid PLCW (SE3): with no PLCW at all (a dead link) it
+// does not run, and the carrier-loss path (E85, the token-pass limit) handles the loss.
+starcom::ccsds::Tick pump_synch_timeout_ms() noexcept {
+  const starcom::ccsds::MacMib v = flight_mac_mib(starcom::ccsds::Scid{1});
+  const starcom::ccsds::Tick cycle =
+      v.carrier_loss_timer_duration + v.receive_duration;
+  return 2U * cycle;
+}
+
 void pump_power_on_session(BytePump& p, bool caller,
                            starcom::ccsds::Tick now) noexcept {
   if (!caller) {
@@ -964,8 +1000,7 @@ void pump_power_on_session(BytePump& p, bool caller,
 //   reset)". §1.5.1.2 defines reconnect.
 // Not touched here: the MAC state, its MIB, COP-P. flight_mac_mib() reads the boot default
 // (kDefaultRocketRadioConfig), not the runtime settings, so the old re-init (pump_init and pump_start_session)
-// set the same MIB again. A one-end reboot is still covered by rulings PA7 (coppStartSession at E30,
-// macOnHailReceived) and PA5 (PLCW N(R) < NN(R)) until W6b (J11, J14).
+// set the same MIB again. A one-end reboot is recovered by FOP-P SE3, SE4 and SET V(R) (pump_synch_timeout_ms).
 void pump_on_phy_applied(BytePump& p) noexcept {
   // The hop flags of this adapter end, as at pump_init. The MAC's own Y and Comm Value Buffer stay with the MAC.
   pump_cancel_comm_change(p);

@@ -303,6 +303,15 @@ struct MacSession
   Tick hail_life_left = 0;
   Tick resync_wait_left = 0;
   Tick resync_life_left = 0;
+  bool resync_running = false;  // the SET V(R) persistent activity (7.2.3.2) is in progress
+  // Resync_Lifetime ran out (Annex D #1). FOP-P has no S2 exit on failure (only SE2 or SE7), so the controller
+  // issues the Reset Request (SE7); macDriveSetVr starts no new activity until Resync is false again.
+  bool resync_abort = false;
+  // The SET V(R) frame in mac_queue (4.2.2.6.3: a frame leaves the queue when it is sent; the other
+  // directives stay).
+  bool setvr_queued = false;
+  std::size_t setvr_pos = 0;
+  std::size_t setvr_len = 0;
   bool wait_armed = false;
   bool mac_frame_pending = false;
   bool fifo_empty = true;

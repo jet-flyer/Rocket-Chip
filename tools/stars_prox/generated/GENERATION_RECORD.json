@@ -12,7 +12,7 @@
  },
  "tools": {
   "prox_check.py": "7bf428dffcb300d664bea0ccf8d66bd8b92e0dd12d8ef07caadb1ad834227fe6",
-  "book_model.py": "85100d8a52468b15dca4ef5fa52b527a33549c29cbfd68af2e6def6cbb16f0d3",
+  "book_model.py": "db4162ad07cbe7a6da6615effc7ae376605be6bcc6abeee1cfdbd88a2f0b0d1a",
   "regenerate.py": "6c67ff905fca164c4cd9ddba9f53f84ee70754387e0012a8b5a0ced337d639b7",
   "requirements.txt": "2e0df74126386876017e8d46c7a72f27f298e9238f000d9cc45c15db73c906d2",
   "STARS_PIN.txt": "986e732ca56d44cb92de224c23714e9dc52f38c8bb4fd5049f2cc3755411267d",
@@ -30,7 +30,7 @@
  "python": "Python 3.13.5",
  "pip_freeze_sha256": "b2ebde8d1af02137d1a577eebe15eba4354203ddb01811ed86e5185277eb2ebb",
  "inputs": {
-  "tools/stars_prox/ProxHalfDuplex.plantuml": "3412c6b608cc54079f3734a5579fd5981dc21ca836e273cab19bc5c7be4eb55f",
+  "tools/stars_prox/ProxHalfDuplex.plantuml": "9a1f50509ffa0f7f2d8e9c105a6f37e262f7e59aaab31b52472a80c2487d9f84",
   "docs/plans/prox_half_duplex/book_tables.md": "c09f050e11866916c0f34506df3234788396e48a0a6d3abfef577639abebdefa",
   "docs/plans/prox_half_duplex/project_rulings.md": "e7a23ae3cdf762949a38f808e777fdaf7dad4e9ed515daef0567fe9a0bf52866",
   "docs/plans/prox_half_duplex/project_rulings_2026-11-28_duke_addendum.md": "627757e03b8e8107bcb6090dc03bcda62d9ec875d5a7b0a685fa45ab3470da0d",
@@ -39,22 +39,22 @@
  },
  "counts": {
   "rows": 53,
-  "hook_call_sites": 163,
+  "hook_call_sites": 162,
   "signals": 23,
   "states": 19,
   "q_tran": 45,
   "handlers": 20
  },
  "outputs": {
-  "src/starcom_adapt/prox_gen/Prox.c": "4ce6651e1f5bb17c9c4a61d25d14ae619e81987378f4ef377d19f1233e433691",
-  "src/starcom_adapt/prox_gen/Prox.h": "35788ca32aa890bbfe24c2b2d4587d729326eb0070a323854199d68c23dfa51a",
-  "src/starcom_adapt/prox_gen/StatechartSignals.h": "334863445b9098e2b99425e14e8e3361c810e9b0d9a03267bdbe3f7012bdc866",
-  "src/starcom_adapt/prox_gen/prox_hooks.h": "f58b32b2b666bca7d5e130f0807a2527271393f510862ef594ee276e8c79b0da",
-  "src/starcom_adapt/prox_gen/prox_trace.c": "f68569ce034744335a1e1e2729440e4eaddb8e34335dc4fb1f2863461762fca9",
-  "src/starcom_adapt/prox_gen/prox_trace.h": "9476ef13548f87e647a196bef7a9cd192e1c7328281950d6044605c2d069d528",
+  "src/starcom_adapt/prox_gen/Prox.c": "c7d16160b2b13f88d271d7e5886be8af71c6e4f04f89f2363a9bef8e1beecb4e",
+  "src/starcom_adapt/prox_gen/Prox.h": "b5630c5d1daf4d85f9a0ad05587a9d9fdf9d6972a7640e6db032d82af9c63e1c",
+  "src/starcom_adapt/prox_gen/StatechartSignals.h": "4788ff3013621865cbef8509102558be28f2042dfbc71a3dd4efa6c0d5477c1e",
+  "src/starcom_adapt/prox_gen/prox_hooks.h": "981a1e15ab3ec54faa3a11241920a23734293f2f8a9d4504cc79a77049182154",
+  "src/starcom_adapt/prox_gen/prox_trace.c": "8dae4bc1a33a01ef7c98d54eab2df6e7dc0b10418a7b489e5c8773cdfd6618bb",
+  "src/starcom_adapt/prox_gen/prox_trace.h": "72142e5318ea82daf39cfa74cac9f052148ce964bd0b7b105137e1c64cef83c6",
   "test/stars_prox/gen/Mach.c": "5e122c246119c780a27b9f7b1a9346ef178dfb45235e8bbbc19f28b23b9f3540",
   "test/stars_prox/gen/Mach.h": "0a021f5d3bd9ca5f506cd4052321763c6b14ed82dfda35107d523da62dda91bd",
   "test/stars_prox/gen/StatechartSignals.h": "094c39daf9286b5c0a40744383059d13fd7d01ade8809c394eed2b8d25abdaa0",
-  "tools/stars_prox/generated/rows.json": "37f0123b0834b8b19c85341777137872d39a56e1af46debd5dcbd425732e7604"
+  "tools/stars_prox/generated/rows.json": "2de2742caf8fb1b7ade399a0b71422ac16c49ece368e4168241c55a5cb1d1913"
  }
 }

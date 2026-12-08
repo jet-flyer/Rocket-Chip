@@ -290,6 +290,122 @@ void test_set_vr_persistent()
   CHECK(!s.persistence);
 }
 
+// 211.0-B-6 7.2.3.2.2: one SET V(R) when SE4 sets Resync, a repeat only at
+// Resync_Waiting_Period. Once the directive is on the air (S50, FIFO empty)
+// MAC_FRAME_PENDING is false, so the token can pass and the Resync_Response
+// can come back. The activity also ends when the PLCW reaches COP-P directly.
+void test_set_vr_once_then_response()
+{
+  MacSession s{};
+  CoppEndpoint e{};
+  CoppMib cm{};
+  cm.resync_local = true;
+  coppInit(e, cm, Pcid{0}, Scid{1}, Scid{2}, PortId{0});
+  MacMib mm = test_mib();
+  mm.resync_waiting_period = 100;
+  mm.resync_lifetime = 1000;
+  macInit(s, mm, MacDuplex::half, &e);
+  e.fop.nn_r = 7;
+  e.fop.v_s = 7;
+  e.fop.vv_s = 7;
+  e.fop.resync = true;
+  e.fop.state = FopPState::s2_resync;
+  macDriveSetVr(s, 0);
+  CHECK(s.mac_frame_pending);
+  CHECK(s.mac_queue_len == 2);
+  CHECK(s.resync_wait_left == 100);
+  CHECK(s.resync_life_left == 1000);
+
+  s.state = MacState::s50;
+  s.y = 0;
+  macOnFifoEmpty(s, 1);
+  CHECK(!s.mac_frame_pending);
+  CHECK(s.mac_queue_len == 0);
+  CHECK(s.persistence);
+  macDriveSetVr(s, 2);
+  CHECK(!s.mac_frame_pending);  // no repeat before Resync_Waiting_Period
+
+  Plcw16 w = farmPReport(e.farm, Pcid{0});
+  w.report_value = 7;
+  w.retransmit = false;
+  coppOnPlcw(e, w, true);
+  CHECK(!e.fop.resync);
+  macDriveSetVr(s, 3);
+  CHECK(!s.persistence);
+  CHECK(!s.resync_running);
+  CHECK(s.resync_life_left == 0);
+  CHECK(macPollNotify(s) == MacNotify::resync_ok);
+}
+
+// 211.0-B-6 4.2.2.6.3 and 4.2.2.5.5: a frame leaves the queue when it is sent, and ending an activity only sends the
+// notice and sets PERSISTENCE false. A directive queued ahead of or behind the SET V(R) survives the end of the
+// resync, by the Resync_Response and by a send.
+void test_resync_end_keeps_other_directives()
+{
+  for (int ahead = 0; ahead < 2; ++ahead)
+  {
+    MacSession s{};
+    CoppEndpoint e{};
+    CoppMib cm{};
+    cm.resync_local = true;
+    coppInit(e, cm, Pcid{0}, Scid{1}, Scid{2}, PortId{0});
+    macInit(s, test_mib(), MacDuplex::half, &e);
+    e.fop.nn_r = 7;
+    e.fop.v_s = 7;
+    e.fop.vv_s = 7;
+    e.fop.resync = true;
+    e.fop.state = FopPState::s2_resync;
+    if (ahead != 0)
+    {
+      s.mac_queue[0] = std::byte{0x55};
+      s.mac_queue[1] = std::byte{0x66};
+      s.mac_queue_len = 2;
+      s.mac_frame_pending = true;
+    }
+    macDriveSetVr(s, 0);
+    if (ahead == 0)
+    {
+      s.mac_queue[2] = std::byte{0x55};
+      s.mac_queue[3] = std::byte{0x66};
+      s.mac_queue_len = 4;
+    }
+    CHECK(s.mac_queue_len == 4);
+
+    Plcw16 w = farmPReport(e.farm, Pcid{0});
+    w.report_value = 7;
+    w.retransmit = false;
+    macOnPlcw(s, w, true, 1);
+    CHECK(!e.fop.resync);
+    CHECK(!s.persistence);
+    CHECK(macPollNotify(s) == MacNotify::resync_ok);
+    CHECK(s.mac_queue_len == 2);
+    CHECK(s.mac_queue[0] == std::byte{0x55});
+    CHECK(s.mac_queue[1] == std::byte{0x66});
+    CHECK(s.mac_frame_pending);
+  }
+  // The send path: only the SET V(R) frame is dequeued.
+  MacSession s{};
+  CoppEndpoint e{};
+  CoppMib cm{};
+  cm.resync_local = true;
+  coppInit(e, cm, Pcid{0}, Scid{1}, Scid{2}, PortId{0});
+  macInit(s, test_mib(), MacDuplex::half, &e);
+  e.fop.resync = true;
+  e.fop.state = FopPState::s2_resync;
+  s.mac_queue[0] = std::byte{0x55};
+  s.mac_queue[1] = std::byte{0x66};
+  s.mac_queue_len = 2;
+  s.mac_frame_pending = true;
+  macDriveSetVr(s, 0);
+  s.state = MacState::s50;
+  s.y = 0;
+  macOnFifoEmpty(s, 1);
+  CHECK(s.mac_queue_len == 2);
+  CHECK(s.mac_queue[0] == std::byte{0x55});
+  CHECK(s.persistence);
+  CHECK(s.mac_frame_pending);
+}
+
 void test_inbound_set_vr()
 {
   MacSession s{};
@@ -865,21 +981,22 @@ void copp_old_session(CoppEndpoint& e)
   e.fop.n_r = 2;
 }
 
-void check_new_session(CoppEndpoint const& e)
+// The values copp_old_session set are still there: no RE0, no SE0.
+void check_old_session_kept(CoppEndpoint const& e)
 {
-  CHECK(e.farm.v_r == 0);                      // RE0 (7.3.1)
-  CHECK(e.farm.expedited_frame_counter == 0);  // RE0
-  CHECK(e.fop.v_s == 0);                       // SE0 Initialize (7.2.3.1.1)
-  CHECK(e.fop.vv_s == 0);
-  CHECK(e.fop.nn_r == 0);
-  CHECK(e.fop.n_r == 0);
+  CHECK(e.farm.v_r == 3);
+  CHECK(e.farm.expedited_frame_counter == 2);
+  CHECK(e.fop.v_s == 2);
+  CHECK(e.fop.vv_s == 2);
+  CHECK(e.fop.nn_r == 2);
+  CHECK(e.fop.n_r == 2);
 }
 
-// Project ruling PA7 (Duke, 2026-11-28): a hail heard in S2 (Table 6-10 E30)
-// starts a new COP-P session, FARM-P RE0 (211.0-B-6 7.3.1) and FOP-P SE0
-// (7.2.3.3 note 1). The responder cannot tell a new session from a reconnect
-// by the hail alone. Full duplex (E3, Table 6-7) is not changed.
-void test_half_e30_starts_cop_p_session()
+// A hail heard in S2 (Table 6-10 E30) does not reset COP-P (211.0-B-6 Table
+// 6-2 S80: on a reconnect the FARM-P and FOP-P variables are not reset). A new
+// session at the far end is found by FOP-P SE3 and SE4 and fixed by SET V(R)
+// (7.2.3.2). Full duplex (E3, Table 6-7) is the same.
+void test_half_e30_keeps_cop_p()
 {
   MacSession s{};
   CoppEndpoint e{};
@@ -890,7 +1007,7 @@ void test_half_e30_starts_cop_p_session()
   copp_old_session(e);
   macOnHailReceived(s, 1);
   CHECK(s.state == MacState::s51);  // E30
-  check_new_session(e);
+  check_old_session_kept(e);
 
   MacSession f{};
   CoppEndpoint fe{};
@@ -904,12 +1021,12 @@ void test_half_e30_starts_cop_p_session()
   CHECK(fe.fop.v_s == 2);
 }
 
-// The gap PA7 closes (Duke, 2026-11-28): the responder is in S60 when the
-// caller dies. The carrier is lost and E85 (Table 6-10) takes it to S2 with
-// its FARM-P and FOP-P values kept ('Utilize (do not reset)'); it never
-// reaches the token pass limit (PA4). The next hail (E30) starts a new
-// session, so the old V(R) does not meet a new caller V(S) of 0.
-void test_half_e85_then_hail_starts_session()
+// The responder is in S60 when the caller dies. The carrier is lost and E85
+// (Table 6-10) takes it to S2 with its FARM-P and FOP-P values kept ('Utilize
+// (do not reset)'); it never reaches the token pass limit (PA4). The next hail
+// (E30) keeps them too. If the caller rebooted, its FOP-P resynchronizes the
+// old V(R) with SET V(R) (211.0-B-6 7.2.3.2).
+void test_half_e85_then_hail_keeps_cop_p()
 {
   MacSession s{};
   CoppEndpoint e{};
@@ -932,8 +1049,8 @@ void test_half_e85_then_hail_starts_session()
   CHECK(e.farm.v_r == 3);  // E85 keeps the values
   CHECK(e.fop.v_s == 2);
   macOnHailReceived(s, 13);
-  CHECK(s.state == MacState::s51);  // E30, PA7
-  check_new_session(e);
+  CHECK(s.state == MacState::s51);  // E30
+  check_old_session_kept(e);
 }
 
 void test_half_token_octets()
@@ -2481,6 +2598,8 @@ int run_mac_tests()
   test_half_and_simplex();
   test_set_duplex_s1_only();
   test_set_vr_persistent();
+  test_set_vr_once_then_response();
+  test_resync_end_keeps_other_directives();
   test_inbound_set_vr();
   test_set_vr_on_air_round_trip();
   test_plcw_too_small_starts_new_session();
@@ -2490,8 +2609,8 @@ int run_mac_tests()
   test_annex_b_codecs();
   test_half_hail_octets();
   run_book_octet_tests();
-  test_half_e30_starts_cop_p_session();
-  test_half_e85_then_hail_starts_session();
+  test_half_e30_keeps_cop_p();
+  test_half_e85_then_hail_keeps_cop_p();
   test_half_e48_e49_carrier();
   test_half_e42_tail_e50_counts_miss();
   test_half_e83_rehail();

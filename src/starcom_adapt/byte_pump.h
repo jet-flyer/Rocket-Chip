@@ -316,6 +316,8 @@ void pump_power_on_session(BytePump& p, bool caller,
 void pump_on_phy_applied(BytePump& p) noexcept;
 // Ruling PA6 Post-boot wait, in ms: (Maximum_Failed_Token_Passes + 1) failed token cycles of the responder.
 starcom::ccsds::Tick pump_post_boot_wait_ms() noexcept;
+// COP-P Synch_Timeout (211.0-B-6 7.2.2 i): two token cycles. See byte_pump.cpp.
+starcom::ccsds::Tick pump_synch_timeout_ms() noexcept;
 starcom::ccsds::Result<std::size_t> pump_air_to_send(
     BytePump& p, std::span<std::byte> out) noexcept;
 void pump_spdu_air_complete(BytePump& p,

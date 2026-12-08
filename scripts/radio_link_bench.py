@@ -118,9 +118,12 @@ the W2b firmware image on both boards (ROCKETCHIP_DEV_MODE):
   "S2 not seen".
 - reboot-one-end (a). After 3 ACK'd DISARMs, reboot ONE board (--reboot-ends,
   picotool, verified like --mcu-reset), then the link must relink, a DISARM
-  must be ACK'd, and the SURVIVING board's uplink counter (station V(S) or
-  vehicle V(R)) must have moved forward by 1 to 8, not back to 0. Expected to
-  FAIL while PA7 is in the tree (W6 and W6b remove it).
+  must be ACK'd. Vehicle reboot: the station V(S) must have moved forward by
+  1 to 8 (the station keeps its session). Station reboot: the new station
+  starts at 0, the vehicle keeps V(R) until the station's FOP-P finds the
+  mismatch (SE3, SE4) and sends SET V(R) (211.0-B-6 7.2.3.2, Duke 2026-12-08);
+  the vehicle V(R) then goes to the station NN(R) (0). Pass means the counters
+  agree after the resync and the DISARM is ACK'd (V(S) 1 and V(R) 1).
 
 Exit codes: 0 all steps passed. 1 a step failed. 2 setup failed (board
 not found, serial mismatch, no banner, bad boards.local.json).
@@ -538,6 +541,28 @@ def counter_carry_problems(role: str, before: dict, after: dict,
     return []
 
 
+def station_resync_problems(before: dict, after: dict,
+                            min_before: int) -> list[str]:
+    """Station reboot (211.0-B-6 7.2.3.2, Duke 2026-12-08). The vehicle V(R)
+    was at least min_before before the reboot, so a resync is needed. The new
+    station starts at 0; its SET V(R) sets the vehicle V(R) to the station
+    NN(R). The vehicle V(R) does not have to move forward. Afterwards the
+    ACK'd DISARM moved the station V(S) to 1 or more; the caller checks that
+    V(S) and V(R) agree (counters_agree_problems)."""
+    b, st = before.get("vehicle"), after.get("station")
+    if b is None or st is None:
+        return ["counters not read before and after the station reboot"]
+    problems: list[str] = []
+    if b.vr < min_before:
+        problems.append(f"vehicle V(R) was {b.vr} before the station reboot, "
+                        f"under the {min_before} DISARMs sent: the baseline "
+                        f"is not valid")
+    if st.vs < 1:
+        problems.append(f"station V(S)={st.vs} after the DISARM: no command "
+                        f"went through after the resync")
+    return problems
+
+
 def counters_agree_problems(after: dict) -> list[str]:
     st, ve = after.get("station"), after.get("vehicle")
     if st is not None and ve is not None and st.vs != ve.vr:
@@ -553,8 +578,10 @@ def reboot_verdict(end: str, before: dict, after: dict, ack_ok: bool,
     unless its session restarts, so the survivor's line is never proof of
     recovery. Recovery is: the rebooted end hears a peer PLCW again, and
     both ends show live signals (MAC active, fresh last-RX). The surviving
-    board's uplink counter must also carry over: station V(S) when the
-    vehicle rebooted, vehicle V(R) when the station rebooted."""
+    board's uplink counter must carry over when the vehicle rebooted (station
+    V(S)). When the station rebooted the vehicle V(R) is resynchronised to the
+    new station's NN(R) (SET V(R), 7.2.3.2): the counters must agree and a
+    command must get through (station_resync_problems)."""
     problems: list[str] = []
     for role in ("vehicle", "station"):
         a = after.get(role)
@@ -574,8 +601,11 @@ def reboot_verdict(end: str, before: dict, after: dict, ack_ok: bool,
     if not ack_ok:
         problems.append("the DISARM after the reboot was not ACK'd")
     survivor = "station" if end == "vehicle" else "vehicle"
-    problems += counter_carry_problems(survivor, before, after, min_before,
-                                       "reboot")
+    if end == "station":
+        problems += station_resync_problems(before, after, min_before)
+    else:
+        problems += counter_carry_problems(survivor, before, after,
+                                           min_before, "reboot")
     problems += counters_agree_problems(after)
     return not problems, problems
 
@@ -787,7 +817,13 @@ def parse_checks(spec: str | None) -> list[str] | str:
 
 
 def parse_reboot_ends(spec: str) -> list[str] | str:
-    ends = [p.strip() for p in spec.split(",") if p.strip()]
+    """--reboot-ends: vehicle, station, a comma list, or both (= vehicle,station, vehicle first)."""
+    ends: list[str] = []
+    for part in (p.strip() for p in spec.split(",")):
+        if part == "both":
+            ends += ["vehicle", "station"]
+        elif part:
+            ends.append(part)
     bad = [e for e in ends if e not in ("vehicle", "station")]
     if bad or not ends:
         return f"--reboot-ends wants vehicle, station or both; got {spec!r}"
@@ -1741,7 +1777,9 @@ class _SimBench:
     """Bench stand-in for the W2b step flow: two boards with COP-P counters
     that move the way the bench logs show (a pad D moves the station V(S) and
     the vehicle V(R) by one). No port, no sleep. survive: a reboot keeps the
-    session (the W6 goal); False: a reboot restarts it (PA7, today)."""
+    session (vehicle reboot) or the vehicle V(R) is resynchronised to the new
+    station (station reboot, SET V(R)); False: a reboot restarts the session
+    (vehicle) or the vehicle V(R) is not resynchronised (station)."""
 
     def __init__(self, survive: bool, ack: bool = True, reboot_ok: bool = True,
                  relink: bool = True, drop: bool = False,
@@ -1897,12 +1935,14 @@ class _SimBench:
             self.veh_heard = False
         else:
             self.stn_heard = False
-        if not self.survive:
+        if role == "station":
+            self.vs = 0   # the new station starts at 0
+            if self.survive:
+                self.vr = 0   # SET V(R): the vehicle goes to the station NN(R)
+        elif not self.survive:
             self.vs = self.vr = 0
-        elif role == "vehicle":
-            self.vr = self.vs   # rebooted end is resynchronised to the survivor
         else:
-            self.vs = self.vr
+            self.vr = self.vs   # rebooted end is resynchronised to the survivor
         self.down = not self.relink
         if self.relink:
             # After a recovered hail the rebooted end hears a peer PLCW again.
@@ -2016,13 +2056,27 @@ def run_w2b_self_check(check) -> None:
                              pair(tline(0, 3), tline(3, 0)), True)
     check(not ok, "reboot: restart plus a few frames, counter high before (200 -> 3) -> fail")
     # Station rebooted: the vehicle V(R) is the surviving counter.
+    # Station rebooted (Duke 2026-12-08): the vehicle V(R) is resynced to the
+    # new station's NN(R) = 0, then the DISARM moves both counters to 1.
+    ok, why = reboot_verdict("station", pair(tline(0, 3), tline(3, 0)),
+                             pair(tline(0, 1), tline(1, 0)), True)
+    check(ok and not why,
+          "reboot: station rebooted, vehicle V(R) resynced (3 -> 1), counters agree -> pass")
     ok, why = reboot_verdict("station", pair(tline(0, 3), tline(3, 0)),
                              pair(tline(0, 4), tline(4, 0)), True)
-    check(ok, "reboot: station rebooted, vehicle V(R) 3 -> 4 -> pass")
+    check(ok, "reboot: station rebooted, counters agree at 4 -> pass")
     ok, why = reboot_verdict("station", pair(tline(0, 5), tline(5, 0)),
+                             pair(tline(0, 5), tline(1, 0)), True)
+    check(not ok and any("do not agree" in w for w in why),
+          "reboot: station rebooted, vehicle V(R) not resynced (5 vs V(S) 1) -> fail")
+    ok, why = reboot_verdict("station", pair(tline(0, 5), tline(5, 0)),
+                             pair(tline(0, 0), tline(0, 0)), True)
+    check(not ok and any("no command went through" in w for w in why),
+          "reboot: station rebooted, no command after the resync (V(S) 0) -> fail")
+    ok, why = reboot_verdict("station", pair(tline(0, 1), tline(1, 0)),
                              pair(tline(0, 1), tline(1, 0)), True)
-    check(not ok and any("vehicle V(R)" in w for w in why),
-          "reboot: surviving vehicle V(R) back to 1 -> fail")
+    check(not ok and any("baseline" in w for w in why),
+          "reboot: station rebooted, vehicle V(R) under the DISARMs sent -> baseline not valid")
     ok, why = reboot_verdict("vehicle", pair(tline(0, 3), tline(3, 0)),
                              pair(tline(0, 4), tline(5, 0)), True)
     check(not ok and any("do not agree" in w for w in why),
@@ -2199,7 +2253,9 @@ def run_w2b_self_check(check) -> None:
     check(isinstance(parse_checks("bogus"), str), "checks: an unknown name is an error")
     check(parse_reboot_ends("vehicle, station") == ["vehicle", "station"]
           and parse_reboot_ends("station") == ["station"]
-          and isinstance(parse_reboot_ends("both"), str)
+          and parse_reboot_ends("both") == ["vehicle", "station"]
+          and parse_reboot_ends("station,both") == ["station", "vehicle"]
+          and isinstance(parse_reboot_ends("both,nope"), str)
           and isinstance(parse_reboot_ends(""), str), "checks: --reboot-ends parses")
     a0 = parse_args([])
     a1 = parse_args(["--checks", "all"])
@@ -2227,15 +2283,15 @@ def run_w2b_self_check(check) -> None:
     check(ok, "reboot step flow: session carried, rebooted end heard again, both up now")
     sim = _SimBench(survive=True)
     check(step_reboot_one_end(sim, "station", relink_s=1.0),
-          "reboot step flow: station reboot, vehicle V(R) carried, both up now")
+          "reboot step flow: station reboot, vehicle V(R) resynced to the station, both up now")
     sim = _SimBench(survive=False)
     ok = step_reboot_one_end(sim, "vehicle", relink_s=1.0)
     check(not ok and "did not carry" in sim.steps[-1].detail,
-          "reboot step flow: session restart (PA7) -> fail on counter carry-over")
+          "reboot step flow: vehicle reboot, session restart -> fail on counter carry-over")
     sim = _SimBench(survive=False)
     check(not step_reboot_one_end(sim, "station", relink_s=1.0)
-          and "did not carry" in sim.steps[-1].detail,
-          "reboot step flow: station reboot with session restart (PA7) -> fail")
+          and "do not agree" in sim.steps[-1].detail,
+          "reboot step flow: station reboot, vehicle V(R) not resynced -> fail")
     sim = _SimBench(survive=True, reboot_ok=False)
     check(not step_reboot_one_end(sim, "vehicle", relink_s=1.0)
           and "reset not verified" in sim.steps[-1].detail,
@@ -3283,9 +3339,10 @@ def step_reboot_one_end(bench: "Bench", end: str,
                         disarms: int = REBOOT_DISARMS,
                         relink_s: float = RELINK_S) -> bool:
     """W2b (a). Reboot one board only, then check the session and the uplink
-    frame counter carry over (reboot_verdict). Expected to FAIL on a tree that
-    still has PA7: a hail heard in S2 starts a new session, so the surviving
-    counter goes back to 0. W6 and W6b change that; this is their pass/fail."""
+    frame counter result (reboot_verdict). Vehicle reboot: the station V(S)
+    carries over. Station reboot: the vehicle V(R) is resynchronised to the
+    station NN(R) (SET V(R), 211.0-B-6 7.2.3.2); pass means the counters agree
+    and a command gets through. W6 and W6b are checked with this step."""
     name = f"reboot-one-end-{end}"
     active, pre = link_is_active(bench)
     if not active:

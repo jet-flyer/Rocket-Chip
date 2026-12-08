@@ -75,8 +75,11 @@ void applyTable66(MacSession& m) noexcept
   m.hail_life_left = 0;
   m.resync_wait_left = 0;
   m.resync_life_left = 0;
+  m.resync_running = false;
+  m.resync_abort = false;
   m.mac_frame_pending = false;
   m.mac_queue_len = 0;
+  m.setvr_queued = false;
   m.token_fail_n = 0;
   m.fifo_empty = true;
   m.need_plcw = true;
@@ -161,18 +164,46 @@ void startHailLife(MacSession& m) noexcept
   m.hail_life_left = m.mib.hail_lifetime;
 }
 
+bool appendQueue(MacSession& m, std::span<const std::byte> src) noexcept;
+
+// 211.0-B-6 4.2.2.6.3: a frame leaves the queue when it is sent. Only the SET V(R) frame goes here; the other
+// queued directives stay.
+void removeSetVr(MacSession& m) noexcept
+{
+  if (!m.setvr_queued)
+  {
+    return;
+  }
+  m.setvr_queued = false;
+  const std::size_t end = m.setvr_pos + m.setvr_len;
+  if (end > m.mac_queue_len)
+  {
+    return;
+  }
+  for (std::size_t i = end; i < m.mac_queue_len; ++i)
+  {
+    m.mac_queue[i - m.setvr_len] = m.mac_queue[i];
+  }
+  m.mac_queue_len -= m.setvr_len;
+  m.mac_frame_pending = m.mac_queue_len > 0;
+}
+
 void queueSetVr(MacSession& m) noexcept
 {
   if (m.copp == nullptr)
   {
     return;
   }
-  const auto n = encodeSetVr(m.mac_queue, m.copp->fop.nn_r, m.copp->pcid);
-  if (!n)
+  removeSetVr(m);  // a repeat replaces the SET V(R) that is still queued
+  std::array<std::byte, kMacQueueCap> buf{};
+  const auto n = encodeSetVr(buf, m.copp->fop.nn_r, m.copp->pcid);
+  if (!n || !appendQueue(m, std::span<const std::byte>(buf.data(), *n)))
   {
     return;
   }
-  m.mac_queue_len = *n;
+  m.setvr_pos = m.mac_queue_len - *n;
+  m.setvr_len = *n;
+  m.setvr_queued = true;
   m.mac_frame_pending = true;
   m.persistence = true;
 }
@@ -234,6 +265,7 @@ bool appendQueue(MacSession& m, std::span<const std::byte> src) noexcept
 void clearMacQueue(MacSession& m) noexcept
 {
   m.mac_queue_len = 0;
+  m.setvr_queued = false;
   m.mac_frame_pending = false;
   m.fifo_empty = true;
 }
@@ -256,6 +288,7 @@ void appendEncoded(MacSession& m, std::array<std::byte, 2> const& buf,
 void queueFromCv(MacSession& m, MacCommValue const& cv) noexcept
 {
   m.mac_queue_len = 0;
+  m.setvr_queued = false;
   std::array<std::byte, 2> buf{};
   if (cv.has_pl_tx)
   {
@@ -287,6 +320,7 @@ void queueControl(MacSession& m, bool pass, bool rnmd) noexcept
   p.pass = pass;
   p.rnmd = rnmd;
   m.mac_queue_len = 0;
+  m.setvr_queued = false;
   const auto n = encodeSetControl(m.mac_queue, p);
   if (!n)
   {
@@ -366,18 +400,34 @@ bool macTickHail(MacSession& m, Tick now, Tick dt) noexcept
   return false;
 }
 
+// 211.0-B-6 7.2.3.2.2 e: the SET V(R) activity ends at the Resync_Response.
+// FOP-P SE2 in S2 (7.2.3.3) has already set Resync false and State S1;
+// here the MAC side ends: PERSISTENCE false (4.2.2.5.5), Resync_Notification
+// of success (7.2.3.2.1 d). The SET V(R) frame leaves the queue if it is still
+// there; the other queued directives stay (4.2.2.6.3).
+void endResync(MacSession& m) noexcept
+{
+  removeSetVr(m);
+  m.persistence = false;
+  m.resync_wait_left = 0;
+  m.resync_life_left = 0;
+  m.resync_running = false;
+  notify(m, MacNotify::resync_ok);
+}
+
 void macTickResync(MacSession& m, Tick dt) noexcept
 {
   if (m.resync_life_left != 0 && tickDec(m.resync_life_left, dt))
   {
+    // 4.2.2.5.4 and 4.2.2.5.5: the activity fails and is aborted, and the controller gets the failure notice.
+    // FOP-P has no S2 exit on failure (7.2.3.3: SE2 or SE7 only), so FOP-P is left in S2. The controller
+    // issues the Reset Request (SE7); the pump does it (pump_tick).
     notify(m, MacNotify::resync_fail);
+    removeSetVr(m);
+    m.resync_running = false;
+    m.resync_wait_left = 0;
     m.persistence = false;
-    m.mac_frame_pending = false;
-    if (m.copp != nullptr)
-    {
-      m.copp->fop.resync = false;
-      m.copp->fop.state = FopPState::s1_active;
-    }
+    m.resync_abort = true;
   }
   if (m.resync_wait_left != 0 && tickDec(m.resync_wait_left, dt) &&
       m.copp != nullptr && m.copp->fop.resync)
@@ -1000,14 +1050,12 @@ void macOnHailReceived(MacSession& m, Tick now) noexcept
     m.transmit_on = true;
     clearMacQueue(m);
     loadWait(m, m.mib.carrier_only_duration);
-    // Project ruling PA7 (Duke, 2026-11-28): a hail heard in S2 starts a new
-    // session, FARM-P RE0 (7.3.1) and FOP-P SE0 (7.2.3.3 note 1). The hail
-    // alone does not tell a new session from a reconnect, and note 1 only
-    // allows the FOP-P to keep its variables on a reconnect.
-    if (m.copp != nullptr)
-    {
-      coppStartSession(*m.copp);
-    }
+    // E30 does not reset COP-P. A hail heard in S2 can be a reconnect (E84
+    // after E83, or after the responder's E85), and a reconnect keeps the
+    // FARM-P and FOP-P variables (Table 6-2 S80; E85 'Utilize (do not
+    // reset)'). If one end started a new session (a reboot), its PLCWs are
+    // invalid at the other end: SE3 starts SYNCH_TIMER, and with Synch_Timeout
+    // > 0 SE4 starts the SET V(R) activity (7.2.3.2, 7.2.3.3).
     m.hail_life_left = 0;  // c9(i): stop Hail_Lifetime once the hail succeeds
     notify(m, MacNotify::hail_ok);
   }
@@ -1089,6 +1137,7 @@ void macOnFifoEmpty(MacSession& m, Tick now) noexcept
   {
     m.mac_frame_pending = false;
     m.mac_queue_len = 0;
+    m.setvr_queued = false;
     if (m.y == 2)
     {  // E66
       if (!runChart(m, MacChartEvent::no_frames_pending))
@@ -1105,12 +1154,24 @@ void macOnFifoEmpty(MacSession& m, Tick now) noexcept
       return;
     }
   }
+  // A SET V(R) sent from S50: the frame leaves the queue when it is sent
+  // (4.2.2.6.3; 7.2.3.2.2 c), and the other queued directives stay. PERSISTENCE
+  // stays true until the Resync_Response or the Resync_Lifetime (7.2.3.2.2 e);
+  // a repeat waits for Resync_Waiting_Period (macTickResync). Without this
+  // MAC_FRAME_PENDING sticks, E39 never passes the token, and the
+  // Resync_Response is never heard.
+  if (m.state == MacState::s50 && m.y == 0 && m.resync_running)
+  {
+    removeSetVr(m);
+    return;
+  }
   // Echo queued while still in S50 (not S56): one-shot then receive, else
   // mac_frame_pending sticks and COMM_CHANGE repeats every drain.
   if (m.state == MacState::s50 && m.y == 2)
   {
     m.mac_frame_pending = false;
     m.mac_queue_len = 0;
+    m.setvr_queued = false;
     applyState(m, MacState::s58);
     loadWait(m, m.mib.tail_idle_duration);
     return;
@@ -1575,19 +1636,35 @@ void macOnSetVrDirective(MacSession& m, std::uint8_t seq_ctrl_fsn) noexcept
 void macDriveSetVr(MacSession& m, Tick now) noexcept
 {
   (void)now;
-  if (m.copp == nullptr || !m.copp->fop.resync)
+  if (m.copp == nullptr)
   {
     return;
   }
-  if (!m.mac_frame_pending)
+  if (!m.copp->fop.resync)
   {
-    queueSetVr(m);
-    m.resync_wait_left = m.mib.resync_waiting_period;
-    if (m.resync_life_left == 0)
+    m.resync_abort = false;
+    // The PLCW that ended the resync can reach FOP-P without macOnPlcw (a
+    // caller that hands the received bytes to COP-P), so the MAC checks here.
+    if (m.resync_running)
     {
-      m.resync_life_left = m.mib.resync_lifetime;
+      endResync(m);
     }
+    return;
   }
+  if (m.resync_abort)
+  {
+    return;  // failed: FOP-P stays in S2 until the controller issues SE7
+  }
+  if (m.resync_running)
+  {
+    return;  // a repeat waits for Resync_Waiting_Period (7.2.3.2.1 b, macTickResync)
+  }
+  // 7.2.3.2.2 a to d: FOP-P SE4 set Resync true. Build SET V(R) with NN(R),
+  // load it in the MAC queue, MAC_FRAME_PENDING and PERSISTENCE true. Once.
+  m.resync_running = true;
+  queueSetVr(m);
+  m.resync_wait_left = m.mib.resync_waiting_period;
+  m.resync_life_left = m.mib.resync_lifetime;
 }
 
 void macOnPlcw(MacSession& m, Plcw16 const& w, bool format_ok, Tick now) noexcept
@@ -1597,17 +1674,11 @@ void macOnPlcw(MacSession& m, Plcw16 const& w, bool format_ok, Tick now) noexcep
   {
     return;
   }
-  const bool resyncing = m.copp->fop.resync;
   coppOnPlcw(*m.copp, w, format_ok);
   // 7.2.3.2.1 c / FOP-P SE2 S2: only a *valid* PLCW is Resync_Response.
-  if (resyncing && !m.copp->fop.resync)
+  if (m.resync_running && !m.copp->fop.resync)
   {
-    m.persistence = false;
-    m.mac_frame_pending = false;
-    m.mac_queue_len = 0;
-    m.resync_wait_left = 0;
-    m.resync_life_left = 0;
-    notify(m, MacNotify::resync_ok);
+    endResync(m);
   }
 }
 

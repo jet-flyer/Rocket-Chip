@@ -30,6 +30,14 @@ RULINGS_HAILING_MD = os.path.join(PLAN_DIR, "project_rulings_2026-11-28_hailing_
 RULINGS_TOKEN_MD = os.path.join(PLAN_DIR, "project_rulings_2026-11-28_token_pass_limit.md")
 RULINGS_MDS = [RULINGS_MD, RULINGS_ADDENDUM_MD, RULINGS_HAILING_MD, RULINGS_TOKEN_MD]  # read in this order; the plans folder freezes on commit, so changes are new dated files
 
+# A ruling that is still listed in a dated rulings file but that the model no longer applies. Its row (rulings table) and
+# its pieces (added-actions table) are dropped as the files are loaded, so the oracle neither requires the piece nor
+# reports the ruling as unused. The dated file is not edited; the reason is here.
+#   PA7: the hail started a new COP-P session (E30 added FARM-P RE0 and FOP-P SE0 Initialize). The book does not ban a COP-P
+#   reset on hail, but Table 6-10 E30 lists no COP-P action. The project treats the hail as a reconnection under 211.0-B-6
+#   7.2.3.3 note 1, so SE0 and RE0 (7.3.1) do not run, and the counters re-align through the W6b resync (SE3, SE4, SET V(R)).
+RETIRED_RULINGS = ("PA7",)
+
 VARS = ("X", "Y", "N", "C", "K")  # X, Y, NEED_PLCW, Carrier Lock (CARRIER_ACQUIRED), K = caller
 VAR_WORD = {"X": "X", "Y": "Y", "N": "NEED_PLCW", "C": "Carrier Lock", "K": "Role"}
 DOMAIN = {"X": range(6), "Y": range(4), "N": range(2), "C": range(2), "K": range(2)}  # 6*4*2*2*2 = 192 assignments
@@ -201,6 +209,12 @@ class Model:
                 rl["rows"] = [x.strip() for x in now.split(",")]
             else:
                 fail("%s: amendment of an unknown field %r" % (fname, field))
+        for rid in RETIRED_RULINGS:
+            if rid not in self.rulings:
+                fail("retired ruling %s is not in any rulings file" % rid)
+            del self.rulings[rid]
+        T["Project actions added to a book row"] = [r for r in T.get("Project actions added to a book row", [])
+                                                    if r[2] not in RETIRED_RULINGS]
         self.scopes = []
         for rid, row, state, cond in T.get("Ruling scopes", []):
             if state not in {"S%d" % n for n in range(100)}:

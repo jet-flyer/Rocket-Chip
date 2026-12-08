@@ -1,6 +1,6 @@
 /* GENERATED FILE. DO NOT EDIT BY HAND.
  * Made by tools/stars_prox/prox_check.py from tools/stars_prox/ProxHalfDuplex.plantuml, the book tables and the project rulings
- * input chart sha256 3412c6b608cc54079f3734a5579fd5981dc21ca836e273cab19bc5c7be4eb55f
+ * input chart sha256 9a1f50509ffa0f7f2d8e9c105a6f37e262f7e59aaab31b52472a80c2487d9f84
  * Regenerate: python tools/stars_prox/regenerate.py   Check: python tools/stars_prox/regenerate.py --check
  */
 
@@ -45,7 +45,6 @@ bool ProxImpl_PA4_guard(ProxImpl *self);
 void ProxImpl_E29_NEED_PLCW_set_true(ProxImpl *self);
 void ProxImpl_E30_NOTIFY_Hail_Notification_C_DH(ProxImpl *self);
 void ProxImpl_E30_SET_RECEIVER_AND_TRANSMITTER_VALUES_PER_HAIL(ProxImpl *self);
-void ProxImpl_E30_START_NEW_COP_P_SESSION(ProxImpl *self);
 void ProxImpl_E30_TRANSMIT_set_on(ProxImpl *self);
 void ProxImpl_E30_WT_set_Carrier_Only_Duration(ProxImpl *self);
 void ProxImpl_E31_CVB_set_HAIL_directives(ProxImpl *self);

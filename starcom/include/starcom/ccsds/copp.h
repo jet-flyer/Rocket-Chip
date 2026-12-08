@@ -161,7 +161,7 @@ void coppInit(CoppEndpoint& e, CoppMib const& mib, Pcid pcid, Scid local,
 void coppReset(CoppEndpoint& e) noexcept;  // 211.0 7.2.3 SE0 / 7.3.1 RE0
 // The COP-P variables of a session startup, keeping the endpoint set-up and its
 // queues: FARM-P RE0 (211.0-B-6 7.3.1) and FOP-P SE0 'Initialize' (7.2.3.3
-// note 1, 7.2.3.1.1). Project rulings PA5 (coppOnPlcw) and PA7 (E30, mac.cpp).
+// note 1, 7.2.3.1.1). Project ruling PA5 (coppOnPlcw, only while Synch_Timeout is 0).
 void coppStartSession(CoppEndpoint& e) noexcept;
 // A received PLCW: project ruling PA5, then FOP-P (7.2.3.3 SE2/SE3).
 void coppOnPlcw(CoppEndpoint& e, Plcw16 const& plcw, bool format_ok) noexcept;

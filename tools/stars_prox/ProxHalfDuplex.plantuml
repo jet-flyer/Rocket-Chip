@@ -55,7 +55,7 @@ state HalfDuplex {
     HalfDuplex : Internal: RECEIVE_LNMD [E51_guard()] / E51_X_set_1()
     HalfDuplex : Internal: RECEIVE_LNMD [E52_guard()] / E52_X_set_4()
     S1_Inactive --> S2_WaitingForHail : LOCAL_SET_MODE_connecting_L  / E29_NEED_PLCW_set_true()
-    S2_WaitingForHail --> S51_RadiateCarrierOnly : HAIL_RECEIVED  / E30_WT_set_Carrier_Only_Duration(); E30_SET_RECEIVER_AND_TRANSMITTER_VALUES_PER_HAIL(); E30_TRANSMIT_set_on(); E30_NOTIFY_Hail_Notification_C_DH(); E30_START_NEW_COP_P_SESSION()
+    S2_WaitingForHail --> S51_RadiateCarrierOnly : HAIL_RECEIVED  / E30_WT_set_Carrier_Only_Duration(); E30_SET_RECEIVER_AND_TRANSMITTER_VALUES_PER_HAIL(); E30_TRANSMIT_set_on(); E30_NOTIFY_Hail_Notification_C_DH()
     S1_Inactive --> S11_StartHailAction : LOCAL_SET_MODE_connecting_T  / E31_WT_set_Carrier_Only_Duration(); E31_CVB_set_HAIL_directives(); E31_PERSISTENCE_set_true(); E31_SET_RECEIVER_VALUES_PER_HAIL()
     S11_StartHailAction --> S12_SendHailAcquisition : WT_TIMEOUT_Carrier_Only_Duration  / E32_WT_set_Acquisition_Idle_Duration(); E32_MODULATION_set_on()
     S12_SendHailAcquisition --> S13_SendHailDirectives : WT_TIMEOUT_Acquisition_Idle_Duration  / E33_RADIATE_HAIL(); E33_TRANSMIT_PL_EXT_TX_SET_TRANSMITTER_PARAMETERS_PL_EXT_RX_SET_RECEIVER_PARAMETERS_IF_PRESENT()

@@ -551,7 +551,7 @@ static bool starcom_drain_to_radio() {
 #ifndef ROCKETCHIP_HOST_TEST
     // pump_bytes_to_send consumes a COP-P AD. Do not drain while the
     // radio is already sending — FOP-P would think the frame is in
-    // flight (soak MIB synch_timeout=0, so SYNCH never expires).
+    // flight.
     if (AO_Radio_tx_active()) {
         return false;
     }
@@ -1429,7 +1429,8 @@ static void power_on_starcom_session() {
 // and COMM_CHANGE revert (reconnect): Table 6-2 S80 and the E83 and E85 actions "Utilize (do not reset)";
 // §1.5.1.2 defines reconnect. The MIB
 // does not depend on the runtime settings (flight_mac_mib reads the boot default), so nothing is reloaded.
-// A one-end reboot is still covered by rulings PA7 (E30) and PA5 (PLCW N(R) < NN(R)) until W6b.
+// A one-end reboot: the end that gets invalid PLCWs runs FOP-P SE3 and SE4 and sends SET V(R) (211.0-B-6
+// 7.2.3.2, pump_synch_timeout_ms), so the counters match again inside the session.
 void AO_Telemetry_on_radio_phy_applied() {
 #ifndef ROCKETCHIP_HOST_TEST
     g_commChangeArmed = false;
