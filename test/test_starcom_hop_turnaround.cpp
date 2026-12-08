@@ -96,15 +96,17 @@ void boot(Side& s, sc::Tick t) {
   sa::pump_start_session(s.p, s.station, t);
 }
 
-// AO_Radio_apply_config_now: PHY change, pump re-init, RX started now.
+// AO_Radio_apply_config_now, then AO_Telemetry_on_radio_phy_applied: PHY change, session kept (W6),
+// RX started now. Unused: t, kept for the callers.
 void apply(Side& s, std::uint8_t idx, sc::Tick t) {
+  (void)t;
   if (idx == s.phy) {
     return;
   }
   s.phy = idx;
   s.armed = false;
   s.remote_on_rx = false;
-  boot(s, t);
+  sa::pump_on_phy_applied(s.p);
   s.rx_on = true;
   s.rx_arm = t;
   s.rx_pending = false;

@@ -103,7 +103,11 @@ the W2b firmware image on both boards (ROCKETCHIP_DEV_MODE):
   lines on both ends. Then: contact lines ("[SC] contact rx hdr= pkt=", the
   receive counts before each retune) on each board for each hop, both CFG at
   the last preset, link up now (peer PLCW heard, MAC active, fresh
-  last-RX), an ACK'd DISARM.
+  last-RX), an ACK'd DISARM. Counter carry-over: 3 ACK'd DISARMs before the
+  first hop set a baseline; after the last hop's DISARM the station V(S) and
+  the vehicle V(R) must have moved forward by 1 to 8 from that baseline, not
+  back to 0, and must agree. Expected to FAIL while a hop restarts the session
+  (W6 keeps the session across a hop).
 - carrier-drop (c). The station is rebooted (off the air), the responder
   (vehicle) must reach S2, then the link must come back and a DISARM must be
   ACK'd. S2 is latched from anything the vehicle printed between the drop
@@ -512,6 +516,32 @@ def seq_carried(before: int, after: int) -> bool:
     return 1 <= seq_forward(before, after) <= SEQ_FORWARD_MAX
 
 
+def counter_carry_problems(role: str, before: dict, after: dict,
+                           min_before: int, event: str) -> list[str]:
+    """One board's uplink counter (station V(S), vehicle V(R)) across an
+    event: it must have moved forward by 1 to SEQ_FORWARD_MAX from a valid
+    baseline (at least min_before DISARMs ACK'd before the event)."""
+    b, a = before.get(role), after.get(role)
+    if b is None or a is None:
+        return [f"{role}: counter not read before and after the {event}"]
+    label = "V(S)" if role == "station" else "V(R)"
+    sb, sa = (b.vs, a.vs) if role == "station" else (b.vr, a.vr)
+    if sb < min_before:
+        return [f"{role} {label} was {sb} before the {event}, under the "
+                f"{min_before} DISARMs sent: the baseline is not valid"]
+    if not seq_carried(sb, sa):
+        return [f"{role} {label} did not carry over ({sb} -> {sa}); "
+                f"the session restarted"]
+    return []
+
+
+def counters_agree_problems(after: dict) -> list[str]:
+    st, ve = after.get("station"), after.get("vehicle")
+    if st is not None and ve is not None and st.vs != ve.vr:
+        return [f"station V(S)={st.vs} and vehicle V(R)={ve.vr} do not agree"]
+    return []
+
+
 def reboot_verdict(end: str, before: dict, after: dict, ack_ok: bool,
                    min_before: int = REBOOT_DISARMS) -> tuple[bool, list[str]]:
     """W2b (a). before / after: COP-P of both ends (and optional
@@ -541,23 +571,9 @@ def reboot_verdict(end: str, before: dict, after: dict, ack_ok: bool,
     if not ack_ok:
         problems.append("the DISARM after the reboot was not ACK'd")
     survivor = "station" if end == "vehicle" else "vehicle"
-    b, a = before.get(survivor), after.get(survivor)
-    if b is None or a is None:
-        problems.append(f"{survivor}: counter not read before and after")
-    else:
-        label = "V(S)" if survivor == "station" else "V(R)"
-        sb, sa = (b.vs, a.vs) if survivor == "station" else (b.vr, a.vr)
-        if sb < min_before:
-            problems.append(f"{survivor} {label} was {sb} before the reboot, "
-                            f"under the {min_before} DISARMs sent: the "
-                            f"baseline is not valid")
-        elif not seq_carried(sb, sa):
-            problems.append(f"{survivor} {label} did not carry over "
-                            f"({sb} -> {sa}); the session restarted")
-    st, ve = after.get("station"), after.get("vehicle")
-    if st is not None and ve is not None and st.vs != ve.vr:
-        problems.append(f"station V(S)={st.vs} and vehicle V(R)={ve.vr} "
-                        f"do not agree")
+    problems += counter_carry_problems(survivor, before, after, min_before,
+                                       "reboot")
+    problems += counters_agree_problems(after)
     return not problems, problems
 
 
@@ -650,12 +666,15 @@ def contact_note(rows: list[tuple[int, int]]) -> str:
 
 def sweep_verdict(presses: int, hops_ok: int, v_contacts: int, s_contacts: int,
                   final_cfg: dict, want: tuple[int, int], link_active: bool,
-                  ack_ok: bool) -> tuple[bool, list[str]]:
+                  ack_ok: bool, before: dict, after: dict,
+                  min_before: int = REBOOT_DISARMS) -> tuple[bool, list[str]]:
     """W2b (b). hops_ok: hops that passed _one_hop (each needs the hop lines on
     both ends, both CFG lines at the new preset and a live link). Contact
     lines are the per-retune receive counts: each PHY apply prints one on each
     board, so fewer than `presses` means a board did not print them. final_cfg:
-    {"vehicle": (bw, nav)|None, "station": ...}."""
+    {"vehicle": (bw, nav)|None, "station": ...}. before / after: COP-P of both
+    ends after the baseline DISARMs and after the last DISARM. Both uplink
+    counters (station V(S), vehicle V(R)) must carry over the hops and agree."""
     problems: list[str] = []
     if hops_ok != presses:
         problems.append(f"{hops_ok} of {presses} hops passed")
@@ -669,6 +688,10 @@ def sweep_verdict(presses: int, hops_ok: int, v_contacts: int, s_contacts: int,
         problems.append("link not up now after the last hop")
     if not ack_ok:
         problems.append("the DISARM after the last hop was not ACK'd")
+    for role in ("station", "vehicle"):
+        problems += counter_carry_problems(role, before, after, min_before,
+                                           "sweep")
+    problems += counters_agree_problems(after)
     return not problems, problems
 
 
@@ -2062,21 +2085,35 @@ def run_w2b_self_check(check) -> None:
     check(len(sweep_presses(DEFAULT_PRESET, default_sweep(DEFAULT_PRESET, 20, 1))) == 20,
           "sweep: a list of next presets is one press each")
     fin = {"vehicle": (250, 10), "station": (250, 10)}
-    ok, why = sweep_verdict(20, 20, 20, 21, fin, (250, 10), True, True)
+    sb, sa = pair(tline(0, 3), tline(3, 0)), pair(tline(0, 4), tline(4, 0))
+    ok, why = sweep_verdict(20, 20, 20, 21, fin, (250, 10), True, True, sb, sa)
     check(ok, "sweep verdict: all hops, contact lines, CFG, link, ACK -> pass")
-    ok, why = sweep_verdict(20, 19, 20, 20, fin, (250, 10), True, True)
+    ok, why = sweep_verdict(20, 19, 20, 20, fin, (250, 10), True, True, sb, sa)
     check(not ok, "sweep verdict: a hop short -> fail")
-    ok, why = sweep_verdict(20, 20, 19, 20, fin, (250, 10), True, True)
+    ok, why = sweep_verdict(20, 20, 19, 20, fin, (250, 10), True, True, sb, sa)
     check(not ok and any("vehicle: 19 contact" in w for w in why),
           "sweep verdict: a board with fewer contact lines than retunes -> fail")
     ok, why = sweep_verdict(20, 20, 20, 20, {"vehicle": (250, 10), "station": (500, 10)},
-                            (250, 10), True, True)
+                            (250, 10), True, True, sb, sa)
     check(not ok and any("station: CFG" in w for w in why),
           "sweep verdict: a board on another preset at the end -> fail")
-    ok, _ = sweep_verdict(20, 20, 20, 20, fin, (250, 10), False, True)
+    ok, _ = sweep_verdict(20, 20, 20, 20, fin, (250, 10), False, True, sb, sa)
     check(not ok, "sweep verdict: link not active after the last hop -> fail")
-    ok, _ = sweep_verdict(20, 20, 20, 20, fin, (250, 10), True, False)
+    ok, _ = sweep_verdict(20, 20, 20, 20, fin, (250, 10), True, False, sb, sa)
     check(not ok, "sweep verdict: DISARM not ACK'd -> fail")
+    ok, why = sweep_verdict(20, 20, 20, 20, fin, (250, 10), True, True,
+                            sb, pair(tline(0, 1), tline(1, 0)))
+    check(not ok and any("station V(S) did not carry" in w for w in why)
+          and any("vehicle V(R) did not carry" in w for w in why),
+          "sweep verdict: a hop restarts the session (V(S)/V(R) 3 -> 1) -> fail")
+    ok, why = sweep_verdict(20, 20, 20, 20, fin, (250, 10), True, True,
+                            sb, pair(tline(0, 4), tline(5, 0)))
+    check(not ok and any("do not agree" in w for w in why),
+          "sweep verdict: station V(S) and vehicle V(R) must agree after the ACK")
+    ok, why = sweep_verdict(20, 20, 20, 20, fin, (250, 10), True, True,
+                            pair(tline(0, 1), tline(1, 0)), pair(tline(0, 2), tline(2, 0)))
+    check(not ok and any("baseline" in w for w in why),
+          "sweep verdict: a counter under the baseline DISARMs -> baseline not valid")
     check(contact_rows("[SC] contact rx hdr=3 pkt=2\n[SC] contact rx hdr=0 pkt=0\n")
           == [(3, 2), (0, 0)] and "2 retunes" in contact_note([(3, 2), (0, 0)])
           and "1 with 0/0" in contact_note([(3, 2), (0, 0)])
@@ -3185,6 +3222,14 @@ def step_sweep(bench: "Bench", pairs: list) -> bool:
     except (ValueError, RuntimeError) as exc:
         bench.record("sweep", False, str(exc))
         return False
+    seqs: list = []
+    for _ in range(REBOOT_DISARMS):
+        ok_d, seq = send_disarm(bench)
+        if not ok_d:
+            bench.record("sweep", False, "a DISARM before the first hop was not ACK'd")
+            return False
+        seqs.append(seq)
+    before = copp_both(bench)
     v_mark, s_mark = bench.veh.mark(), bench.stn.mark()
     start = cur
     hops_ok = 0
@@ -3204,18 +3249,23 @@ def step_sweep(bench: "Bench", pairs: list) -> bool:
     bench.log(f"  contact rx before each retune, vehicle: {contact_note(v_rows)}")
     bench.log(f"  contact rx before each retune, station: {contact_note(s_rows)}")
     active, post = link_is_active(bench)
-    ack_ok, _seq = send_disarm(bench) if active else (False, None)
+    ack_ok, seq_after = send_disarm(bench) if active else (False, None)
+    after = copp_both(bench)
     v_cfg = last_cfg(bench.veh.snapshot_text())
     s_cfg = last_cfg(bench.stn.snapshot_text())
     final = {"vehicle": v_cfg[:2] if v_cfg else None,
              "station": s_cfg[:2] if s_cfg else None}
     ok, problems = sweep_verdict(len(presses), hops_ok, len(v_rows), len(s_rows),
-                                 final, cur, active, ack_ok)
+                                 final, cur, active, ack_ok, before, after)
     detail = (f"{len(presses)} hops over {len(pairs)} targets, "
               f"{start[0]}/{start[1]} -> {cur[0]}/{cur[1]}; contact lines "
               f"vehicle {len(v_rows)} station {len(s_rows)}; after: vehicle "
               f"[{fmt_end(post, 'vehicle')}] station [{fmt_end(post, 'station')}]; "
-              f"DISARM ACK'd={ack_ok}")
+              f"DISARM ACK'd={ack_ok}; DISARM seq before {seqs}, after {seq_after}; "
+              f"counters before: vehicle [{fmt_copp(before['vehicle'])}] "
+              f"station [{fmt_copp(before['station'])}]; "
+              f"after: vehicle [{fmt_copp(after['vehicle'])}] "
+              f"station [{fmt_copp(after['station'])}]")
     if problems:
         detail += "; PROBLEM: " + "; ".join(problems)
     bench.record("sweep", ok, detail)

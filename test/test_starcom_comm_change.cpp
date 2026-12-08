@@ -2,7 +2,7 @@
 // Copyright (c) 2025-2026 Rocket Chip Project
 // R-37: station-started COMM_CHANGE (211.0 table 6-11) through two byte pumps.
 // The Side model copies the ao_telemetry adapter: starcom_poll_mac_radio and
-// AO_Radio_apply_config_now (PHY change = pump re-init; hail stays the boot default, ruling HC1).
+// AO_Radio_apply_config_now (a PHY change keeps the session since W6; hail stays the boot default, ruling HC1).
 // Each frame stays on air for its preset airtime (radio port query). A side
 // that sends does not receive (half duplex), and does not start a new frame
 // before TxDone (AO_Radio_tx_active). A frame reaches the peer at its end of
@@ -84,15 +84,18 @@ sc::Tick air_steps_ms(std::uint8_t phy, std::size_t octets) {
   return ((ms + kStep - 1U) / kStep) * kStep;
 }
 
-// AO_Radio_apply_config_now: only a PHY change re-inits the pump.
+// AO_Radio_apply_config_now, then AO_Telemetry_on_radio_phy_applied: only a PHY change
+// reaches the pump, and since W6 the session carries on (no pump_init, no
+// pump_start_session). Unused: t, kept for the callers.
 void apply(Side& s, std::uint8_t idx, sc::Tick t) {
+  (void)t;
   if (idx == s.phy) {
     return;
   }
   s.phy = idx;
   s.armed = false;
   s.remote_on_rx = false;
-  boot(s, t);
+  sa::pump_on_phy_applied(s.p);
 }
 
 // starcom_poll_mac_radio.
@@ -888,11 +891,14 @@ TEST(StarcomCommChange, LostRequestRepeatsWithinLifetime) {
 // It repeats the request on the old PHY inside Comm_Change_Lifetime (2
 // repeats, 211.0-B-6 6.2.4.10), but the vehicle already left. Then it
 // aborts (comm_change_failed, 4.2.2.5.4) and stays on the old PHY.
-// OPEN DEFECT (R-37): the ends split on the working PHY. The vehicle re-inits
-// on the new PHY and stays there. The hail value stays the boot default on
-// both ends (ruling HC1), so a later hail would be on the default, not the
-// vehicle's new working PHY. This test records that end state; change it
-// when the working-PHY split is fixed.
+// OPEN DEFECT (R-37) before W6: the ends split on the working PHY. The vehicle re-init
+// on the new PHY restarted it in S2 on 500, and the station stayed on 250 and
+// later went to hailing (S11-S36).
+// Since W6 the vehicle keeps its session on the new PHY. Its Comm_Change_Lifetime
+// abort (comm_change_revert) then puts it back on the hail preset 250, where it
+// hears the station's repeated request, and the hop completes: both ends on 500,
+// both active. The working-PHY split is gone in this case (host sim; not benched).
+// The hail value stays the boot default on both ends (ruling HC1).
 TEST(StarcomCommChange, LostEchoSplitsPresets) {
   static Sim sim{};
   sim = Sim{};
@@ -904,17 +910,19 @@ TEST(StarcomCommChange, LostEchoSplitsPresets) {
   EXPECT_EQ(sim.echoes_aired, 1);
   EXPECT_EQ(sim.veh.remote_apply, 1);
   EXPECT_EQ(sim.stn.ok, 0);
+  // No check of the presets here: the hop window includes the vehicle's
+  // remote apply to 500 and, since W6, its revert to 250. The end state is below.
   EXPECT_EQ(sim.stn.phy, kIdx250);
-  EXPECT_EQ(sim.veh.phy, kIdx500);
   EXPECT_EQ(sa::pump_hail_catalog_idx(sim.stn.p), kIdx250);
   EXPECT_EQ(sa::pump_hail_catalog_idx(sim.veh.p), kIdx250);
   sim.run_until(sim.t + 60000);
-  EXPECT_EQ(sim.stn.revert + sim.stn.cancelled, 1);  // one abort
-  EXPECT_EQ(sim.stn.phy, kIdx250);
+  EXPECT_EQ(sim.stn.revert + sim.stn.cancelled, 0);  // the station did not abort
+  EXPECT_EQ(sim.veh.revert, 1);  // the vehicle went back to the hail preset
+  EXPECT_EQ(sim.stn.ok, 1);      // then the repeated request completed the hop
+  EXPECT_EQ(sim.stn.phy, kIdx500);
   EXPECT_EQ(sim.veh.phy, kIdx500);
-  EXPECT_EQ(sim.veh.revert, 0);
-  EXPECT_NE(sim.stn.p.mac.mode, sc::MacMode::active);
-  EXPECT_NE(sim.veh.p.mac.mode, sc::MacMode::active);
+  EXPECT_EQ(sim.stn.p.mac.mode, sc::MacMode::active);
+  EXPECT_EQ(sim.veh.p.mac.mode, sc::MacMode::active);
 }
 
 // 211.0 table 6-10 E42 leaves S56 only with Y=0, and the book has no row that takes Y=1 out of S56 (the chart reproduces
@@ -1304,7 +1312,7 @@ void reboot(Side& s, bool station, sc::Tick t) {
 }
 
 // One end powers on as the firmware does (power_on_starcom_session): the station (caller) stays off the air for the
-// post-boot wait (ruling PA6), then hails. reboot() above starts at once, as a PHY-change re-init does.
+// post-boot wait (ruling PA6), then hails. reboot() above starts at once (no wait): a station that re-hails at once.
 void power_on(Side& s, bool station, sc::Tick t) {
   s = Side{};
   s.station = station;
@@ -1542,10 +1550,14 @@ TEST(StarcomCommChange, VehicleRebootOn250CommandDelivered) {
   expect_command_delivered(sim);
 }
 
-// Why the bench station reboot on 250/10 took DISARM and the sim (with three commands first) did not: a COMM_CHANGE
-// is a PHY change at both ends, and each end re-initializes its pump on a PHY change (AO_Radio_apply_config_now), so
-// a hop to 500 and back leaves V(S) = V(R) = 0 at both ends. A station reboot then meets a vehicle at V(R) = 0, the
-// value the new station FOP-P starts from. PA5 plays no part here.
+// Why the bench station reboot on 250/10 took DISARM and the sim (with three commands first) did not, before W6: a
+// COMM_CHANGE was a PHY change at both ends, and each end re-initialized its pump on a PHY change
+// (AO_Radio_apply_config_now), so a hop to 500 and back left V(S) = V(R) = 0 at both ends. A station reboot then met a
+// vehicle at V(R) = 0, the value the new station FOP-P starts from.
+// Since W6 the hops keep the session: after the hops both ends still hold V(S) = V(R) = 3. The station then powers on
+// as the firmware does (post-boot wait, ruling PA6). The vehicle gives up and waits for a hail in S2; the first hail
+// (E30) starts a new COP-P session there (ruling PA7), so the vehicle V(R) is 0 again, matching the new station, and
+// the next command is delivered and acknowledged.
 // R-43: sweep the reboot moment over 150 points 10 ms apart (one vehicle cycle and more). A vehicle in S60/S61 takes
 // the new hail as E69 and echoes it; that directive-only P-frame is the station Hail_Response (E37, S36 to S60). The
 // bound: within one vehicle cycle (Send_Duration, then Receive_Duration) the vehicle either radiates a frame the
@@ -1562,14 +1574,16 @@ TEST(StarcomCommChange, StationRebootOn250AfterHopBackMatchesCounters) {
     ASSERT_EQ(sim.stn.phy, kIdx250);
     ASSERT_EQ(sim.veh.phy, kIdx250);
     sim.run_until(sim.t + 3000 + k);
-    EXPECT_EQ(sim.veh.p.copp.farm.v_r, 0U);
-    EXPECT_EQ(sim.stn.p.copp.fop.v_s, 0U);
-    reboot(sim.stn, true, sim.t);
-    const sc::Tick bound = sim.veh.p.mac.mib.send_duration + sim.veh.p.mac.mib.receive_duration +
-                           sim.stn.p.mac.mib.hail_wait_duration;
+    // W6: the hops keep the session, so both ends still hold the three commands.
+    EXPECT_EQ(sim.veh.p.copp.farm.v_r, 3U);
+    EXPECT_EQ(sim.stn.p.copp.fop.v_s, 3U);
+    power_on(sim.stn, true, sim.t);
+    // The station powers on as the firmware does (ruling PA6 post-boot wait), then hails.
+    const sc::Tick bound = sa::pump_post_boot_wait_ms() + 3000U;
     const sc::Tick ms = relock_ms(sim, sim.t, 30000);
     ASSERT_NE(ms, 0U);
-    EXPECT_LE(ms, bound);
+    EXPECT_GE(ms, sa::pump_post_boot_wait_ms());
+    EXPECT_LT(ms, bound);
     expect_link_carries(sim);
     expect_command_delivered(sim);
   }
@@ -1672,4 +1686,104 @@ TEST(StarcomCommChange, StationPowerOnOn250EveryPhaseRelocks) {
       expect_command_delivered(sim);
     }
   }
+}
+
+// W6 (G1): a radio settings change keeps the session. The COP-P values a
+// settings change must not reset, and the MAC state, read at one end.
+struct W6Snapshot {
+  std::uint8_t fop_v_s = 0;
+  std::uint8_t fop_vv_s = 0;
+  std::uint8_t fop_nn_r = 0;
+  std::uint8_t fop_sent_n = 0;
+  std::uint8_t farm_v_r = 0;
+  sc::MacMode mode = sc::MacMode::inactive;
+  sc::MacState state = sc::MacState::s1;
+};
+
+W6Snapshot w6_snapshot(Side const& s) {
+  W6Snapshot o{};
+  o.fop_v_s = s.p.copp.fop.v_s;
+  o.fop_vv_s = s.p.copp.fop.vv_s;
+  o.fop_nn_r = s.p.copp.fop.nn_r;
+  o.fop_sent_n = s.p.copp.fop.sent_n;
+  o.farm_v_r = s.p.copp.farm.v_r;
+  o.mode = s.p.mac.mode;
+  o.state = s.p.mac.state;
+  return o;
+}
+
+void w6_expect_kept(W6Snapshot const& before, Side const& after) {
+  const W6Snapshot now = w6_snapshot(after);
+  EXPECT_EQ(now.fop_v_s, before.fop_v_s);
+  EXPECT_EQ(now.fop_vv_s, before.fop_vv_s);
+  EXPECT_EQ(now.fop_nn_r, before.fop_nn_r);
+  EXPECT_EQ(now.fop_sent_n, before.fop_sent_n);
+  EXPECT_EQ(now.farm_v_r, before.farm_v_r);
+  EXPECT_EQ(now.mode, sc::MacMode::active);
+  EXPECT_EQ(before.mode, sc::MacMode::active);
+}
+
+// The pump call behind AO_Telemetry_on_radio_phy_applied. One end, mid-session,
+// after three acknowledged commands. Before W6 this path was pump_init and
+// pump_start_session, which reset COP-P (coppReset) and restarted the MAC.
+TEST(StarcomCommChange, W6PhyAppliedKeepsCoppAndMacState) {
+  static Sim sim{};
+  sim = Sim{};
+  session_on_250_with_commands(sim, 3);
+  const W6Snapshot stn = w6_snapshot(sim.stn);
+  const W6Snapshot veh = w6_snapshot(sim.veh);
+  ASSERT_EQ(stn.fop_v_s, 3U);
+  ASSERT_EQ(veh.farm_v_r, 3U);
+  sa::pump_on_phy_applied(sim.stn.p);
+  sa::pump_on_phy_applied(sim.veh.p);
+  w6_expect_kept(stn, sim.stn);
+  w6_expect_kept(veh, sim.veh);
+  EXPECT_EQ(sim.stn.p.mac.state, stn.state);
+  EXPECT_EQ(sim.veh.p.mac.state, veh.state);
+  // The adapter hop flags end, as they did at the old re-init.
+  EXPECT_FALSE(sim.stn.p.local_comm_change);
+  EXPECT_FALSE(sim.stn.p.pending_catalog_valid);
+}
+
+// A station COMM_CHANGE hop to 500 end to end: both radios run the new
+// preset, both ends stay in the active session, the COP-P values carry over
+// (211.0-B-6 Table 6-11: the change runs inside the session), and the next
+// sequence-controlled command is delivered and acknowledged.
+TEST(StarcomCommChange, W6HopKeepsSessionAndCounters) {
+  static Sim sim{};
+  sim = Sim{};
+  session_on_250_with_commands(sim, 3);
+  ASSERT_TRUE(sim.hop(kIdx500, sc::MacState::s60));
+  EXPECT_EQ(sim.stn.phy, kIdx500);
+  EXPECT_EQ(sim.veh.phy, kIdx500);
+  EXPECT_EQ(sim.stn.ok, 1);
+  sim.run_until(sim.t + 3000);
+  EXPECT_EQ(sim.stn.p.mac.mode, sc::MacMode::active);
+  EXPECT_EQ(sim.veh.p.mac.mode, sc::MacMode::active);
+  EXPECT_EQ(sim.stn.p.copp.fop.v_s, 3U);
+  EXPECT_EQ(sim.veh.p.copp.farm.v_r, 3U);
+  expect_link_carries(sim);
+  expect_command_delivered(sim);
+}
+
+// The E83 retune to the hail preset, at the station (caller): the vehicle
+// reboots on 500, the station's failed token passes reach the limit, and E83
+// takes it to S80 with the radio back on 250. The station keeps its session
+// (Table 6-10 E83 "Utilize (do not reset)", Table 6-2 S80, the reconnect
+// defined in §1.5.1.2). The new vehicle starts COP-P from 0; ruling PA5 on the
+// station makes the counters match.
+TEST(StarcomCommChange, W6TokenPassLimitRetuneKeepsCallerSession) {
+  static Sim sim{};
+  sim = Sim{};
+  session_on_500(sim);
+  commands_before_reboot(sim);
+  reboot(sim.veh, false, sim.t);
+  const sc::Tick ms = relock_ms(sim, sim.t, 30000);
+  EXPECT_NE(ms, 0U);
+  EXPECT_EQ(sim.stn.token_limit, 1);  // E83 on the station
+  EXPECT_EQ(sim.stn.phy, kIdx250);
+  EXPECT_EQ(sim.veh.phy, kIdx250);
+  expect_link_carries(sim);
+  EXPECT_EQ(sim.stn.p.copp.fop.v_s, sim.veh.p.copp.farm.v_r);
+  expect_command_delivered(sim);
 }

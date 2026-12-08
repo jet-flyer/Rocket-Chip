@@ -456,9 +456,9 @@ static void starcom_log_comm_change_air() {
 // token_pass_limit (limit true): 211.0-B-6 Table 6-10 E83 (caller) or
 // project addition PA4 (responder). Both reconfigure the transceiver back
 // to the initial Hail settings (ruling HC1: the boot default). Any hop in
-// flight ends. A PHY change re-inits the session (AO_Telemetry_on_radio_phy_applied):
-// the caller does not wait Reconnect_Wait_Duration, and FARM-P/FOP-P are not kept
-// (starcom/docs/CONFORMANCE.md, "Token pass limit", deviations 1 and 2).
+// flight ends. The PHY change keeps the session (W6, AO_Telemetry_on_radio_phy_applied):
+// the MAC goes on from S80 (caller, E84 after the S80 wait) or S2 (responder, PA4),
+// and the FARM-P/FOP-P values are kept (E83 "Utilize (do not reset)").
 static void starcom_back_to_hail(bool limit) {
     g_commChangeArmed = false;
     g_remoteApplyOnReceive = false;
@@ -528,14 +528,14 @@ static void starcom_poll_mac_radio() {
     }
     const auto phy = rc::starcom_adapt::pump_mac_phy(g_pump);
     if (g_remoteApplyOnReceive && phy.receive && !phy.transmit) {
-        const auto idx = g_pump.pending_catalog_idx;  // the re-init below may clear it
+        const auto idx = g_pump.pending_catalog_idx;  // the apply below ends the hop flags
         AO_Radio_apply_config_now(g_commChangePending);
         g_remoteApplyOnReceive = false;
         rc::rc_log("[SC] COMM_CHANGE remote apply idx=%u\n",
                    static_cast<unsigned>(idx));
     }
-    // Read the MAC again, not phy: any apply above can re-init the session
-    // (AO_Telemetry_on_radio_phy_applied), and the radio must follow that.
+    // Read the MAC again, not phy: the controls must follow the MAC as it is
+    // after any apply above (AO_Telemetry_on_radio_phy_applied).
     AO_Radio_set_controls(rc::starcom_adapt::pump_radio_controls(g_pump));
 }
 
@@ -1413,16 +1413,9 @@ uint8_t AO_Telemetry_cycle_rate() {
 }
 
 // SET_RADIO_CONFIG → vehicle TX interval. Rate policy is radio_config_table.
-static void boot_starcom_session() {
-    rc::starcom_adapt::pump_init_for_this_job(g_pump);
-    // pump_init already loads the boot-default hail value (ruling HC1). Do not overwrite it.
-    constexpr bool kCaller = job::kRadioModeRx;
-    rc::starcom_adapt::pump_start_session(
-        g_pump, kCaller, static_cast<starcom::ccsds::Tick>(now_ms()));
-}
-
 // Power-on: the station (caller) stays off the air for the post-boot wait before its first hail (ruling PA6,
-// pump_post_boot_wait_ms). A PHY change (AO_Telemetry_on_radio_phy_applied) restarts at once.
+// pump_post_boot_wait_ms). pump_init already loads the boot-default hail value (ruling HC1). A PHY change
+// (AO_Telemetry_on_radio_phy_applied) does not start a session (W6).
 static void power_on_starcom_session() {
     rc::starcom_adapt::pump_init_for_this_job(g_pump);
     constexpr bool kCaller = job::kRadioModeRx;
@@ -1430,16 +1423,23 @@ static void power_on_starcom_session() {
         g_pump, kCaller, static_cast<starcom::ccsds::Tick>(now_ms()));
 }
 
+// W6 (G1): the radio driver already runs the new settings (AO_Radio applies them before this call, with
+// its airtime-scaled timers). The session goes on: no pump_init, no pump_start_session, so the MAC state and
+// the FARM-P/FOP-P values carry over. Hop: 211.0-B-6 Table 6-11 (E62 to E69), inside the session. E83 retune
+// and COMM_CHANGE revert (reconnect): Table 6-2 S80 and the E83 and E85 actions "Utilize (do not reset)";
+// §1.5.1.2 defines reconnect. The MIB
+// does not depend on the runtime settings (flight_mac_mib reads the boot default), so nothing is reloaded.
+// A one-end reboot is still covered by rulings PA7 (E30) and PA5 (PLCW N(R) < NN(R)) until W6b.
 void AO_Telemetry_on_radio_phy_applied() {
 #ifndef ROCKETCHIP_HOST_TEST
     g_commChangeArmed = false;
     g_remoteApplyOnReceive = false;
     // The radio sampled the old settings before the retune; credit those
-    // counts to the contact that the re-init below ends.
+    // counts to the contact that ends below.
     starcom_take_modem_sample();
 #endif
-    boot_starcom_session();
-    rc::rc_log("[SC] COP-P/MAC reinit after radio PHY apply\n");
+    rc::starcom_adapt::pump_on_phy_applied(g_pump);
+    rc::rc_log("[SC] radio PHY applied, session kept\n");
     // Per-contact chip counters (ITEM3_P33_SCOPE): what the old settings heard.
     rc::rc_log("[SC] contact rx hdr=%lu pkt=%lu\n",
                static_cast<unsigned long>(g_pump.phy.last_contact.headers),

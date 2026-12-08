@@ -230,7 +230,7 @@ struct BytePump {
   // 211.1-B-4 §3.2 CARRIER_ACQUIRED and SYMBOL_INLOCK_STATUS (item 3 phase 3.1, rows C2 to C4). Evidence comes from
   // the radio's receiver status polls (pump_note_modem_sample) and from each decoded frame (pump_handle_air). Carrier
   // loss is Tail_Idle_Duration with no evidence (C4), checked in pump_tick. phy.contact holds this contact's receive
-  // counts; pump_init ends the contact and keeps its counts in phy.last_contact.
+  // counts; pump_init and pump_on_phy_applied end the contact and keep its counts in phy.last_contact.
   rc::radio_top::SignalTracker phy{};
   // W4: the receiver is off for our own transmit (radio_top::receiver_off_for_transmit of the MAC controls), as
   // the pump last followed it. While true, receiver evidence sets neither signal.
@@ -259,8 +259,7 @@ struct BytePump {
   starcom::ccsds::MacState cc_drop_state = starcom::ccsds::MacState::s1;
   CommChangeDrop cc_drop_why = CommChangeDrop::none;
   std::uint32_t cc_drop_n = 0;
-  // R-37 logs. pump_init does not clear the ring, so events from before a
-  // hop re-init still reach the log.
+  // R-37 logs. pump_init does not clear the ring.
   std::array<PumpEvent, kPumpEventCap> ev{};
   std::uint8_t ev_head = 0;  // next event to read
   std::uint8_t ev_len = 0;
@@ -308,9 +307,13 @@ void pump_tick(BytePump& p, starcom::ccsds::Tick now) noexcept;
 void pump_start_session(BytePump& p, bool caller,
                         starcom::ccsds::Tick now) noexcept;
 // Power-on (ruling PA6). The responder starts at once (S2). The caller stays off the air for
-// pump_post_boot_wait_ms(), then hails. A PHY change re-init uses pump_start_session, with no wait.
+// pump_post_boot_wait_ms(), then hails.
 void pump_power_on_session(BytePump& p, bool caller,
                            starcom::ccsds::Tick now) noexcept;
+// W6. The radio now runs new settings (AO_Telemetry_on_radio_phy_applied). The session goes on: the MAC state,
+// its MIB and the COP-P values (FARM-P and FOP-P) are kept. Ends the adapter's hop flags (as
+// pump_cancel_comm_change) and the receive counts of the old settings (phy.last_contact).
+void pump_on_phy_applied(BytePump& p) noexcept;
 // Ruling PA6 Post-boot wait, in ms: (Maximum_Failed_Token_Passes + 1) failed token cycles of the responder.
 starcom::ccsds::Tick pump_post_boot_wait_ms() noexcept;
 starcom::ccsds::Result<std::size_t> pump_air_to_send(
@@ -319,7 +322,7 @@ void pump_spdu_air_complete(BytePump& p,
                             starcom::ccsds::Tick now) noexcept;
 starcom::ccsds::MacPhy pump_mac_phy(BytePump const& p) noexcept;
 // The four 211.1-B-4 §3.2 control variables for the radio (MODE, DUPLEX, TRANSMIT, MODULATION), read from the MAC
-// at the call. Takes the pump, not a saved MacPhy, so a re-init in between (a retune) is always seen.
+// at the call. Takes the pump, not a saved MacPhy, so a change in between (a session start, a COMM_CHANGE) is always seen.
 rc::radio_top::Controls pump_radio_controls(BytePump const& p) noexcept;
 starcom::ccsds::MacFifoSource pump_fifo_source(BytePump const& p) noexcept;
 starcom::ccsds::MacNotify pump_poll_mac_notify(BytePump& p) noexcept;

@@ -218,8 +218,9 @@ TEST(StarcomTopEdgeSignals, PhyClockNeverRunsBack) {
 }
 
 // Receive counts from the radio add to this contact. Counts alone are not
-// evidence. pump_init (the re-init after a retune) ends the contact and
-// keeps its counts in last_contact.
+// evidence. pump_init (a boot) ends the contact and keeps its counts in
+// last_contact. A retune keeps the session (W6): pump_on_phy_applied rolls
+// the counts the same way but leaves the signals (PhyAppliedRollsContactKeepsSession).
 TEST(StarcomTopEdgeSignals, ContactCountsKeptAcrossReinit) {
     static BytePump p{};
     fresh(p);
@@ -241,9 +242,9 @@ TEST(StarcomTopEdgeSignals, ContactCountsKeptAcrossReinit) {
     EXPECT_FALSE(p.mac.carrier_acquired);
 }
 
-// The radio's four controls are read from the MAC at the call. A retune
-// re-inits the session (AO_Telemetry_on_radio_phy_applied -> pump_init), and
-// a MacPhy saved before it would still say receive in MODE active.
+// The radio's four controls are read from the MAC at the call. A new session
+// (pump_init, a boot) makes the MAC inactive, and a MacPhy saved before it
+// would still say receive in MODE active. A retune keeps the session (W6).
 TEST(StarcomTopEdgeSignals, RadioControlsReadAfterReinit) {
     static BytePump v{};
     (void)to_s62(v);
@@ -256,7 +257,7 @@ TEST(StarcomTopEdgeSignals, RadioControlsReadAfterReinit) {
     EXPECT_EQ(c.modulation, saved.modulation);
     EXPECT_TRUE(rc::radio_top::receiver_on(c));
 
-    fresh(v);  // what the apply's re-init does
+    fresh(v);  // a new session, as at boot
 
     c = pump_radio_controls(v);
     EXPECT_EQ(c.mode, rc::radio_top::Mode::inactive);

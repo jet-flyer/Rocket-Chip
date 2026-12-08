@@ -667,8 +667,9 @@ TEST(StarcomBytePump, HailCatalogInS61IsE69) {
     EXPECT_EQ(vehicle.mac.state, starcom::ccsds::MacState::s51);
 }
 
-// After a PHY-apply reinit (pump_init + pump_start_session, as
-// boot_starcom_session does), the responder is in S2. The first
+// After a new session start (pump_init + pump_start_session, as at
+// power-on), the responder is in S2. A radio settings change keeps the
+// session (W6). The first
 // boot-catalog hail (HC1, catalog idx of the hail preset) is Table
 // 6-10 E30, not Table 6-11 E69.
 TEST(StarcomBytePump, HailCatalogInS2AfterPhyReinitIsE30) {

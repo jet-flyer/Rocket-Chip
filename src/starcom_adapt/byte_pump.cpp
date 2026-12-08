@@ -578,8 +578,8 @@ void pump_init(BytePump& p, starcom::ccsds::Scid local,
   starcom::ccsds::CoppMib mib{};
   mib.transmission_window = 4;
   mib.synch_timeout = 0;
-  // coppInit clears the endpoint. A radio setting change calls pump_init again
-  // (boot_starcom_session), so keep the link counts since boot, as before.
+  // coppInit clears the endpoint. Keep the link counts since boot (a radio
+  // setting change no longer calls pump_init, W6; the counts stay as before).
   const std::uint32_t retransmit_n = p.copp.retransmit_n;
   const std::uint32_t sync_loss_n = p.copp.sync_loss_n;
   starcom::ccsds::coppInit(p.copp, mib, kSoakPcid, local, remote, kSoakPort);
@@ -952,6 +952,25 @@ void pump_power_on_session(BytePump& p, bool caller,
   p.boot_wait_start = now;
   p.boot_wait_ms = pump_post_boot_wait_ms();
   note_state(p);
+}
+
+// W6 (G1): a radio settings change keeps the session. Three paths reach it:
+// - a COMM_CHANGE hop: 211.0-B-6 Table 6-11 (Half Duplex Communication Change, E62 to E69). The change runs
+//   inside the session and no row of that table resets COP-P or the MAC. Project deviation: the responder's E69
+//   also sets Y=2, so it echoes the COMM_CHANGE, and on the caller only that echo runs E68 (CONFORMANCE,
+//   "COMM_CHANGE echo"; W7).
+// - the E83 retune to the hail preset and a COMM_CHANGE revert: the reconnect. Table 6-2 S80 ("The FARM-P and
+//   FOP-P variables of the caller and responder are not reset") and the E83 and E85 actions "Utilize (do not
+//   reset)". §1.5.1.2 defines reconnect.
+// Not touched here: the MAC state, its MIB, COP-P. flight_mac_mib() reads the boot default
+// (kDefaultRocketRadioConfig), not the runtime settings, so the old re-init (pump_init and pump_start_session)
+// set the same MIB again. A one-end reboot is still covered by rulings PA7 (coppStartSession at E30,
+// macOnHailReceived) and PA5 (PLCW N(R) < NN(R)) until W6b (J11, J14).
+void pump_on_phy_applied(BytePump& p) noexcept {
+  // The hop flags of this adapter end, as at pump_init. The MAC's own Y and Comm Value Buffer stay with the MAC.
+  pump_cancel_comm_change(p);
+  // Per-contact receive counts (ITEM3_P33_SCOPE): what the old settings heard.
+  rc::radio_top::tracker_roll_contact(p.phy);
 }
 
 void pump_start_session(BytePump& p, bool caller,

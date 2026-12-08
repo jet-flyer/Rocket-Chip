@@ -243,6 +243,29 @@ TEST(RadioTopEdge, CountsAloneAreNotEvidence) {
 
 // Per-contact counts add up note by note; closing the contact keeps them in
 // last_contact and starts the next contact, and both signals, clear.
+// W6. A retune inside the session rolls the counts to last_contact and keeps
+// both signals, with their evidence times, so C4 still times them out.
+TEST(RadioTopEdge, RollContactKeepsSignals) {
+    SignalTracker t{};
+    ModemSample s{};
+    s.lock_seen = true;
+    s.header_count = 2U;
+    s.packet_count = 1U;
+    rc::radio_top::tracker_note(t, s, 100U);
+    rc::radio_top::tracker_note(t, s, 105U);
+    ASSERT_TRUE(t.out.carrier_acquired);
+    ASSERT_TRUE(t.out.symbol_inlock);
+    rc::radio_top::tracker_roll_contact(t);
+    EXPECT_EQ(t.last_contact.headers, 4U);
+    EXPECT_EQ(t.last_contact.packets, 2U);
+    EXPECT_EQ(t.contact.headers, 0U);
+    EXPECT_EQ(t.contact.packets, 0U);
+    EXPECT_TRUE(t.out.carrier_acquired);
+    EXPECT_TRUE(t.out.symbol_inlock);
+    EXPECT_EQ(t.last_carrier_ms, 105U);
+    EXPECT_EQ(t.last_lock_ms, 105U);
+}
+
 TEST(RadioTopEdge, CloseContactKeepsItsCounts) {
     SignalTracker t{};
     ModemSample s{};

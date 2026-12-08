@@ -364,7 +364,7 @@ static void ao_radio_apply_runtime_config(RadioAoState& s) {
                      (rc.bandwidth_khz >= 250) ? rfm95w::kBw250 :
                                                  rfm95w::kBw125;
     // 3.1: sample the receiver on the old settings before the retune, so
-    // its counts reach the contact that the PHY-apply re-init ends. The
+    // its counts reach the contact that the PHY apply ends. The
     // driver also folds its chip counters on every mode change.
     g_modemSample = rc::radio_top::merge(g_modemSample,
                                          rfm95w_read_modem_sample(&s.radio));

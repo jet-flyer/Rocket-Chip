@@ -242,6 +242,15 @@ constexpr void tracker_close_contact(SignalTracker& t) noexcept {
     t.last_contact = ended;
 }
 
+// W6. A retune inside the session: the counts of the old settings move to
+// last_contact and the next contact starts from zero. The signals stay. Old
+// evidence times out by C4 (tracker_tick), and the MAC sees that edge as it
+// sees any other carrier loss.
+constexpr void tracker_roll_contact(SignalTracker& t) noexcept {
+    t.last_contact = t.contact;
+    t.contact = RxCounts{};
+}
+
 }  // namespace rc::radio_top
 
 #endif  // ROCKETCHIP_RADIO_TOP_EDGE_H
