@@ -64,7 +64,7 @@ HERE = Path(__file__).resolve().parent
 GATE = HERE / 'ci' / 'pre_push_gate.py'
 GATE_NO_OPENOCD = (
     'import os, sys; sys.path.insert(0, os.path.dirname(sys.argv[1])); '
-    'import pre_push_gate as pg; pg.openocd_listening = lambda: False; '
+    'import pre_push_gate as pg; '
     'pg.prepare_worktree = lambda *a: (_ for _ in ()).throw('
     'pg.GateFail("STUB: bench worktree reached")); '
     'pg.early_board_check = lambda *a, **k: None; '
@@ -101,8 +101,7 @@ def commit(repo: Path, path: str, text: str, msg: str) -> str:
 
 def gate(repo: Path, lines: list, **env_extra: str) -> tuple:
     env = dict(os.environ, PATH=os.environ.get('PATH', ''), **env_extra)
-    # Run the real gate with OpenOCD reported as down (the probe is optional,
-    # USB transport) and the bench worktree step stubbed to block, so the
+    # Run the real gate with the bench worktree step stubbed to block, so the
     # gate stops before the build and the flash step on any PC.
     r = subprocess.run([sys.executable, '-c', GATE_NO_OPENOCD, str(GATE), 'origin', 'file:///nowhere'],
                        cwd=str(repo), input='\n'.join(lines) + '\n',
@@ -235,7 +234,7 @@ def main() -> int:
         rc, out = gate(repo, [f'refs/heads/feat {f} refs/heads/feat {ZERO}'])
         check('2 new commits, 1 firmware, not the whole history',
               '2 commit(s), 1 firmware' in out, out)
-        check('bench needed -> blocks at the bench step without OpenOCD (rc 1)',
+        check('bench needed -> blocks at the bench step (rc 1)',
               rc == 1 and 'bench needed' in out and STUB in out, out)
 
         print('test_shape_warns_but_does_not_block')
@@ -314,8 +313,11 @@ def main() -> int:
               'needs only what this' not in out
               and 'not a\npush requirement' not in out
               and 'soak by hand' not in out, out)
-        check('does not block on the missing script; fails closed at the bench',
-              rc == 1 and STUB in out, out)
+        # This scratch repo has no boards.local.json and no board on USB, so the
+        # expected hardware of a radio push cannot be worked out: the gate FAILs
+        # there (2026-12-08), before the bench, instead of skipping --expect.
+        check('does not block on the missing script; fails closed (no expected hardware)',
+              rc == 1 and 'cannot be worked out' in out, out)
 
         print('test_radio_rule_keyed_to_the_gate_checkout')
         # The pushed sha (rsha) has no script. The checkout that runs the
@@ -325,8 +327,8 @@ def main() -> int:
         rc, out = gate(repo, [f'refs/heads/radio {rsha} refs/heads/radio {ZERO}'])
         check('older pushed sha, script at checkout HEAD -> no radio-gap warning',
               'NOT radio-benched' not in out, out)
-        check('radio rule on: both roles benched, fails closed at the bench step',
-              rc == 1 and STUB in out and 'RADIO PUSH' in out, out)
+        check('radio rule on: both roles planned, fails closed (no expected hardware)',
+              rc == 1 and 'cannot be worked out' in out and 'RADIO PUSH' in out, out)
         script = repo / 'scripts' / 'radio_link_bench.py'
         script.write_text('# changed after commit\n', encoding='utf-8')
         rc, out = gate(repo, [f'refs/heads/radio {rsha} refs/heads/radio {ZERO}'])
@@ -682,6 +684,27 @@ def bench_key_v2_tests(repo, td, ft, pg, f, d, base,
     except pg.GateFail as e:
         ok2 = 'exit 2' in str(e) and 'a skip is a fail' in str(e)
     check('bench exit 2 (board absent at start) still a hard fail (unchanged)', ok2)
+    fake.write_text("import sys; print('hardware check: vehicle: sensors came back: "
+                    "Hardware 13/13 after the 2nd warm reset; recovered after 2nd warm "
+                    "reset, not a clean run'); print('RESULT: 1/1 FAIL'); sys.exit(2)\n")
+    try:
+        captured(lambda: pg.run_bench(wt, 'fake_bench.py', f, 'radio link'))
+        ok2r = False
+    except pg.GateFail as e:
+        ok2r = ('recovered after 2nd warm reset, not a clean run' in str(e)
+                and 'blocked' in str(e))
+    check('radio exit 2 after a 2nd-reset recovery: blocks, says not a clean run', ok2r)
+    fake.write_text("import sys; print('hardware check: vehicle: sensors did not come "
+                    "back: Hardware 11/11 after the 2nd warm reset, expected 13/13; still "
+                    "short after 2nd warm reset.'); sys.exit(2)\n")
+    try:
+        captured(lambda: pg.run_bench(wt, 'fake_bench.py', f, 'radio link'))
+        ok2s = False
+    except pg.GateFail as e:
+        ok2s = 'exhausted' in str(e) and 'power-cycle' in str(e)
+    check('radio exit 2 still short after the 2nd reset: warm resets exhausted', ok2s)
+    check('no 2nd-reset line -> no 2nd-reset note',
+          pg.second_reset_note('hardware check: FAIL. vehicle: 11/11') == '')
     fake.write_text("import sys; sys.exit(4)\n")
     try:
         captured(lambda: pg.run_bench(wt, 'fake_bench.py', f, 'vehicle bench'))
@@ -698,12 +721,11 @@ def bench_key_v2_tests(repo, td, ft, pg, f, d, base,
     check('bench exit 0 (vanished, back with higher uptime) -> no exit-code hard fail', ok0)
 
     print('test_pass_note_format (bench steps faked, no board)')
-    saved = {n: getattr(pg, n) for n in ('openocd_listening', 'prepare_worktree',
+    saved = {n: getattr(pg, n) for n in ('prepare_worktree',
                                           'build_role', 'flash_recorded', 'run_bench',
                                           'early_board_check', 'read_board_flight_hash')}
     saved_tree = ft.elf_tree_id
     try:
-        pg.openocd_listening = lambda: True
         pg.early_board_check = lambda *a, **k: None
         pg.prepare_worktree = lambda *a, **k: None
         ft.elf_tree_id = lambda *a, **k: 'feedface' * 5
@@ -735,72 +757,25 @@ def bench_key_v2_tests(repo, td, ft, pg, f, d, base,
     out = plan({'SER1', 'SER2'})
     check('the new note is reused with the same boards', 'skip flash and bench' in out, out)
 
-    print('test_role_table_drives_flash_and_openocd')
-    check('every role: build dir, preset, bench script, flash path',
-          all(len(v) == 4 and v[3] in (pg.FLASH_SWD, pg.FLASH_USB)
-              for v in pg.ROLES.values()), str(pg.ROLES))
-    for r, v in pg.ROLES.items():
-        txt = pg.flash_instructions(td, td / 'wt', r, td / 'x.elf', 'PT')
-        if v[3] == pg.FLASH_USB:
-            check(f'{r}: USB path only (picotool load, --record-only, LED + CDC)',
-                  'PT load' in txt and '--record-only' in txt
-                  and 'LED + CDC' in txt and 'Path 2' not in txt, txt)
-        else:
-            check(f'{r}: both documented paths (picotool, flash script)',
-                  'Path 1' in txt and 'PT load' in txt and 'Path 2' in txt, txt)
+    print('test_role_table_and_usb_flash_instructions')
+    check('every role: build dir, preset, bench script (no flash path per role)',
+          all(len(v) == 3 for v in pg.ROLES.values()), str(pg.ROLES))
+    for r in pg.ROLES:
+        txt = pg.flash_instructions(td / 'wt', r, td / 'x.elf', 'PT')
+        check(f'{r}: USB picotool load -f, then --record-only, LED + CDC, no reset halt',
+              txt.index('picotool') < txt.index('PT load') < txt.index('--record-only')
+              < txt.index('LED + CDC') and 'No reset halt' in txt, txt)
+        check(f'{r}: no probe / SWD / OpenOCD path offered',
+              'Path 2' not in txt and 'SWD' not in txt and 'OpenOCD' not in txt
+              and 'probe' not in txt.lower(), txt)
         check(f'{r}: instructions name the role', txt.lstrip().startswith(r), txt)
-    check('station-only push needs no OpenOCD', not pg.needs_openocd(['station']))
-    check('vehicle + station push needs OpenOCD', pg.needs_openocd(['vehicle', 'station']))
-    for r, v in pg.ROLES.items():
-        txt = pg.flash_instructions(td, td / 'wt', r, td / 'x.elf', 'PT', False)
-        check(f'{r}: no OpenOCD -> USB path only, same record + LED + CDC steps',
-              'PT load' in txt and '--record-only' in txt and 'LED + CDC' in txt
-              and 'Path 2' not in txt, txt)
-        check(f'{r}: no OpenOCD -> transport is USB',
-              pg.flash_transport(r, None).startswith('USB'))
-
-    print('test_probe_target_identified_by_chip_id (OpenOCD Tcl mocked)')
-    # OTP CHIPID rows 0..3 = 2E2F 1B4A 4C31 E661 -> USB serial E6614C311B4A2E2F.
-    def tcl_ok(cmd):
-        if cmd.startswith(f'read_memory {pg.OTP_DATA_BASE:#x}'):
-            return '0x1b4a2e2f 0xe6614c31'
-        return '0x00002e2f 0x00001b4a 0x00004c31 0x0000e661'
-    ids = pg.probe_target_ids(tcl_ok)
-    check('chip ID formatted as the USB serial', ids == {'E6614C311B4A2E2F'}, str(ids))
-    # Bench 2026-10-19 (Buzz, Fruit Jam station): read_memory 0x40130000 32 2
-    # -> 0xdc6aebd1 0xbec71b8e; station USB serial BEC71B8EDC6AEBD1.
-    def tcl_fj(cmd):
-        return '0xdc6aebd1 0xbec71b8e' if cmd.startswith(
-            f'read_memory {pg.OTP_DATA_BASE:#x}') else None
-    check('regression: Fruit Jam OTP words -> its USB serial (word[1] then word[0])',
-          pg.probe_target_ids(tcl_fj) == {'BEC71B8EDC6AEBD1'},
-          str(pg.probe_target_ids(tcl_fj)))
-    check('OpenOCD down -> no ID', pg.probe_target_ids(lambda c: None) == set())
-    check('error text -> no ID',
-          pg.probe_target_ids(lambda c: 'invalid command name') == set())
-    sent = []
-    pg.probe_target_ids(lambda c: sent.append(c) or None)
-    check('identification is read_memory only (no halt, reset, resume)',
-          sent and all(c.startswith('read_memory ') for c in sent), str(sent))
-    ports = lambda: {'E6614C311B4A2E2F': 'COM9', 'AAAA000011112222': 'COM7'}
-    roles = {'COM9': 'station', 'COM7': 'vehicle'}
-    got = pg.identify_probe_role(lambda: {'E6614C311B4A2E2F'}, ports, roles.get)
-    check('probe on the station board -> station (not the SWD-tagged vehicle)',
-          got == 'station', str(got))
-    check('no ID -> unknown', pg.identify_probe_role(lambda: set(), ports, roles.get) is None)
-    check('ID matches no attached board -> unknown',
-          pg.identify_probe_role(lambda: {'1234567812345678'}, ports, roles.get) is None)
-    check('role banner unknown -> unknown',
-          pg.identify_probe_role(lambda: {'E6614C311B4A2E2F'}, ports, lambda p: None) is None)
-    txt = pg.flash_instructions(td, td / 'wt', 'vehicle', td / 'x.elf', 'PT', False)
-    check('vehicle without the probe -> no SWD path', 'Path 2' not in txt, txt)
-    txt = pg.flash_instructions(td, td / 'wt', 'vehicle', td / 'x.elf', 'PT', True)
-    check('stale "serves only the OpenOCD check" text is gone',
-          'serves only' not in txt and 'Path 2' in txt, txt)
-    check('probe present, target unknown -> USB only text',
-          'probe present, target unknown: USB only' in pg.flash_transport('vehicle', None, True))
-    check('probe on station -> vehicle transport is USB',
-          pg.flash_transport('vehicle', 'station', True).startswith('USB'))
+    src = GATE.read_text(encoding='utf-8')
+    check('the gate has no probe identification code',
+          not any(n in src for n in ('identify_probe', 'probe_target', 'openocd',
+                                     'OpenOCD', 'probe_flagged', 'probe-not-flagged',
+                                     'probe_role')),
+          [n for n in ('identify_probe', 'probe_target', 'openocd', 'OpenOCD',
+                       'probe_flagged', 'probe-not-flagged', 'probe_role') if n in src])
 
     print('test_early_board_check (before the build)')
     try:
@@ -813,7 +788,7 @@ def bench_key_v2_tests(repo, td, ft, pg, f, d, base,
     pg.early_board_check(['station'], None)
     check('enough boards / no pyserial -> no early block', True)
 
-    print('test_board_config (boards.local.json roles, probe flag)')
+    print('test_board_config (boards.local.json roles, leftover probe key ignored)')
     import board_config as bc
     cfgp = td / 'boards.local.json'
     cfgp.write_text('{"boards": ['
@@ -823,6 +798,16 @@ def bench_key_v2_tests(repo, td, ft, pg, f, d, base,
     check('config maps roles (serial upper-cased)',
           bc.role_of('AAAA000011112222', cfg) == 'vehicle'
           and bc.role_serial('station', cfg, {})[:2] == ('E6614C311B4A2E2F', 'boards.local.json'))
+    check('a leftover "probe" key loads and is ignored (no attribute, no error)',
+          len(cfg) == 2 and not hasattr(cfg['E6614C311B4A2E2F'], 'probe')
+          and not hasattr(bc, 'probe_flagged')
+          and 'probe' not in {f.name for f in __import__('dataclasses').fields(bc.Board)},
+          str(cfg))
+    cfgp2 = td / 'odd.json'
+    cfgp2.write_text('{"boards": [{"serial": "aaaa000011112222", "role": "vehicle",'
+                     ' "probe": "yes", "colour": 3}]}')
+    check('a leftover "probe" key of any type is ignored, not an error',
+          bc.role_of('AAAA000011112222', bc.load(cfgp2)) == 'vehicle')
     check('missing file -> None, falls back to RC_*_USB_SERIAL then banner peek',
           bc.load(td / 'nope.json') is None
           and bc.role_serial('vehicle', None, {'RC_VEHICLE_USB_SERIAL': 'abc'}) == ('ABC', 'RC_VEHICLE_USB_SERIAL', False)
@@ -841,25 +826,6 @@ def bench_key_v2_tests(repo, td, ft, pg, f, d, base,
         except bc.BoardConfigError as e:
             okb = why in str(e)
         check(f'malformed config is an error, never ignored ({why})', okb)
-    noban = lambda p: (_ for _ in ()).throw(AssertionError('banner peek used'))
-    got = pg.identify_probe_role(lambda: {'E6614C311B4A2E2F'}, ports, noban, cfg_fn=lambda: cfg)
-    check('probe flag true + chip ID match -> role from config, no banner peek',
-          got == 'station', str(got))
-    out = captured(lambda: print(pg.identify_probe_role(
-        lambda: {'AAAA000011112222'}, ports, noban, cfg_fn=lambda: cfg)))
-    check('probe flag false -> USB only even when the chip ID matches',
-          out.strip().endswith('None') and '"probe": false' in out, out)
-    out = captured(lambda: print(pg.identify_probe_role(
-        lambda: {'1234567812345678'}, lambda: {'1234567812345678': 'COM4'}, noban,
-        cfg_fn=lambda: cfg)))
-    check('probe on an unlisted serial -> reported, USB only, not guessed',
-          out.strip().endswith('None') and 'not in boards.local.json' in out, out)
-    check('chip ID still decides: flagged board but no ID match -> unknown',
-          pg.identify_probe_role(lambda: {'0000111122223333'}, ports, noban,
-                                 cfg_fn=lambda: cfg) is None)
-    check('no config -> probe role by banner peek (unchanged)',
-          pg.identify_probe_role(lambda: {'E6614C311B4A2E2F'}, ports, roles.get,
-                                 cfg_fn=lambda: None) == 'station')
     out = captured(lambda: pg.early_board_check(
         ['station', 'vehicle'], {'AAAA000011112222', 'E6614C311B4A2E2F', 'BEEF0000BEEF0000'},
         cfg_fn=lambda: cfg))
@@ -880,41 +846,15 @@ def bench_key_v2_tests(repo, td, ft, pg, f, d, base,
     gi = (Path(__file__).resolve().parents[1] / '.gitignore').read_text()
     check('boards.local.json is gitignored', 'scripts/ci/boards.local.json' in gi)
 
-    print('test_main_worktree_lookup (git worktree list, first line)')
-    from types import SimpleNamespace
-    from unittest.mock import patch
-    wt2 = td / 'wt2'
-    git(repo, 'worktree', 'add', '-q', '--detach', str(wt2), f)
-    got = pg.main_worktree(wt2)
-    check('from a linked worktree -> the main worktree folder',
-          got is not None and got.resolve() == repo.resolve(), str(got))
-    check('missing folder -> None (no exception)', pg.main_worktree(td / 'nope') is None)
-    for label, ret in (('git error', SimpleNamespace(returncode=128, stdout='')),
-                       ('empty output', SimpleNamespace(returncode=0, stdout='')),
-                       ('first line is not a worktree entry',
-                        SimpleNamespace(returncode=0, stdout='bare\n'))):
-        with patch.object(pg.subprocess, 'run', return_value=ret):
-            check(f'{label} -> None', pg.main_worktree(repo) is None)
-    swd = [r for r, v in pg.ROLES.items() if v[3] == pg.FLASH_SWD][0]
+    print('test_flash_instructions_text')
     elf = td / 'wt' / 'build' / 'rocketchip.elf'
-    txt = pg.flash_instructions(got, td / 'wt', swd, elf, 'PT')
-    check('OpenOCD step names the main worktree folder and the start script',
-          f'Start OpenOCD from {got}:' in txt and pg.OPENOCD_SCRIPT in txt
-          and 'Never start it from the bench worktree' in txt
-          and 'locks the folder it starts in' in txt, txt)
-    txt = pg.flash_instructions(None, td / 'wt', swd, elf, 'PT')
-    check('lookup failed -> generic main-checkout text, no fixed path',
-          f'Start OpenOCD from {pg.MAIN_FALLBACK}:' in txt, txt)
-    check('start script exists in the repo',
-          (HERE / pg.OPENOCD_SCRIPT.replace('\\', '/').split('/', 1)[1]).is_file(),
-          pg.OPENOCD_SCRIPT)
     for r in pg.ROLES:
-        txt = pg.flash_instructions(got, td / 'wt', r, elf, 'PT')
-        check(f'{r}: Path 1 is picotool load -f, then --record-only, LED + CDC, '
+        txt = pg.flash_instructions(td / 'wt', r, elf, 'PT')
+        check(f'{r}: flash is picotool load -f over USB, then --record-only, LED + CDC, '
               'no reset halt',
-              txt.index('Path 1') < txt.index('PT load') < txt.index('--record-only')
-              < txt.index('LED + CDC') and 'No reset halt' in txt, txt)
-    git(repo, 'worktree', 'remove', '--force', str(wt2))
+              txt.index('Flash over USB with picotool') < txt.index('PT load')
+              < txt.index('--record-only') < txt.index('LED + CDC')
+              and 'No reset halt' in txt, txt)
 
     print('test_build_list_completeness_blocks')
     import check_elf_paths as cep
@@ -1103,7 +1043,8 @@ def hw_expect_tests(pg) -> None:
 
     print('test_radio_code_needs_radio')
     opt = {'imu': 'absent', 'baro': 'absent', 'radio': 'optional', 'gps': 'optional'}
-    up = captured(lambda: print(pg.radio_needs_radio({'station': opt, 'vehicle': None})))
+    vopt = {'imu': 'fitted', 'baro': 'fitted', 'radio': 'optional', 'gps': 'optional'}
+    up = captured(lambda: print(pg.radio_needs_radio({'station': opt, 'vehicle': vopt})))
     check('optional radio -> required (fitted) for a radio-code push',
           "'radio': 'fitted'" in up, up)
     try:
@@ -1426,6 +1367,177 @@ def statechart_replay(pg, bc, sb, vb) -> None:
     ok, why = pg.flash_skip_ok(False, 'abc1234', 'abc1234')
     check('flash skip: no sidecar -> do not skip, even if the banner matches',
           (not ok) and why == 'no flash record')
+
+    # 2026-12-08 image pre-check: a checkout without boards.local.json (the
+    # file is gitignored, so a new worktree has none) must still read the
+    # banner through the banner-peek fallback.
+    class _R:
+        def __init__(self, value):
+            self.value = value
+
+    class _B:
+        def __init__(self, role, git_hash, board=None):
+            self.role = _R(role)
+            self.git_hash = git_hash
+            self.board = board
+    ports = {'02FBDDB8E1CA1281': 'COM5', 'BEC71B8EDC6AEBD1': 'COM7'}
+    banners = {'COM5': _B('vehicle', 'a60fa62b'), 'COM7': _B('station', 'a60fa62b')}
+    peeked = []
+    def peek(port):
+        peeked.append(port)
+        return banners[port]
+    bc = pg.board_config
+    got = {r: pg.read_board_flight_hash(r, ports_fn=lambda: ports, cfg_fn=lambda: None,
+                                        peek_fn=peek)
+           for r in ('vehicle', 'station')}
+    check('image check: no boards.local.json -> banner peek finds each role',
+          got == {'vehicle': 'a60fa62b', 'station': 'a60fa62b'}, repr(got))
+    cfg = {'02FBDDB8E1CA1281': bc.Board('02FBDDB8E1CA1281', 'vehicle'),
+           'BEC71B8EDC6AEBD1': bc.Board('BEC71B8EDC6AEBD1', 'station')}
+    peeked.clear()
+    got = pg.read_board_flight_hash('station', ports_fn=lambda: ports, cfg_fn=lambda: cfg,
+                                    peek_fn=peek)
+    check('image check: boards.local.json -> only the listed board is read',
+          got == 'a60fa62b' and peeked == ['COM7'], repr((got, peeked)))
+    only_veh = {'02FBDDB8E1CA1281': bc.Board('02FBDDB8E1CA1281', 'vehicle')}
+    peeked.clear()
+    got = pg.read_board_flight_hash('station', ports_fn=lambda: ports,
+                                    cfg_fn=lambda: only_veh, peek_fn=peek)
+    check('image check: config lists no station -> None, no banner peek (strict)',
+          got is None and peeked == [], repr((got, peeked)))
+    banners['COM7'] = _B('vehicle', 'a60fa62b')
+    got = pg.read_board_flight_hash('vehicle', ports_fn=lambda: ports, cfg_fn=lambda: None,
+                                    peek_fn=peek)
+    check('image check: banner peek sees two vehicles -> None', got is None, repr(got))
+    banners['COM7'] = _B('station', 'a60fa62b')
+
+    # 2026-12-08, second gate bug: role_expectations read only boards.local.json,
+    # so a checkout without it passed no --expect and the vehicle bench dropped
+    # its Radio HW (preflight) check without a word.
+    prof_text = (HERE / 'ci' / 'board_profiles.json').read_text(encoding='utf-8')
+    prof = bc.parse_profiles(prof_text)
+    saved_cf, saved_popen = pg.committed_file, pg.subprocess.Popen
+    saved_env = {k: os.environ.pop(k, None)
+                 for k in ('RC_VEHICLE_USB_SERIAL', 'RC_STATION_USB_SERIAL')}
+    pg.committed_file = lambda repo, sha, name: prof_text if name == bc.PROFILES_FILE else None
+    named = {'COM5': _B('vehicle', 'a60fa62b', 'adafruit feather rp2350 hstx'),
+             'COM7': _B('station', 'a60fa62b', 'adafruit fruit jam')}
+    try:
+        res = {}
+        text = captured(lambda: res.update(pg.role_expectations(
+            Path('.'), 'x', ['vehicle', 'station'], [], cfg_fn=lambda: None,
+            ports_fn=lambda: ports, peek_fn=lambda p: named[p], required=True)))
+        check('no config file: the board profile comes from the banner',
+              res.get('vehicle') == bc.expectations(prof['feather_rp2350'], 'vehicle', [])
+              and res.get('station') == bc.expectations(prof['fruit_jam'], 'station', []),
+              repr(res))
+        check('no config file: the log says the profile came from the banner',
+              'from banner "Board: adafruit feather rp2350 hstx"' in text
+              and 'banner peek: COM5' in text, text)
+        seen = []
+
+        class _FakeP:
+            def __init__(self, cmd, **kw):
+                seen.append(cmd)
+                self.stdout = iter([])
+
+            def wait(self):
+                return 1
+        pg.subprocess.Popen = _FakeP
+        exp_v = pg.radio_needs_radio(res)['vehicle']
+        try:
+            captured(lambda: pg.run_bench(Path('.'), 'bench_sim.py', 'x', 'vehicle bench',
+                                          expect=exp_v))
+        except Exception:  # noqa: BLE001
+            pass
+        pg.subprocess.Popen = saved_popen
+        check('no config file: the vehicle bench is run with --expect (radio fitted)',
+              seen and '--expect' in seen[0]
+              and seen[0][seen[0].index('--expect') + 1]
+              == 'imu=fitted,baro=fitted,radio=fitted,gps=optional', repr(seen))
+
+        # No way to find the profile: a radio push fails, never skips --expect.
+        try:
+            captured(lambda: pg.role_expectations(
+                Path('.'), 'x', ['vehicle', 'station'], [], cfg_fn=lambda: None,
+                ports_fn=lambda: {}, peek_fn=lambda p: None, required=True))
+            failed = ''
+        except pg.GateFail as exc:
+            failed = str(exc)
+        check('no config, no banner: a radio push FAILs (expected hardware unknown)',
+              'cannot be worked out' in failed and 'does not skip' in failed, failed)
+        other = {'COM5': _B('vehicle', 'a60fa62b', 'some other board'),
+                 'COM7': _B('station', 'a60fa62b', 'adafruit fruit jam')}
+        try:
+            captured(lambda: pg.role_expectations(
+                Path('.'), 'x', ['vehicle'], [], cfg_fn=lambda: None,
+                ports_fn=lambda: ports, peek_fn=lambda p: other[p], required=True))
+            failed = ''
+        except pg.GateFail as exc:
+            failed = str(exc)
+        check('banner names no known profile: a radio push FAILs', 'cannot be worked out' in failed,
+              failed)
+        res = {}
+        text = captured(lambda: res.update(pg.role_expectations(
+            Path('.'), 'x', ['vehicle'], [], cfg_fn=lambda: None,
+            ports_fn=lambda: {}, peek_fn=lambda p: None, required=False)))
+        check('no push need, profile unknown: loud WARNING, legacy rules (never silent)',
+              res == {'vehicle': None} and 'WARNING [hw-expect-unknown:vehicle]' in text, text)
+
+        # A config file with no entry for a role is not guessed around.
+        only_veh = {'02FBDDB8E1CA1281': bc.Board('02FBDDB8E1CA1281', 'vehicle',
+                                                 'feather_rp2350')}
+        peeked2 = []
+
+        def peek2(p):
+            peeked2.append(p)
+            return named[p]
+        try:
+            captured(lambda: pg.role_expectations(
+                Path('.'), 'x', ['vehicle', 'station'], [], cfg_fn=lambda: only_veh,
+                ports_fn=lambda: ports, peek_fn=peek2, required=True))
+            failed = ''
+        except pg.GateFail as exc:
+            failed = str(exc)
+        check('config lists no station: a radio push FAILs, the banner is not used',
+              'lists no station board (not guessed)' in failed and peeked2 == [], failed)
+        res = {}
+        text = captured(lambda: res.update(pg.role_expectations(
+            Path('.'), 'x', ['vehicle', 'station'], [], cfg_fn=lambda: only_veh,
+            ports_fn=lambda: ports, peek_fn=peek2, required=False)))
+        check('config lists no station, no push need: station gets a WARNING, not a guess',
+              res['station'] is None and res['vehicle'] is not None
+              and 'WARNING [hw-expect-unknown:station]' in text and peeked2 == [], text)
+        check('config with a board key: the log names the config file as the source',
+              'from boards.local.json' in text, text)
+
+        # RC_<ROLE>_USB_SERIAL is the second source, and the log names it.
+        os.environ['RC_STATION_USB_SERIAL'] = 'BEC71B8EDC6AEBD1'
+        b, src = pg.role_banner('station', None, lambda: ports, lambda p: named[p])
+        check('serial variable finds the station board and says so',
+              b is named['COM7'] and 'RC_STATION_USB_SERIAL' in src and 'COM7' in src, src)
+        del os.environ['RC_STATION_USB_SERIAL']
+        out = captured(lambda: pg.read_board_flight_hash(
+            'vehicle', ports_fn=lambda: ports, cfg_fn=lambda: None,
+            peek_fn=lambda p: named[p]))
+        check('image check logs its source (banner peek)',
+              'image check: vehicle board: banner peek: COM5' in out, out)
+
+        # A radio-push expectation table with a missing role is a FAIL too.
+        try:
+            pg.radio_needs_radio({'station': dict(bc.expectations(prof['fruit_jam'],
+                                                                  'station', [])),
+                                  'vehicle': None})
+            failed = ''
+        except pg.GateFail as exc:
+            failed = str(exc)
+        check('radio_needs_radio: a role with no expected hardware FAILs',
+              'no expected hardware for the vehicle' in failed, failed)
+    finally:
+        pg.committed_file, pg.subprocess.Popen = saved_cf, saved_popen
+        for k, v in saved_env.items():
+            if v is not None:
+                os.environ[k] = v
     pg.WARN_INHIBITS.clear()
     pg.WARN_INHIBITS['unknown-serial'] = 'r'
     out = captured(lambda: (pg.warn('x', 'unknown-serial'),

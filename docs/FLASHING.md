@@ -230,15 +230,15 @@ physical board. See verification below.
 The bench and the pre-push gate take each board's role from
 `scripts/ci/boards.local.json` (gitignored). Copy
 `scripts/ci/boards.example.json` and list each board's USB serial with
-`"role": "vehicle"` or `"station"`, and `"probe": true` only on the board
-the debug probe is wired to. One board per role.
+`"role": "vehicle"` or `"station"`. One board per role.
 
 - If the file is missing: `RC_VEHICLE_USB_SERIAL` /
   `RC_STATION_USB_SERIAL`, then the banner peek (unchanged behaviour).
 - If the file exists: only the listed serial is used for a role. An
   attached board whose serial is not listed is reported and never used.
-- The probe stays optional. SWD is offered only when the probe's chip ID
-  matches a board flagged `"probe": true`.
+- The config has no `probe` field. The debug probe is a debug-only tool,
+  and nothing in the config or the gate tracks it. A leftover `"probe"` key
+  in a local file is ignored.
 - Ports are filtered by VID:PID `2E8A:0009`, which our firmware's USB
   descriptor sets (pico-sdk `stdio_usb`).
 - `RC_BOARDS_CONFIG` points at a different file.

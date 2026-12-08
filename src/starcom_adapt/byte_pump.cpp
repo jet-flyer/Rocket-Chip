@@ -1057,8 +1057,8 @@ static bool pump_copp_blocked(BytePump& p,
 
 static starcom::ccsds::Result<std::size_t> air_to_send(
     BytePump& p, std::span<std::byte> out) noexcept {
-  // last_send_kind describes the frame this call builds. A MAC SPDU is not a COP-P
-  // frame, so clear it here; coppBytesToSend sets it when it builds a COP-P frame.
+  // last_send_kind describes the frame this call assigns. A MAC SPDU is not a COP-P
+  // frame, so clear it here; coppBytesToSend sets it when FOP-P assigns a COP-P frame.
   p.copp.fop.last_send_kind = starcom::ccsds::FopPSend::none;
   const bool sdu_pending =
       p.copp.exp_full || p.copp.seq_n != 0;

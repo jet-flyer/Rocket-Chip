@@ -149,9 +149,8 @@ Per pushed ref (stdin: <local-ref> <local-sha> <remote-ref> <remote-sha>):
     (<primary>-bench, detached, clean), build each needed role there
     unless its build already has the pushed firmware-tree hash, require a
     flash record for that exact ELF (the gate does NOT flash; it prints
-    the flash steps: Path 1, picotool load -f over USB, for both setups;
-    Path 2 (probe) only when OpenOCD is already on :3333; the probe is
-    optional, so a board with no debug port benches the same way),
+    the flash steps for both setups: picotool load -f over USB. The gate
+    never looks for the debug probe, which is a debug-only tool),
     then run bench_sim / station_bench_sim
     with --commit <sha>.
     The radio bench (step 5) resets the MCU of both boards itself first
@@ -184,7 +183,7 @@ Per pushed ref (stdin: <local-ref> <local-sha> <remote-ref> <remote-sha>):
     until RADIO_LINK_BENCH exists. Missing required or expected hardware
     fails in the bench; unexpected hardware only warns.
     Warnings never block, and each carries a fixed id: shape-max-firmware,
-    shape-isolate, bench-flaky, radio-gap, unknown-serial, probe-not-flagged,
+    shape-isolate, bench-flaky, radio-gap, unknown-serial,
     no-board-serial, inhibit-unused, hw-unexpected:<role>:<part>.
  6. On a tip PASS: write the git note (with expect: and na: lines when
     profiles are in use; a note is reused only for the same expect: line).
@@ -265,21 +264,12 @@ DEV_ENV = 'RC_GATE_DEV'
 RELEASE_TAG = re.compile(r'^refs/tags/v\d+\.\d+\.\d+$')
 RADIO_LINK_BENCH = 'scripts/radio_link_bench.py'
 
-# Flash paths (docs/FLASHING.md). FLASH_SWD: the debug probe is on this
-# board, so the flash script (OpenOCD) is path 2 and picotool is path 1.
-# FLASH_USB: no probe on this board; picotool over USB only.
-# The probe is optional and is NOT assumed to be on a FLASH_SWD board: the
-# gate offers Path 2 only for the role whose USB serial matches the probe
-# target's chip ID (probe_target_ids). Unknown target -> USB only. Only the
-# flash transport changes; the bench is the same.
-FLASH_SWD = 'swd'
-FLASH_USB = 'usb'
-# The ONE role table: role -> (build dir, CMake preset, bench script, flash
-# path). Roles are named by function. No other code maps a role to these.
-ROLES: Dict[str, Tuple[str, str, str, str]] = {
-    'vehicle': ('build_flight', 'vehicle-flight', 'bench_sim.py', FLASH_SWD),
-    'station': ('build_station_flight', 'station-flight', 'station_bench_sim.py',
-                FLASH_USB),
+# The ONE role table: role -> (build dir, CMake preset, bench script).
+# Roles are named by function. No other code maps a role to these. Every role
+# flashes the same way: picotool over USB (docs/FLASHING.md "Picotool").
+ROLES: Dict[str, Tuple[str, str, str]] = {
+    'vehicle': ('build_flight', 'vehicle-flight', 'bench_sim.py'),
+    'station': ('build_station_flight', 'station-flight', 'station_bench_sim.py'),
 }
 _RE_TREE = re.compile(r'constexpr const char\*\s+kFirmwareTreeId\s*=\s*"([^"]*)"')
 _RE_HASH = re.compile(r'constexpr const char\*\s+kGitHash\s*=\s*"([^"]*)"')
@@ -581,35 +571,6 @@ def primary_tree(repo: Path) -> Path:
     return Path(common).parent
 
 
-MAIN_FALLBACK = 'the main checkout (first line of git worktree list)'
-OPENOCD_SCRIPT = 'scripts\\start_openocd_pico_sdk.ps1'
-
-
-def main_worktree(repo: Path) -> Optional[Path]:
-    """The main worktree: the first line of `git worktree list --porcelain`
-    is its `worktree <path>` entry. None when the lookup fails (the caller
-    then prints MAIN_FALLBACK; a print path never blocks the push)."""
-    try:
-        r = subprocess.run(['git', 'worktree', 'list', '--porcelain'], cwd=str(repo),
-                           capture_output=True, text=True)
-    except OSError:
-        return None
-    first = r.stdout.splitlines()[0] if r.returncode == 0 and r.stdout else ''
-    if not first.startswith('worktree ') or not first[len('worktree '):].strip():
-        return None
-    return Path(first[len('worktree '):].strip())
-
-
-def openocd_step(main: Optional[Path]) -> str:
-    """How to start OpenOCD. Only for the OpenOCD check and the Path 2
-    alternative; the gate never starts OpenOCD."""
-    where = str(main) if main else MAIN_FALLBACK
-    return (f'Start OpenOCD from {where}:\n'
-            f'  powershell -ExecutionPolicy Bypass -File {OPENOCD_SCRIPT}\n'
-            'Start it from that folder. Never start it from the bench worktree:\n'
-            'the running OpenOCD process locks the folder it starts in.')
-
-
 def bench_worktree(primary: Path) -> Path:
     return primary.parent / f'{primary.name}-bench'
 
@@ -748,49 +709,77 @@ def flash_skip_ok(recorded: bool, want_hash: str,
     return True, 'flash already recorded'
 
 
-def read_board_flight_hash(role: str, ports_fn=None,
-                           cfg_fn=None,
-                           peek_fn=None) -> Optional[str]:
-    """flight-<hash> from the connect banner of the attached board for
-    ``role``, or None if it cannot be read."""
+def role_banner(role: str, cfg, ports_fn=None, peek_fn=None):
+    """(banner or None, source text) for the board of ``role``. Same lookup
+    order as board_config: boards.local.json, RC_<ROLE>_USB_SERIAL, then the
+    banner peek (the one attached board whose banner names the role). A
+    boards.local.json that lists no board for the role is never guessed
+    around. The source text says which of these found the board."""
     if ports_fn is None:
         ports_fn = board_ports
-    if cfg_fn is None:
-        cfg_fn = board_config.load
-    cfg = cfg_fn() or {}
-    ports = ports_fn()
-    serials = [s for s, b in cfg.items() if getattr(b, 'role', None) == role]
-    if len(serials) != 1:
-        return None
-    port = ports.get(serials[0])
-    if not port:
-        return None
     if peek_fn is None:
         try:
             from _rc_test_common import peek_banner
             peek_fn = peek_banner
         except Exception:  # noqa: BLE001
+            return None, 'banner reader not importable'
+
+    def peek(port):
+        try:
+            return peek_fn(port)
+        except Exception:  # noqa: BLE001
             return None
+
+    ports = ports_fn()
+    want, source, strict = board_config.role_serial(role, cfg)
+    if source == board_config.SOURCE_FILE:
+        source = f'{source} ({board_config.config_path()})'
+    if want:
+        port = ports.get(want)
+        if not port:
+            return None, f'{source}: USB serial {want} is not attached'
+        return peek(port), f'{source}: USB serial {want} -> {port}'
+    if strict:
+        return None, f'{source} lists no {role} board (not guessed)'
+    hits = []
+    for port in dict.fromkeys(ports.values()):
+        b = peek(port)
+        if getattr(getattr(b, 'role', None), 'value', None) == role:
+            hits.append((b, port))
+    if len(hits) != 1:
+        return None, f'banner peek: {len(hits)} attached boards name the {role} role'
+    return hits[0][0], f'banner peek: {hits[0][1]}'
+
+
+def read_board_flight_hash(role: str, ports_fn=None,
+                           cfg_fn=None,
+                           peek_fn=None) -> Optional[str]:
+    """flight-<hash> from the connect banner of the attached board for
+    ``role``, or None if it cannot be read. Says which source found the
+    board. (This used to read only boards.local.json, so a checkout without
+    that gitignored file reported "the banner has no flight-<hash>":
+    2026-12-08, a60fa62b image pre-check.)"""
+    if cfg_fn is None:
+        cfg_fn = board_config.load
     try:
-        banner = peek_fn(port)
-    except Exception:  # noqa: BLE001
+        cfg = cfg_fn()
+    except board_config.BoardConfigError:
         return None
+    banner, source = role_banner(role, cfg, ports_fn, peek_fn)
+    say(f'image check: {role} board: {source}')
     return getattr(banner, 'git_hash', None)
 
 
-def flash_instructions(main: Optional[Path], wt: Path, role: str, elf: Path,
-                       picotool: str = 'picotool', probe: bool = True) -> str:
-    """Flash text for one role. Both setups flash by Path 1 (picotool over
-    USB). ``main`` is main_worktree() (None -> MAIN_FALLBACK). ``probe``:
-    the probe is identified on THIS role's board, so Path 2 is offered."""
+def flash_instructions(wt: Path, role: str, elf: Path,
+                       picotool: str = 'picotool') -> str:
+    """Flash text for one role: picotool over USB, then record the flash.
+    The gate always suggests this, for both setups. It never looks for the
+    debug probe (a debug-only tool)."""
     uf2 = elf.with_suffix('.uf2')
     flash = wt / 'scripts' / 'flash_elf_halt_write.py'
-    swd = ROLES[role][3] == FLASH_SWD
-    swd = swd and probe
-    setup = ('debug probe on this board' if swd else 'USB only, no debug probe')
-    text = (
-        f'  {role} setup ({setup}):\n'
-        '    Path 1 (use this): flash over USB with picotool:\n'
+    return (
+        f'  {role} setup (USB):\n'
+        '    Flash over USB with picotool:\n'
         f'      {picotool} load {uf2} -f --bus <bus> --address <addr>\n'
         '      (-f returns to the app by itself; docs/FLASHING.md "Picotool")\n'
         '    Then record the flash:\n'
@@ -798,81 +787,6 @@ def flash_instructions(main: Optional[Path], wt: Path, role: str, elf: Path,
         '    Then wait for LED + CDC. Send no CLI key (not k, not b): the\n'
         '    radio bench resets the MCU of both boards itself (--mcu-reset).\n'
         '    No reset halt (docs/FLASHING.md rule 2).')
-    if not swd:
-        return text
-    step = '\n'.join('      ' + ln for ln in openocd_step(main).splitlines())
-    return text + (
-        '\n    The probe is identified on this board (chip ID = USB serial).\n'
-        '    Path 2 (alternative; docs/FLASHING.md\n'
-        '    "Iterative flash"): probe halt-write, needs OpenOCD:\n'
-        f'      python {flash} --elf {elf}\n'
-        + step)
-
-
-def needs_openocd(roles: List[str]) -> bool:
-    """A role can use the debug probe (ROLES). The probe is optional."""
-    return any(ROLES[r][3] == FLASH_SWD for r in roles)
-
-
-def flash_transport(role: str, probe_role: Optional[str],
-                    listening: bool = False) -> str:
-    """Name of the flash transport for one role, printed by the gate."""
-    if probe_role == role:
-        return 'probe on this board (chip ID match): Path 1 USB or Path 2 SWD'
-    if listening and probe_role is None:
-        return 'USB (picotool load -f, Path 1); probe present, target unknown: USB only'
-    return 'USB (picotool load -f, Path 1)'
-
-
-OPENOCD_TCL = ('127.0.0.1', 6666)
-# RP2350 OTP CHIPID0..3 (rows 0-3). pico_get_unique_board_id (pico-sdk
-# unique_id.c, RP2350) = ROM get_sys_info CHIP_INFO DEVICE_ID/WAFER_ID, which
-# the USB serial prints as WAFER_ID then DEVICE_ID in hex.
-OTP_DATA_BASE = 0x40130000      # ECC reads, 2 rows per 32-bit word
-OTP_DATA_RAW_BASE = 0x40134000  # raw reads, 1 row per 32-bit word
-
-
-def openocd_tcl(cmd: str, timeout: float = 2.0) -> Optional[str]:
-    """One command on the OpenOCD Tcl port (6666), never the GDB port 3333
-    (a GDB connect halts the core). None on any socket error."""
-    import socket
-    try:
-        with socket.create_connection(OPENOCD_TCL, timeout=timeout) as s:
-            s.sendall(cmd.encode() + b'\x1a')
-            buf = b''
-            while not buf.endswith(b'\x1a'):
-                chunk = s.recv(4096)
-                if not chunk:
-                    break
-                buf += chunk
-            return buf.rstrip(b'\x1a').decode('utf-8', errors='replace')
-    except OSError:
-        return None
-
-
-def _hex_words(text: Optional[str], n: int) -> Optional[List[int]]:
-    try:
-        w = [int(t, 16) for t in (text or '').split()]
-    except ValueError:
-        return None
-    return w if len(w) == n else None
-
-
-def probe_target_ids(tcl=openocd_tcl) -> Set[str]:
-    """Chip IDs of the probe target, formatted as the board USB serial.
-    Read-only: read_memory of OTP over the debug AP. No halt, no reset.
-    Empty set when OpenOCD cannot read them (then: USB only)."""
-    ids: Set[str] = set()
-    w = _hex_words(tcl(f'read_memory {OTP_DATA_BASE:#x} 32 2'), 2)
-    if w:
-        ids.add(f'{w[1]:08X}{w[0]:08X}')
-    r = _hex_words(tcl(f'read_memory {OTP_DATA_RAW_BASE:#x} 32 4'), 4)
-    if r:
-        r = [x & 0xFFFF for x in r]
-        ids.add(f'{r[3]:04X}{r[2]:04X}{r[1]:04X}{r[0]:04X}')
-    ids.discard('0' * 16)
-    ids.discard('F' * 16)
-    return ids
 
 
 def board_ports() -> Dict[str, str]:
@@ -886,52 +800,6 @@ def board_ports() -> Dict[str, str]:
     return {i.serial_number: i.device for i in lp.comports()
             if i.vid == ROCKETCHIP_USB_VID and i.pid == ROCKETCHIP_USB_PID
             and i.serial_number}
-
-
-def port_role(port: str) -> Optional[str]:
-    """Role from the firmware banner of one port (one peek)."""
-    try:
-        from _rc_test_common import Role, peek_banner
-        b = peek_banner(port)
-    except Exception:  # noqa: BLE001
-        return None
-    return {Role.VEHICLE: 'vehicle', Role.STATION: 'station'}.get(
-        getattr(b, 'role', None))
-
-
-def identify_probe_role(ids_fn=probe_target_ids, ports_fn=board_ports,
-                        role_fn=port_role,
-                        cfg_fn=board_config.load) -> Optional[str]:
-    """Role of the board the probe is on, or None (unknown: USB only).
-    The probe target is always identified by chip ID = USB serial. With
-    boards.local.json the role comes from the file and the board must be
-    flagged "probe": true; an unlisted serial is reported, never guessed.
-    Without the file: one banner peek (unchanged)."""
-    ids = ids_fn()
-    if not ids:
-        return None
-    hits = [(s, p) for s, p in ports_fn().items() if s.upper() in ids]
-    if len(hits) != 1:
-        return None
-    ser, port = hits[0]
-    try:
-        cfg = cfg_fn()
-    except board_config.BoardConfigError as e:
-        raise GateFail(str(e))
-    if cfg is None:
-        role = role_fn(port)
-        return role if role in ROLES else None
-    role = board_config.role_of(ser, cfg)
-    if role is None:
-        warn(board_config.unknown_message(ser.upper()) + ' Probe: USB only.',
-             'unknown-serial')
-        return None
-    if not board_config.probe_flagged(ser, cfg):
-        warn(f'probe chip ID matches the {role} board ({ser.upper()}) but '
-             'boards.local.json has "probe": false for it. USB only.',
-             'probe-not-flagged')
-        return None
-    return role if role in ROLES else None
 
 
 def early_board_check(roles: List[str], serials: Optional[Set[str]],
@@ -965,14 +833,27 @@ def early_board_check(roles: List[str], serials: Optional[Set[str]],
                        'port(s) are attached. Attach and flash every board, then run the same command again (--bench, or git push). (A skip is a fail.)')
 
 
-def openocd_listening() -> bool:
-    # netstat only. Do NOT open a socket to :3333 - a GDB connect can halt
-    # the core (openocd_cmsis_dap.cfg halt-only gdb-attach).
-    try:
-        r = subprocess.run(['netstat', '-an'], capture_output=True, text=True)
-    except OSError:
-        return False  # no netstat: treat as not listening (fail closed)
-    return bool(re.search(r'127\.0\.0\.1:3333\s+\S+\s+LISTENING', r.stdout))
+# Marks that radio_link_bench.py prints after its 2nd warm MCU reset on a short
+# banner hardware count (the user, 2026-12-08). Same text as there.
+SECOND_RESET_RECOVERED = 'recovered after 2nd warm reset, not a clean run'
+SECOND_RESET_STILL_SHORT = 'still short after 2nd warm reset'
+
+
+def second_reset_note(out: str) -> str:
+    """What the 2nd warm reset showed, for the GateFail text. '' when the
+    bench printed no 2nd-reset line. A recovered board still blocks the push:
+    a run that needed the extra reset is never a clean first run."""
+    lines = [ln.strip() for ln in out.splitlines()
+             if SECOND_RESET_RECOVERED in ln or SECOND_RESET_STILL_SHORT in ln]
+    if not lines:
+        return ''
+    if any(SECOND_RESET_STILL_SHORT in ln for ln in lines):
+        head = ('The sensors did not come back after the 2nd warm reset: warm '
+                'resets are exhausted. USB power-cycle the board.')
+    else:
+        head = ('The sensors came back after the 2nd warm reset: '
+                f'{SECOND_RESET_RECOVERED}. The push is blocked; run again.')
+    return head + ' (' + ' | '.join(lines) + ')'
 
 
 def run_bench(wt: Path, script: str, sha: str, label: str,
@@ -1006,6 +887,10 @@ def run_bench(wt: Path, script: str, sha: str, label: str,
     r = subprocess.CompletedProcess(cmd, p.wait())
     out = ''.join(lines)
     if r.returncode == 2:
+        second = second_reset_note(out)
+        if second:
+            raise GateFail(f'{label}: exit 2, short hardware count. {second} '
+                           f'The push needs a clean first run: a skip is a fail.')
         raise GateFail(f'{label}: exit 2 (board not found / tool self-check / '
                        f'watchdog). The push needs this bench: a skip is a fail.')
     if r.returncode == 3:
@@ -1112,39 +997,92 @@ def load_inhibits(repo: Path, sha: str, branch: str,
     return active
 
 
+def banner_profile(board_text: Optional[str], role: str, profiles) -> Optional[str]:
+    """Profile name for the "Board:" text of a banner, or None. A profile
+    matches when its name with spaces for underscores (feather_rp2350 ->
+    "feather rp2350") is in the banner text and the profile is for ``role``.
+    Exactly one match counts; two is no answer."""
+    t = (board_text or '').lower()
+    hits = [n for n, p in profiles.items()
+            if p.role == role and n.lower().replace('_', ' ') in t]
+    return hits[0] if len(hits) == 1 else None
+
+
 def role_expectations(repo: Path, sha: str, roles: List[str],
                       active: List['board_config.Inhibit'],
-                      cfg_fn=board_config.load) -> Dict[str, Optional[Dict[str, str]]]:
-    """role -> expected hardware for its bench, or None (no board profile
-    named in boards.local.json: the bench keeps its legacy rules)."""
+                      cfg_fn=board_config.load, ports_fn=None, peek_fn=None,
+                      required: bool = False
+                      ) -> Dict[str, Optional[Dict[str, str]]]:
+    """role -> expected hardware for its bench. The board profile of each
+    role comes from board_config's lookup order: the "board" key in
+    boards.local.json; without that file, the "Board:" text of the banner
+    of the board found by RC_<ROLE>_USB_SERIAL or by the banner peek. A
+    config file with no entry for the role is not guessed around. Each
+    answer says its source.
+    required: the push needs hardware expectations (radio code, or a
+    not-fitted inhibit). A role whose profile cannot be worked out is then
+    a hard FAIL. Otherwise it is a WARNING and the bench keeps its legacy
+    rules (no --expect). An entry in the file that names no "board" is an
+    explicit choice of the legacy rules, and says so (required still fails)."""
     try:
         cfg = cfg_fn()
     except board_config.BoardConfigError as e:
         raise GateFail(str(e))
     out: Dict[str, Optional[Dict[str, str]]] = {r: None for r in roles}
-    named = {b.role: b for b in (cfg or {}).values() if b.board}
-    if not any(r in named for r in roles):
-        if any(x.kind == 'not-fitted' for x in active):
-            warn('not-fitted inhibits are set but no board in boards.local.json '
-                 'names a board profile, so they change nothing', 'inhibit-unused')
-        return out
+    cfg_name = str(board_config.config_path())
     text = committed_file(repo, sha, board_config.PROFILES_FILE)
-    if text is None:
-        raise GateFail(f'boards.local.json names board profiles, but '
-                       f'{sha[:12]} has no scripts/ci/{board_config.PROFILES_FILE}')
     try:
-        profiles = board_config.parse_profiles(text)
+        profiles = board_config.parse_profiles(text) if text is not None else None
         for r in roles:
-            b = named.get(r)
-            if b is None:
-                say(f'{r}: no board profile in boards.local.json: legacy bench rules')
+            entry = (next((b for b in cfg.values() if b.role == r), None)
+                     if cfg is not None else None)
+            name: Optional[str] = None
+            src = ''
+            why = ''
+            explicit_legacy = False
+            if cfg is not None:
+                if entry is None:
+                    why = f'{board_config.SOURCE_FILE} ({cfg_name}) lists no {r} board (not guessed)'
+                elif entry.board:
+                    name, src = entry.board, f'{board_config.SOURCE_FILE} ({cfg_name})'
+                else:
+                    why = f'the {r} entry in {cfg_name} names no board profile'
+                    explicit_legacy = True
+            else:
+                banner, bsrc = role_banner(r, None, ports_fn, peek_fn)
+                btext = getattr(banner, 'board', None)
+                if profiles is not None and btext:
+                    name = banner_profile(btext, r, profiles)
+                if name is not None:
+                    src = f'banner "Board: {btext}" ({bsrc})'
+                else:
+                    why = (f'no {board_config.SOURCE_FILE} and the banner ({bsrc}) '
+                           f'names no known {r} board profile (Board: {btext!r})')
+            if name is None:
+                if required:
+                    raise GateFail(
+                        f'{r}: the expected hardware cannot be worked out: {why}. '
+                        f'This push needs hardware expectations (radio code, or a '
+                        f'not-fitted inhibit), and the gate does not skip them. '
+                        f'Name the board in {board_config.SOURCE_FILE}, or attach '
+                        f'the board so its banner names it, then run the same '
+                        f'command again (--bench, or git push).')
+                if explicit_legacy:
+                    say(f'{r}: {why}: legacy bench rules (no --expect)')
+                else:
+                    warn(f'{r}: expected hardware unknown ({why}); its bench '
+                         f'uses the legacy rules and gets no --expect',
+                         f'hw-expect-unknown:{r}')
                 continue
-            if b.board not in profiles:
+            if profiles is None:
+                raise GateFail(f'{r}: board profile {name} needed, but {sha[:12]} '
+                               f'has no scripts/ci/{board_config.PROFILES_FILE}')
+            if name not in profiles:
                 raise board_config.BoardConfigError(
-                    f'{r} board {b.serial} names profile {b.board!r}, which is not '
-                    f'in {board_config.PROFILES_FILE} ({", ".join(sorted(profiles))})')
-            out[r] = board_config.expectations(profiles[b.board], r, active)
-            say(f'{r} expected hardware ({b.board}): '
+                    f'{r} board profile {name!r} is not in '
+                    f'{board_config.PROFILES_FILE} ({", ".join(sorted(profiles))})')
+            out[r] = board_config.expectations(profiles[name], r, active)
+            say(f'{r} expected hardware ({name}, from {src}): '
                 f'{board_config.format_expect(out[r])}')
     except board_config.BoardConfigError as e:
         raise GateFail(str(e))
@@ -1163,8 +1101,10 @@ def radio_needs_radio(expects: Mapping[str, Optional[Dict[str, str]]]
     off = []
     for r, e in sorted(expects.items()):
         if e is None:
-            out[r] = None
-            continue
+            raise GateFail(f'this push changes radio/link code ([radio] in '
+                           f'firmware_paths.txt), which needs a radio, but there '
+                           f'is no expected hardware for the {r} board, so the '
+                           f'radio cannot be required. The gate does not skip it.')
         if e['radio'] in (board_config.ABSENT, board_config.NOT_FITTED):
             off.append(f'{r} ({e["radio"]})')
         out[r] = dict(e, radio=board_config.FITTED)
@@ -1404,10 +1344,6 @@ def bench_one(repo: Path, ctx: BenchCtx, sha: str, record: bool) -> None:
     key, versions = bench_key(repo, sha, write=True)
     primary = primary_tree(repo)
     wt = bench_worktree(primary)
-    main_wt = main_worktree(repo)
-    # The probe is optional. Only the flash transport changes; the build,
-    # flash record, bench and radio checks below are the same either way.
-    listening = openocd_listening()
     early_board_check(ctx.roles, attached_board_serials(), cfg_fn=board_config.load)
     prepare_worktree(primary, wt, sha)
     want = ft.elf_tree_id(wt, sha)
@@ -1433,19 +1369,14 @@ def bench_one(repo: Path, ctx: BenchCtx, sha: str, record: bool) -> None:
         else:
             need.append(r)
             skip_why[r] = why
-    # Identify the probe board only when a flash step is printed (the gate
-    # blocks then, so the one banner peek never runs before a bench).
-    probe_role = identify_probe_role() if (need and listening) else None
     for r in built:
         if r in need:
-            say(f'{r} flash transport: ' + flash_transport(r, probe_role, listening)
-                + f' ({skip_why[r]})')
+            say(f'{r} flash transport: USB (picotool load -f, over USB) ({skip_why[r]})')
         else:
             say(f'{r} flash transport: {skip_why[r]}')
-    missing = [flash_instructions(main_wt, wt, r, built[r][0], picotool,
-                                  probe_role == r) for r in need]
+    missing = [flash_instructions(wt, r, built[r][0], picotool) for r in need]
     if missing:
-        raise GateFail(f'flash the build of {sha[:12]} (Path 1, picotool over USB, '
+        raise GateFail(f'flash the build of {sha[:12]} (picotool over USB, '
                        'for each setup), record it, wait LED+CDC (docs/FLASHING.md), '
                        'then run the same command again (--bench, or git push). The gate does not flash.\n'
                        + '\n'.join(missing))
@@ -1808,7 +1739,9 @@ def handle_branch(repo: Path, remote: str, local_ref: str, local_sha: str,
         say('no firmware or gate path changed: no bench needed.')
         return
     bench_roles = sorted(set(plan.roles) | (set(ROLES) if plan.radio else set()))
-    expects = role_expectations(repo, local_sha, bench_roles, active)
+    expects = role_expectations(
+        repo, local_sha, bench_roles, active,
+        required=bool(radio_paths) or any(x.kind == 'not-fitted' for x in active))
     if radio_paths:
         expects = radio_needs_radio(expects)
     expect_line = note_expect_line(expects)

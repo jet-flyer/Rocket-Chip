@@ -1964,3 +1964,34 @@ TEST(StarcomBytePump, TransmitOffNeedsFreshLockSample) {
     rc::starcom_adapt::pump_note_modem_sample(pump, w4_lock_sample(), 1003U);
     w4_expect_signals(pump, true);
 }
+
+TEST(StarcomBytePump, Se7ResyncAbortThroughPumpTickClearsSeqQueue) {
+    // Duke: the SE7 Reset Request path runs in pump_tick (Resync_Lifetime ran out).
+    // Its Initialize must clear the Seq queue there, not only in a direct call.
+    static BytePump p{};
+    pump_init(p, starcom::ccsds::Scid{2}, starcom::ccsds::Scid{1});
+    pump_tick(p, 0);
+    starcom::ccsds::SpacePacketFields sp{};
+    const std::array<std::byte, 1> user{std::byte{0xAA}};
+    std::array<std::byte, 16> pkt{};
+    const auto pn = starcom::ccsds::encodeSpacePacket(pkt, sp, user);
+    ASSERT_TRUE(pn.has_value());
+    ASSERT_TRUE(pump_submit_sdu(p, std::span<const std::byte>(pkt.data(), *pn), false)
+                    .has_value());
+    ASSERT_EQ(p.copp.seq_n, 1U);
+    const auto init_before = p.copp.fop.initialize_n;
+
+    // FOP-P is in S2 with a SET V(R) activity running. Resync_Lifetime runs out on
+    // the next tick: macTickResync sets resync_abort, then pump_tick issues SE7.
+    p.copp.fop.state = starcom::ccsds::FopPState::s2_resync;
+    p.copp.fop.resync = true;
+    p.mac.resync_running = true;
+    p.mac.resync_life_left = 1;
+    pump_tick(p, 1);
+    EXPECT_FALSE(p.mac.resync_abort);
+    EXPECT_EQ(p.copp.fop.state, starcom::ccsds::FopPState::s1_active);
+    EXPECT_FALSE(p.copp.fop.resync);
+    EXPECT_EQ(p.copp.fop.initialize_n, init_before + 1U);
+    EXPECT_EQ(p.copp.seq_n, 0U);
+    EXPECT_EQ(p.copp.fop.sent_n, 0U);
+}

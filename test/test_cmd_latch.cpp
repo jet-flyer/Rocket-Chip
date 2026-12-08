@@ -9,6 +9,7 @@
 
 #include "station/cmd_latch.h"
 #include "starcom/ccsds/copp.h"
+#include "starcom/ccsds/mac.h"
 #include "starcom/ccsds/plcw.h"
 #include "starcom/ccsds/space_packet.h"
 
@@ -134,11 +135,20 @@ struct Loop {
         EXPECT_GT(air(*tx, *rx), 0U);
     }
 
-    void submit() {
+    void submit(bool expedited = false) {
         ASSERT_TRUE(sc::coppSubmitSdu(
-            *tx, std::span<const std::byte>(pkt.data(), pkt_n), false).has_value());
+            *tx, std::span<const std::byte>(pkt.data(), pkt_n), expedited).has_value());
     }
 };
+
+// The station drain's report step (ao_telemetry starcom_drain): after each
+// coppBytesToSend, record the first new SEQ frame N(S) for the armed latch.
+void drain_note(rc::CmdLatch& latch, const sc::CoppEndpoint& tx) {
+    if (latch.active && !latch.ns_known &&
+        tx.fop.last_send_kind == sc::FopPSend::new_seq) {
+        rc::cmd_latch_note_new_seq(latch, tx.fop.last_send_fsn);
+    }
+}
 
 TEST(CmdLatchFop, AcknowledgedOnTimeWhenSe2TakesTheFrame) {
     Loop l;
@@ -384,10 +394,23 @@ TEST(CmdLatchFop, StartSessionClearsQueuedSeqFrameAndNothingIsDelivered) {
     EXPECT_EQ(step.event, rc::CmdLatchEvent::kNotConfirmed);
     EXPECT_FALSE(latch.active);
 
-    // The dropped frame does not go out later as N(S) = 0.
-    const std::size_t sent = l.air(*l.tx, *l.rx);
-    EXPECT_NE(l.tx->fop.last_send_kind, sc::FopPSend::new_seq);
-    (void)sent;
+    // The dropped frame never goes out later, neither new nor as a resend. Send
+    // everything the sender has (the SE0 PLCW at most) and check the receiver.
+    const uint8_t vs = l.tx->fop.v_s;
+    const uint8_t vr = l.rx->farm.v_r;
+    for (int i = 0; i < 4; ++i) {
+        const std::size_t sent = l.air(*l.tx, *l.rx);
+        EXPECT_EQ(l.tx->fop.last_send_kind, sc::FopPSend::none) << i;
+        if (sent == 0U) {
+            break;
+        }
+    }
+    EXPECT_EQ(sc::coppBytesToSend(*l.tx, l.wire).value_or(1U), 0U);  // nothing left
+    EXPECT_EQ(l.tx->fop.v_s, vs);
+    EXPECT_EQ(l.tx->fop.sent_n, 0U);
+    EXPECT_EQ(l.rx->farm.v_r, vr);  // no SEQ frame reached the receiver
+    std::array<std::byte, 16> got{};
+    EXPECT_FALSE(sc::coppTakeSdu(*l.rx, got).value_or(0U) > 0U);
 
     // A second command is armed and built after the Initialize. Its PLCW must not
     // read as a delivery of the first command: the first latch stays released.
@@ -402,5 +425,118 @@ TEST(CmdLatchFop, StartSessionClearsQueuedSeqFrameAndNothingIsDelivered) {
               rc::CmdLatchEvent::kDeliveredLink);
     EXPECT_EQ(rc::cmd_latch_step(latch, view_of(*l.tx), 30U, kDisplayTimeoutMs).event,
               rc::CmdLatchEvent::kNone);
+    EXPECT_FALSE(latch.active);
+}
+
+TEST(CmdLatchFop, MacHailFailClearsQueuedSeqFrameAndNextLatchGetsItsOwnNs) {
+    // 211.0-B-6 7.2.3.1.1 d: the MAC Initialize (enterS1, here on hail fail) clears
+    // the Seq queue too. The command still queued at the event is "not confirmed",
+    // and the next command latches on its own N(S), not the stale frame's.
+    Loop l;
+    sc::MacMib mb{};
+    mb.carrier_only_duration = 2;
+    mb.acquisition_idle_duration = 2;
+    mb.tail_idle_duration = 2;
+    mb.hail_wait_duration = 3;
+    mb.hail_lifetime = 5;
+    mb.local_scid = sc::Scid{1};
+    mb.local_pcid = sc::Pcid{0};
+    auto mac = std::make_unique<sc::MacSession>();
+    sc::macInit(*mac, mb, sc::MacDuplex::half, l.tx.get());
+    l.warm_up();
+
+    rc::CmdLatch latch{};
+    rc::cmd_latch_arm(latch, view_of(*l.tx), 0U);
+    l.submit();
+    ASSERT_EQ(l.tx->seq_n, 1U);  // queued, not built yet
+
+    sc::macSetMode(*mac, sc::MacMode::connecting_t, 0);
+    sc::macTick(*mac, 0);
+    sc::macTick(*mac, 6);  // Hail_Lifetime expiry: hail fail, enterS1 Initialize
+    ASSERT_EQ(mac->state, sc::MacState::s1);
+    EXPECT_EQ(l.tx->seq_n, 0U);
+    EXPECT_EQ(l.tx->fop.sent_n, 0U);
+    EXPECT_EQ(rc::cmd_latch_step(latch, view_of(*l.tx), 10U, kDisplayTimeoutMs).event,
+              rc::CmdLatchEvent::kNotConfirmed);
+    EXPECT_FALSE(latch.active);
+
+    // Nothing stale goes out after the Initialize.
+    l.tx->farm.need_plcw = false;
+    EXPECT_EQ(sc::coppBytesToSend(*l.tx, l.wire).value_or(1U), 0U);
+
+    // The next command gets the first N(S) after Initialize, and its PLCW delivers it.
+    l.rx->farm.need_plcw = false;
+    sc::farmPInit(l.rx->farm);  // the vehicle end also starts over (RE0)
+    rc::CmdLatch second{};
+    rc::cmd_latch_arm(second, view_of(*l.tx), 20U);
+    const uint8_t vs = l.tx->fop.v_s;
+    l.submit();
+    EXPECT_GT(l.air(*l.tx, *l.rx), 0U);
+    ASSERT_EQ(l.tx->fop.last_send_kind, sc::FopPSend::new_seq);
+    EXPECT_EQ(l.tx->fop.last_send_fsn, vs);
+    rc::cmd_latch_note_new_seq(second, l.tx->fop.last_send_fsn);
+    EXPECT_EQ(second.ns, vs);
+    EXPECT_GT(l.air(*l.rx, *l.tx), 0U);
+    EXPECT_EQ(rc::cmd_latch_step(second, view_of(*l.tx), 30U, kDisplayTimeoutMs).event,
+              rc::CmdLatchEvent::kDeliveredLink);
+}
+
+TEST(CmdLatchFop, ExpeditedFrameBetweenArmAndSeqFrameDoesNotSetNs) {
+    // Duke: an Expedited frame goes out between arming and the command's new SEQ
+    // frame. The latch must take the SEQ frame's N(S), not the Expedited FSN.
+    Loop l;
+    l.warm_up();
+    // Move V(S) on so the SEQ N(S) differs from the Expedited counter.
+    l.submit();
+    EXPECT_GT(l.air(*l.tx, *l.rx), 0U);
+    EXPECT_GT(l.air(*l.rx, *l.tx), 0U);
+    ASSERT_EQ(l.tx->fop.v_s, 1U);
+    ASSERT_EQ(l.tx->fop.ve_s, 0U);
+
+    rc::CmdLatch latch{};
+    rc::cmd_latch_arm(latch, view_of(*l.tx), 0U);
+    l.submit();      // the command (SEQ)
+    l.submit(true);  // an Expedited SDU queued behind it
+
+    EXPECT_GT(l.air(*l.tx, *l.rx), 0U);  // Expedited goes first (SE1)
+    ASSERT_EQ(l.tx->fop.last_send_kind, sc::FopPSend::expedited);
+    drain_note(latch, *l.tx);
+    EXPECT_FALSE(latch.ns_known);
+
+    EXPECT_GT(l.air(*l.tx, *l.rx), 0U);  // the command's new SEQ frame
+    ASSERT_EQ(l.tx->fop.last_send_kind, sc::FopPSend::new_seq);
+    drain_note(latch, *l.tx);
+    EXPECT_TRUE(latch.ns_known);
+    EXPECT_EQ(latch.ns, 1U);
+
+    EXPECT_GT(l.air(*l.rx, *l.tx), 0U);  // PLCW N(R) = 2: SE2
+    EXPECT_EQ(rc::cmd_latch_step(latch, view_of(*l.tx), 20U, kDisplayTimeoutMs).event,
+              rc::CmdLatchEvent::kDeliveredLink);
+}
+
+TEST(CmdLatchFop, EncodeFailureAfterNsAssignedDoesNotStickTheLatch) {
+    // Duke: the encode fails after FOP-P assigned N(S). The report still names
+    // that N(S), so the latch learns it; the frame goes out later as a resend and
+    // its PLCW delivers the command.
+    Loop l;
+    l.warm_up();
+    rc::CmdLatch latch{};
+    rc::cmd_latch_arm(latch, view_of(*l.tx), 0U);
+    const uint8_t vs = l.tx->fop.v_s;
+    l.submit();
+
+    std::array<std::byte, 4> tiny{};
+    EXPECT_FALSE(sc::coppBytesToSend(*l.tx, tiny).has_value());
+    drain_note(latch, *l.tx);  // the drain notes before its error check
+    EXPECT_TRUE(latch.ns_known);
+    EXPECT_EQ(latch.ns, vs);
+    EXPECT_EQ(l.tx->fop.sent_n, 1U);
+
+    EXPECT_GT(l.air(*l.tx, *l.rx), 0U);  // SE1 resend of the same N(S)
+    EXPECT_EQ(l.tx->fop.last_send_kind, sc::FopPSend::resend_seq);
+    EXPECT_EQ(l.tx->fop.last_send_fsn, vs);
+    EXPECT_GT(l.air(*l.rx, *l.tx), 0U);  // PLCW covers it: SE2
+    const auto step = rc::cmd_latch_step(latch, view_of(*l.tx), 30U, kDisplayTimeoutMs);
+    EXPECT_EQ(step.event, rc::CmdLatchEvent::kDeliveredLink);
     EXPECT_FALSE(latch.active);
 }

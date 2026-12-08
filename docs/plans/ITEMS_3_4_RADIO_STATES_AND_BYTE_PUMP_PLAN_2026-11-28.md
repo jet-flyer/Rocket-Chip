@@ -545,6 +545,7 @@ Order: record and analysis first, then the bench tooling (W2b), then the fixes t
 
 **W12. Close-out: CONFORMANCE and the deviation record (3.6).** *Label: doc-only. Replaces phase 3.6; goes after the fixes pass bench and gates, and after W8 and W13.* **Not done. Row text is approved once Duke signs off (the user, 2026-12-05 4:23 PM).**
 - Restore the token-pass row here, after W8, so Deviations 1 and 2 are already removed and Deviation 3 has the W4 bench result (see W2). Replace the "COMM_CHANGE echo" row (after W7). Write or update the rows for the C2, C3, C4, C6 and PC3 stand-ins (C3 cites §3.2.3.4.1 and §3.2.3.4.2; C4 says carrier loss is CARRIER_ACQUIRED false), a row for each deviation that stays, the responder-apply entry (W7, J4), the lifetime labels (W5), the project choices for the two lifetimes, the rows for the changes in W8, W9 and W13, and the settlement of addendum A7. No row says "accepted". Draft, bench and gates first, then Duke signs off on the wording, then the trigger commit (item 5).
+- **Problem report review (wrap-up commit).** Review every problem report opened during item 3. A problem report is only for an issue that persists or that surfaced outside the work, not for a fault found and fixed during the work (the user, 2026-12-08). Remove each report that does not meet this rule, or fold it into the report or plan step it belongs to. Do this in the wrap-up commit.
 - **Duke book check:** 1. pending (planned). 2. none found. 3. the rows above. 4. none found.
 
 **Later items (not steps of this list)**

@@ -761,6 +761,11 @@ std::uint32_t coppSyncLossCount(CoppEndpoint const& e) noexcept
   {
     return std::size_t{0};
   }
+  // FOP-P has assigned the frame: a new SEQ frame has its N(S) and is in the Sent queue
+  // (7.2.3.1.8 f). Report that now, before the encode, so an encode failure cannot hide
+  // the N(S). The frame stays in the Sent queue and goes out later as a resend (SE1),
+  // so the caller can still match the PLCW that acknowledges it.
+  e.fop.last_send_kind = kind;
   V3Fields hdr{};
   std::span<const std::byte> payload{};
   bool user_defined = false;
@@ -784,10 +789,6 @@ std::uint32_t coppSyncLossCount(CoppEndpoint const& e) noexcept
   if (kind == FopPSend::resend_seq && n.has_value() && *n > 0)
   {
     ++e.retransmit_n;
-  }
-  if (n.has_value() && *n > 0)
-  {
-    e.fop.last_send_kind = kind;
   }
   return n;
 }

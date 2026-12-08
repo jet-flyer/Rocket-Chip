@@ -594,20 +594,22 @@ static bool starcom_drain_to_radio() {
         std::byte buf[rc::starcom_adapt::kAirMtu];
         const auto n = rc::starcom_adapt::pump_air_to_send(
             g_pump, std::span<std::byte>(buf, sizeof(buf)));
-        if (!n.has_value() || *n == 0) {
-            return posted;
-        }
-        starcom_post_pltu(std::span<const std::byte>(buf, *n));
-        posted = true;
 #ifdef ROCKETCHIP_JOB_STATION
         // Send New SEQ Frame reports V(S) to the I/O sublayer (211.0-B-6 7.2.3.1.8 f).
         // Record that N(S) for the pending command. Only the first new SEQ frame
-        // after arming counts (cmd_latch_note_new_seq).
+        // after arming counts (cmd_latch_note_new_seq). This runs before the
+        // error check: if the encode failed, the frame still has its N(S) in the
+        // Sent queue and goes out later as a resend.
         if (g_cmdLatch.active && !g_cmdLatch.ns_known &&
             g_pump.copp.fop.last_send_kind == starcom::ccsds::FopPSend::new_seq) {
             rc::cmd_latch_note_new_seq(g_cmdLatch, g_pump.copp.fop.last_send_fsn);
         }
 #endif
+        if (!n.has_value() || *n == 0) {
+            return posted;
+        }
+        starcom_post_pltu(std::span<const std::byte>(buf, *n));
+        posted = true;
         if constexpr (job::kRadioModeRx) {
             g_stationLastAirMs = now_ms();
         }

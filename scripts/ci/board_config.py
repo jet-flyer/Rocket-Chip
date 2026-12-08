@@ -1,8 +1,9 @@
 """Board roles from local config, not code.
 
 scripts/ci/boards.local.json (gitignored; copy boards.example.json) maps each
-board's USB serial to a role (vehicle / station) and says whether the debug
-probe is attached to it. RC_BOARDS_CONFIG overrides the path.
+board's USB serial to a role (vehicle / station). RC_BOARDS_CONFIG overrides
+the path. Other keys in a board entry (for example a leftover "probe" key) are
+ignored.
 
 Lookup order for a role's USB serial:
   1. boards.local.json, when it exists (strict: only the listed serial is
@@ -11,9 +12,6 @@ Lookup order for a role's USB serial:
   2. RC_VEHICLE_USB_SERIAL / RC_STATION_USB_SERIAL.
   3. The existing banner peek (VID:PID + banner classification).
 
-The probe stays optional. The probe flag only says a probe MAY be on that
-board; the gate still identifies the probe target by chip ID and offers
-SWD only when the chip ID matches a board flagged "probe": true.
 Expected hardware (Nathan, 2026-11-23): a board entry may name its profile
 ("board"). board_profiles.json (tracked) gives each part a level: required
 (the IMU and baro, any supported part), expected, optional (radio, GPS) or
@@ -69,7 +67,6 @@ class BoardConfigError(ValueError):
 class Board:
     serial: str          # upper-case hex, as the USB serial prints
     role: str            # 'vehicle' / 'station'
-    probe: bool = False  # debug probe attached to this board
     board: Optional[str] = None  # board profile name (board_profiles.json)
 
 
@@ -98,7 +95,6 @@ def load(path: Optional[Path] = None,
             raise BoardConfigError(f'{p}: boards[{i}] is not an object')
         ser = str(r.get('serial', '')).strip().upper()
         role = r.get('role')
-        probe = r.get('probe', False)
         board = r.get('board')
         if board is not None and (not isinstance(board, str) or not board.strip()):
             raise BoardConfigError(f'{p}: boards[{i}] board must be a profile name')
@@ -107,15 +103,13 @@ def load(path: Optional[Path] = None,
         if role not in ROLE_ENV:
             raise BoardConfigError(f'{p}: boards[{i}] role {role!r} is not '
                                    f'one of {sorted(ROLE_ENV)}')
-        if not isinstance(probe, bool):
-            raise BoardConfigError(f'{p}: boards[{i}] probe must be true/false')
         if ser in out:
             raise BoardConfigError(f'{p}: serial {ser} listed twice')
         if role in roles_seen:
             raise BoardConfigError(f'{p}: role {role} listed for both '
                                    f'{roles_seen[role]} and {ser}; one board per role')
         roles_seen[role] = ser
-        out[ser] = Board(ser, role, probe, board.strip() if board else None)
+        out[ser] = Board(ser, role, board.strip() if board else None)
     return out
 
 
@@ -145,11 +139,6 @@ def unknown_serials(attached: Iterable[str],
     if cfg is None:
         return []
     return sorted({s.upper() for s in attached if s and s.upper() not in cfg})
-
-
-def probe_flagged(serial: str, cfg: Optional[Dict[str, Board]]) -> bool:
-    b = cfg.get(serial.upper()) if (cfg is not None and serial) else None
-    return bool(b and b.probe)
 
 
 def unknown_message(serial: str) -> str:

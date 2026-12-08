@@ -341,7 +341,11 @@ void enterS1(MacSession& m, Tick /*now*/, bool end) noexcept
   if (m.copp != nullptr)
   {
     farmPInit(m.copp->farm);
+    // Initialize clears the Sent queue (fopPInit) and the Seq queue (211.0-B-6 7.2.3.1.1 d).
+    // Every enterS1 caller goes through here: hail fail, E26, E57, SET INITIALIZE MODE,
+    // E28 / E61 / E73 and E58.
     fopPInit(m.copp->fop, m.copp->fop.mib);
+    coppClearSeqQueue(*m.copp);
   }
   if (end && was_session)
   {

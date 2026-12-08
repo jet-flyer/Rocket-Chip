@@ -200,6 +200,48 @@ void test_copp_start_session_clears_seq_queue()
   CHECK(e.fop.sent_n == 0U);
 }
 
+// 7.2.3.1.8 f: Send New SEQ Frame reports V(S). If the encode fails after FOP-P assigned
+// the N(S) (here the output span is too small), the report still names that N(S), and the
+// frame waits in the Sent queue. The next call sends it as a resend (SE1) with the same N(S).
+void test_copp_encode_failure_still_reports_new_seq()
+{
+  CoppMib mib{};
+  mib.transmission_window = 4;
+  CoppEndpoint a{};
+  CoppEndpoint b{};
+  coppInit(a, mib, Pcid{0}, Scid{1}, Scid{2}, PortId{1});
+  coppInit(b, mib, Pcid{0}, Scid{2}, Scid{1}, PortId{1});
+  a.farm.need_plcw = false;
+  b.farm.need_plcw = false;
+  SpacePacketFields sp{};
+  const std::array<std::byte, 1> user{std::byte{0xAA}};
+  std::array<std::byte, 16> pkt{};
+  const auto pn = encodeSpacePacket(pkt, sp, user);
+  CHECK(pn.has_value());
+  CHECK(coppSubmitSdu(a, std::span<const std::byte>(pkt.data(), pn.value_or(0U)), false).has_value());
+  const std::uint8_t vs = a.fop.v_s;
+
+  std::array<std::byte, 4> tiny{};
+  CHECK(!coppBytesToSend(a, tiny).has_value());
+  CHECK(a.fop.last_send_kind == FopPSend::new_seq);
+  CHECK(a.fop.last_send_fsn == vs);
+  CHECK(a.fop.sent_n == 1U);
+  CHECK(a.seq_n == 0U);
+  CHECK(coppRetransmitCount(a) == 0U);
+
+  std::array<std::byte, 128> wire{};
+  const auto n = coppBytesToSend(a, wire);
+  CHECK(n.has_value() && *n > 0U);
+  CHECK(a.fop.last_send_kind == FopPSend::resend_seq);
+  CHECK(a.fop.last_send_fsn == vs);
+  CHECK(coppRetransmitCount(a) == 1U);
+  coppReceiveBytes(b, std::span<const std::byte>(wire.data(), n.value_or(0U)));
+  CHECK(b.farm.v_r == static_cast<std::uint8_t>(vs + 1U));
+  std::array<std::byte, 16> got{};
+  const auto gn = coppTakeSdu(b, got);
+  CHECK(gn.has_value() && *gn == pn.value_or(0U));
+}
+
 void test_fop_p_invalid_plcw_and_timer()
 {
   CoppMib mib{};
@@ -635,6 +677,7 @@ int run_copp_tests()
   test_fop_p_send_and_ack();
   test_fop_p_initialize_count();
   test_copp_start_session_clears_seq_queue();
+  test_copp_encode_failure_still_reports_new_seq();
   test_fop_p_invalid_plcw_and_timer();
   test_canned_pltu_to_plcw();
   test_plcw_on_air_every_report_value();

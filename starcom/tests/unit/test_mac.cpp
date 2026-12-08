@@ -2454,6 +2454,102 @@ void test_hail_lifetime_fail_keeps_hail_fail()
   CHECK(macPollNotify(s) == MacNotify::none);
 }
 
+// 211.0-B-6 7.2.3.1.1 d: the MAC Initialize in enterS1 clears the Seq queue as well as
+// the Sent queue. A frame still queued at the event must not go out after it, and the
+// next command must get a fresh N(S) and its own payload.
+namespace
+{
+CoppMib s1_copp_mib()
+{
+  CoppMib cm{};
+  cm.transmission_window = 4;
+  return cm;
+}
+
+void s1_submit(CoppEndpoint& e, std::byte tag)
+{
+  const std::array<std::byte, 4> sdu{tag, tag, tag, tag};
+  CHECK(starcom::ccsds::coppSubmitSdu(e, std::span<const std::byte>(sdu.data(), sdu.size()), false)
+            .has_value());
+}
+
+// Command A is built and in the Sent queue; command B is still in the Seq queue.
+void s1_queue_two(CoppEndpoint& e)
+{
+  std::array<std::byte, 128> wire{};
+  e.farm.need_plcw = false;
+  s1_submit(e, std::byte{0xA1});
+  CHECK(starcom::ccsds::coppBytesToSend(e, wire).value_or(0U) > 0U);
+  CHECK(e.fop.last_send_kind == starcom::ccsds::FopPSend::new_seq);
+  CHECK(e.fop.sent_n == 1U);
+  s1_submit(e, std::byte{0xB2});
+  CHECK(e.seq_n == 1U);
+}
+
+// After the Initialize: both queues empty, and the next command C is the first new
+// SEQ frame with N(S) = V(S) after Initialize and C's payload, not the stale B.
+void s1_check_fresh_after_initialize(CoppEndpoint& e, std::uint32_t init_before)
+{
+  CHECK(e.seq_n == 0U);
+  CHECK(e.fop.sent_n == 0U);
+  CHECK(e.fop.initialize_n == init_before + 1U);
+  std::array<std::byte, 128> wire{};
+  e.farm.need_plcw = false;
+  const std::uint8_t vs = e.fop.v_s;
+  CHECK(starcom::ccsds::coppBytesToSend(e, wire).value_or(0U) == 0U);  // nothing stale goes out
+  s1_submit(e, std::byte{0xC3});
+  CHECK(starcom::ccsds::coppBytesToSend(e, wire).value_or(0U) > 0U);
+  CHECK(e.fop.last_send_kind == starcom::ccsds::FopPSend::new_seq);
+  CHECK(e.fop.last_send_fsn == vs);
+  CHECK(e.fop.sent_n == 1U);
+  CHECK(e.fop.sent_payload_len[0] == 4U);
+  CHECK(e.fop.sent_payload[0][0] == std::byte{0xC3});
+  CHECK(e.seq_n == 0U);
+}
+}  // namespace
+
+void test_hail_fail_initialize_clears_seq_queue()
+{
+  MacMib mb = test_mib();
+  mb.hail_lifetime = 5;
+  CoppEndpoint e{};
+  coppInit(e, s1_copp_mib(), Pcid{0}, Scid{1}, Scid{2}, PortId{1});
+  MacSession s{};
+  macInit(s, mb, MacDuplex::half, &e);
+  s1_queue_two(e);
+  const std::uint32_t init_before = e.fop.initialize_n;
+  macSetMode(s, MacMode::connecting_t, 0);
+  macTick(s, 0);
+  CHECK(s.state != MacState::s1);
+  macTick(s, 6);  // Hail_Lifetime expiry: hail fail, enterS1
+  CHECK(s.state == MacState::s1);
+  CHECK(macPollNotify(s) == MacNotify::hail_fail);
+  s1_check_fresh_after_initialize(e, init_before);
+}
+
+void test_e58_initialize_clears_seq_queue()
+{
+  MacMib mb = test_mib();
+  mb.hail_lifetime = 1000;
+  CoppEndpoint e{};
+  coppInit(e, s1_copp_mib(), Pcid{0}, Scid{1}, Scid{2}, PortId{1});
+  MacSession s{};
+  macInit(s, mb, MacDuplex::half, &e);
+  macSetMode(s, MacMode::connecting_t, 0);
+  macTick(s, 2);
+  macTick(s, 4);
+  macOnFifoEmpty(s, 4);
+  macTick(s, 6);
+  macOnValidFrame(s, 6);
+  CHECK(s.state == MacState::s60);
+  s1_queue_two(e);
+  const std::uint32_t init_before = e.fop.initialize_n;
+  s.x = 2;  // E58 row: S60, X = 2, remote no-more-data
+  macOnRnmd(s, 6);
+  CHECK(s.state == MacState::s1);
+  s1_check_fresh_after_initialize(e, init_before);
+}
+
 void test_hail_ok_stops_hail_lifetime()
 {
   // c9(i): a successful hail (E9) stops Hail_Lifetime so a later tick cannot
@@ -2652,6 +2748,8 @@ int run_mac_tests()
   test_valid_frame_s62_y3_bound_decline_falls_back();
   test_valid_frame_s62_y0();
   test_hail_lifetime_fail_keeps_hail_fail();
+  test_hail_fail_initialize_clears_seq_queue();
+  test_e58_initialize_clears_seq_queue();
   test_hail_ok_stops_hail_lifetime();
   test_half_e38_sets_persistence_when_y_not_0();
   test_e36_carrier_only_notice();

@@ -981,8 +981,9 @@ def test_board_config_roles() -> None:
           ser == '02FBDDB8E1CA1281' and strict, f'{ser} {strict}')
     check('unknown attached serial is reported by the bench',
           'DEAD0000BEEF0000' in out and 'not used for any role' in out, out)
-    check('probe flag read from config', cfg['BEC71B8EDC6AEBD1'].probe
-          and not cfg['02FBDDB8E1CA1281'].probe)
+    check('a leftover "probe" key in the config is ignored',
+          bc.role_of('BEC71B8EDC6AEBD1', cfg) == 'station'
+          and not hasattr(cfg['BEC71B8EDC6AEBD1'], 'probe'))
     with redirect_stdout(_io.StringIO()):
         ser, strict = rc.role_usb_serial('station', cfg_fn=lambda: None, ports=attached,
                                          env={'RC_STATION_USB_SERIAL': 'bec71b8edc6aebd1'})

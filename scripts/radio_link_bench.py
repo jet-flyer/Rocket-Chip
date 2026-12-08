@@ -485,6 +485,61 @@ def hw_count_problem(role: str, text: str) -> str | None:
                 f"hard rule 2). USB power-cycle the board and run again.")
     return None
 
+
+# A short hardware count gets one more warm MCU reset (the user, 2026-12-08), so
+# a report shows whether warm resets were tried to exhaustion before anyone asks
+# for a USB replug. The run still stops (exit 2): a run that needed the extra
+# reset is never a clean first run. pre_push_gate.py reads these marks.
+SECOND_RESET_RECOVERED = "recovered after 2nd warm reset, not a clean run"
+SECOND_RESET_STILL_SHORT = "still short after 2nd warm reset"
+SECOND_RESET_NOT_TRIED = "2nd warm reset not tried"
+SECOND_RESET_BANNER_WAIT_S = 10.0
+
+
+def second_reset_verdict(role: str, after_text: str | None,
+                         reset_why: str | None) -> tuple[bool, str]:
+    """(sensors came back, log line) for ONE board after its 2nd warm MCU
+    reset. after_text: what the board printed after that reset (None = no
+    reset was done). reset_why: None when the reset was verified, else why
+    not. Pure, so run_self_check tests it."""
+    want = EXPECTED_HW_TOTAL[role]
+    if after_text is None:
+        return False, (f"{role}: {SECOND_RESET_NOT_TRIED} "
+                       f"({reset_why or 'no picotool reset in this run'})")
+    got = last_hw_count(after_text)
+    seen = f"{got[0]}/{got[1]}" if got else "no Hardware line"
+    if reset_why:
+        return False, (f"{role}: 2nd warm reset not verified ({reset_why}); "
+                       f"banner after it: {seen}, expected {want}/{want}; "
+                       f"{SECOND_RESET_STILL_SHORT}")
+    if hw_count_problem(role, after_text) is None:
+        return True, (f"{role}: sensors came back: Hardware {seen} after the "
+                      f"2nd warm reset; {SECOND_RESET_RECOVERED}")
+    return False, (f"{role}: sensors did not come back: Hardware {seen} after "
+                   f"the 2nd warm reset, expected {want}/{want}; "
+                   f"{SECOND_RESET_STILL_SHORT}. Warm resets are exhausted "
+                   f"(boot, gate reset, 2nd reset): USB power-cycle the board.")
+
+
+def second_reset_short_boards(bench, roles: list[str],
+                              wait_s: float = SECOND_RESET_BANNER_WAIT_S
+                              ) -> list[tuple[bool, str]]:
+    """One more verified warm MCU reset of each board in ``roles`` (only the
+    RP2350; sensors and radio stay powered) and a new banner read. Returns
+    second_reset_verdict for each. ``bench`` needs reboot_role, wait, veh and
+    stn (the live Bench, or a stand-in in run_self_check)."""
+    out: list[tuple[bool, str]] = []
+    for role in roles:
+        if getattr(bench, "picks", None) is None or not getattr(bench, "picotool", None):
+            out.append(second_reset_verdict(role, None, "no picotool reset in this run"))
+            continue
+        why = bench.reboot_role(role)
+        log = lambda: bench.veh if role == "vehicle" else bench.stn
+        bench.wait(wait_s, lambda: last_hw_count(log().snapshot_text()) is not None,
+                   f"{role} banner Hardware line after the 2nd warm reset")
+        out.append(second_reset_verdict(role, log().snapshot_text(), why))
+    return out
+
 # ----------------------------------------------------------------------
 # W2b parsers and pass rules. Pure: they read text and numbers and open no
 # port, so run_self_check tests them (with bad input as well as good).
@@ -1844,6 +1899,55 @@ def run_self_check() -> int:
     check(hw_count_problem("vehicle", "no banner here\n") is not None,
           "hardware: no Hardware line -> abort")
 
+    # 2nd warm reset on a short hardware count (the user, 2026-12-08).
+    ok, line = second_reset_verdict("vehicle", v_short + v_ok, None)
+    check(ok and SECOND_RESET_RECOVERED in line and "13/13" in line,
+          "2nd reset: vehicle back to 13/13 -> recovered, marked not a clean run")
+    ok, line = second_reset_verdict("vehicle", v_short + v_short, None)
+    check(not ok and SECOND_RESET_STILL_SHORT in line and "11/11" in line
+          and "power-cycle" in line,
+          "2nd reset: vehicle still 11/11 -> still short, warm resets exhausted")
+    ok, line = second_reset_verdict("vehicle", v_ok, "port did not come back")
+    check(not ok and "not verified" in line,
+          "2nd reset: an unverified reset never counts as recovered")
+    ok, line = second_reset_verdict("station", None, None)
+    check(not ok and SECOND_RESET_NOT_TRIED in line,
+          "2nd reset: no reset done -> not tried, not recovered")
+
+    class _ResetBench:
+        def __init__(self, after: str, why=None, picotool="picotool"):
+            self.veh, self.stn = _FakeLog(), _FakeLog()
+            self.veh.text = v_short
+            self.stn.text = s_ok
+            self.picks, self.picotool = {"vehicle": None, "station": None}, picotool
+            self.after, self.why, self.reboots = after, why, []
+
+        def reboot_role(self, role):
+            self.reboots.append(role)
+            new = _FakeLog()
+            new.text = self.after
+            if role == "vehicle":
+                self.veh = new
+            else:
+                self.stn = new
+            return self.why
+
+        def wait(self, timeout, pred, label):
+            return pred()
+
+    rb = _ResetBench(v_ok)
+    res = second_reset_short_boards(rb, ["vehicle"], wait_s=0.0)
+    check(rb.reboots == ["vehicle"] and res[0][0] and SECOND_RESET_RECOVERED in res[0][1],
+          "2nd reset flow: resets only the short board, reads its new banner")
+    rb = _ResetBench(v_short)
+    res = second_reset_short_boards(rb, ["vehicle"], wait_s=0.0)
+    check(not res[0][0] and SECOND_RESET_STILL_SHORT in res[0][1],
+          "2nd reset flow: still short after the reset -> still short")
+    rb = _ResetBench(v_ok, picotool="")
+    res = second_reset_short_boards(rb, ["vehicle"], wait_s=0.0)
+    check(rb.reboots == [] and SECOND_RESET_NOT_TRIED in res[0][1],
+          "2nd reset flow: no picotool -> no reset, not tried")
+
     run_w2b_self_check(check)
 
     passed = sum(1 for ok, _ in checks if ok)
@@ -2938,6 +3042,10 @@ def run_bench(bench: Bench, args: argparse.Namespace) -> int:
                   + f" (expected {EXPECTED_HW_TOTAL[role]}/{EXPECTED_HW_TOTAL[role]})")
     if hw_problems:
         print("hardware check: FAIL. " + "; ".join(hw_problems), flush=True)
+        short = [r for r, port in (("vehicle", bench.veh), ("station", bench.stn))
+                 if hw_count_problem(r, port.snapshot_text())]
+        for _ok, line in second_reset_short_boards(bench, short):
+            print("hardware check: " + line, flush=True)
         return finish(bench, 2)
 
     # Desk power rule on both boards. A wrong or unread value fails the run.
