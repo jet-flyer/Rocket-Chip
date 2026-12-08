@@ -64,34 +64,42 @@ bool pio_backup_timer_init(uint8_t drogue_pin, uint8_t main_pin) {
     return true;
 }
 
-void pio_backup_timer_arm(float drogue_timeout_s, float main_timeout_s) {
+void pio_backup_timer_arm(OptionalParam<float> drogue_timeout_s,
+                          OptionalParam<float> main_timeout_s) {
     if (!g_initialized) {
         return;
     }
+
+    const bool arm_drogue = (drogue_timeout_s.enabled &&
+                             drogue_timeout_s.value > 0.0F &&
+                             g_droguePin != 0xFF);
+    const bool arm_main = (main_timeout_s.enabled &&
+                           main_timeout_s.value > 0.0F &&
+                           g_mainPin != 0xFF);
 
     // Restore SM + pin to known-good state before enabling. On re-arm after a
     // prior disarm/cancel, the pin was returned to SIO LOW and the SM may have
     // been left halted mid-instruction. backup_timer_program_init() is
     // idempotent (pio_gpio_init → gpio_set_function PIO; pio_sm_init resets
     // ISR/shift counters/PC to entry point per SDK docs). See LL Entry 42.
-    if (drogue_timeout_s > 0.0F && g_droguePin != 0xFF) {
+    if (arm_drogue) {
         backup_timer_program_init(g_pio, g_drogueSm, g_offset, g_droguePin);
     }
-    if (main_timeout_s > 0.0F && g_mainPin != 0xFF) {
+    if (arm_main) {
         backup_timer_program_init(g_pio, g_mainSm, g_offset, g_mainPin);
     }
 
     // Drogue timer
-    if (drogue_timeout_s > 0.0F && g_droguePin != 0xFF) {
-        uint32_t countdown = static_cast<uint32_t>(drogue_timeout_s * kSmClockHz);
+    if (arm_drogue) {
+        uint32_t countdown = static_cast<uint32_t>(drogue_timeout_s.value * kSmClockHz);
         pio_sm_set_enabled(g_pio, g_drogueSm, true);
         pio_sm_put_blocking(g_pio, g_drogueSm, countdown);
         g_drogueArmed = true;
     }
 
     // Main timer
-    if (main_timeout_s > 0.0F && g_mainPin != 0xFF) {
-        uint32_t countdown = static_cast<uint32_t>(main_timeout_s * kSmClockHz);
+    if (arm_main) {
+        uint32_t countdown = static_cast<uint32_t>(main_timeout_s.value * kSmClockHz);
         pio_sm_set_enabled(g_pio, g_mainSm, true);
         pio_sm_put_blocking(g_pio, g_mainSm, countdown);
         g_mainArmed = true;
@@ -187,9 +195,10 @@ static bool g_main_fired = false;
 
 bool pio_backup_timer_init(uint8_t, uint8_t) { return true; }
 
-void pio_backup_timer_arm(float drogue_s, float main_s) {
-    if (drogue_s > 0.0f) g_drogue_armed = true;
-    if (main_s > 0.0f) g_main_armed = true;
+void pio_backup_timer_arm(OptionalParam<float> drogue_s,
+                          OptionalParam<float> main_s) {
+    if (drogue_s.enabled && drogue_s.value > 0.0f) { g_drogue_armed = true; }
+    if (main_s.enabled && main_s.value > 0.0f) { g_main_armed = true; }
 }
 
 void pio_backup_timer_cancel(BackupTimerId id) {

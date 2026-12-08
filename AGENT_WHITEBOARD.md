@@ -222,7 +222,7 @@ Board-specific files are spread out today: board packs in `include/rocketchip/` 
 
 ### Add a distinct house-rules section to standards/ (Nathan, 2026-11-22)
 
-Split house rules (ours, more flexible, changeable by Nathan's call) from external standards (more rigid, cite the clause) so each rule is clearly labeled. Example: the 2026-10-21 flash rule ("writes only while disarmed") is a house rule, not from a standard. Tie in with plan §19.6 (the lighter references tier, decided 2026-11-21; do not edit `standards/` yet). **Duke's suggested structure (2026-11-22), a proposal, not decided:** three tiers in `standards/` sharing one layout with plan §19.6: (1) Binding standards we claim conformance to (e.g. 133.0-B-2, 131.0-B-5), changed only by a deliberate decision with deviations recorded; (2) Reference guidance followed unless something better turns up (PUS, GSFC, FAA, Magenta/Historical books); (3) House rules (the flash rule, AO Commandments), each tagged with origin and date so it is clearly changeable. Every rule carries its source so a house rule cannot pass as a standard (as the old flash rule did).
+Split house rules (ours, more flexible, changeable by Nathan's call) from external standards (more rigid, cite the clause) so each rule is clearly labeled. Example: the 2026-10-21 flash rule ("writes only while disarmed") is a house rule, not from a standard. Tie in with plan §19.6 (the lighter references tier, decided 2026-11-21; do not edit `standards/` yet). **Duke's suggested structure (2026-11-22), a proposal, not decided:** three tiers in `standards/` sharing one layout with plan §19.6: (1) Binding standards we claim conformance to (e.g. 133.0-B-2, 131.0-B-5), changed only by a deliberate decision with deviations recorded; (2) Reference guidance followed unless something better turns up (PUS, GSFC, FAA, Magenta/Historical books); (3) House rules (the flash rule, AO Commandments), each tagged with origin and date so it is clearly changeable. Every rule carries its source so a house rule cannot pass as a standard (as the old flash rule did). **2026-12-08 seed note:** `standards/CODING_STANDARDS.md` now has a sparse `### House Rules` subsection for the `no 0 = disabled` rule; the full 3-tier sweep remains open here for later.
 
 ### Evaluate the IMU FIFO for the logging refactor (LATER, Phase 2) (Nathan, 2026-11-23)
 
@@ -259,6 +259,18 @@ Use a "clean as you go" method, as cooks do. When a worktree, branch, diag patch
 ### Agent tool output folder outside the repo: `C:\Users\pow-w\agent-tools` (Nathan, 2026-12-06)
 
 Some agent tools write their output to `C:\Users\pow-w\agent-tools`. This folder is outside the Rocket Chip repo, so git status, the wrap-up check, and worktree cleanup do not see it. On 2026-12-06 it held 469 files (about 408 MB) and 3 folders, dated 2026-08-21 to 2026-12-06. Most of the files are probably tool output from bot reads; this is not yet checked. Do not clear the folder now (Nathan, 2026-12-06). If a tool you ran writes a file there by accident, delete that file yourself and tell Nathan. Do not delete files that other bots made. Later: decide how to clean this folder, and add it to the wrap-up check.
+
+### Sweep remaining 0 = disabled sentinels (Nathan, 2026-12-08)
+
+Move remaining `0 = disabled` and `0 = skip` sites under the new House Rule in `standards/CODING_STANDARDS.md`. Known targets: `descent_max_duration_ms` (`mission_profile.h:72`, `flight_director.cpp:316`), `guard_combinator` `backup_timeout_ms` (`guard_combinator.cpp:145` vs immediate fire on `0` in `flight_director.cpp:496`), `DEFAULT_LOCATION` / `has_default_location` (`generate_profile.py:428`), `MET_START 0`, and `expected_mag` in `eskf.h:333` and `mahony_ahrs.h:75`. Keep external protocol zeroes (`hail_lifetime = 0`, NMEA/MAVLink enums) exempt.
+
+### Evaluate scripts/config_wizard/ end-to-end (Nathan, 2026-12-08)
+
+Audit `scripts/config_wizard/` against current `profiles/*.cfg`, `scripts/generate_profile.py`, `docs/ADVANCED_SETTINGS.md`, and terminal UX. The wizard has not had a full pass in a while and needs end-to-end verification before recommending it for field profiles.
+
+### Targeted JSF 101-106 audit of existing C++ templates (Nathan, 2026-12-08)
+
+Run a targeted inspection of existing `src/` templates under JSF AV Rules 101-106 before the next milestone audit. `docs/audits/STANDARDS_AUDIT_2026-02-07.md:138` predated C++20 and marked templates N/A. Targets: `src/math/mat.h`, `src/logging/record_ring.h`, `src/flight_director/flight_actions.h`, `src/calibration/lm_solver.h`, `src/logging/crc32.h`, and `src/log/rc_log.cpp`. Use `standards/JSF_101_106_TEMPLATE_REVIEW_CHECKLIST.md`.
 
 ## Later
 

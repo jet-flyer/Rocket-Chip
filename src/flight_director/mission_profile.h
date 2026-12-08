@@ -18,6 +18,7 @@
 #define ROCKETCHIP_MISSION_PROFILE_H
 
 #include <stdint.h>
+#include <type_traits>
 #include "../fusion/phase_qr.h"
 
 namespace rc {
@@ -30,6 +31,21 @@ enum class ProfileId : uint8_t {
     kHab        = 1,
     kFreeform   = 2,
     kCount      = 3
+};
+
+// ============================================================================
+// Optional physical parameter (House Rule, 2026-12-08)
+//
+// Separates explicit enable state from a physical quantity so 0 is never
+// overloaded to mean "disabled".
+// JSF AV 103 constraint: T must be a non-bool arithmetic type.
+// ============================================================================
+template <typename T>
+struct OptionalParam {
+    static_assert(std::is_arithmetic_v<T> && !std::is_same_v<T, bool>,
+                  "OptionalParam<T> requires a non-bool arithmetic type");
+    bool enabled;
+    T value;
 };
 
 // ============================================================================
@@ -106,9 +122,10 @@ struct MissionProfile {
     bool usb_arm_inhibit;               // PX4-style: refuse USB ARM when true
     bool usb_config_en;                 // USB console config allowed (profile)
 
-    // --- PIO backup deployment timers ---
-    float drogue_timer_s;               // Backup drogue timer (seconds from ARM, 0=disabled)
-    float main_timer_s;                 // Backup main timer (seconds from ARM, 0=disabled)
+    // --- PIO backup deployment timers (WIP, R-39) ---
+    // Explicit enable state + physical timeout (seconds from ARM).
+    OptionalParam<float> drogue_timer_s;
+    OptionalParam<float> main_timer_s;
 
     // --- Default location for WMM lookup (Core tier, no GPS) ---
     float default_lat_deg;              // Latitude for no-GPS WMM lookup (Dallas TX default)

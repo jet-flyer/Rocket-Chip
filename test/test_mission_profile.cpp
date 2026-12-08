@@ -11,6 +11,7 @@
 //============================================================================
 
 #include <gtest/gtest.h>
+#include <type_traits>
 #include "mission_profile.h"
 
 // HAB profile generated from profiles/hab.cfg (test-only)
@@ -33,8 +34,10 @@ TEST(MissionProfileRocket, HasPyro) {
     EXPECT_TRUE(rc::kDefaultRocketProfile.usb_arm_inhibit);
     EXPECT_TRUE(rc::kDefaultRocketProfile.usb_config_en);
     EXPECT_FALSE(rc::kDefaultRocketProfile.pio_backup_timer_en);
-    EXPECT_FLOAT_EQ(rc::kDefaultRocketProfile.drogue_timer_s, 0.0f);
-    EXPECT_FLOAT_EQ(rc::kDefaultRocketProfile.main_timer_s, 0.0f);
+    EXPECT_FALSE(rc::kDefaultRocketProfile.drogue_timer_s.enabled);
+    EXPECT_FLOAT_EQ(rc::kDefaultRocketProfile.drogue_timer_s.value, 15.0f);
+    EXPECT_FALSE(rc::kDefaultRocketProfile.main_timer_s.enabled);
+    EXPECT_FLOAT_EQ(rc::kDefaultRocketProfile.main_timer_s.value, 45.0f);
 }
 
 TEST(MissionProfileRocket, AbortDoesNotFireDrogueByDefault) {
@@ -92,6 +95,8 @@ TEST(MissionProfileHab, NameIsHab) {
 TEST(MissionProfileHab, NoPyro) {
     EXPECT_FALSE(rc::kHabProfile.has_pyro);
     EXPECT_FALSE(rc::kHabProfile.pio_backup_timer_en);
+    EXPECT_FALSE(rc::kHabProfile.drogue_timer_s.enabled);
+    EXPECT_FALSE(rc::kHabProfile.main_timer_s.enabled);
 }
 
 TEST(MissionProfileHab, NoAbortPyro) {
@@ -135,7 +140,8 @@ TEST(MissionProfileStruct, NoPointers) {
     // IVP-83: PhaseQRTable adds ~257 bytes (8 phases × 32 bytes + ramp_steps)
     // IVP-120: +12 bytes (baro landing + backstop fields)
     // Opening-shock fields: 2 floats + uint32.
-    EXPECT_LE(sizeof(rc::MissionProfile), 416u);
+    // OptionalParam<float> (R-39 knock-on): +8 bytes for two enabled flags + padding.
+    EXPECT_LE(sizeof(rc::MissionProfile), 424u);
 }
 
 TEST(MissionProfileStruct, AllTimeoutsPositive) {
@@ -155,4 +161,32 @@ TEST(MissionProfileStruct, AllTimeoutsPositive) {
 
 TEST(MissionProfileStruct, ProfileIdCount) {
     EXPECT_EQ(static_cast<uint8_t>(rc::ProfileId::kCount), 3u);
+}
+
+// ============================================================================
+// OptionalParam<T> Instantiation Tests (JSF AV Rule 102)
+// Concrete instantiations in firmware: OptionalParam<float>
+// ============================================================================
+
+TEST(OptionalParamFloat, DisabledPreservesStoredValue) {
+    constexpr rc::OptionalParam<float> kParam{.enabled = false, .value = 15.0f};
+    EXPECT_FALSE(kParam.enabled);
+    EXPECT_FLOAT_EQ(kParam.value, 15.0f);
+}
+
+TEST(OptionalParamFloat, EnabledZeroDistinctFromDisabledZero) {
+    constexpr rc::OptionalParam<float> kEnabledZero{.enabled = true, .value = 0.0f};
+    constexpr rc::OptionalParam<float> kDisabledZero{.enabled = false, .value = 0.0f};
+    EXPECT_TRUE(kEnabledZero.enabled);
+    EXPECT_FALSE(kDisabledZero.enabled);
+    EXPECT_FLOAT_EQ(kEnabledZero.value, 0.0f);
+    EXPECT_FLOAT_EQ(kDisabledZero.value, 0.0f);
+}
+
+TEST(OptionalParamFloat, StandardLayoutAndTriviallyCopyable) {
+    static_assert(std::is_trivially_copyable_v<rc::OptionalParam<float>>,
+                  "OptionalParam<float> must stay trivially copyable");
+    static_assert(std::is_standard_layout_v<rc::OptionalParam<float>>,
+                  "OptionalParam<float> must stay standard-layout");
+    EXPECT_EQ(sizeof(rc::OptionalParam<float>), 8u);
 }

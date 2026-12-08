@@ -139,20 +139,64 @@ def validate_params(params: dict[str, str],
     except ValueError:
         pass
 
-    # --- PIO drogue timer vs burnout backup ---
-    try:
-        drogue_s = float(params.get("DROGUE_TIMER_S", "15"))
-        burnout_ms = int(params.get("BURNOUT_BACKUP_MS", "10000"))
-        burnout_s = burnout_ms / 1000.0
-        if drogue_s < burnout_s + 2.0:
+    # --- PIO backup timers: validate enabled state + nonzero ARM-based timeout ---
+    drogue_en = params.get("DROGUE_TIMER_EN", "DISABLED").upper() == "ENABLED"
+    main_en = params.get("MAIN_TIMER_EN", "DISABLED").upper() == "ENABLED"
+    if drogue_en:
+        try:
+            drogue_s = float(params.get("DROGUE_TIMER_S", "0"))
+            if drogue_s <= 0.0:
+                advisories.append(Advisory(
+                    severity="error",
+                    message="DROGUE_TIMER_S must be > 0 s when DROGUE_TIMER_EN is ENABLED "
+                            "(ARM-based backup timers cannot be 0 s).",
+                ))
+            else:
+                burnout_ms = int(params.get("BURNOUT_BACKUP_MS", "10000"))
+                burnout_s = burnout_ms / 1000.0
+                if drogue_s < burnout_s + 2.0:
+                    advisories.append(Advisory(
+                        severity="warning",
+                        message=f"PIO drogue timer ({drogue_s:.0f}s) is very close to "
+                                f"burnout backup ({burnout_s:.0f}s). Risk of deploying "
+                                "drogue during powered flight.",
+                    ))
+        except ValueError:
             advisories.append(Advisory(
-                severity="warning",
-                message=f"PIO drogue timer ({drogue_s:.0f}s) is very close to "
-                        f"burnout backup ({burnout_s:.0f}s). Risk of deploying "
-                        "drogue during powered flight.",
+                severity="error",
+                message="DROGUE_TIMER_S must be numeric.",
             ))
-    except ValueError:
-        pass
+    if main_en:
+        try:
+            main_s = float(params.get("MAIN_TIMER_S", "0"))
+            if main_s <= 0.0:
+                advisories.append(Advisory(
+                    severity="error",
+                    message="MAIN_TIMER_S must be > 0 s when MAIN_TIMER_EN is ENABLED "
+                            "(ARM-based backup timers cannot be 0 s).",
+                ))
+        except ValueError:
+            advisories.append(Advisory(
+                severity="error",
+                message="MAIN_TIMER_S must be numeric.",
+            ))
+
+    # --- Event-triggered 0 s pyro delays require explicit confirmation gate ---
+    for key, val in sorted(params.items()):
+        if not key.endswith("_DELAY_S"):
+            continue
+        en_key = key[:-2] + "_EN"
+        if params.get(en_key, "DISABLED").upper() != "ENABLED":
+            continue
+        try:
+            if float(val) == 0.0:
+                advisories.append(Advisory(
+                    severity="gate",
+                    message=f"{key} is set to 0 s: this will immediately fire the pyro "
+                            "on trigger. Confirm this is intentional.",
+                ))
+        except ValueError:
+            pass
 
     # --- HAB altitude check ---
     try:

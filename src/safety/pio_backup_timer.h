@@ -19,6 +19,7 @@
 // (DROGUE_TIMER_S / MAIN_TIMER_S). Channel routing is not a cfg field.
 
 #include <cstdint>
+#include "flight_director/mission_profile.h"
 
 namespace rc {
 
@@ -33,10 +34,11 @@ enum class BackupTimerId : uint8_t {
 // Returns false if PIO resources unavailable.
 bool pio_backup_timer_init(uint8_t drogue_pin, uint8_t main_pin);
 
-// Arm both timers: start countdown.
-// drogue_timeout_s, main_timeout_s: countdown in seconds (0 = skip).
+// Arm enabled timers: start countdown.
+// Channels with .enabled == false are skipped (0 is not used as disabled).
 // Called on SIG_ARM command.
-void pio_backup_timer_arm(float drogue_timeout_s, float main_timeout_s);
+void pio_backup_timer_arm(OptionalParam<float> drogue_timeout_s,
+                          OptionalParam<float> main_timeout_s);
 
 // Cancel a specific timer (successful smart deploy).
 // Stops the PIO SM. Idempotent — safe to call multiple times.

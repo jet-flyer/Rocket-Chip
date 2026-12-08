@@ -9,12 +9,14 @@ import sys
 import os
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', '..'))
 
+from scripts.config_wizard.core.cfg_emitter import emit
 from scripts.config_wizard.core.taxonomy import (
     VehicleCategory, RocketType, BalloonType, GroundType, AircraftType,
     RecoveryType, StagingType, CertLevel, MotorClass, RadioPreset, Peripheral,
     MOTOR_POWER_TIERS, RECOVERY_OPTIONS, BASE_PROFILE, QUESTION_TREE,
     VALIDATION_RULES, KNOWN_PRODUCTS,
 )
+from scripts.config_wizard.core.validation import validate_params
 
 
 def test_all_motor_classes_have_tiers():
@@ -210,6 +212,57 @@ def test_validation_clean_config():
     errors = [r for r in VALIDATION_RULES
               if r.severity == "error" and r.check(answers)]
     assert len(errors) == 0, f"Clean config should have no errors, got: {[r.message for r in errors]}"
+
+
+def test_validation_disabled_pio_timer_skips_burnout_warning():
+    """Disabled PIO backup timers do not trigger the early-burnout warning."""
+    params = {
+        "DROGUE_TIMER_EN": "DISABLED",
+        "DROGUE_TIMER_S": "5.0",
+        "MAIN_TIMER_EN": "DISABLED",
+        "MAIN_TIMER_S": "45.0",
+        "BURNOUT_BACKUP_MS": "10000",
+    }
+    warnings = [a for a in validate_params(params, {}) if a.severity == "warning"]
+    assert len(warnings) == 0, f"Disabled timer should not warn: {warnings}"
+
+
+def test_validation_enabled_zero_arm_timer_is_error():
+    """ARM-based PIO backup timers reject 0 s when ENABLED."""
+    params = {
+        "DROGUE_TIMER_EN": "ENABLED",
+        "DROGUE_TIMER_S": "0.0",
+        "MAIN_TIMER_EN": "DISABLED",
+        "MAIN_TIMER_S": "45.0",
+    }
+    errors = [a for a in validate_params(params, {}) if a.severity == "error"]
+    assert any("DROGUE_TIMER_S" in a.message for a in errors)
+
+
+def test_validation_event_zero_delay_triggers_gate():
+    """Enabled 0 s event-triggered pyro delay requires confirmation gate."""
+    params = {
+        "STAGE_SEP_DELAY_EN": "ENABLED",
+        "STAGE_SEP_DELAY_S": "0",
+    }
+    gates = [a for a in validate_params(params, {}) if a.severity == "gate"]
+    assert len(gates) == 1
+    assert "immediately fire" in gates[0].message
+
+
+def test_cfg_emitter_includes_pio_enable_keys():
+    """cfg_emitter emits PIO_BACKUP_TIMER, DROGUE_TIMER_EN, MAIN_TIMER_EN."""
+    cfg_text = emit({
+        "PROFILE_NAME": "Rocket",
+        "PIO_BACKUP_TIMER": "0",
+        "DROGUE_TIMER_EN": "DISABLED",
+        "DROGUE_TIMER_S": "15.0",
+        "MAIN_TIMER_EN": "DISABLED",
+        "MAIN_TIMER_S": "45.0",
+    })
+    assert "PIO_BACKUP_TIMER" in cfg_text
+    assert "DROGUE_TIMER_EN" in cfg_text
+    assert "MAIN_TIMER_EN" in cfg_text
 
 
 # =============================================================================

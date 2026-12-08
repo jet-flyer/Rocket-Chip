@@ -66,7 +66,10 @@ SECTIONS = [
         ("REQUIRE_RADIO", "1=required, 0=optional"),
     ]),
     ("PIO BACKUP DEPLOYMENT TIMERS", [
+        ("PIO_BACKUP_TIMER", "1=enabled (DEV WIP), 0=disabled"),
+        ("DROGUE_TIMER_EN", "ENABLED or DISABLED"),
         ("DROGUE_TIMER_S", "seconds from ARM"),
+        ("MAIN_TIMER_EN", "ENABLED or DISABLED"),
         ("MAIN_TIMER_S", "seconds from ARM"),
     ]),
     ("DEFAULT LOCATION", [

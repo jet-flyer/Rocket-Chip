@@ -20,6 +20,7 @@ Answer `N` and the wizard exits with a complete, flyable profile. Answer `Y` and
 
 - **Informational** — setting you probably haven't seen before; neutral explanation, safe to try.
 - **"Here be dragons"** — settings that are genuinely dangerous, legally constrained (e.g., RF power limits, duty cycle), or easy to break the vehicle with. Explicit warning before the prompt; user must type through it, not just press Enter.
+- **Zero-delay (`0 s`) pyro rule:** A `0.0 s` delay is a valid physical setting for event-triggered actions (such as staging or separation charges), not "disabled." In the configurator (`scripts/config_wizard/core/validation.py`), setting an enabled event-triggered pyro delay (`*_DELAY_S`) to `0 s` triggers a blocking confirmation gate warning that the pyro will fire immediately on trigger. ARM-based backup timers (`DROGUE_TIMER_S`, `MAIN_TIMER_S`) reject `<= 0 s` as a hard error when enabled.
 
 **Menu shape:**
 

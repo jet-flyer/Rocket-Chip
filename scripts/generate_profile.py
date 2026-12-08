@@ -15,6 +15,7 @@ The .cfg format is ArduPilot .param inspired: NAME VALUE # comment
 
 import argparse
 import hashlib
+import math
 import os
 import sys
 from pathlib import Path
@@ -22,8 +23,8 @@ from pathlib import Path
 # ============================================================================
 # Field definitions: (cfg_name, cpp_field, type, validation)
 #
-# Types: 'float', 'uint32', 'bool'
-# Validation: (min, max) or None for bools
+# Types: 'float', 'uint32', 'bool', 'opt_float'
+# Validation: (min, max) for scalars, (en_cfg_key, min, max) for opt_float, None for bools
 # ============================================================================
 FIELDS = [
     # IMPORTANT: Order must match MissionProfile struct declaration in
@@ -73,9 +74,9 @@ FIELDS = [
     # USB console (sitting 5 catalog). Locked from console SET.
     ('USB_ARM_INH',         'usb_arm_inhibit',            'bool',   None),
     ('USB_CFG_EN',          'usb_config_en',              'bool',   None),
-    # PIO backup timers
-    ('DROGUE_TIMER_S',      'drogue_timer_s',             'float',  None),
-    ('MAIN_TIMER_S',        'main_timer_s',               'float',  None),
+    # PIO backup timers (Option B: separate ENABLED/DISABLED state + numeric seconds)
+    ('DROGUE_TIMER_S',      'drogue_timer_s',             'opt_float', ('DROGUE_TIMER_EN', 0.1, 3600.0)),
+    ('MAIN_TIMER_S',        'main_timer_s',               'opt_float', ('MAIN_TIMER_EN',   0.1, 3600.0)),
     # Default location for WMM lookup (Core tier, no GPS)
     ('DEFAULT_LAT',         'default_lat_deg',            'float',  None),
     ('DEFAULT_LON',         'default_lon_deg',            'float',  None),
@@ -187,6 +188,26 @@ def validate_and_convert(params):
                 else:
                     result[cpp_field] = ('bool', raw == '1')
 
+            elif ftype == 'opt_float':
+                en_key, min_val, max_val = bounds
+                if en_key not in params or not params[en_key]:
+                    errors.append(f'Missing required enable field: {en_key}')
+                    continue
+                en_raw = params[en_key][0].upper()
+                if en_raw not in ('ENABLED', 'DISABLED'):
+                    errors.append(
+                        f'{en_key} = {params[en_key][0]}: must be ENABLED or DISABLED')
+                    continue
+                enabled = (en_raw == 'ENABLED')
+                val = float(raw)
+                if not math.isfinite(val) or val < 0.0:
+                    errors.append(f'{cfg_name} = {raw}: must be a finite value >= 0')
+                elif enabled and (val < min_val or val > max_val):
+                    errors.append(
+                        f'{cfg_name} = {val}: when {en_key} is ENABLED, must be in '
+                        f'[{min_val}, {max_val}]')
+                result[cpp_field] = ('opt_float', (enabled, val))
+
         except ValueError:
             errors.append(f'{cfg_name} = {raw}: invalid {ftype} value')
 
@@ -246,6 +267,7 @@ def validate_and_convert(params):
 
     # Check for unknown fields
     known = {f[0] for f in FIELDS}
+    known.update(f[3][0] for f in FIELDS if f[2] == 'opt_float')
     known.update(f[0] for f in QR_FIELDS)
     known.update(f[0] for f in RADIO_FIELDS)
     known.add('QR_RAMP_STEPS')
@@ -282,6 +304,20 @@ def validate_and_convert(params):
     else:
         errors.append(f'PIO_BACKUP_TIMER = {pio_raw}: use 0 or 1')
         result['pio_backup_timer_en'] = ('bool', False)
+
+    # Cross-field table validation (cFS validator pattern)
+    has_pyro = result.get('has_pyro', ('bool', False))[1]
+    pio_en = result.get('pio_backup_timer_en', ('bool', False))[1]
+    drg_en, drg_val = result.get('drogue_timer_s', ('opt_float', (False, 0.0)))[1]
+    main_en, main_val = result.get('main_timer_s', ('opt_float', (False, 0.0)))[1]
+    if (drg_en or main_en) and not has_pyro:
+        errors.append('DROGUE_TIMER_EN/MAIN_TIMER_EN = ENABLED requires HAS_PYRO = 1')
+    if (drg_en or main_en) and not pio_en:
+        errors.append('DROGUE_TIMER_EN/MAIN_TIMER_EN = ENABLED requires PIO_BACKUP_TIMER = 1')
+    if drg_en and main_en and main_val <= drg_val:
+        errors.append(
+            f'MAIN_TIMER_S ({main_val}) must be greater than DROGUE_TIMER_S '
+            f'({drg_val}) when both are ENABLED')
     # HAB lockout skip is not implemented (WN-195). Re-adding the cfg key
     # must fail, not silently ignore, until a named HAB sitting wires it.
     rejected = {
@@ -424,6 +460,11 @@ def generate_header(name, values, qr_data, ramp_steps, cfg_path, symbol,
             lines.append(f'    .{cpp_field} = {val},')
         elif ftype == 'bool':
             lines.append(f'    .{cpp_field} = {"true" if val else "false"},')
+        elif ftype == 'opt_float':
+            en, fval = val
+            lines.append(
+                f'    .{cpp_field} = {{.enabled = {"true" if en else "false"}, '
+                f'.value = {fval}f}},')
 
     # has_default_location: derived — true iff a real default location is configured
     # (replaces the old 0,0 float-equality sentinel; JSF AV 202 / no float ==).
@@ -453,6 +494,13 @@ def generate_header(name, values, qr_data, ramp_steps, cfg_path, symbol,
     lines.append(f'              "LAND_HOLD_MS must be at least 100ms");')
     lines.append(f'static_assert({symbol}.phase_qr.ramp_steps >= 1,')
     lines.append(f'              "QR_RAMP_STEPS must be >= 1");')
+    lines.append(f'static_assert(!{symbol}.drogue_timer_s.enabled || {symbol}.drogue_timer_s.value > 0.0f,')
+    lines.append(f'              "DROGUE_TIMER_S must be positive when DROGUE_TIMER_EN is ENABLED");')
+    lines.append(f'static_assert(!{symbol}.main_timer_s.enabled || {symbol}.main_timer_s.value > 0.0f,')
+    lines.append(f'              "MAIN_TIMER_S must be positive when MAIN_TIMER_EN is ENABLED");')
+    lines.append(f'static_assert(!({symbol}.drogue_timer_s.enabled && {symbol}.main_timer_s.enabled) ||')
+    lines.append(f'              {symbol}.main_timer_s.value > {symbol}.drogue_timer_s.value,')
+    lines.append(f'              "MAIN_TIMER_S must exceed DROGUE_TIMER_S when both are ENABLED");')
     # Emit RadioConfig (IVP-96)
     sf, bw, cr = _derive_rf_params(radio_cfg)
     protocol_enum = 'EncoderType::kCcsds' if radio_cfg['RADIO_PROTOCOL'] == 0 else 'EncoderType::kMavlink'

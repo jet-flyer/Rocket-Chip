@@ -168,14 +168,19 @@ def _derive_motor_thresholds(answers: dict[str, str]) -> dict[str, str]:
     coast_timeout_ms = max(3000, min(coast_timeout_ms, 600000))
     overrides["COAST_TIMEOUT_MS"] = str(coast_timeout_ms)
 
+    # PIO backup timers stay WIP-disabled by default (R-39 / Option B).
+    overrides["PIO_BACKUP_TIMER"] = "0"
+    overrides["DROGUE_TIMER_EN"] = "DISABLED"
+    overrides["MAIN_TIMER_EN"] = "DISABLED"
+
     # PIO backup drogue timer: apogee time + 5s safety margin
     drogue_timer_s = apogee_time + 5.0
-    overrides["DROGUE_TIMER_S"] = f"{drogue_timer_s:.0f}"
+    overrides["DROGUE_TIMER_S"] = f"{drogue_timer_s:.1f}"
 
     # PIO backup main timer: drogue timer + estimated descent time to main alt
     # Rough: assume ~30s of drogue descent for typical rocket
     main_timer_s = drogue_timer_s + 30.0
-    overrides["MAIN_TIMER_S"] = f"{main_timer_s:.0f}"
+    overrides["MAIN_TIMER_S"] = f"{main_timer_s:.1f}"
 
     return overrides
 

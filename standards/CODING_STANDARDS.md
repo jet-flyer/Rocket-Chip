@@ -247,6 +247,27 @@ see `standards/RP2350_ERRATA.md`.
 - **Don't assume — ask.** If a task or design choice isn't covered by existing
   docs and research doesn't definitively answer it, ask before implementing.
 
+### House Rules
+
+Project-specific rules decided by the repo owner that supplement the external
+coding standards above. Each rule is tagged with origin and date so it stays
+distinct from adopted external standards and migrates cleanly into the planned
+3-tier `standards/` split (tracked in `AGENT_WHITEBOARD.md`).
+
+- **No in-band `0 = disabled` sentinels on config or physical-quantity APIs (Nathan, 2026-12-08):**
+  Never overload `0` (or `(0, 0)`) to mean "disabled", "off", or "skip" on any
+  mission profile setting, command parameter, or C++ API that takes a physical
+  quantity (such as time, distance, speed, angle, coordinates, magnetic field,
+  or temperature). A zero delay (for example, `0.0 s` on staging or separation
+  charges) can be a real physical value ("fire immediately on trigger"). Separate
+  enable or mode state from the numeric value (e.g., `OptionalParam<T>` in C++
+  and explicit `ENABLED` / `DISABLED` enable keys in `.cfg` profiles, checked at
+  generation and compile time).
+  *Exemptions:* External wire formats that mandate `0` (CCSDS `hail_lifetime = 0`,
+  NMEA/MAVLink enum `0`) and internal runtime counters or timestamps that are not
+  configuration or physical inputs. Existing legacy sites in the tree are queued
+  for a dedicated sweep in `AGENT_WHITEBOARD.md`.
+
 ### Prior Art Research
 
 **Before implementing any hardware interface, driver, or novel functionality:**

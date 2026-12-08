@@ -307,9 +307,11 @@ bool AO_FlightDirector_process_command(int cmd) {
             const auto* p = g_fdAo.director.profile;
             if (p->pio_backup_timer_en && p->has_pyro && board::kPyroAvailable) {
                 rc::pio_backup_timer_arm(p->drogue_timer_s, p->main_timer_s);
-                rc::rc_log("[PIO] Backup timers armed: drogue=%.0fs main=%.0fs\n",
-                           static_cast<double>(p->drogue_timer_s),
-                           static_cast<double>(p->main_timer_s));
+                rc::rc_log("[PIO] Backup timers armed: drogue=%s(%.0fs) main=%s(%.0fs)\n",
+                           p->drogue_timer_s.enabled ? "ON" : "OFF",
+                           static_cast<double>(p->drogue_timer_s.value),
+                           p->main_timer_s.enabled ? "ON" : "OFF",
+                           static_cast<double>(p->main_timer_s.value));
             }
 #endif
             eskf_runner_end_mahony_startup();
