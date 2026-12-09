@@ -2,11 +2,11 @@
 """The independent oracle of the Prox half-duplex machine (item 3, Council decision B, 2026-11-28).
 
 Inputs, and nothing else:
-  docs/plans/prox_half_duplex/book_tables.md      the book rows of 211.0-B-6 Tables 6-10, 6-11, 6-12, with the book's own wording
-  docs/plans/prox_half_duplex/project_rulings.md  every project reading, addition and choice, each with its source
-  docs/plans/prox_half_duplex/project_rulings_2026-11-28_duke_addendum.md  the dated addendum (new rulings, amendments)
-  docs/plans/prox_half_duplex/project_rulings_2026-11-28_hailing_default.md  the second dated addendum (HC1)
-  docs/plans/prox_half_duplex/project_rulings_2026-11-28_token_pass_limit.md  the third dated addendum (PA4)
+  tools/stars_prox/spec/book_tables.md      the book rows of 211.0-B-6 Tables 6-10, 6-11, 6-12, with the book's own wording
+  tools/stars_prox/spec/project_rulings.md  every project reading, addition and choice, each with its source
+  tools/stars_prox/spec/project_rulings_2026-11-28_duke_addendum.md  the dated addendum (new rulings, amendments)
+  tools/stars_prox/spec/project_rulings_2026-11-28_hailing_default.md  the second dated addendum (HC1)
+  tools/stars_prox/spec/project_rulings_2026-11-28_token_pass_limit.md  the third dated addendum (PA4)
 
 It never reads the chart, rows.json or any guard or action code. Everything the project adds to the plain book words
 is looked up in project_rulings.md through ruling_used(), which stops with an error if the (ruling, row) pair is not
@@ -22,7 +22,7 @@ import re
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
-PLAN_DIR = os.path.join(REPO, "docs", "plans", "prox_half_duplex")
+PLAN_DIR = os.path.join(REPO, "tools", "stars_prox", "spec")
 BOOK_MD = os.path.join(PLAN_DIR, "book_tables.md")
 RULINGS_MD = os.path.join(PLAN_DIR, "project_rulings.md")
 RULINGS_ADDENDUM_MD = os.path.join(PLAN_DIR, "project_rulings_2026-11-28_duke_addendum.md")

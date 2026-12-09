@@ -394,6 +394,10 @@ Station pad is the Fruit Jam ANSI dashboard (`src/cli/rc_os_dashboard.cpp`); con
 
 **ASCII attitude indicator.** Wanted if USB CDC + redraw latency stay acceptable (pad is 1 Hz idle / per-RX). 80-col / ~18-row glass may be the limiter, not the quaternion. Gate on a desk latency/readability check before keeping it.
 
+### OLED live telemetry activity-log overlay (WANTED) (Nathan, 2026-12-09)
+
+Add a CLI-style live status and activity-log readout for the OLED (similar to a video game's advanced activity-log overlay) showing what the telemetry engine is doing in real time (MAC state, TX/RX turns, active hops, pending commands, link events).
+
 ### Hobby secondary link (BT / Wi‑Fi) (WANTED) (2026-09-18)
 
 CCSDS-style split: high-rate TM stays on the Prox-1 LoRa air; a **second physical path** for low-latency ground commands (pad ARM/DISARM, settings) and other short important traffic. Hobby-grade Bluetooth or Wi‑Fi, not a second Starcom MAC. FTS/abort stays onboard. LoRa remains the book range link. PHY/chip TBD.

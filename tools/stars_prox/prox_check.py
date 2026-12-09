@@ -7,8 +7,8 @@ book words sit beside the hook code as tags, and this one script holds them to t
 
 Inputs  : tools/stars_prox/ProxHalfDuplex.plantuml          the chart (STARS input)
           src/starcom_adapt/prox/*.cpp                      the hooks; each carries a tag directly above it
-          docs/plans/prox_half_duplex/book_tables.md        the book (via book_model.py, the oracle)
-          docs/plans/prox_half_duplex/project_rulings.md    every project reading, addition and choice
+          tools/stars_prox/spec/book_tables.md        the book (via book_model.py, the oracle)
+          tools/stars_prox/spec/project_rulings.md    every project reading, addition and choice
                                   + project_rulings_2026-11-28_duke_addendum.md (dated addendum: new rulings, amendments)
                                   + project_rulings_2026-11-28_hailing_default.md (second dated addendum: HC1)
                                   + project_rulings_2026-11-28_token_pass_limit.md (third dated addendum: PA4)

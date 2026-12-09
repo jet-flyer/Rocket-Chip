@@ -26,11 +26,11 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
 CHART = "tools/stars_prox/ProxHalfDuplex.plantuml"
-BOOK = "docs/plans/prox_half_duplex/book_tables.md"
-RULINGS = "docs/plans/prox_half_duplex/project_rulings.md"
-RULINGS_ADDENDUM = "docs/plans/prox_half_duplex/project_rulings_2026-11-28_duke_addendum.md"
-RULINGS_HAILING = "docs/plans/prox_half_duplex/project_rulings_2026-11-28_hailing_default.md"
-RULINGS_TOKEN = "docs/plans/prox_half_duplex/project_rulings_2026-11-28_token_pass_limit.md"
+BOOK = "tools/stars_prox/spec/book_tables.md"
+RULINGS = "tools/stars_prox/spec/project_rulings.md"
+RULINGS_ADDENDUM = "tools/stars_prox/spec/project_rulings_2026-11-28_duke_addendum.md"
+RULINGS_HAILING = "tools/stars_prox/spec/project_rulings_2026-11-28_hailing_default.md"
+RULINGS_TOKEN = "tools/stars_prox/spec/project_rulings_2026-11-28_token_pass_limit.md"
 OUT_TOOLS = "tools/stars_prox/generated"
 OUT_SRC = "src/starcom_adapt/prox_gen"
 OUT_PROBE = "test/stars_prox/gen"

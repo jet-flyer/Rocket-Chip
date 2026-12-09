@@ -2,7 +2,7 @@
 
 **Status:** Normative. Applies to every IVP gate or session-end gate that involves external hardware (sensors, radios, GPS, USB, debug probe, soak runs).
 **Authored:** 2026-04-27 (this session).
-**Origin:** User ask 2026-04-17 after the IVP-140 false-positive + Fruit Jam GPS cable episode (`docs/plans/STAGE16C_STATION_DECOUPLING_STATUS.md`). Same meta-pattern as `LESSONS_LEARNED.md` Entry 36 (bench_sim silent rot).
+**Origin:** User ask 2026-04-17 after the IVP-140 false-positive + Fruit Jam GPS cable episode (`docs/plans/historical/STAGE16C_STATION_DECOUPLING_STATUS.md`). Same meta-pattern as `LESSONS_LEARNED.md` Entry 36 (bench_sim silent rot).
 **Related rules:** `standards/CODING_STANDARDS.md` (Code Verification Process), `docs/agents/SESSION_CHECKLIST.md` (build-parity check), `docs/CONFIG_TEST_MATRIX.md` (Tier 6b CI matrix).
 
 ---
@@ -103,13 +103,13 @@ If a gate's definition only includes anti-evidence ("did not crash," "compiles c
 1. **Strengthen the gate:** add a positive-control signal that the gate must observe. Once added, the gate is hard.
 2. **Accept the gate as soft and label it explicitly:** the plan doc / IVP entry / commit message says **"soft gate (no positive-control signal available - requires human attention)"**. This is fine for early-bring-up scaffolding where a positive-control signal genuinely doesn't exist yet, but it's never fine to *present* a soft gate as a hard one.
 
-Plan documents (`docs/plans/*.md`, `docs/IVP.md`) should classify each gate as **hard** or **soft** explicitly. Hard gates are mechanically enforced (SPIN, host tests via pre-commit, clang-tidy, bench_sim.py with audited regex). Soft gates require the human to satisfy themselves the gate was met for the right reason.
+Plan documents (`docs/plans/*/*.md`, `docs/IVP.md`) should classify each gate as **hard** or **soft** explicitly. Hard gates are mechanically enforced (SPIN, host tests via pre-commit, clang-tidy, bench_sim.py with audited regex). Soft gates require the human to satisfy themselves the gate was met for the right reason.
 
 ---
 
 ## Rule 5. Gates do not get silently skipped - the pre-push hook is the hardware line of defense
 
-This rule addresses a separate failure mode from Rules 1-4: **gates that are claimed but never run.** The history is in `docs/plans/STAGE_P7_15_SHELVED_2026-04-11.md`: plans list "HW verify" as a gate, commits cite it, but running the gate is honor-system. Same root cause as LL Entry 36 (bench_sim regex rot).
+This rule addresses a separate failure mode from Rules 1-4: **gates that are claimed but never run.** The history is in `docs/plans/deferred/STAGE_P7_15_SHELVED_2026-04-11.md`: plans list "HW verify" as a gate, commits cite it, but running the gate is honor-system. Same root cause as LL Entry 36 (bench_sim regex rot).
 
 ### Hook vs canary vs recovery (same script, different question)
 
@@ -243,7 +243,7 @@ Standalone runs, including the radio-link bench `--checks`, do this check by def
 - **Extends `standards/CODING_STANDARDS.md` Pre-Commit Checklist** - Items 1-4 become "and the commit message cites the observed control signal."
 - **Extends `docs/agents/SESSION_CHECKLIST.md`** - Item 9 (commit) requires citing the observed control signal per Rule 3. Item 6 (session-start canary) is the Rule 5 defense against pre-existing rot.
 - **States the bypass rule** - never use `--no-verify`, on commit or on push (Rule 5 defense 3; `standards/GIT_WORKFLOW.md` "Local history").
-- **Consolidates the gate-classification framing from `docs/plans/STAGE_P7_15_SHELVED_2026-04-11.md`** - the "verification gates claimed but not performed" history is now codified as a normative rule.
+- **Consolidates the gate-classification framing from `docs/plans/deferred/STAGE_P7_15_SHELVED_2026-04-11.md`** - the "verification gates claimed but not performed" history is now codified as a normative rule.
 - **Does NOT modify `docs/CONFIG_TEST_MATRIX.md`** - the matrix specifies *which* changes trigger HW gates; this doc specifies *what* a HW gate must observe to pass and *what* discipline keeps the gate from being silently skipped.
 - **Names the pre-push hook as the primary Rule-5 defense.** The pre-commit hook keeps the fast gates and the flight target cross-compile; the bench moved to pre-push (2026-10-08 council: bench once per push).
 

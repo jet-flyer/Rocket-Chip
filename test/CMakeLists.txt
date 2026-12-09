@@ -946,7 +946,7 @@ if(Python3_FOUND)
 
     # The case table and the test-double hooks are made at build time. The expected results come from the independent oracle
     # (book_model.py: book_tables.md + project_rulings.md only). The chart and the hook tags only name the hooks.
-    set(PROX_PLAN ${CMAKE_SOURCE_DIR}/docs/plans/prox_half_duplex)
+    set(PROX_PLAN ${CMAKE_SOURCE_DIR}/tools/stars_prox/spec)
     file(GLOB PROX_HOOK_SOURCES ${CMAKE_SOURCE_DIR}/src/starcom_adapt/prox/*.cpp)
     add_custom_command(
         OUTPUT ${PROX_TGEN}/cases.inc ${PROX_TGEN}/ProxImpl.h ${PROX_TGEN}/prox_impl.c ${PROX_TGEN}/rulings_exercised.json
