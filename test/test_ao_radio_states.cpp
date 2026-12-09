@@ -302,3 +302,34 @@ TEST(AoRadioStates, ReceiverOffLeavesRxForStandby) {
     EXPECT_TRUE(rfm95w_receiver_off(&dev));
     EXPECT_TRUE(g_writes.empty());
 }
+
+// Semtech SX1276/77/78 Errata Note Rev 1 §2.3: below 500 kHz clear bit 7 of
+// RegDetectOptimize (0x31) and write 0x2F=0x40, 0x30=0x00; at 500 kHz set
+// bit 7 of 0x31. Follows split RX/TX holds across switches.
+TEST(AoRadioStates, Errata23AutomaticIfFollowsBandwidth) {
+    reset_fake();
+    g_regs[rfm95w::reg::kDetectOptimize] = 0x83U;
+    rfm95w_t dev = make_dev(rfm95w::mode::kStandby);
+
+    ASSERT_GE(rfm95w_apply_modem_config(&dev, rfm95w::kBw250, 7U, 5U, 15), 0);
+    EXPECT_EQ(g_regs[rfm95w::reg::kDetectOptimize] & rfm95w::kDetectOptimizeAutoIfBit,
+              0x00U);
+    EXPECT_EQ(g_regs[rfm95w::reg::kDetectOptimize], 0x03U);
+    EXPECT_EQ(g_regs[rfm95w::reg::kErrataIfFreq1], 0x40U);
+    EXPECT_EQ(g_regs[rfm95w::reg::kErrataIfFreq2Spur], 0x00U);
+
+    // Split RX hold at BW500 enables AutomaticIFOn only when entering RX;
+    // TX hold at BW125 clears it back and writes 0x2F/0x30 on send_start.
+    rfm95w_hold_rx_settings(&dev, rfm95w::kBw500, 7U, 5U, 15);
+    rfm95w_hold_tx_settings(&dev, rfm95w::kBw125, 7U, 5U, 15);
+    ASSERT_TRUE(rfm95w_start_rx(&dev));
+    EXPECT_EQ(g_regs[rfm95w::reg::kDetectOptimize] & rfm95w::kDetectOptimizeAutoIfBit,
+              rfm95w::kDetectOptimizeAutoIfBit);
+
+    uint8_t payload[4] = {1, 2, 3, 4};
+    ASSERT_TRUE(rfm95w_send_start(&dev, payload, sizeof(payload)));
+    EXPECT_EQ(g_regs[rfm95w::reg::kDetectOptimize] & rfm95w::kDetectOptimizeAutoIfBit,
+              0x00U);
+    EXPECT_EQ(g_regs[rfm95w::reg::kErrataIfFreq1], 0x40U);
+    EXPECT_EQ(g_regs[rfm95w::reg::kErrataIfFreq2Spur], 0x00U);
+}

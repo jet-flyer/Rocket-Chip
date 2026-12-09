@@ -61,6 +61,10 @@ namespace reg {
     // Semtech SX1276/77/78 Errata Note Rev 1 §2.1 (500 kHz HighBWOptimize).
     constexpr uint8_t kErrataDetectOptimize = 0x36;
     constexpr uint8_t kErrataIfFreq2        = 0x3A;
+    // Semtech SX1276/77/78/79 Errata Note Rev 1 §2.3 (spurious reception).
+    constexpr uint8_t kErrataIfFreq1        = 0x2F;
+    constexpr uint8_t kErrataIfFreq2Spur    = 0x30;
+    constexpr uint8_t kDetectOptimize       = 0x31;
     constexpr uint8_t kInvertIQ       = 0x33;  // boot-time audit only
     constexpr uint8_t kDioMapping1    = 0x40;
     constexpr uint8_t kVersion        = 0x42;
@@ -115,6 +119,8 @@ constexpr uint32_t kTxTimeoutUs       = 150000;
 constexpr uint8_t kBw125  = 0x07;    // 125 kHz
 constexpr uint8_t kBw250  = 0x08;    // 250 kHz
 constexpr uint8_t kBw500  = 0x09;    // 500 kHz
+// RegDetectOptimize (0x31) bit 7: AutomaticIFOn (Errata §2.3).
+constexpr uint8_t kDetectOptimizeAutoIfBit = 0x80;
 
 // LoRa-only: map RegModemConfig1[7:4] to kHz. FSK has no these bits.
 inline constexpr uint16_t bw_reg_to_khz(uint8_t bw_reg) {

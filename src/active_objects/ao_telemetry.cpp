@@ -483,7 +483,7 @@ static void starcom_back_to_hail(bool limit) {
     } else {
         g_pump.local_comm_change = false;
     }
-    AO_Radio_apply_config_now(
+    AO_Radio_request_config(
         radio_from_catalog(
             rc::starcom_adapt::pump_hail_catalog_idx(g_pump)));
     rc::rc_log(limit ? "[SC] token pass limit, back to hail\n"
@@ -512,7 +512,7 @@ static void starcom_poll_mac_radio() {
         } else if (n == starcom::ccsds::MacNotify::comm_change_ok) {
             g_pump.local_comm_change = false;
             g_commChangeArmed = false;
-            AO_Radio_apply_config_now(g_commChangePending);
+            AO_Radio_request_config(g_commChangePending);
             rc::rc_log("[SC] COMM_CHANGE ok\n");
         } else if (n == starcom::ccsds::MacNotify::comm_change_revert ||
                    n == starcom::ccsds::MacNotify::token_pass_limit) {
@@ -535,7 +535,7 @@ static void starcom_poll_mac_radio() {
         AO_Radio_set_controls(rc::starcom_adapt::pump_radio_controls(g_pump));
         rc::rc_log("[SC] COMM_CHANGE remote armed idx=%u\n",
                    static_cast<unsigned>(idx));
-        AO_Radio_apply_config_now(g_commChangePending);
+        AO_Radio_request_config(g_commChangePending);
         rc::rc_log("[SC] COMM_CHANGE remote apply idx=%u\n",
                    static_cast<unsigned>(idx));
     }
@@ -809,7 +809,7 @@ static uint8_t dispatch_set_radio_config(const mavlink_command_long_t& cmd) {
     new_cfg.spreading_factor = new_sf;
     new_cfg.bandwidth_khz    = new_bw;
     new_cfg.coding_rate      = new_cr;
-    AO_Radio_set_pending_config(new_cfg);
+    AO_Radio_request_config(new_cfg);
     rc::rc_log("[CMD] SET accepted BW=%u nav=%u SF=%u CR=%u pwr=%u\n",
                static_cast<unsigned>(new_bw),
                static_cast<unsigned>(new_nav),
@@ -1002,7 +1002,7 @@ static void station_on_set_radio_ack(float p1, float p2, float p3,
     new_cfg.spreading_factor = static_cast<uint8_t> (lroundf(p3));
     new_cfg.coding_rate      = static_cast<uint8_t> (lroundf(p4));
     new_cfg.power_dbm        = static_cast<uint8_t> (lroundf(p5));
-    AO_Radio_set_pending_config(new_cfg);
+    AO_Radio_request_config(new_cfg);
     rc::rc_log("[CMD] station switching radio to BW=%u nav=%u SF=%u\n",
                static_cast<unsigned>(new_cfg.bandwidth_khz),
                static_cast<unsigned>(new_cfg.nav_rate_hz),

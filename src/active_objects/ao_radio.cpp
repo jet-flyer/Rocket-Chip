@@ -15,7 +15,6 @@
 #include "ao_radio_tx_hold.h"
 #include "ao_telemetry.h"         // set_rate / drain_after_tx
 #include "ao_rf_manager.h"        // nav period for station LQ / Lost
-#include "ao_flight_director.h"  // AO_FlightDirector_is_ground_state (T5.5)
 #include "rocketchip/ao_signals.h"
 #include "rocketchip/board.h"
 #include "rocketchip/rc_debug.h"
@@ -26,7 +25,8 @@
 #include "drivers/spi_bus.h"
 #include "ao_notify.h"
 #include "station_bar_mode.h"
-#include "crc16_ccitt.h"
+#include "starcom/ccsds/pltu.h"
+#include <span>
 #include "diag/radio_rate_counters.h"
 #include "diag/link_baseline.h"
 #include "logging/flash_gate.h"  // FSK item 2: RX poll-gap tracker
@@ -48,10 +48,13 @@
 
 enum : uint16_t {
     SIG_RADIO_TICK = rc::SIG_AO_MAX + 10,
-    SIG_RADIO_FOLLOW = rc::SIG_AO_MAX + 11
+    SIG_RADIO_CONTROLS = rc::SIG_AO_MAX + 11,
+    SIG_RADIO_RETUNE_DONE = rc::SIG_AO_MAX + 12
 };
 
-static QEvt const g_followEvt = QEVT_INITIALIZER(SIG_RADIO_FOLLOW);
+static QEvt const g_controlsEvt = QEVT_INITIALIZER(SIG_RADIO_CONTROLS);
+static QEvt const g_configApplyEvt = QEVT_INITIALIZER(rc::SIG_RADIO_CONFIG_APPLY);
+static QEvt const g_retuneDoneEvt = QEVT_INITIALIZER(SIG_RADIO_RETUNE_DONE);
 
 // ============================================================================
 // TX failure escalation thresholds
@@ -77,21 +80,12 @@ struct RadioAo {
 static RadioAo g_radioAo;
 static QEvtPtr  g_radioAoQueue[32]; // Match other AOs — 100Hz tick needs headroom
 
-// Stage T IVP-T5.5: pending radio config (set by AO_Radio_set_pending_config,
-// applied after next TX-poll kDone). File-scope static — safe under QV
-// cooperative scheduling (no preemption on Core 0).
-static rc::RadioConfig g_pendingRadioConfig = {};
-static bool            g_pendingRadioConfigValid = false;
-// Backstop: tick count at which a pending apply must fire even if no
-// TxDone arrives. Guards against stale pending state if TX was never
-// actually in progress when set_pending_config was called.
-// ~20 ticks at 100 Hz = 200 ms. Per smell-test A.1 + correctness council.
-static constexpr uint32_t kPendingApplyBackstopTicks = 20;
-static uint32_t g_pendingApplyBackstopCount = 0;
+// Event-driven runtime radio config request (AO_Radio_request_config).
+// Committed in radio_ao_retune entry; deferred across active TX.
+static rc::RadioConfig g_requestedConfig = {};
+static bool            g_hasRequestedConfig = false;
 
-// Stage T IVP-T5.5 sub 2f: "config just changed" latch. Set by commit,
-// consumed once by the telemetry encoder — gives the station explicit
-// UX confirmation that THIS packet is from the intentional transition.
+// Set by commit_requested_config(), consumed once by the telemetry encoder.
 static bool g_configJustChanged = false;
 
 // Forward declarations
@@ -101,10 +95,9 @@ static QState radio_ao_idle(RadioAo * const me, QEvt const * const e);
 static QState radio_ao_tx(RadioAo * const me, QEvt const * const e);
 static QState radio_ao_rx(RadioAo * const me, QEvt const * const e);
 static QState radio_ao_retune(RadioAo * const me, QEvt const * const e);
-static QState radio_ao_follow(RadioAo * const me);
 static void enter_receive(RadioAoState& s);
 static void ao_radio_apply_runtime_config(RadioAoState& s);
-static void ao_radio_commit_pending_config(RadioAoState& s);      // T5.5 sub 2b
+static void commit_requested_config(RadioAoState& s);
 static void handle_rx_poll(RadioAo* me);
 
 // ============================================================================
@@ -309,25 +302,19 @@ static void handle_tx_done(RadioAo* me) {
 #if defined(ROCKETCHIP_DEV_MODE)
     post_tx_lock_note_tx_done(g_postTxLock, now_ms());
 #endif
-    // Stage T IVP-T5.5 sub 2b: last carrier on the OLD config — apply now.
-    ao_radio_commit_pending_config(s);
-    // Shared FIFO: poll RxDone before the next send_start.
+    // Shared FIFO: poll RxDone before yielding to retune or next send.
     handle_rx_poll(me);
+    if (g_hasRequestedConfig) {
+        return;  // radio_ao_tx transitions to radio_ao_retune before sending more
+    }
     if (try_start_held_tx(s)) {
         return;
     }
     if (g_txHold.has_frame() && ao_radio_tx_allowed(s)) {
         return;
     }
-    // 211.0 6.5.1 / 211.1 T3-3: TRANSMIT on until E43. Do not open RX
-    // in the send contact; table 6-14 fills the FIFO on empty.
-    if (AO_Telemetry_drain_after_tx()) {
-        return;
-    }
-    if (!ao_radio_rx_allowed(s)) {
-        return;
-    }
-    // 3.3: start_rx happens in radio_ao_rx / radio_ao_retune entry.
+    // 211.0 6.5.1 / 211.1 T3-3: TRANSMIT on until E43. Table 6-14 fills on empty.
+    (void)AO_Telemetry_drain_after_tx();
 }
 
 static void handle_tx_timeout(RadioAoState& s) {
@@ -336,11 +323,10 @@ static void handle_tx_timeout(RadioAoState& s) {
     if (!radio_tx_timeout_counts(g_txForce, s.tx_consec_fail)) {
         rc::rc_log("RADIO: TX timeout fired\n");
         s.tx_active = false;
-        if (try_start_held_tx(s) ||
-            (g_txHold.has_frame() && ao_radio_tx_allowed(s))) {
-            return;
+        if (!g_hasRequestedConfig && !try_start_held_tx(s) &&
+            !(g_txHold.has_frame() && ao_radio_tx_allowed(s))) {
+            (void)AO_Telemetry_drain_after_tx();  // W3: close the send contact
         }
-        (void)AO_Telemetry_drain_after_tx();  // W3: close the send contact
         return;
     }
 #else
@@ -361,17 +347,14 @@ static void handle_tx_timeout(RadioAoState& s) {
                   static_cast<unsigned>(s.tx_consec_fail));
     }
     s.tx_active = false;
+    if (g_hasRequestedConfig) {
+        return;
+    }
     if (try_start_held_tx(s) ||
         (g_txHold.has_frame() && ao_radio_tx_allowed(s))) {
         return;
     }
-    if (AO_Telemetry_drain_after_tx()) {
-        return;
-    }
-    if (!ao_radio_rx_allowed(s)) {
-        return;
-    }
-    // 3.3: start_rx happens in radio_ao_rx / radio_ao_retune entry.
+    (void)AO_Telemetry_drain_after_tx();
 }
 
 static void handle_tx_poll(RadioAo* me) {
@@ -456,34 +439,20 @@ static void ao_radio_apply_runtime_config(RadioAoState& s) {
     AO_Telemetry_set_ack_retry_timeout_ms(ack_retry_ms);
 }
 
-// Stage T IVP-T5.5 sub 2b: commit a pending config to the radio.
-// Called from handle_tx_poll() when TxDone fires (TX has physically left
-// the antenna — safe to reconfigure) OR from the tick handler via the
-// backstop timer if no TX was ever in progress.
-//
-// Per correctness council: re-validate ground-state at apply time (not
-// just at receive time). If the vehicle transitioned out of IDLE during
-// the apply window, abort the config change — leaves old config intact.
-static void ao_radio_commit_pending_config(RadioAoState& s) {
-    if (!g_pendingRadioConfigValid) { return; }
-    g_pendingRadioConfigValid = false;
-    g_pendingApplyBackstopCount = 0;
-
-    // Re-validate ground state at apply (closes the ARM-during-pending race).
-    if (!AO_FlightDirector_is_ground_state()) {
-        DBG_ERROR("RADIO: pending config apply aborted — not in IDLE");
-        return;
-    }
+// Commit a queued runtime radio config request inside radio_ao_retune entry.
+static void commit_requested_config(RadioAoState& s) {
+    if (!g_hasRequestedConfig) { return; }
+    const rc::RadioConfig next = g_requestedConfig;
+    g_hasRequestedConfig = false;
 
     const bool phy_changed =
-        (s.runtime_config.bandwidth_khz != g_pendingRadioConfig.bandwidth_khz) ||
-        (s.runtime_config.spreading_factor != g_pendingRadioConfig.spreading_factor) ||
-        (s.runtime_config.coding_rate != g_pendingRadioConfig.coding_rate);
-    s.runtime_config = g_pendingRadioConfig;
+        (s.runtime_config.bandwidth_khz != next.bandwidth_khz) ||
+        (s.runtime_config.spreading_factor != next.spreading_factor) ||
+        (s.runtime_config.coding_rate != next.coding_rate);
+    s.runtime_config = next;
     ao_radio_apply_runtime_config(s);
-    g_configJustChanged = true;   // sub 2f: latch for next nav packet
-    // Nav-rate / power-only is not a LoRa PHY change. COP-P reinit there
-    // dropped lock while SET was still in FOP (desk 2026-09-03).
+    g_configJustChanged = true;
+    // Nav-rate / power-only is not a LoRa PHY change; keep COP-P/MAC untouched.
     if (phy_changed) {
         AO_Telemetry_on_radio_phy_applied();
     }
@@ -495,82 +464,57 @@ static void ao_radio_commit_pending_config(RadioAoState& s) {
               static_cast<unsigned>(s.runtime_config.power_dbm));
 }
 
-// CCSDS packet constants for relay CRC validation.
-// Minimum size accepted = legacy 54-byte nav packet (APID 0x001).
-// Stage T IVP-T5.5 sub 2f: nav-with-config is 58 bytes (APID 0x004). CRC
-// offset is now (len - 2) — computed per-packet instead of hard-coded.
-static constexpr uint8_t kCcsdsMinLen = 54;
-
-// Relay dedup: last relayed sequence counter
-static uint16_t g_lastRelaySeq = 0xFFFF;
-
-// Validate CCSDS packet integrity without decoding payload [C3-R2]
-static bool validate_ccsds_crc(const uint8_t* buf, uint8_t len) {
-    if (len < kCcsdsMinLen) { return false; }
-    // CRC always occupies the trailing 2 bytes of the packet.
-    const uint8_t crc_off = static_cast<uint8_t>(len - 2);
-    uint16_t computed = rc::crc16_ccitt(buf, crc_off);
-    uint16_t stored = static_cast<uint16_t>(
-        (buf[crc_off] << 8) | buf[crc_off + 1]);
-    return computed == stored;
-}
-
-// Extract 14-bit CCSDS sequence counter from primary header
-static uint16_t extract_ccsds_seq(const uint8_t* buf) {
-    return static_cast<uint16_t>(
-        ((buf[2] & 0x3F) << 8) | buf[3]);
-}
+// Relay dedup: last relayed PLTU (211.2-B-3 bit-exact repeatPltu).
+static uint8_t g_lastRelayPltu[rfm95w::kMaxPayload] = {};
+static uint8_t g_lastRelayLen = 0;
 
 // FSK open item C: packet RSSI/SNR for chip-CRC-good packets and for
-// PayloadCrcErr packets, plus the software CRC-16 failure count. Core 0,
-// AO_Radio only. rx_crc_errors still counts both kinds of CRC failure.
+// PayloadCrcErr packets. rx_crc_errors still counts chip + PLTU CRC failures.
 static rc::RxQuality g_rxqOk{};
 static rc::RxQuality g_rxqCrcErr{};
-static uint32_t g_swCrc16Fail = 0;
 
-// Track received packet metadata. CCSDS CRC checked if packet looks like CCSDS.
-// Non-CCSDS packets (MAVLink commands) are passed through — AO_Telemetry decides.
-static bool validate_rx_packet(RadioAoState& s, const uint8_t* buf, uint8_t len) {
+// Rotating static pool for published SIG_RADIO_RX events (R-70 sibling).
+static constexpr uint8_t kRxEvtPoolDepth = 8U;
+static rc::RadioRxEvt g_rxEvtPool[kRxEvtPoolDepth];
+static uint8_t g_rxEvtIdx = 0U;
+
+// Track received packet metadata. Starcom (AO_Telemetry decodePltu or
+// handle_relay_forward repeatPltu) owns 211.2-B-3 CRC-32 validation.
+static void note_rx_packet(RadioAoState& s) {
     s.last_rx_rssi = rfm95w_rssi(&s.radio);
     s.last_rx_snr = s.radio.last_snr;
     s.last_rx_ms = now_ms();
     s.rx_count++;
-
-    // PLTU ASM FA F3 20 (211.2). COP-P CRC-32 is inside the envelope;
-    // AO_Telemetry decodePltu scores it. Do not apply the legacy CCSDS CRC-16.
-    if (len >= 3 && buf[0] == 0xFA && buf[1] == 0xF3 && buf[2] == 0x20) {
-        return true;
+    if constexpr (job::kRadioModeRx) {
+        radio_rate_inc_rx_crc_ok();
     }
-
-    // Legacy CCSDS CRC-16 (version bits 000). MAVLink starts with 0xFD (v2).
-    if (len >= kCcsdsMinLen && (buf[0] & 0xE0) == 0x00) {
-        s.last_rx_seq = extract_ccsds_seq(buf);
-        if (!validate_ccsds_crc(buf, len)) {
-            s.rx_crc_errors++;
-            g_swCrc16Fail++;
-            link_baseline_note_crc_fail();
-            if constexpr (job::kRadioModeRx) {
-                radio_rate_inc_rx_crc_fail();
-            }
-            return false;
-        }
-        if constexpr (job::kRadioModeRx) {
-            radio_rate_inc_rx_crc_ok();
-        }
-    }
-    return true;
 }
 
-// Relay: dedup + re-TX without decoding payload
+// Relay: validate 211.2-B-3 PLTU (CRC-32) via repeatPltu, dedup, and re-TX.
 static void handle_relay_forward(RadioAo* me, const uint8_t* buf, uint8_t len) {
     RadioAoState& s = me->state;
-    uint16_t seq = extract_ccsds_seq(buf);
-    if (seq == g_lastRelaySeq) { return; }
-    g_lastRelaySeq = seq;
+    uint8_t out_u8[rfm95w::kMaxPayload] = {};
+    const auto in_span = std::as_bytes(std::span<const uint8_t>(buf, len));
+    const auto out_span =
+        std::as_writable_bytes(std::span<uint8_t>(out_u8, sizeof(out_u8)));
+    const auto res = starcom::ccsds::repeatPltu(out_span, in_span);
+    if (!res || *res == 0U || *res > sizeof(out_u8)) {
+        s.rx_crc_errors++;
+        link_baseline_note_crc_fail();
+        if constexpr (job::kRadioModeRx) {
+            radio_rate_inc_rx_crc_fail();
+        }
+        return;
+    }
+    const uint8_t out_len = static_cast<uint8_t>(*res);
+    if ((out_len == g_lastRelayLen) &&
+        (memcmp(out_u8, g_lastRelayPltu, out_len) == 0)) {
+        return;
+    }
+    memcpy(g_lastRelayPltu, out_u8, out_len);
+    g_lastRelayLen = out_len;
 
-    if (!s.tx_active) {
-        rfm95w_send_start(&s.radio, buf, len);
-        s.tx_active = true;
+    if (!s.tx_active && radio_start_tx(s, out_u8, out_len)) {
         s.relay_count++;
     }
 }
@@ -599,16 +543,10 @@ static void handle_rx_poll(RadioAo* me) {
     }
     rc::rx_quality_note(g_rxqOk, rfm95w_rssi(&s.radio), s.radio.last_snr);
 
-    // Stage T — capture state at arrival BEFORE validate (we want CRC errors).
-    bool state_at_rx = s.tx_active;
-    bool crc_ok = validate_rx_packet(s, buf, len);
-    uint16_t seq = 0;
-    if (len >= kCcsdsMinLen && (buf[0] & 0xE0) == 0x00) {
-        seq = extract_ccsds_seq(buf);
-    }
-    stage_t_log_rx(state_at_rx, rfm95w_rssi(&s.radio), s.radio.last_snr,
-                   crc_ok, len, seq);
-    if (!crc_ok) { return; }
+    const bool state_at_rx = s.tx_active;
+    note_rx_packet(s);
+    stage_t_log_rx(state_at_rx, s.last_rx_rssi, s.last_rx_snr,
+                   true, len, 0U);
 
     if constexpr (job::kRole == job::DeviceRole::kRelay) {
         handle_relay_forward(me, buf, len);
@@ -616,20 +554,16 @@ static void handle_rx_poll(RadioAo* me) {
     }
 
     // Station/Vehicle: publish SIG_RADIO_RX for decode + link-health tracking.
-    // Consumers: AO_Telemetry (decodes CCSDS/MAVLink), AO_RfManager (updates
-    // link state, anchor estimate, LQ window). Stage T Batch B switched from
-    // direct POST → publish so both AOs receive per AO Commandment X
-    // (publish-subscribe pattern). File-scope static event is safe under QV
-    // cooperative scheduling (Commandment VI).
-    static rc::RadioRxEvt g_rxEvt;
-    g_rxEvt.super.sig = rc::SIG_RADIO_RX;
-    g_rxEvt.super.refCtr_ = 0;
-    memcpy(g_rxEvt.buf, buf, len);
-    g_rxEvt.len = len;
-    g_rxEvt.rssi = s.last_rx_rssi;
-    g_rxEvt.snr = s.last_rx_snr;
+    rc::RadioRxEvt& evt = g_rxEvtPool[g_rxEvtIdx];
+    g_rxEvtIdx = static_cast<uint8_t>((g_rxEvtIdx + 1U) % kRxEvtPoolDepth);
+    evt.super.sig = rc::SIG_RADIO_RX;
+    evt.super.refCtr_ = 0;
+    memcpy(evt.buf, buf, len);
+    evt.len = len;
+    evt.rssi = s.last_rx_rssi;
+    evt.snr = s.last_rx_snr;
 
-    QActive_publish_(&g_rxEvt.super, &me->super, me->super.prio);
+    QActive_publish_(&evt.super, &me->super, me->super.prio);
 }
 
 // ============================================================================
@@ -746,66 +680,42 @@ static void handle_rssi_bar(RadioAo* me) {
                                 false);
 }
 
-// Sub 2b: if a config change is queued but no TxDone fires in ~200 ms,
-// apply anyway. Guards against stale pending state.
-static void tick_apply_backstop(RadioAoState& s) {
-    if (!g_pendingRadioConfigValid) { return; }
-    g_pendingApplyBackstopCount++;
-    if (g_pendingApplyBackstopCount >= kPendingApplyBackstopTicks) {
-        DBG_PRINT("RADIO: backstop fired — applying pending config");
-        ao_radio_commit_pending_config(s);
-    }
-}
-
-static void handle_radio_tick(RadioAo* me) {
-    RadioAoState& s = me->state;
-    if (!s.initialized) { return; }
-
-    static bool g_stageTPrevTx = false;
-    stage_t_log_state(g_stageTPrevTx, s.tx_active);
-
-    if (s.tx_active) {
-        handle_tx_poll(me);
-    } else if (ao_radio_rx_allowed(s)) {
-        // 211.1 Table 3-3: receiver off while TRANSMIT on (send contact).
-        if (s.radio.mode != rfm95w::mode::kRxContinuous) {
-            (void)rfm95w_start_rx(&s.radio);
-        }
-        // 3.1 rows C2, C3: poll the receiver status before RxDone is read
-        // (rfm95w_recv clears every IRQ flag, ValidHeader too). W4: only a
-        // RegModemStat read after RX entry completed counts (no settling time
-        // is given in the datasheet; none is added).
-        if (s.radio.mode == rfm95w::mode::kRxContinuous) {
-            const rc::radio_top::ModemSample polled =
-                rfm95w_read_modem_sample(&s.radio);
-#if defined(ROCKETCHIP_DEV_MODE)
-            if (post_tx_lock_note_poll(g_postTxLock, polled.carrier_seen,
-                                       polled.lock_seen, polled.header_seen,
-                                       now_ms())) {
-                char line[160];
-                (void)post_tx_lock_format(line, sizeof(line), g_postTxLock);
-                rc::rc_log("%s", line);
-            }
-#endif
-            g_modemSample = rc::radio_top::merge(g_modemSample, polled);
-        }
-        handle_rx_poll(me);
-        handle_rx_poll(me);
-    }
-
-    (void)try_start_held_tx(s);
-
-    tick_apply_backstop(s);
-
-    stage_t_log_state(g_stageTPrevTx, s.tx_active);
-    g_stageTPrevTx = s.tx_active;
-
+static void radio_ao_housekeeping(RadioAo* me) {
     handle_link_quality(me);
     handle_rssi_bar(me);
-
 #if defined(ROCKETCHIP_DEV_MODE)
-    dio_bench_pending_tick(s.tx_active);
+    dio_bench_pending_tick(me->state.tx_active);
 #endif
+}
+
+static void radio_ao_rx_sample_and_poll(RadioAo* me) {
+    RadioAoState& s = me->state;
+    if (s.radio.mode != rfm95w::mode::kRxContinuous) {
+        (void)rfm95w_start_rx(&s.radio);
+    }
+    // 3.1 rows C2, C3: poll the receiver status before RxDone is read
+    // (rfm95w_recv clears every IRQ flag, ValidHeader too).
+    if (s.radio.mode == rfm95w::mode::kRxContinuous) {
+        const rc::radio_top::ModemSample polled =
+            rfm95w_read_modem_sample(&s.radio);
+#if defined(ROCKETCHIP_DEV_MODE)
+        if (post_tx_lock_note_poll(g_postTxLock, polled.carrier_seen,
+                                   polled.lock_seen, polled.header_seen,
+                                   now_ms())) {
+            char line[160];
+            (void)post_tx_lock_format(line, sizeof(line), g_postTxLock);
+            rc::rc_log("%s", line);
+        }
+#endif
+        g_modemSample = rc::radio_top::merge(g_modemSample, polled);
+    }
+    handle_rx_poll(me);
+    if (!s.tx_active) {
+        handle_rx_poll(me);
+    }
+    if (!s.tx_active) {
+        (void)try_start_held_tx(s);
+    }
 }
 
 static void enter_receive(RadioAoState& s) {
@@ -819,69 +729,114 @@ static void enter_receive(RadioAoState& s) {
     (void)rfm95w_start_rx(&s.radio);
 }
 
-static QState radio_ao_follow(RadioAo * const me) {
+// Forward declaration needed by radio_ao_active / idle / tx / rx / retune.
+static void radio_ao_receiver_off(RadioAo* me);
+
+static QState radio_ao_active(RadioAo * const me, QEvt const * const e) {
+    (void)me;
+    (void)e;
+    return Q_SUPER(&QHsm_top);
+}
+
+static QState radio_ao_idle_check_work(RadioAo * const me) {
     RadioAoState& s = me->state;
-    const RadioAoQState next = radio_ao_next_qstate(
-        s.initialized, s.tx_active, ao_radio_rx_allowed(s),
-        rfm95w_rx_write_pending(&s.radio));
-    QStateHandler target = Q_STATE_CAST(&radio_ao_idle);
-    switch (next) {
-    case RadioAoQState::tx:
-        target = Q_STATE_CAST(&radio_ao_tx);
-        break;
-    case RadioAoQState::rx:
-        target = Q_STATE_CAST(&radio_ao_rx);
-        break;
-    case RadioAoQState::retune_in_progress:
-        target = Q_STATE_CAST(&radio_ao_retune);
-        break;
-    case RadioAoQState::idle:
-    default:
-        target = Q_STATE_CAST(&radio_ao_idle);
-        break;
-    }
-    if (QHsm_state(Q_HSM_UPCAST(&me->super)) != target) {
-        return Q_TRAN(target);
+    if (!s.initialized) { return Q_HANDLED(); }
+    if (try_start_held_tx(s)) { return Q_TRAN(&radio_ao_tx); }
+    if (ao_radio_rx_allowed(s)) {
+        return Q_TRAN(rfm95w_rx_write_pending(&s.radio)
+                          ? &radio_ao_retune : &radio_ao_rx);
     }
     return Q_HANDLED();
 }
 
-static QState radio_ao_active(RadioAo * const me, QEvt const * const e) {
+static QState radio_ao_idle(RadioAo * const me, QEvt const * const e) {
+    RadioAoState& s = me->state;
     switch (e->sig) {
-    case SIG_RADIO_TICK: {
-        handle_radio_tick(me);
-        return radio_ao_follow(me);
-    }
-    case rc::SIG_RADIO_TX: {
-        const auto* tx_evt = rc::evt_cast<rc::RadioTxEvt>(e);
-        handle_tx_event(me, tx_evt);
-        return radio_ao_follow(me);
-    }
-    case SIG_RADIO_FOLLOW:
-        return radio_ao_follow(me);
+    case Q_ENTRY_SIG:
+        if (s.initialized && !s.tx_active && !ao_radio_rx_allowed(s)) {
+            radio_ao_receiver_off(me);
+        }
+        return Q_HANDLED();
+    case rc::SIG_RADIO_TX:
+        handle_tx_event(me, rc::evt_cast<rc::RadioTxEvt>(e));
+        return s.tx_active ? Q_TRAN(&radio_ao_tx) : Q_HANDLED();
+    case rc::SIG_RADIO_CONFIG_APPLY:
+        return s.initialized ? Q_TRAN(&radio_ao_retune) : Q_HANDLED();
+    case SIG_RADIO_CONTROLS:
+        return radio_ao_idle_check_work(me);
+    case SIG_RADIO_TICK:
+        radio_ao_housekeeping(me);
+        return radio_ao_idle_check_work(me);
     default:
         break;
     }
-    return Q_SUPER(&QHsm_top);
-}
-
-static QState radio_ao_idle(RadioAo * const me, QEvt const * const e) {
-    (void)me;
-    (void)e;
     return Q_SUPER(&radio_ao_active);
 }
 
 static QState radio_ao_tx(RadioAo * const me, QEvt const * const e) {
-    (void)me;
-    (void)e;
+    RadioAoState& s = me->state;
+    switch (e->sig) {
+    case Q_ENTRY_SIG:
+        stage_t_log_state(false, true);
+        return Q_HANDLED();
+    case Q_EXIT_SIG:
+        stage_t_log_state(true, false);
+        return Q_HANDLED();
+    case rc::SIG_RADIO_TX:
+        handle_tx_event(me, rc::evt_cast<rc::RadioTxEvt>(e));
+        return Q_HANDLED();
+    case rc::SIG_RADIO_CONFIG_APPLY:
+    case SIG_RADIO_CONTROLS:
+        return Q_HANDLED();  // Deferred until active TX completes.
+    case SIG_RADIO_TICK:
+        if (s.tx_active) {
+            handle_tx_poll(me);
+        }
+        radio_ao_housekeeping(me);
+        if (s.tx_active) { return Q_HANDLED(); }
+        if (g_hasRequestedConfig) { return Q_TRAN(&radio_ao_retune); }
+        if (ao_radio_rx_allowed(s)) {
+            return Q_TRAN(rfm95w_rx_write_pending(&s.radio)
+                              ? &radio_ao_retune : &radio_ao_rx);
+        }
+        return Q_TRAN(&radio_ao_idle);
+    default:
+        break;
+    }
     return Q_SUPER(&radio_ao_active);
 }
 
 static QState radio_ao_rx(RadioAo * const me, QEvt const * const e) {
+    RadioAoState& s = me->state;
     switch (e->sig) {
     case Q_ENTRY_SIG:
-        enter_receive(me->state);
+        enter_receive(s);
         return Q_HANDLED();
+    case rc::SIG_RADIO_TX:
+        handle_tx_event(me, rc::evt_cast<rc::RadioTxEvt>(e));
+        return s.tx_active ? Q_TRAN(&radio_ao_tx) : Q_HANDLED();
+    case rc::SIG_RADIO_CONFIG_APPLY:
+        return Q_TRAN(&radio_ao_retune);
+    case SIG_RADIO_CONTROLS:
+        if (!ao_radio_rx_allowed(s)) {
+            radio_ao_receiver_off(me);
+            return Q_TRAN(&radio_ao_idle);
+        }
+        return rfm95w_rx_write_pending(&s.radio)
+                   ? Q_TRAN(&radio_ao_retune) : Q_HANDLED();
+    case SIG_RADIO_TICK:
+        if (!ao_radio_rx_allowed(s)) {
+            radio_ao_receiver_off(me);
+            radio_ao_housekeeping(me);
+            return Q_TRAN(&radio_ao_idle);
+        }
+        if (rfm95w_rx_write_pending(&s.radio)) {
+            radio_ao_housekeeping(me);
+            return Q_TRAN(&radio_ao_retune);
+        }
+        radio_ao_rx_sample_and_poll(me);
+        radio_ao_housekeeping(me);
+        return s.tx_active ? Q_TRAN(&radio_ao_tx) : Q_HANDLED();
     default:
         break;
     }
@@ -889,10 +844,35 @@ static QState radio_ao_rx(RadioAo * const me, QEvt const * const e) {
 }
 
 static QState radio_ao_retune(RadioAo * const me, QEvt const * const e) {
+    RadioAoState& s = me->state;
     switch (e->sig) {
     case Q_ENTRY_SIG:
-        enter_receive(me->state);
-        QACTIVE_POST_LIFO(&me->super, &g_followEvt);
+        commit_requested_config(s);
+        if (ao_radio_rx_allowed(s)) {
+            enter_receive(s);
+        } else {
+            (void)rfm95w_receiver_off(&s.radio);
+        }
+        QACTIVE_POST_LIFO(&me->super, &g_retuneDoneEvt);
+        return Q_HANDLED();
+    case SIG_RADIO_RETUNE_DONE:
+        if (try_start_held_tx(s)) { return Q_TRAN(&radio_ao_tx); }
+        return ao_radio_rx_allowed(s)
+                   ? Q_TRAN(&radio_ao_rx) : Q_TRAN(&radio_ao_idle);
+    case rc::SIG_RADIO_TX: {
+        AO_Telemetry_tx_event_taken();
+        const auto* tx_evt = rc::evt_cast<rc::RadioTxEvt>(e);
+        if (tx_evt->len > 0 && !g_txHold.store(tx_evt->buf, tx_evt->len)) {
+            radio_rate_inc_tx_busy_drop();
+        }
+        return Q_HANDLED();
+    }
+    case rc::SIG_RADIO_CONFIG_APPLY:
+        return Q_TRAN(&radio_ao_retune);
+    case SIG_RADIO_CONTROLS:
+        return Q_HANDLED();
+    case SIG_RADIO_TICK:
+        radio_ao_housekeeping(me);
         return Q_HANDLED();
     default:
         break;
@@ -918,8 +898,7 @@ static void print_rxq(const char* name, const rc::RxQuality& q) {
 void AO_Radio_rx_quality_dump() {
     print_rxq("chip_crc_ok", g_rxqOk);
     print_rxq("chip_crc_err", g_rxqCrcErr);
-    rc::rc_log("[RXQ] sw_crc16_fail=%lu rx_crc_errors=%lu freq_hz=%lu\n",
-               static_cast<unsigned long>(g_swCrc16Fail),
+    rc::rc_log("[RXQ] rx_crc_errors=%lu freq_hz=%lu\n",
                static_cast<unsigned long>(g_radioAo.state.rx_crc_errors),
                static_cast<unsigned long>(rfm95w_carrier_hz()));
 }
@@ -989,6 +968,9 @@ void AO_Radio_set_controls(const rc::radio_top::Controls& c) {
     if (rx_was_allowed && !ao_radio_rx_allowed(s)) {
         radio_ao_receiver_off(&g_radioAo);
     }
+    if (s.initialized) {
+        QACTIVE_POST(&g_radioAo.super, &g_controlsEvt, nullptr);
+    }
 }
 
 rc::radio_top::ModemSample AO_Radio_take_modem_sample() {
@@ -997,40 +979,10 @@ rc::radio_top::ModemSample AO_Radio_take_modem_sample() {
     return s;
 }
 
-// Stage T IVP-T5.5 sub 2b: queue a runtime radio config change.
-// The apply fires on the next TxDone (from handle_tx_poll) or via the
-// backstop timer (~200 ms). Caller validates the config BEFORE calling.
-// Safe under QV cooperative scheduling — file-scope statics, no preemption.
-void AO_Radio_set_pending_config(const rc::RadioConfig& cfg) {
-    g_pendingRadioConfig = cfg;
-    g_pendingRadioConfigValid = true;
-    g_pendingApplyBackstopCount = 0;
-}
-
-void AO_Radio_apply_config_now(const rc::RadioConfig& cfg) {
-    RadioAoState& s = g_radioAo.state;
-    if (!s.initialized) {
-        return;
-    }
-    if (s.tx_active) {
-        AO_Radio_set_pending_config(cfg);
-        return;
-    }
-    const bool phy_changed =
-        (s.runtime_config.bandwidth_khz != cfg.bandwidth_khz) ||
-        (s.runtime_config.spreading_factor != cfg.spreading_factor) ||
-        (s.runtime_config.coding_rate != cfg.coding_rate);
-    s.runtime_config = cfg;
-    ao_radio_apply_runtime_config(s);
-    g_configJustChanged = true;
-    if (ao_radio_rx_allowed(s)) {
-        rfm95w_start_rx(&s.radio);
-    } else {
-        (void)rfm95w_receiver_off(&s.radio);
-    }
-    if (phy_changed) {
-        AO_Telemetry_on_radio_phy_applied();
-    }
+void AO_Radio_request_config(const rc::RadioConfig& cfg) {
+    g_requestedConfig = cfg;
+    g_hasRequestedConfig = true;
+    QACTIVE_POST(&g_radioAo.super, &g_configApplyEvt, nullptr);
 }
 
 void AO_Radio_load_rx_config(const rc::RadioConfig& cfg) {
@@ -1046,10 +998,17 @@ void AO_Radio_load_rx_config(const rc::RadioConfig& cfg) {
 }
 
 RadioAoQState AO_Radio_qstate() {
-    const RadioAoState& s = g_radioAo.state;
-    return radio_ao_next_qstate(s.initialized, s.tx_active,
-                                ao_radio_rx_allowed(s),
-                                rfm95w_rx_write_pending(&s.radio));
+    const QStateHandler cur = QHsm_state(Q_HSM_UPCAST(&g_radioAo.super));
+    if (cur == Q_STATE_CAST(&radio_ao_tx)) {
+        return RadioAoQState::tx;
+    }
+    if (cur == Q_STATE_CAST(&radio_ao_rx)) {
+        return RadioAoQState::rx;
+    }
+    if (cur == Q_STATE_CAST(&radio_ao_retune)) {
+        return RadioAoQState::retune_in_progress;
+    }
+    return RadioAoQState::idle;
 }
 
 const rc::RadioConfig* AO_Radio_get_runtime_config() {

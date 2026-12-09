@@ -826,6 +826,20 @@ static bool write_held_set(rfm95w_t* dev, const rfm95w_modem_set& set,
         if (set.errata_0x36 == 0x02U) {
             (void)write_reg(dev, rfm95w::reg::kErrataIfFreq2, set.errata_0x3A);
         }
+        // Semtech SX1276/77/78/79 Errata Note Rev 1 §2.3 (spurious reception).
+        const uint8_t detect_opt =
+            spi_bus_read_reg(dev->cs_pin, rfm95w::reg::kDetectOptimize);
+        if (bw == rfm95w::kBw500) {
+            (void)write_reg(dev, rfm95w::reg::kDetectOptimize,
+                            static_cast<uint8_t>(detect_opt |
+                                                 rfm95w::kDetectOptimizeAutoIfBit));
+        } else {
+            (void)write_reg(dev, rfm95w::reg::kDetectOptimize,
+                            static_cast<uint8_t>(detect_opt &
+                                                 static_cast<uint8_t>(~rfm95w::kDetectOptimizeAutoIfBit)));
+            (void)write_reg(dev, rfm95w::reg::kErrataIfFreq1, 0x40U);
+            (void)write_reg(dev, rfm95w::reg::kErrataIfFreq2Spur, 0x00U);
+        }
     }
     const int8_t applied = program_tx_power(dev, set.power_dbm);
     if (resume_rx && was_rx) {

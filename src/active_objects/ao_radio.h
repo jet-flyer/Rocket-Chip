@@ -79,16 +79,10 @@ void AO_Radio_set_controls(const rc::radio_top::Controls& c);
 // C3) gathered by the radio since the last call. The call clears it.
 rc::radio_top::ModemSample AO_Radio_take_modem_sample();
 
-// Stage T IVP-T5.5: queue a pending radio config. Applied by AO_Radio
-// after the next TX-poll reports kDone (TxDone IRQ equivalent) — i.e.
-// immediately after the ACK packet has physically left the antenna.
-// If no TX is outstanding, applied on the next tick.
-// A ~200 ms backstop timer guards against TxDone never firing.
+// Event-driven runtime radio config request (handled in AO_Radio QEP states).
+// Updates both RX and TX holds via radio_ao_retune (deferred across active TX).
 // Caller is responsible for validating the config BEFORE calling this.
-void AO_Radio_set_pending_config(const rc::RadioConfig& cfg);
-// 6-11 receive-wait / revert: retune now. Does not reinit COP-P/MAC.
-// Updates both RX and TX holds, then writes the set for the current direction.
-void AO_Radio_apply_config_now(const rc::RadioConfig& cfg);
+void AO_Radio_request_config(const rc::RadioConfig& cfg);
 
 // E63/E64: write the active RX hold for the next start_rx turnaround while
 // keeping the active TX hold untouched until E68 (AO_Radio_apply_config_now).
