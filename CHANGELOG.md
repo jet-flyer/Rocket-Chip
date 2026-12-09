@@ -47,6 +47,10 @@ A note on reliability: brand and model are almost always in your context, but th
 
 <!-- ADD NEW ENTRIES BELOW THIS LINE - newest first, directly under this marker. -->
 
+### 2026-12-09-001 | Gemini (Antigravity) | council, documentation
+
+**Work date: 2026-12-09 (America/Chicago).** Ran a four-persona Council Review (NASA/JPL Avionics Lead, ArduPilot Core Contributor, Embedded Systems Professor, and STEM Educator) on Git workflow hygiene and landed commit `40850e67` across five docs with Nathan's explicit approval for Hard-Protected `docs/agents/SESSION_CHECKLIST.md`. Replaced stale GitHub-PR, `claude/`-only, and `git branch -D` rules in `standards/GIT_WORKFLOW.md` with the multi-agent local fast-forward merge, `pre_push_gate.py`, safe `git branch -d`, clean-as-you-go teardown, duplicate-drop recording, and `main`-only log/governance split; updated `docs/agents/WORKTREE.md` for `starcom/CHANGELOG.md` and post-verification sequential `R-NN` allocation against `origin/main`; clarified `in-progress` vs. verified-only doc timing in `docs/PROBLEM_REPORTS.md`; added the backfilled `## Active Workstreams` table with an owner-only delete rule to `AGENT_WHITEBOARD.md` (and removed the completed clean-as-you-go row); and updated `docs/agents/SESSION_CHECKLIST.md` (Session Start checks, item 5 PR timing, item 6a `radio_link_bench.py` preliminary status, and the trigger map). Verified by host `ctest` (`1493/1493 PASS`) and `pre_push_gate.py --plan` (docs-only).
+
 ### 2026-12-08-003 | Gemini (Antigravity) | bugfix, architecture, documentation
 
 **Work dates: 2026-12-05 through 2026-12-08 (America/Chicago).** Landed four commits (`9d2da5c9`..`369744e1`) on `origin/main` covering the station `AO_Telemetry` queue fix, `R-39` WIP gating and no-zero-sentinel remediation, and Problem Report / CLI documentation cleanup.
