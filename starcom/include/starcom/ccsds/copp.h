@@ -58,6 +58,13 @@ struct CoppSysVars
 {
   bool need_plcw = true;
   bool need_status_report = true;
+  // 4.1.3.3 U-frame_last_sent: true at session start (note 1), false when a PLCW is sent (note 2), true for every
+  // other frame sent (note 3). The MAC reads it to choose between cases b and e. COP-P writes it for PLCWs and
+  // U-frames; the adapter's air_to_send writes it for MAC-queue frames (211.0 4.1.3.3 note 3).
+  bool u_frame_last_sent = true;
+  // 6.3.1.4.3: the PLCW TIMER reloads whenever a PLCW is transmitted. Set when a PLCW is selected for output
+  // (coppSendPlcw); the MAC applies and clears it (macApplyPlcwTimerReload).
+  bool plcw_timer_reload = false;
 };
 
 struct FarmP
@@ -227,7 +234,15 @@ void coppInitUslp(CoppEndpoint& e, CoppMib const& mib, UslpScid local,
                     UslpScid remote, Vcid vcid, MapId map) noexcept;
 void coppTick(CoppEndpoint& e, Tick now) noexcept;
 void coppReceiveBytes(CoppEndpoint& e, std::span<const std::byte> octets) noexcept;
-[[nodiscard]] Result<std::size_t> coppBytesToSend(CoppEndpoint& e, std::span<std::byte> out) noexcept;
+// The output unit the Frame Sublayer asks COP-P to build (4.1.3.3). The Frame Sublayer is the single selector:
+// COP-P supplies the content it is asked for (FARM-P RE7, FOP-P SE1) and never chooses between the two.
+enum class CoppOutput : std::uint8_t { plcw, u_frame };
+
+// Builds the requested unit. plcw: the PLCW (FARM-P RE7), always available. u_frame: the frame FOP-P SE1 gives
+// (7.2.3.3: expedited, continue a retransmission, new sequence-controlled, start a Progressive Retransmission).
+// Returns 0, with nothing changed, when FOP-P has no such frame (also in S2 Resync, where SE1 is N/A).
+[[nodiscard]] Result<std::size_t> coppBytesToSend(CoppEndpoint& e, std::span<std::byte> out,
+                                                  CoppOutput output) noexcept;
 // Sequence-controlled resends since process start. coppReset does not clear it.
 // LoRa and a later FSK bearer share this count.
 std::uint32_t coppRetransmitCount(CoppEndpoint const& e) noexcept;

@@ -10,6 +10,7 @@
 
 #include "starcom_adapt/byte_pump.h"
 #include "starcom/ccsds/mac.h"
+#include "starcom_enter_s50.h"
 
 namespace {
 
@@ -187,6 +188,7 @@ TEST(StarcomTopEdgeSignals, FrameStampedOnPhyClock) {
     static BytePump station{};
     static BytePump vehicle{};
     pump_init(station, starcom::ccsds::Scid{2}, starcom::ccsds::Scid{1});
+    enter_s50(station);  // a send contact for the station (S50, PERSISTENCE false)
     fresh(vehicle);
     station.copp.sys.need_plcw = true;
     std::array<std::byte, 255> wire{};

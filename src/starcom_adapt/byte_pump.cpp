@@ -778,11 +778,6 @@ starcom::ccsds::Result<std::size_t> pump_submit_sdu(
   return starcom::ccsds::coppSubmitSdu(p.copp, packet, expedited);
 }
 
-starcom::ccsds::Result<std::size_t> pump_bytes_to_send(
-    BytePump& p, std::span<std::byte> out) noexcept {
-  return starcom::ccsds::coppBytesToSend(p.copp, out);
-}
-
 void pump_receive_bytes(BytePump& p, std::span<const std::byte> octets) noexcept {
   starcom::ccsds::coppReceiveBytes(p.copp, octets);
 }
@@ -1078,6 +1073,8 @@ static starcom::ccsds::Result<std::size_t> air_to_send(
     if (!n || *n == 0) {
       return std::size_t{0};
     }
+    // 4.1.3.3 note 3: a MAC-queue frame is another frame sent, so U-frame_last_sent goes true.
+    p.copp.sys.u_frame_last_sent = true;
     const auto pltu = wrap_mac_p_frame(
         p, out, std::span<const std::byte>(spdu.data(), *n));
     if (pltu && *pltu > 0) {
@@ -1100,12 +1097,17 @@ static starcom::ccsds::Result<std::size_t> air_to_send(
   if (pump_copp_blocked(p, phy, src)) {
     return std::size_t{0};
   }
-  // 211.0 table 6-14 / 7.2.2 h: NEED_PLCW is one variable, p.copp.sys.need_plcw. The MAC reads and sets it
-  // through MacSession::sys, so there is nothing to copy here, and coppBytesToSend clears it when it sends the PLCW.
-  if (src == starcom::ccsds::MacFifoSource::plcw ||
-      src == starcom::ccsds::MacFifoSource::sdu ||
-      sdu_pending || p.copp.sys.need_plcw) {
-    return starcom::ccsds::coppBytesToSend(p.copp, out);
+  // 4.1.3.3: the MAC (macFifoSource) is the single selector; COP-P builds the unit it is asked for. NEED_PLCW is
+  // one variable, p.copp.sys.need_plcw, which coppBytesToSend clears when it sends the PLCW. Table 6-14 applies
+  // only with TRANSMIT and MODULATION on, so none, carrier_only and idle make no COP-P call.
+  if (src == starcom::ccsds::MacFifoSource::plcw) {
+    const auto n = starcom::ccsds::coppBytesToSend(p.copp, out, starcom::ccsds::CoppOutput::plcw);
+    // 6.3.1.4.3: reload the PLCW TIMER at selection, not up to one tick later.
+    starcom::ccsds::macApplyPlcwTimerReload(p.mac);
+    return n;
+  }
+  if (src == starcom::ccsds::MacFifoSource::sdu) {
+    return starcom::ccsds::coppBytesToSend(p.copp, out, starcom::ccsds::CoppOutput::u_frame);
   }
   return std::size_t{0};
 }

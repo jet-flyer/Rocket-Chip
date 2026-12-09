@@ -262,6 +262,7 @@ void coppStartSession(CoppEndpoint& e) noexcept
 {
   farmPInit(e.farm, e.sys);  // RE0
   coppInitialize(e);  // SE0
+  e.sys.u_frame_last_sent = true;  // 4.1.3.3 note 1: true at session initialization
 }
 
 void coppReset(CoppEndpoint& e) noexcept
@@ -683,6 +684,8 @@ namespace
   // (DLL-24): the PLCW is the status report, so selecting it clears both.
   e.sys.need_plcw = false;
   e.sys.need_status_report = false;
+  e.sys.u_frame_last_sent = false;   // 4.1.3.3 note 2
+  e.sys.plcw_timer_reload = true;    // 6.3.1.4.3: reload the PLCW TIMER when a PLCW is transmitted
   if (e.uslp)
   {
     return coppEncodeUslp(e, out, true, true, 0,
@@ -775,15 +778,16 @@ std::uint32_t coppSyncLossCount(CoppEndpoint const& e) noexcept
   return e.sync_loss_n;
 }
 
-[[nodiscard]] Result<std::size_t> coppBytesToSend(CoppEndpoint& e,
-                                       std::span<std::byte> out) noexcept
+[[nodiscard]] Result<std::size_t> coppBytesToSend(CoppEndpoint& e, std::span<std::byte> out,
+                                                  CoppOutput output) noexcept
 {
-  // 211.0 table 6-14: NEED_PLCW before any SDU. section 7.2.3 SE1 fills the SDU slot.
+  // 4.1.3.3: the Frame Sublayer selects the unit; COP-P builds it. FARM-P RE7 gives the PLCW contents.
   e.fop.last_send_kind = FopPSend::none;
-  if (e.sys.need_plcw)
+  if (output == CoppOutput::plcw)
   {
     return coppSendPlcw(e, out);
   }
+  // 7.2.3.3 SE1 fills the U-frame request, or gives none (nothing to send, or S2 where SE1 is N/A).
   const FopPSend kind = fopPNeedFrame(e.fop, e.exp_full, e.seq_n != 0);
   if (kind == FopPSend::none)
   {
@@ -817,6 +821,10 @@ std::uint32_t coppSyncLossCount(CoppEndpoint const& e) noexcept
   if (kind == FopPSend::resend_seq && n.has_value() && *n > 0)
   {
     ++e.retransmit_n;
+  }
+  if (n.has_value() && *n > 0)
+  {
+    e.sys.u_frame_last_sent = true;  // 4.1.3.3 note 3: a U-frame was sent
   }
   return n;
 }

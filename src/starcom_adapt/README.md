@@ -5,10 +5,10 @@ these headers.
 
 Host and Pico always link `Starcom::starcom`. `byte_pump` + `cmd_sdu` /
 `nav_sdu`. Desk-working air is 97c9413 always-on COP-P: the SX1276
-listens whenever a send is not in flight, and `pump_air_to_send` still
-emits nav/PLCW when table 6-14 is none/idle. MAC SPDUs (hail /
-COMM_CHANGE) ride the same drain. `pump_bytes_to_send` remains raw
-COP-P for host loopback. USB MAVLink is a separate path. Station is MAC
+listens whenever a send is not in flight, and `pump_air_to_send` sends
+what the MAC selects (4.1.3.3, table 6-14) and nothing when table 6-14
+is none/idle. MAC SPDUs (hail / COMM_CHANGE) ride the same drain. Every
+COP-P frame on the air goes through that selection. USB MAVLink is a separate path. Station is MAC
 caller (`connecting-T`); vehicle is responder (`connecting-L`). Hail
 lifetime is 0 (no abort): station radio is up ~0.6 s, vehicle ~2.8 s.
 

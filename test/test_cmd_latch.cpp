@@ -119,8 +119,9 @@ struct Loop {
     }
 
     // One frame from a to b. Returns the byte count (0 when a has nothing to send).
-    std::size_t air(sc::CoppEndpoint& a, sc::CoppEndpoint& b) {
-        const auto n = sc::coppBytesToSend(a, wire);
+    // test stand-in for selection, PLCW first; not the 4.1.3.3 order
+    std::size_t air(sc::CoppEndpoint& a, sc::CoppEndpoint& b, sc::CoppOutput output) {
+        const auto n = sc::coppBytesToSend(a, wire, output);
         EXPECT_TRUE(n.has_value());
         const std::size_t len = n.value_or(0U);
         if (len > 0U) {
@@ -130,9 +131,10 @@ struct Loop {
     }
 
     // Both sides start with NEED_PLCW (RE0, SE0). Send those two PLCW frames.
+    // test stand-in for selection, PLCW first; not the 4.1.3.3 order
     void warm_up() {
-        EXPECT_GT(air(*rx, *tx), 0U);
-        EXPECT_GT(air(*tx, *rx), 0U);
+        EXPECT_GT(air(*rx, *tx, sc::CoppOutput::plcw), 0U);
+        EXPECT_GT(air(*tx, *rx, sc::CoppOutput::plcw), 0U);
     }
 
     void submit(bool expedited = false) {
@@ -158,12 +160,12 @@ TEST(CmdLatchFop, AcknowledgedOnTimeWhenSe2TakesTheFrame) {
     rc::cmd_latch_note_new_seq(latch, l.tx->fop.v_s);
     l.submit();
 
-    EXPECT_GT(l.air(*l.tx, *l.rx), 0U);  // the command frame
+    EXPECT_GT(l.air(*l.tx, *l.rx, sc::CoppOutput::u_frame), 0U);  // the command frame
     EXPECT_EQ(l.tx->fop.sent_n, 1U);
     EXPECT_EQ(rc::cmd_latch_step(latch, view_of(*l.tx), 100U, kDisplayTimeoutMs).event,
               rc::CmdLatchEvent::kNone);
 
-    EXPECT_GT(l.air(*l.rx, *l.tx), 0U);  // PLCW N(R) = 1: SE2
+    EXPECT_GT(l.air(*l.rx, *l.tx, sc::CoppOutput::plcw), 0U);  // PLCW N(R) = 1: SE2
     EXPECT_EQ(l.tx->fop.sent_n, 0U);
     const auto step = rc::cmd_latch_step(latch, view_of(*l.tx), 300U, kDisplayTimeoutMs);
     EXPECT_EQ(step.event, rc::CmdLatchEvent::kDeliveredLink);
@@ -177,7 +179,7 @@ TEST(CmdLatchFop, AcknowledgedAfterTheOld3840msMark) {
     rc::cmd_latch_arm(latch, view_of(*l.tx), 0U);
     rc::cmd_latch_note_new_seq(latch, l.tx->fop.v_s);
     l.submit();
-    EXPECT_GT(l.air(*l.tx, *l.rx), 0U);
+    EXPECT_GT(l.air(*l.tx, *l.rx, sc::CoppOutput::u_frame), 0U);
 
     // The PLCW is slow. The display timeout passes first.
     auto step = rc::cmd_latch_step(latch, view_of(*l.tx), 3840U, kDisplayTimeoutMs);
@@ -187,7 +189,7 @@ TEST(CmdLatchFop, AcknowledgedAfterTheOld3840msMark) {
     EXPECT_EQ(l.tx->fop.sent_n, 1U);
     EXPECT_TRUE(latch.active);
 
-    EXPECT_GT(l.air(*l.rx, *l.tx), 0U);  // the late PLCW
+    EXPECT_GT(l.air(*l.rx, *l.tx, sc::CoppOutput::plcw), 0U);  // the late PLCW
     step = rc::cmd_latch_step(latch, view_of(*l.tx), 4740U, kDisplayTimeoutMs);
     EXPECT_EQ(step.event, rc::CmdLatchEvent::kDeliveredLinkLate);
     EXPECT_FALSE(latch.active);
@@ -202,7 +204,7 @@ TEST(CmdLatchFop, SentQueueClearedByInitializeIsNeverSuccess) {
         rc::cmd_latch_arm(latch, view_of(*l.tx), 0U);
         rc::cmd_latch_note_new_seq(latch, l.tx->fop.v_s);
         l.submit();
-        EXPECT_GT(l.air(*l.tx, *l.rx), 0U);
+        EXPECT_GT(l.air(*l.tx, *l.rx, sc::CoppOutput::u_frame), 0U);
         l.submit();  // a second SDU waits in the Seq queue
         EXPECT_GT(l.tx->seq_n, 0U);
 
@@ -230,7 +232,7 @@ TEST(CmdLatchFop, SentQueueClearedByInitializeAtN255IsNeverSuccess) {
     rc::cmd_latch_note_new_seq(latch, l.tx->fop.v_s);
     EXPECT_EQ(latch.ns, 255U);
     l.submit();
-    EXPECT_GT(l.air(*l.tx, *l.rx), 0U);
+    EXPECT_GT(l.air(*l.tx, *l.rx, sc::CoppOutput::u_frame), 0U);
 
     sc::coppReset(*l.tx);
     EXPECT_EQ(l.tx->fop.nn_r, 0U);  // "255 < 0" in modulo 256 would read as delivered
@@ -245,7 +247,7 @@ TEST(CmdLatchFop, InvalidPlcwIsIgnored) {
     rc::cmd_latch_arm(latch, view_of(*l.tx), 0U);
     rc::cmd_latch_note_new_seq(latch, l.tx->fop.v_s);
     l.submit();
-    EXPECT_GT(l.air(*l.tx, *l.rx), 0U);
+    EXPECT_GT(l.air(*l.tx, *l.rx, sc::CoppOutput::u_frame), 0U);
     ASSERT_EQ(l.tx->fop.v_s, 1U);
 
     // Format not valid: a good N(R) must not count.
@@ -266,7 +268,7 @@ TEST(CmdLatchFop, InvalidPlcwIsIgnored) {
     EXPECT_EQ(l.tx->fop.sent_n, 1U);
 
     // The real PLCW still confirms it.
-    EXPECT_GT(l.air(*l.rx, *l.tx), 0U);
+    EXPECT_GT(l.air(*l.rx, *l.tx, sc::CoppOutput::plcw), 0U);
     EXPECT_EQ(rc::cmd_latch_step(latch, view_of(*l.tx), 30U, kDisplayTimeoutMs).event,
               rc::CmdLatchEvent::kDeliveredLink);
 }
@@ -280,12 +282,12 @@ TEST(CmdLatchFop, NrWrapsPast255) {
     rc::cmd_latch_arm(latch, view_of(*l.tx), 0U);
     rc::cmd_latch_note_new_seq(latch, l.tx->fop.v_s);
     l.submit();
-    EXPECT_GT(l.air(*l.tx, *l.rx), 0U);
+    EXPECT_GT(l.air(*l.tx, *l.rx, sc::CoppOutput::u_frame), 0U);
     EXPECT_EQ(l.tx->fop.v_s, 0U);  // V(S) wrapped
     EXPECT_EQ(rc::cmd_latch_step(latch, view_of(*l.tx), 10U, kDisplayTimeoutMs).event,
               rc::CmdLatchEvent::kNone);
 
-    EXPECT_GT(l.air(*l.rx, *l.tx), 0U);  // PLCW N(R) = 0
+    EXPECT_GT(l.air(*l.rx, *l.tx, sc::CoppOutput::plcw), 0U);  // PLCW N(R) = 0
     EXPECT_EQ(l.tx->fop.nn_r, 0U);
     EXPECT_EQ(rc::cmd_latch_step(latch, view_of(*l.tx), 20U, kDisplayTimeoutMs).event,
               rc::CmdLatchEvent::kDeliveredLink);
@@ -300,12 +302,13 @@ TEST(CmdLatchFop, CountsEachSe1ResendAndNeverGivesUp) {
     l.submit();
 
     // New frame lost on the air (nobody receives it): not a resend.
-    EXPECT_GT(sc::coppBytesToSend(*l.tx, l.wire).value_or(0U), 0U);
+    // test stand-in for selection, PLCW first; not the 4.1.3.3 order
+    EXPECT_GT(sc::coppBytesToSend(*l.tx, l.wire, sc::CoppOutput::u_frame).value_or(0U), 0U);
     EXPECT_EQ(rc::cmd_latch_step(latch, view_of(*l.tx), 10U, kDisplayTimeoutMs).resends, 0U);
 
     // Twelve SE1 resends, more than the old limit of 8, all lost.
     for (uint32_t i = 1U; i <= 12U; ++i) {
-        EXPECT_GT(sc::coppBytesToSend(*l.tx, l.wire).value_or(0U), 0U);
+        EXPECT_GT(sc::coppBytesToSend(*l.tx, l.wire, sc::CoppOutput::u_frame).value_or(0U), 0U);
         const auto step = rc::cmd_latch_step(latch, view_of(*l.tx), 10U + i * 480U,
                                              kDisplayTimeoutMs);
         EXPECT_EQ(step.resends, i);
@@ -315,8 +318,8 @@ TEST(CmdLatchFop, CountsEachSe1ResendAndNeverGivesUp) {
     EXPECT_EQ(l.tx->fop.sent_n, 1U);
 
     // The frame finally gets through. Delivered, with the resends counted.
-    EXPECT_GT(l.air(*l.tx, *l.rx), 0U);
-    EXPECT_GT(l.air(*l.rx, *l.tx), 0U);
+    EXPECT_GT(l.air(*l.tx, *l.rx, sc::CoppOutput::u_frame), 0U);
+    EXPECT_GT(l.air(*l.rx, *l.tx, sc::CoppOutput::plcw), 0U);
     const auto step = rc::cmd_latch_step(latch, view_of(*l.tx), 9000U, kDisplayTimeoutMs);
     EXPECT_EQ(step.event, rc::CmdLatchEvent::kDeliveredLinkLate);
     EXPECT_EQ(step.resends, 13U);
@@ -329,8 +332,9 @@ TEST(CmdLatchFop, ResendCountKeepsCountingAcrossAReset) {
     rc::cmd_latch_arm(latch, view_of(*l.tx), 0U);
     rc::cmd_latch_note_new_seq(latch, l.tx->fop.v_s);
     l.submit();
-    EXPECT_GT(sc::coppBytesToSend(*l.tx, l.wire).value_or(0U), 0U);
-    EXPECT_GT(sc::coppBytesToSend(*l.tx, l.wire).value_or(0U), 0U);  // one resend
+    // test stand-in for selection, PLCW first; not the 4.1.3.3 order
+    EXPECT_GT(sc::coppBytesToSend(*l.tx, l.wire, sc::CoppOutput::u_frame).value_or(0U), 0U);
+    EXPECT_GT(sc::coppBytesToSend(*l.tx, l.wire, sc::CoppOutput::u_frame).value_or(0U), 0U);  // one resend
     sc::coppReset(*l.tx);  // the endpoint count since boot survives
     const auto step = rc::cmd_latch_step(latch, view_of(*l.tx), 10U, kDisplayTimeoutMs);
     EXPECT_EQ(step.event, rc::CmdLatchEvent::kNotConfirmed);
@@ -343,8 +347,8 @@ TEST(CmdLatchFop, LatchArmsFromTheNsThatFopPReports) {
     l.warm_up();
     // Move the sender on, so the next new SEQ frame is not N(S) = 0.
     l.submit();
-    EXPECT_GT(l.air(*l.tx, *l.rx), 0U);
-    EXPECT_GT(l.air(*l.rx, *l.tx), 0U);  // PLCW covers it
+    EXPECT_GT(l.air(*l.tx, *l.rx, sc::CoppOutput::u_frame), 0U);
+    EXPECT_GT(l.air(*l.rx, *l.tx, sc::CoppOutput::plcw), 0U);  // PLCW covers it
     ASSERT_EQ(l.tx->fop.v_s, 1U);
 
     rc::CmdLatch latch{};
@@ -357,7 +361,7 @@ TEST(CmdLatchFop, LatchArmsFromTheNsThatFopPReports) {
     EXPECT_EQ(rc::cmd_latch_step(latch, view_of(*l.tx), 10U, kDisplayTimeoutMs).event,
               rc::CmdLatchEvent::kNone);
 
-    EXPECT_GT(l.air(*l.tx, *l.rx), 0U);  // FOP-P builds the new SEQ frame
+    EXPECT_GT(l.air(*l.tx, *l.rx, sc::CoppOutput::u_frame), 0U);  // FOP-P builds the new SEQ frame
     EXPECT_EQ(l.tx->fop.last_send_kind, sc::FopPSend::new_seq);
     rc::cmd_latch_note_new_seq(latch, l.tx->fop.last_send_fsn);  // the caller records the report
     EXPECT_TRUE(latch.ns_known);
@@ -367,7 +371,7 @@ TEST(CmdLatchFop, LatchArmsFromTheNsThatFopPReports) {
     rc::cmd_latch_note_new_seq(latch, 7U);
     EXPECT_EQ(latch.ns, 1U);
 
-    EXPECT_GT(l.air(*l.rx, *l.tx), 0U);  // PLCW N(R) = 2: SE2
+    EXPECT_GT(l.air(*l.rx, *l.tx, sc::CoppOutput::plcw), 0U);  // PLCW N(R) = 2: SE2
     EXPECT_EQ(rc::cmd_latch_step(latch, view_of(*l.tx), 20U, kDisplayTimeoutMs).event,
               rc::CmdLatchEvent::kDeliveredLink);
 }
@@ -402,13 +406,15 @@ TEST(CmdLatchFop, StartSessionClearsQueuedSeqFrameAndNothingIsDelivered) {
     const uint8_t vs = l.tx->fop.v_s;
     const uint8_t vr = l.rx->farm.v_r;
     for (int i = 0; i < 4; ++i) {
-        const std::size_t sent = l.air(*l.tx, *l.rx);
+        // test stand-in for selection, PLCW first; not the 4.1.3.3 order
+        const std::size_t sent = l.air(*l.tx, *l.rx, l.tx->sys.need_plcw ? sc::CoppOutput::plcw : sc::CoppOutput::u_frame);
         EXPECT_EQ(l.tx->fop.last_send_kind, sc::FopPSend::none) << i;
         if (sent == 0U) {
             break;
         }
     }
-    EXPECT_EQ(sc::coppBytesToSend(*l.tx, l.wire).value_or(1U), 0U);  // nothing left
+    // test stand-in for selection, PLCW first; not the 4.1.3.3 order
+    EXPECT_EQ(sc::coppBytesToSend(*l.tx, l.wire, sc::CoppOutput::u_frame).value_or(1U), 0U);  // nothing left
     EXPECT_EQ(l.tx->fop.v_s, vs);
     EXPECT_EQ(l.tx->fop.sent_n, 0U);
     EXPECT_EQ(l.rx->farm.v_r, vr);  // no SEQ frame reached the receiver
@@ -420,10 +426,10 @@ TEST(CmdLatchFop, StartSessionClearsQueuedSeqFrameAndNothingIsDelivered) {
     rc::CmdLatch second{};
     rc::cmd_latch_arm(second, view_of(*l.tx), 20U);
     l.submit();
-    EXPECT_GT(l.air(*l.tx, *l.rx), 0U);
+    EXPECT_GT(l.air(*l.tx, *l.rx, sc::CoppOutput::u_frame), 0U);
     EXPECT_EQ(l.tx->fop.last_send_kind, sc::FopPSend::new_seq);
     rc::cmd_latch_note_new_seq(second, l.tx->fop.last_send_fsn);
-    EXPECT_GT(l.air(*l.rx, *l.tx), 0U);
+    EXPECT_GT(l.air(*l.rx, *l.tx, sc::CoppOutput::plcw), 0U);
     EXPECT_EQ(rc::cmd_latch_step(second, view_of(*l.tx), 30U, kDisplayTimeoutMs).event,
               rc::CmdLatchEvent::kDeliveredLink);
     EXPECT_EQ(rc::cmd_latch_step(latch, view_of(*l.tx), 30U, kDisplayTimeoutMs).event,
@@ -465,7 +471,8 @@ TEST(CmdLatchFop, MacHailFailClearsQueuedSeqFrameAndNextLatchGetsItsOwnNs) {
 
     // Nothing stale goes out after the Initialize.
     l.tx->sys.need_plcw = false;
-    EXPECT_EQ(sc::coppBytesToSend(*l.tx, l.wire).value_or(1U), 0U);
+    // test stand-in for selection, PLCW first; not the 4.1.3.3 order
+    EXPECT_EQ(sc::coppBytesToSend(*l.tx, l.wire, sc::CoppOutput::u_frame).value_or(1U), 0U);
 
     // The next command gets the first N(S) after Initialize, and its PLCW delivers it.
     l.rx->sys.need_plcw = false;
@@ -474,12 +481,12 @@ TEST(CmdLatchFop, MacHailFailClearsQueuedSeqFrameAndNextLatchGetsItsOwnNs) {
     rc::cmd_latch_arm(second, view_of(*l.tx), 20U);
     const uint8_t vs = l.tx->fop.v_s;
     l.submit();
-    EXPECT_GT(l.air(*l.tx, *l.rx), 0U);
+    EXPECT_GT(l.air(*l.tx, *l.rx, sc::CoppOutput::u_frame), 0U);
     ASSERT_EQ(l.tx->fop.last_send_kind, sc::FopPSend::new_seq);
     EXPECT_EQ(l.tx->fop.last_send_fsn, vs);
     rc::cmd_latch_note_new_seq(second, l.tx->fop.last_send_fsn);
     EXPECT_EQ(second.ns, vs);
-    EXPECT_GT(l.air(*l.rx, *l.tx), 0U);
+    EXPECT_GT(l.air(*l.rx, *l.tx, sc::CoppOutput::plcw), 0U);
     EXPECT_EQ(rc::cmd_latch_step(second, view_of(*l.tx), 30U, kDisplayTimeoutMs).event,
               rc::CmdLatchEvent::kDeliveredLink);
 }
@@ -491,8 +498,8 @@ TEST(CmdLatchFop, ExpeditedFrameBetweenArmAndSeqFrameDoesNotSetNs) {
     l.warm_up();
     // Move V(S) on so the SEQ N(S) differs from the Expedited counter.
     l.submit();
-    EXPECT_GT(l.air(*l.tx, *l.rx), 0U);
-    EXPECT_GT(l.air(*l.rx, *l.tx), 0U);
+    EXPECT_GT(l.air(*l.tx, *l.rx, sc::CoppOutput::u_frame), 0U);
+    EXPECT_GT(l.air(*l.rx, *l.tx, sc::CoppOutput::plcw), 0U);
     ASSERT_EQ(l.tx->fop.v_s, 1U);
     ASSERT_EQ(l.tx->fop.ve_s, 0U);
 
@@ -501,18 +508,18 @@ TEST(CmdLatchFop, ExpeditedFrameBetweenArmAndSeqFrameDoesNotSetNs) {
     l.submit();      // the command (SEQ)
     l.submit(true);  // an Expedited SDU queued behind it
 
-    EXPECT_GT(l.air(*l.tx, *l.rx), 0U);  // Expedited goes first (SE1)
+    EXPECT_GT(l.air(*l.tx, *l.rx, sc::CoppOutput::u_frame), 0U);  // Expedited goes first (SE1)
     ASSERT_EQ(l.tx->fop.last_send_kind, sc::FopPSend::expedited);
     drain_note(latch, *l.tx);
     EXPECT_FALSE(latch.ns_known);
 
-    EXPECT_GT(l.air(*l.tx, *l.rx), 0U);  // the command's new SEQ frame
+    EXPECT_GT(l.air(*l.tx, *l.rx, sc::CoppOutput::u_frame), 0U);  // the command's new SEQ frame
     ASSERT_EQ(l.tx->fop.last_send_kind, sc::FopPSend::new_seq);
     drain_note(latch, *l.tx);
     EXPECT_TRUE(latch.ns_known);
     EXPECT_EQ(latch.ns, 1U);
 
-    EXPECT_GT(l.air(*l.rx, *l.tx), 0U);  // PLCW N(R) = 2: SE2
+    EXPECT_GT(l.air(*l.rx, *l.tx, sc::CoppOutput::plcw), 0U);  // PLCW N(R) = 2: SE2
     EXPECT_EQ(rc::cmd_latch_step(latch, view_of(*l.tx), 20U, kDisplayTimeoutMs).event,
               rc::CmdLatchEvent::kDeliveredLink);
 }
@@ -529,16 +536,17 @@ TEST(CmdLatchFop, EncodeFailureAfterNsAssignedDoesNotStickTheLatch) {
     l.submit();
 
     std::array<std::byte, 4> tiny{};
-    EXPECT_FALSE(sc::coppBytesToSend(*l.tx, tiny).has_value());
+    // test stand-in for selection, PLCW first; not the 4.1.3.3 order
+    EXPECT_FALSE(sc::coppBytesToSend(*l.tx, tiny, sc::CoppOutput::u_frame).has_value());
     drain_note(latch, *l.tx);  // the drain notes before its error check
     EXPECT_TRUE(latch.ns_known);
     EXPECT_EQ(latch.ns, vs);
     EXPECT_EQ(l.tx->fop.sent_n, 1U);
 
-    EXPECT_GT(l.air(*l.tx, *l.rx), 0U);  // SE1 resend of the same N(S)
+    EXPECT_GT(l.air(*l.tx, *l.rx, sc::CoppOutput::u_frame), 0U);  // SE1 resend of the same N(S)
     EXPECT_EQ(l.tx->fop.last_send_kind, sc::FopPSend::resend_seq);
     EXPECT_EQ(l.tx->fop.last_send_fsn, vs);
-    EXPECT_GT(l.air(*l.rx, *l.tx), 0U);  // PLCW covers it: SE2
+    EXPECT_GT(l.air(*l.rx, *l.tx, sc::CoppOutput::plcw), 0U);  // PLCW covers it: SE2
     const auto step = rc::cmd_latch_step(latch, view_of(*l.tx), 30U, kDisplayTimeoutMs);
     EXPECT_EQ(step.event, rc::CmdLatchEvent::kDeliveredLink);
     EXPECT_FALSE(latch.active);

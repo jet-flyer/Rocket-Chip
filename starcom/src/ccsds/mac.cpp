@@ -369,6 +369,9 @@ bool tickDec(Tick& t, Tick dt) noexcept
 
 void macTickPlcw(MacSession& m, Tick dt) noexcept
 {
+  // 6.3.1.4.3 first: a PLCW sent since the last tick restarts the count, so an expiry in this same tick does not
+  // set NEED_PLCW just after a PLCW went out.
+  macApplyPlcwTimerReload(m);
   if (m.mode == MacMode::inactive || m.mib.plcw_repeat_interval == 0)
   {
     return;
@@ -697,8 +700,10 @@ void halfExpiredS50(MacSession& m) noexcept
     return;
   }
   // Table 6-10 E38 sets PERSISTENCE and does not reload Send_Duration.
-  // E39 still waits until NEED_PLCW is false. The PLCW is a MAC frame,
-  // so macFifoSource still offers it while persistence is set.
+  // E39 needs NEED_PLCW false. Project choice for the book's E38/E39 hole (PICS exception X108 on
+  // DLL-28): while PERSISTENCE is true, macFifoSource still offers a PLCW when NEED_PLCW is true
+  // (COP-P makes it; it is not in the MAC queue, 4.1.3.3 b/e), so E39 can complete.
+  // 4.2.2.5.2 read literally would select only MAC-queue frames.
   // J28 / W1: the book has no Y guard (Y=0 is in the resulting-state column).
   m.persistence = true;
 }
@@ -1581,6 +1586,20 @@ void macSetNeedStatusReport(MacSession& m, bool v) noexcept
   }
 }
 
+bool macUFrameLastSent(MacSession const& m) noexcept
+{
+  return m.sys == nullptr || m.sys->u_frame_last_sent;
+}
+
+void macApplyPlcwTimerReload(MacSession& m) noexcept
+{
+  if (m.sys != nullptr && m.sys->plcw_timer_reload)
+  {
+    m.sys->plcw_timer_reload = false;
+    m.plcw_left = m.mib.plcw_repeat_interval;  // 0 stays 0: infinite (6.2.4.19.2)
+  }
+}
+
 MacFifoSource macFifoSource(MacSession const& m) noexcept
 {
   if (!m.transmit_on || !m.modulation)
@@ -1597,26 +1616,32 @@ MacFifoSource macFifoSource(MacSession const& m) noexcept
   }
   if (m.ss == kMacSs0 || m.ss == kMacSs3 || m.ss == kMacSs6)
   {
+    // 4.1.3.3 a: a frame from the MAC queue.
     if (m.mac_frame_pending)
     {
       return MacFifoSource::spdu;
     }
-    // Table 6-10 E39 waits on NEED_PLCW. Persistence stops user data only.
-    if (macNeedPlcw(m))
+    const bool owed = macNeedPlcw(m) || macNeedStatusReport(m);
+    // 4.1.3.3 b: PLCW/status when U-frame_last_sent is true. Under PERSISTENCE only NEED_PLCW lets a PLCW out:
+    // project choice for the E38/E39 hole (DLL-28 exception X108), since E39 needs NEED_PLCW false.
+    if (m.persistence ? macNeedPlcw(m) : (owed && macUFrameLastSent(m)))
     {
       return MacFifoSource::plcw;
     }
+    // 4.2.2.5.2: while PERSISTENCE is true, no user data.
     if (m.persistence)
     {
       return MacFifoSource::idle;
     }
-    if (macNeedStatusReport(m))
-    {
-      return MacFifoSource::plcw;
-    }
+    // 4.1.3.3 c, d: a U-frame (COP-P orders expedited before sequence-controlled).
     if (m.sdu_pending)
     {
       return MacFifoSource::sdu;
+    }
+    // 4.1.3.3 e: PLCW/status when U-frame_last_sent is false.
+    if (owed)
+    {
+      return MacFifoSource::plcw;
     }
     return MacFifoSource::idle;
   }

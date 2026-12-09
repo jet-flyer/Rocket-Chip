@@ -21,6 +21,7 @@
 #include <span>
 
 using starcom::ccsds::coppBytesToSend;
+using starcom::ccsds::CoppOutput;
 using starcom::ccsds::CoppEndpoint;
 using starcom::ccsds::coppInit;
 using starcom::ccsds::CoppMib;
@@ -262,11 +263,11 @@ void test_simplex_no_hail()
 void drainOpeningPlcw(CoppEndpoint& a, CoppEndpoint& b,
                         std::span<std::byte> wire)
 {
-  const auto n0 = coppBytesToSend(a, wire);
+  const auto n0 = coppBytesToSend(a, wire, CoppOutput::plcw);
   CHECK(n0.has_value());
   CHECK(*n0 > 0);
   coppReceiveBytes(b, std::span<const std::byte>(wire.data(), *n0));
-  const auto n1 = coppBytesToSend(b, wire);
+  const auto n1 = coppBytesToSend(b, wire, CoppOutput::plcw);
   CHECK(n1.has_value());
   CHECK(*n1 > 0);
   coppReceiveBytes(a, std::span<const std::byte>(wire.data(), *n1));
@@ -291,7 +292,7 @@ void test_copp_user_defined_host_loop()
   CHECK(coppSubmitUserDefined(tx, asSpan(part0), false).has_value());
   CHECK(coppSubmitUserDefined(tx, asSpan(part1), false).has_value());
 
-  const auto u0 = coppBytesToSend(tx, wire);
+  const auto u0 = coppBytesToSend(tx, wire, CoppOutput::u_frame);
   CHECK(u0.has_value());
   CHECK(*u0 > 0);
   const auto env0 = decodePltu(std::span<const std::byte>(wire.data(), *u0));
@@ -309,12 +310,12 @@ void test_copp_user_defined_host_loop()
   CHECK(*t0 == 3u);
   CHECK(std::equal(part0.begin(), part0.end(), sdu.begin()));
 
-  const auto ack = coppBytesToSend(rx, wire);
+  const auto ack = coppBytesToSend(rx, wire, CoppOutput::plcw);
   CHECK(ack.has_value());
   CHECK(*ack > 0);
   coppReceiveBytes(tx, std::span<const std::byte>(wire.data(), *ack));
 
-  const auto u1 = coppBytesToSend(tx, wire);
+  const auto u1 = coppBytesToSend(tx, wire, CoppOutput::u_frame);
   CHECK(u1.has_value());
   CHECK(*u1 > 0);
   const auto env1 = decodePltu(std::span<const std::byte>(wire.data(), *u1));
@@ -343,7 +344,7 @@ void test_copp_default_still_packets()
   drainOpeningPlcw(rx, tx, wire);
   const std::array<std::byte, 1> pkt{std::byte{0x42}};
   CHECK(coppSubmitSdu(tx, asSpan(pkt), false).has_value());
-  const auto n = coppBytesToSend(tx, wire);
+  const auto n = coppBytesToSend(tx, wire, CoppOutput::u_frame);
   CHECK(n.has_value());
   const auto env = decodePltu(std::span<const std::byte>(wire.data(), *n));
   CHECK(env.has_value());
@@ -363,7 +364,7 @@ void test_copp_empty_user_defined_on_wire()
   std::array<std::byte, 128> wire{};
   drainOpeningPlcw(rx, tx, wire);
   CHECK(coppSubmitUserDefined(tx, {}, false).has_value());
-  const auto n = coppBytesToSend(tx, wire);
+  const auto n = coppBytesToSend(tx, wire, CoppOutput::u_frame);
   CHECK(n.has_value());
   CHECK(*n > 0);
   const auto env = decodePltu(std::span<const std::byte>(wire.data(), *n));
@@ -392,7 +393,7 @@ void test_heap()
     (void)encodePltu(pltu, std::span<const std::byte>(frame.data(), *n));
   }
   (void)coppSubmitUserDefined(e, asSpan(opaque), false);
-  (void)coppBytesToSend(e, pltu);
+  (void)coppBytesToSend(e, pltu, CoppOutput::plcw);
   starcom::test::heapTrapDisarm();
   CHECK(starcom::test::heapTrapCount() == 0);
 }

@@ -22,6 +22,7 @@ using starcom::ccsds::Scid;
 using starcom::ccsds::SpacePacketFields;
 using starcom::ccsds::Plcw16;
 using starcom::ccsds::coppBytesToSend;
+using starcom::ccsds::CoppOutput;
 using starcom::ccsds::coppInit;
 using starcom::ccsds::coppReset;
 using starcom::ccsds::coppRetransmitCount;
@@ -116,7 +117,8 @@ TEST(CoppRetransmit, CountsResendAndSurvivesReset) {
     const uint32_t before = coppRetransmitCount(tx);
 
     std::array<std::byte, 128> wire{};
-    const auto plcw = coppBytesToSend(tx, wire);
+    // test stand-in for selection, PLCW first; not the 4.1.3.3 order
+    const auto plcw = coppBytesToSend(tx, wire, CoppOutput::plcw);
     ASSERT_TRUE(plcw.has_value());
     EXPECT_GT(*plcw, 0u);
     EXPECT_EQ(coppRetransmitCount(tx), before);
@@ -130,12 +132,12 @@ TEST(CoppRetransmit, CountsResendAndSurvivesReset) {
                     tx, std::span<const std::byte>(pkt.data(), *pn), false)
                     .has_value());
 
-    const auto first = coppBytesToSend(tx, wire);
+    const auto first = coppBytesToSend(tx, wire, CoppOutput::u_frame);
     ASSERT_TRUE(first.has_value());
     EXPECT_GT(*first, 0u);
     EXPECT_EQ(coppRetransmitCount(tx), before);
 
-    const auto again = coppBytesToSend(tx, wire);
+    const auto again = coppBytesToSend(tx, wire, CoppOutput::u_frame);
     ASSERT_TRUE(again.has_value());
     EXPECT_GT(*again, 0u);
     EXPECT_EQ(coppRetransmitCount(tx), before + 1u);

@@ -556,7 +556,7 @@ static void starcom_take_modem_sample() {
 
 static bool starcom_drain_to_radio() {
 #ifndef ROCKETCHIP_HOST_TEST
-    // pump_bytes_to_send consumes a COP-P AD. Do not drain while the
+    // pump_air_to_send takes the next frame the MAC selected, which can be a COP-P AD. Do not drain while the
     // radio is already sending — FOP-P would think the frame is in
     // flight.
     if (AO_Radio_tx_active()) {
@@ -576,8 +576,12 @@ static bool starcom_drain_to_radio() {
         const bool new_seq = g_pump.copp.seq_n != 0;
         const bool must_air_now = g_pendingCmd.pending || g_pendingAckValid;
         // No write to NEED_PLCW here. It is one variable (211.0-B-6 6.2.3.6.2): it goes false only when a PLCW is
-        // selected for output. An owed PLCW airs first (table 6-14), then coppBytesToSend gives the expedited ACK
-        // before the Sequence Controlled command, so the drain (kStarcomDrainCap 2) airs the PLCW and the next frame.
+        // selected for output. The MAC picks (4.1.3.3): an owed PLCW goes first under case b when the last frame sent
+        // was a U-frame. When the last frame sent was a PLCW and a U-frame is waiting, that U-frame goes first (c or
+        // d) and sets the flag true, so the owed PLCW goes out next under case b. Case e applies only when no U-frame
+        // is waiting. Inside the U-frame request
+        // coppBytesToSend gives the expedited ACK before the Sequence Controlled command, so the drain
+        // (kStarcomDrainCap 2) airs the PLCW and the next frame.
         const auto src = rc::starcom_adapt::pump_fifo_source(g_pump);
         const bool contact_close =
             src == starcom::ccsds::MacFifoSource::spdu ||

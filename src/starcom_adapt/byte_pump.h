@@ -3,8 +3,8 @@
 // AO byte pump. RC-owned. SX1276 stays in RC. No Starcom default pin map.
 // Soak SCIDs are RC IDs, not a Starcom MIB.
 // Air path is 211.0 §6 MAC (DUPLEX=half) + COP-P inside a send contact.
-// pump_bytes_to_send is still raw COP-P (host loopback). Firmware drain
-// uses pump_air_to_send (table 6-14 FIFO).
+// The firmware drain uses pump_air_to_send: the MAC selects the output
+// (211.0-B-6 4.1.3.3, table 6-14) and COP-P builds the unit it is asked for.
 
 #ifndef ROCKETCHIP_STARCOM_BYTE_PUMP_H
 #define ROCKETCHIP_STARCOM_BYTE_PUMP_H
@@ -292,8 +292,6 @@ void pump_note_rx_seq(BytePump& p, starcom::ccsds::Apid apid,
 
 starcom::ccsds::Result<std::size_t> pump_submit_sdu(
     BytePump& p, std::span<const std::byte> packet, bool expedited) noexcept;
-starcom::ccsds::Result<std::size_t> pump_bytes_to_send(
-    BytePump& p, std::span<std::byte> out) noexcept;
 void pump_receive_bytes(BytePump& p, std::span<const std::byte> octets) noexcept;
 void pump_handle_air(BytePump& p, std::span<const std::byte> octets) noexcept;
 // 3.1 top edge: one receiver status poll from the radio, as a modem-neutral ModemSample (rows C2, C3). Carrier

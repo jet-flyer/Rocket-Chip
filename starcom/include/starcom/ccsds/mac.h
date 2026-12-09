@@ -350,6 +350,11 @@ bool macNeedPlcw(MacSession const& m) noexcept;
 void macSetNeedPlcw(MacSession& m, bool v) noexcept;
 bool macNeedStatusReport(MacSession const& m) noexcept;
 void macSetNeedStatusReport(MacSession& m, bool v) noexcept;
+// 4.1.3.3 U-frame_last_sent (CoppSysVars). With no sys storage it reads true (note 1, session start).
+bool macUFrameLastSent(MacSession const& m) noexcept;
+// 6.3.1.4.3: if a PLCW was selected since the last call (CoppSysVars::plcw_timer_reload), reload the PLCW TIMER
+// from PLCW_Repeat_Interval (0 stays 0, infinite, 6.2.4.19.2) and clear the request.
+void macApplyPlcwTimerReload(MacSession& m) noexcept;
 
 // 6.3.3.1.2 - SET MODE inactive + COP-P SE0/RE0
 void macSetInitializeMode(MacSession& m, Tick now) noexcept;

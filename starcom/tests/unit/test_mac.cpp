@@ -18,6 +18,7 @@
 using starcom::ccsds::CoppEndpoint;
 using starcom::ccsds::CoppMib;
 using starcom::ccsds::coppBytesToSend;
+using starcom::ccsds::CoppOutput;
 using starcom::ccsds::coppInit;
 using starcom::ccsds::coppReceiveBytes;
 using starcom::ccsds::encodePltu;
@@ -316,13 +317,15 @@ void test_mac_event_need_plcw_seen_by_copp()
   macInit(s, test_mib(), MacDuplex::half, &e);
   CHECK(s.sys == &e.sys);
   std::array<std::byte, 256> wire{};
-  CHECK(coppBytesToSend(e, wire).has_value());  // the owed PLCW goes out and clears NEED_PLCW
+  // test stand-in for selection, PLCW first; not the 4.1.3.3 order
+  CHECK(coppBytesToSend(e, wire, CoppOutput::plcw).has_value());  // the owed PLCW goes out and clears NEED_PLCW
   CHECK(!e.sys.need_plcw);
   CHECK(!macNeedPlcw(s));
   macSetMode(s, MacMode::connecting_l, 0);  // half duplex: sets NEED_PLCW
   CHECK(e.sys.need_plcw);
   CHECK(macNeedPlcw(s));
-  const auto n = coppBytesToSend(e, wire);  // COP-P sees it and sends a PLCW
+  // test stand-in for selection, PLCW first; not the 4.1.3.3 order
+  const auto n = coppBytesToSend(e, wire, CoppOutput::plcw);  // COP-P sees it and sends a PLCW
   CHECK(n.has_value() && *n > 0U);
   CHECK(!e.sys.need_plcw);
   CHECK(!macNeedPlcw(s));
@@ -1121,8 +1124,9 @@ void test_half_token_octets()
 }
 
 // R-50 Option A and item 3: with the PLCW sent (both flags false) and PERSISTENCE false in S50, SS 0, the FIFO source
-// is the SDU when sdu_pending is true, and idle when nothing is pending. NEED_STATUS_REPORT alone still gives the PLCW
-// (until item 4 adds the U-frame_last_sent rule).
+// is the SDU when sdu_pending is true, and idle when nothing is pending. NEED_STATUS_REPORT alone gives the PLCW: at
+// session start U-frame_last_sent is true (4.1.3.3 note 1), so case b gives plcw; if it were false, case e gives plcw
+// because no U-frame is pending.
 void test_fifo_source_sdu_or_idle_after_plcw()
 {
   MacSession s{};
@@ -1144,6 +1148,69 @@ void test_fifo_source_sdu_or_idle_after_plcw()
   CHECK(macFifoSource(s) == MacFifoSource::idle);
   macSetNeedStatusReport(s, true);
   CHECK(macFifoSource(s) == MacFifoSource::plcw);
+}
+
+// Enters S50, SS 0, PERSISTENCE false, on the half-duplex responder with caller storage for the system variables.
+void enter_s50_half(MacSession& s, CoppSysVars& sys)
+{
+  macInit(s, test_mib(), MacDuplex::half, nullptr, &sys);
+  macSetMode(s, MacMode::connecting_l, 0);
+  macOnHailReceived(s, 1);
+  macTick(s, 3);
+  macTick(s, 5);
+  CHECK(s.state == MacState::s50);
+  CHECK(!s.persistence);
+}
+
+// 4.1.3.3 b to e: an owed PLCW/status goes first when U-frame_last_sent is true (b). When it is
+// false and a U-frame is pending, the U-frame goes first (c, d) and sets the flag true, so the next owed PLCW goes
+// out under case b. Case e is the owed PLCW alone, when U-frame_last_sent is false and no U-frame is pending.
+void test_fifo_source_alternation()
+{
+  MacSession s{};
+  CoppSysVars& sys = noEndpointSys(0);
+  enter_s50_half(s, sys);
+  sys.need_plcw = true;
+  sys.need_status_report = false;
+  sys.u_frame_last_sent = true;
+  s.sdu_pending = true;
+  CHECK(macFifoSource(s) == MacFifoSource::plcw);  // b
+  sys.u_frame_last_sent = false;
+  CHECK(macFifoSource(s) == MacFifoSource::sdu);   // c, d before e
+  s.sdu_pending = false;
+  CHECK(macFifoSource(s) == MacFifoSource::plcw);  // e
+  sys.need_plcw = false;
+  sys.need_status_report = true;
+  CHECK(macFifoSource(s) == MacFifoSource::plcw);  // e, status report alone
+  sys.need_status_report = false;
+  CHECK(macFifoSource(s) == MacFifoSource::idle);
+}
+
+// 4.2.2.5.2 with the narrow 5B project choice (DLL-28 exception X108): under PERSISTENCE no user data, and a PLCW
+// only for NEED_PLCW (not NEED_STATUS_REPORT alone, and whatever U-frame_last_sent says). Once it goes, E39 runs.
+void test_persistence_blocks_user_data_and_offers_owed_plcw()
+{
+  MacSession s{};
+  CoppSysVars& sys = noEndpointSys(0);
+  enter_s50_half(s, sys);
+  macTick(s, 10);  // E38 sets PERSISTENCE
+  CHECK(s.persistence);
+  CHECK(s.state == MacState::s50);
+  sys.need_plcw = false;
+  sys.need_status_report = false;
+  s.sdu_pending = true;
+  CHECK(macFifoSource(s) == MacFifoSource::idle);
+  sys.need_status_report = true;
+  CHECK(macFifoSource(s) == MacFifoSource::idle);  // narrow 5B: status alone does not let a PLCW out
+  sys.need_plcw = true;
+  sys.u_frame_last_sent = false;
+  CHECK(macFifoSource(s) == MacFifoSource::plcw);  // row 2 does not look at U-frame_last_sent
+  macOnNoFramesPending(s, 11);
+  CHECK(s.state == MacState::s50);  // E39 waits for the PLCW
+  sys.need_plcw = false;            // the PLCW went
+  sys.need_status_report = false;
+  macOnNoFramesPending(s, 12);
+  CHECK(s.state == MacState::s56);  // E39
 }
 
 void test_half_s50_e53_e55_before_e39()
@@ -2217,6 +2284,63 @@ void test_plcw_repeat_arms()
   CHECK(s.plcw_left == 4);
 }
 
+// 6.3.1.4.3: a PLCW sent reloads the PLCW TIMER from PLCW_Repeat_Interval.
+void test_plcw_timer_reloads_on_plcw()
+{
+  MacSession s{};
+  MacMib m = test_mib();
+  m.plcw_repeat_interval = 1000;
+  CoppSysVars& sys = noEndpointSys(0);
+  macInit(s, m, MacDuplex::half, nullptr, &sys);
+  macSetMode(s, MacMode::connecting_l, 0);
+  macSetNeedPlcw(s, false);
+  macTick(s, 1);  // first arm
+  CHECK(s.plcw_left == 1000);
+  macTick(s, 601);
+  CHECK(s.plcw_left == 400);
+  sys.plcw_timer_reload = true;
+  macTick(s, 611);
+  CHECK(s.plcw_left == 990);
+  CHECK(!macNeedPlcw(s));
+  CHECK(!sys.plcw_timer_reload);
+}
+
+// The reload is applied before the count-down, so an expiry in the same tick does not set NEED_PLCW.
+void test_plcw_timer_reload_beats_expiry()
+{
+  MacSession s{};
+  MacMib m = test_mib();
+  m.plcw_repeat_interval = 1000;
+  CoppSysVars& sys = noEndpointSys(0);
+  macInit(s, m, MacDuplex::half, nullptr, &sys);
+  macSetMode(s, MacMode::connecting_l, 0);
+  macSetNeedPlcw(s, false);
+  macTick(s, 1);
+  macTick(s, 991);
+  CHECK(s.plcw_left == 10);
+  sys.plcw_timer_reload = true;
+  macTick(s, 1011);  // dt 20 > 10
+  CHECK(!macNeedPlcw(s));
+  CHECK(s.plcw_left == 980);
+}
+
+// 6.2.4.19.2: interval 0 is infinite. The request is cleared and the timer stays off.
+void test_plcw_timer_reload_interval_zero()
+{
+  MacSession s{};
+  MacMib m = test_mib();
+  m.plcw_repeat_interval = 0;
+  CoppSysVars& sys = noEndpointSys(0);
+  macInit(s, m, MacDuplex::half, nullptr, &sys);
+  macSetMode(s, MacMode::connecting_l, 0);
+  macSetNeedPlcw(s, false);
+  sys.plcw_timer_reload = true;
+  macTick(s, 10);
+  CHECK(!sys.plcw_timer_reload);
+  CHECK(s.plcw_left == 0);
+  CHECK(!macNeedPlcw(s));
+}
+
 // Pins the four queueFromCv arms. PL flags add a SET PL EXTENSIONS
 // directive before the matching SET TX or SET RX. 211.0-B-6 B1.1.2.
 void test_hail_queue_pl_extensions()
@@ -2543,7 +2667,8 @@ void s1_queue_two(CoppEndpoint& e)
   std::array<std::byte, 128> wire{};
   e.sys.need_plcw = false;
   s1_submit(e, std::byte{0xA1});
-  CHECK(starcom::ccsds::coppBytesToSend(e, wire).value_or(0U) > 0U);
+  // test stand-in for selection, PLCW first; not the 4.1.3.3 order
+  CHECK(starcom::ccsds::coppBytesToSend(e, wire, CoppOutput::u_frame).value_or(0U) > 0U);
   CHECK(e.fop.last_send_kind == starcom::ccsds::FopPSend::new_seq);
   CHECK(e.fop.sent_n == 1U);
   s1_submit(e, std::byte{0xB2});
@@ -2560,9 +2685,10 @@ void s1_check_fresh_after_initialize(CoppEndpoint& e, std::uint32_t init_before)
   std::array<std::byte, 128> wire{};
   e.sys.need_plcw = false;
   const std::uint8_t vs = e.fop.v_s;
-  CHECK(starcom::ccsds::coppBytesToSend(e, wire).value_or(0U) == 0U);  // nothing stale goes out
+  // test stand-in for selection, PLCW first; not the 4.1.3.3 order
+  CHECK(starcom::ccsds::coppBytesToSend(e, wire, CoppOutput::u_frame).value_or(0U) == 0U);  // nothing stale goes out
   s1_submit(e, std::byte{0xC3});
-  CHECK(starcom::ccsds::coppBytesToSend(e, wire).value_or(0U) > 0U);
+  CHECK(starcom::ccsds::coppBytesToSend(e, wire, CoppOutput::u_frame).value_or(0U) > 0U);
   CHECK(e.fop.last_send_kind == starcom::ccsds::FopPSend::new_seq);
   CHECK(e.fop.last_send_fsn == vs);
   CHECK(e.fop.sent_n == 1U);
@@ -2779,6 +2905,8 @@ int run_mac_tests()
   test_half_rehail_while_active();
   test_half_token_octets();
   test_fifo_source_sdu_or_idle_after_plcw();
+  test_fifo_source_alternation();
+  test_persistence_blocks_user_data_and_offers_owed_plcw();
   test_half_s50_e53_e55_before_e39();
   test_half_comm_change_and_revert();
   test_half_comm_change_ok();
@@ -2805,6 +2933,9 @@ int run_mac_tests()
   test_half_s62_e50_y3_full();
   test_half_s62_e50_y0_full();
   test_plcw_repeat_arms();
+  test_plcw_timer_reloads_on_plcw();
+  test_plcw_timer_reload_beats_expiry();
+  test_plcw_timer_reload_interval_zero();
   test_hail_queue_pl_extensions();
   test_valid_frame_active_clears_token();
   test_valid_frame_s48_e17();
