@@ -475,3 +475,107 @@ TEST(StarcomProxRows, EffectRecordStaysInsideItsCap) {
   const sa::ProxResult r = sa::proxDispatch(m, PROX_EV_COMM_CHANGE_LIFETIME_EXPIRES, nullptr);
   EXPECT_LE(r.effect_n, PROX_EFFECT_CAP);
 }
+
+TEST(StarcomProxEffects, MasksCoverCommChangeAndControlRows) {
+  using E = sc::MacChartEffects;
+
+  {  // E63 (S50, Y=0, local COMM_CHANGE): kApplyCvbRx
+    sc::MacSession m = makeSession(sc::MacState::s50, 0);
+    const sa::ProxResult r = sa::proxLocalCommChange(m, cvFor(kIdxA));
+    EXPECT_EQ(sa::proxEffectsToMask(r), E::kApplyCvbRx);
+  }
+  {  // E64 (S52, Y=1 and Y=3 on acquisition-idle timeout): kLoadWtSendDuration | kApplyCvbRx
+    for (const std::uint8_t y : {std::uint8_t{1}, std::uint8_t{3}}) {
+      sc::MacSession m = makeSession(sc::MacState::s52, y);
+      sa::proxBindMacChart(m);
+      const sc::MacChartOutcome o = m.chart_dispatch(m, sc::MacChartEvent::wt_timeout_acquisition_idle);
+      EXPECT_TRUE(o.handled);
+      EXPECT_EQ(o.effects, E::kLoadWtSendDuration | E::kApplyCvbRx);
+    }
+    for (const std::uint8_t y : {std::uint8_t{0}, std::uint8_t{2}}) {
+      sc::MacSession m = makeSession(sc::MacState::s52, y);
+      sa::proxBindMacChart(m);
+      const sc::MacChartOutcome o = m.chart_dispatch(m, sc::MacChartEvent::wt_timeout_acquisition_idle);
+      EXPECT_TRUE(o.handled);
+      EXPECT_EQ(o.effects, E::kLoadWtSendDuration);
+      EXPECT_EQ(o.effects & E::kApplyCvbRx, 0U);
+    }
+  }
+  {  // E65 (S50, X=0, Y=2, no_frames_pending): kQueueCommChange
+    sc::MacSession m = makeSession(sc::MacState::s50, 2, 0);
+    sa::proxBindMacChart(m);
+    const sc::MacChartOutcome o = m.chart_dispatch(m, sc::MacChartEvent::no_frames_pending);
+    EXPECT_TRUE(o.handled);
+    EXPECT_EQ(o.effects, E::kQueueCommChange);
+  }
+  {  // E53 (X=1) and E55 (X=4) in S50 at Y=2: kQueueRnmd, never kQueueCommChange (R-56)
+    for (const std::uint8_t x : {std::uint8_t{1}, std::uint8_t{4}}) {
+      sc::MacSession m = makeSession(sc::MacState::s50, 2, x);
+      sa::proxBindMacChart(m);
+      const sc::MacChartOutcome o = m.chart_dispatch(m, sc::MacChartEvent::no_frames_pending);
+      EXPECT_TRUE(o.handled);
+      EXPECT_EQ(o.effects, E::kQueueRnmd);
+      EXPECT_EQ(o.effects & E::kQueueCommChange, 0U);
+    }
+  }
+  {  // E39 (S50, X=0, Y=0, no_frames_pending): kQueueToken
+    sc::MacSession m = makeSession(sc::MacState::s50, 0, 0);
+    sa::proxBindMacChart(m);
+    const sc::MacChartOutcome o = m.chart_dispatch(m, sc::MacChartEvent::no_frames_pending);
+    EXPECT_TRUE(o.handled);
+    EXPECT_EQ(o.effects, E::kQueueToken);
+  }
+  {  // E66 (S56, Y=2, no_frames_pending): kLoadWtTailIdle
+    sc::MacSession m = makeSession(sc::MacState::s56, 2);
+    sa::proxBindMacChart(m);
+    const sc::MacChartOutcome o = m.chart_dispatch(m, sc::MacChartEvent::no_frames_pending);
+    EXPECT_TRUE(o.handled);
+    EXPECT_EQ(o.effects, E::kLoadWtTailIdle);
+  }
+  {  // E67 (S58, Y=2, wt_timeout_tail_idle): kSwitchTxToRx | kLoadWtReceiveDuration
+    sc::MacSession m = makeSession(sc::MacState::s58, 2);
+    sa::proxBindMacChart(m);
+    const sc::MacChartOutcome o = m.chart_dispatch(m, sc::MacChartEvent::wt_timeout_tail_idle);
+    EXPECT_TRUE(o.handled);
+    EXPECT_EQ(o.effects, E::kSwitchTxToRx | E::kLoadWtReceiveDuration);
+  }
+  {  // E68 (S61, Y=3, valid_frame): kApplyCvbTx
+    sc::MacSession m = makeSession(sc::MacState::s61, 3);
+    sa::proxBindMacChart(m);
+    const sc::MacChartOutcome o = m.chart_dispatch(m, sc::MacChartEvent::valid_frame);
+    EXPECT_TRUE(o.handled);
+    EXPECT_EQ(o.effects, E::kApplyCvbTx);
+  }
+  {  // E69 (S60 and S61, receive_comm_change): kApplyCvbBoth
+    for (const auto s : {sc::MacState::s60, sc::MacState::s61}) {
+      sc::MacSession m = makeSession(s, 0);
+      sa::proxBindMacChart(m);
+      const sc::MacChartOutcome o = m.chart_dispatch(m, sc::MacChartEvent::receive_comm_change);
+      EXPECT_TRUE(o.handled);
+      EXPECT_EQ(o.effects, E::kApplyCvbBoth);
+    }
+  }
+  {  // PA1_S80 (caller) and PA1_S2 (responder)
+    sc::MacSession caller = makeSession(sc::MacState::s62, 3);
+    caller.role = sc::MacRole::caller;
+    const sa::ProxResult r_caller = sa::proxDispatch(caller, PROX_EV_COMM_CHANGE_LIFETIME_EXPIRES, nullptr);
+    EXPECT_EQ(sa::proxEffectsToMask(r_caller), E::kRevertToHail | E::kLoadWtReconnectWait);
+
+    sc::MacSession resp = makeSession(sc::MacState::s62, 3);
+    resp.role = sc::MacRole::responder;
+    const sa::ProxResult r_resp = sa::proxDispatch(resp, PROX_EV_COMM_CHANGE_LIFETIME_EXPIRES, nullptr);
+    EXPECT_EQ(sa::proxEffectsToMask(r_resp), E::kRevertToHail);
+  }
+  {  // E83 and PA4 direct effect string mapping
+    sa::ProxResult e83{};
+    e83.effect_n = 2;
+    e83.effects[0] = "E83_RECONFIGURE_TRANSCEIVER_TO_INITIAL_HAIL_SETTINGS";
+    e83.effects[1] = "E83_WT_set_Reconnect_Wait_Duration";
+    EXPECT_EQ(sa::proxEffectsToMask(e83), E::kRevertToHail | E::kLoadWtReconnectWait);
+
+    sa::ProxResult pa4{};
+    pa4.effect_n = 1;
+    pa4.effects[0] = "PA4_SET_TX_RX_TO_HAILING_CHANNEL_AND_RATE";
+    EXPECT_EQ(sa::proxEffectsToMask(pa4), E::kRevertToHail);
+  }
+}

@@ -264,11 +264,34 @@ enum class MacChartEvent : std::uint8_t
 
 struct MacSession;
 
+// Typed mechanical effects returned by MacChartDispatch so portable
+// starcom::ccsds stays decoupled from Rocket-Chip STARS hook strings.
+struct MacChartEffects
+{
+  static constexpr std::uint32_t kNone = 0x0000U;
+  static constexpr std::uint32_t kQueueCommChange = 0x0001U;       // E65
+  static constexpr std::uint32_t kQueueToken = 0x0002U;            // E39
+  static constexpr std::uint32_t kQueueRnmd = 0x0004U;             // E53, E55
+  static constexpr std::uint32_t kQueueHail = 0x0008U;             // E31, E36, E84
+  static constexpr std::uint32_t kLoadWtSendDuration = 0x0010U;    // E41
+  static constexpr std::uint32_t kLoadWtTailIdle = 0x0020U;        // E34, E42, E56, E66
+  static constexpr std::uint32_t kLoadWtReceiveDuration = 0x0040U; // E37, E43, E44, E45, E67
+  static constexpr std::uint32_t kLoadWtCarrierOnly = 0x0080U;     // E30, E31, E36, E48-E50, E59-E60, E84
+  static constexpr std::uint32_t kLoadWtReconnectWait = 0x0100U;   // E83, PA1_S80
+  static constexpr std::uint32_t kSwitchTxToRx = 0x0200U;          // E43, E67
+  static constexpr std::uint32_t kSwitchRxToTx = 0x0400U;          // E48-E50
+  static constexpr std::uint32_t kApplyCvbRx = 0x0800U;            // E63, E64
+  static constexpr std::uint32_t kApplyCvbTx = 0x1000U;            // E68
+  static constexpr std::uint32_t kApplyCvbBoth = 0x2000U;          // E69 (ruling J4)
+  static constexpr std::uint32_t kRevertToHail = 0x4000U;          // E83, PA1, PA4
+};
+
 struct MacChartOutcome
 {
   bool handled = false;       // a chart row fired; the core must not also run the row
   bool state_changed = false; // an external row ran
   MacState state_after = MacState::s1;
+  std::uint32_t effects = MacChartEffects::kNone;
 };
 
 // Seeded from session.state. The hooks write public MacSession fields

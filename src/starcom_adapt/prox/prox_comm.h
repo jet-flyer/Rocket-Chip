@@ -41,6 +41,9 @@ struct ProxResult {
 [[nodiscard]] ProxResult proxLocalCommChange(starcom::ccsds::MacSession& m,
                                              starcom::ccsds::MacCommValue const& cv) noexcept;
 
+// Convert ProxResult::effects[] strings into a starcom::ccsds::MacChartEffects bitmask.
+[[nodiscard]] std::uint32_t proxEffectsToMask(ProxResult const& r) noexcept;
+
 // Core event seam (item 3 phase 3.3): bind the STARS dispatcher to this
 // session. mac.cpp then routes E64-E68 and E69 through the generated
 // machine, seeded from m.state. A valid frame in S62 at Y=3 first

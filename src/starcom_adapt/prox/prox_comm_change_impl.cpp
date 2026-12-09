@@ -75,6 +75,7 @@ void ProxImpl_E63_PERSISTENCE_set_true(ProxImpl* self) {
 // event's value, so it goes into the CVB here, then the receiver change is posted to the adapter (comm_change_apply_rx).
 void ProxImpl_E63_SET_RECEIVER_PARAMETERS_FROM_CVB(ProxImpl* self) {
   loadCvbFromRequest(self);
+  request(self, "E63_SET_RECEIVER_PARAMETERS_FROM_CVB");
   sc::macPostNotify(mac(self), sc::MacNotify::comm_change_apply_rx);
 }
 
@@ -92,6 +93,7 @@ void ProxImpl_E64_entry(ProxImpl* self) {
   if (m.y == 1 || m.y == 3) {
     m.y = 2;
     m.persistence = true;
+    request(self, "E64_SET_RECEIVER_PARAMETERS_FROM_CVB");
     sc::macPostNotify(m, sc::MacNotify::comm_change_apply_rx);
   }
 }
@@ -139,6 +141,7 @@ void ProxImpl_E68_SET_TRANSMITTER_PARAMETERS_FROM_CVB(ProxImpl* self) {
   ProxImpl_note_hook(self, "E68_SET_TRANSMITTER_PARAMETERS_FROM_CVB");
   sc::MacSession& m = mac(self);
   m.pending_cv_valid = false;
+  request(self, "E68_SET_TRANSMITTER_PARAMETERS_FROM_CVB");
   sc::macPostNotify(m, sc::MacNotify::comm_change_ok);
 }
 
@@ -151,6 +154,7 @@ void ProxImpl_E68_Y_set_0(ProxImpl* self) {
 // E69: Set Transmitter and Receiver Parameters into Comm Value Buffer
 void ProxImpl_E69_CVB_set_TRANSMITTER_AND_RECEIVER_PARAMETERS(ProxImpl* self) {
   loadCvbFromRequest(self);
+  request(self, "E69_SET_TRANSMITTER_AND_RECEIVER_PARAMETERS_FROM_CVB");
 }
 
 // E69: Set NEED_PLCW = true

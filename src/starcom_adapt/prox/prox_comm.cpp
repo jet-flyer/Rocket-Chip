@@ -3,11 +3,62 @@
 
 #include "prox_comm.h"
 
+#include <cstring>
+
 namespace rc::starcom_adapt {
 
 namespace {
 
+using starcom::ccsds::MacChartEffects;
 using starcom::ccsds::MacState;
+
+struct EffectBit {
+  const char* name;
+  std::uint32_t bit;
+};
+
+constexpr EffectBit kEffectBits[] = {
+    {"E65_CVB_set_COMM_CHANGE_directives", MacChartEffects::kQueueCommChange},
+    {"E39_MAC_QUEUE_set_token_via_SET_CONTROL_PARAMETERS", MacChartEffects::kQueueToken},
+    {"E53_MAC_QUEUE_set_RNMD", MacChartEffects::kQueueRnmd},
+    {"E55_MAC_QUEUE_set_RNMD", MacChartEffects::kQueueRnmd},
+    {"E31_CVB_set_HAIL_directives", MacChartEffects::kQueueHail},
+    {"E36_CVB_set_HAIL_directives", MacChartEffects::kQueueHail},
+    {"E84_CVB_set_HAIL_directives", MacChartEffects::kQueueHail},
+    {"E41_WT_set_Send_Duration", MacChartEffects::kLoadWtSendDuration},
+    {"E34_WT_set_Tail_Idle_Duration", MacChartEffects::kLoadWtTailIdle},
+    {"E42_WT_set_Tail_Idle_Duration", MacChartEffects::kLoadWtTailIdle},
+    {"E56_WT_set_Tail_Idle_Duration", MacChartEffects::kLoadWtTailIdle},
+    {"E66_WT_set_Tail_Idle_Duration", MacChartEffects::kLoadWtTailIdle},
+    {"E37_WT_set_Receive_Duration", MacChartEffects::kLoadWtReceiveDuration},
+    {"E43_WT_set_Receive_Duration", MacChartEffects::kLoadWtReceiveDuration},
+    {"E44_WT_set_Receive_Duration", MacChartEffects::kLoadWtReceiveDuration},
+    {"E45_WT_set_Receive_Duration", MacChartEffects::kLoadWtReceiveDuration},
+    {"E67_WT_set_Receive_Duration", MacChartEffects::kLoadWtReceiveDuration},
+    {"E30_WT_set_Carrier_Only_Duration", MacChartEffects::kLoadWtCarrierOnly},
+    {"E31_WT_set_Carrier_Only_Duration", MacChartEffects::kLoadWtCarrierOnly},
+    {"E36_WT_set_Carrier_Only_Duration", MacChartEffects::kLoadWtCarrierOnly},
+    {"E48_WT_set_Carrier_Only_Duration", MacChartEffects::kLoadWtCarrierOnly},
+    {"E49_WT_set_Carrier_Only_Duration", MacChartEffects::kLoadWtCarrierOnly},
+    {"E50_WT_set_Carrier_Only_Duration", MacChartEffects::kLoadWtCarrierOnly},
+    {"E59_WT_set_Carrier_Only_Duration", MacChartEffects::kLoadWtCarrierOnly},
+    {"E60_WT_set_Carrier_Only_Duration", MacChartEffects::kLoadWtCarrierOnly},
+    {"E84_WT_set_Carrier_Only_Duration", MacChartEffects::kLoadWtCarrierOnly},
+    {"E83_WT_set_Reconnect_Wait_Duration", MacChartEffects::kLoadWtReconnectWait},
+    {"PA1_S80_WT_set_Reconnect_Wait_Duration", MacChartEffects::kLoadWtReconnectWait},
+    {"E43_SWITCH_TRANSMIT_TO_RECEIVE", MacChartEffects::kSwitchTxToRx},
+    {"E67_SWITCH_TRANSMIT_TO_RECEIVE", MacChartEffects::kSwitchTxToRx},
+    {"E48_SWITCH_RECEIVE_TO_TRANSMIT", MacChartEffects::kSwitchRxToTx},
+    {"E49_SWITCH_RECEIVE_TO_TRANSMIT", MacChartEffects::kSwitchRxToTx},
+    {"E50_SWITCH_RECEIVE_TO_TRANSMIT", MacChartEffects::kSwitchRxToTx},
+    {"E63_SET_RECEIVER_PARAMETERS_FROM_CVB", MacChartEffects::kApplyCvbRx},
+    {"E64_SET_RECEIVER_PARAMETERS_FROM_CVB", MacChartEffects::kApplyCvbRx},
+    {"E68_SET_TRANSMITTER_PARAMETERS_FROM_CVB", MacChartEffects::kApplyCvbTx},
+    {"E69_SET_TRANSMITTER_AND_RECEIVER_PARAMETERS_FROM_CVB", MacChartEffects::kApplyCvbBoth},
+    {"E83_RECONFIGURE_TRANSCEIVER_TO_INITIAL_HAIL_SETTINGS", MacChartEffects::kRevertToHail},
+    {"PA1_SET_TX_RX_TO_HAILING_CHANNEL_AND_RATE", MacChartEffects::kRevertToHail},
+    {"PA4_SET_TX_RX_TO_HAILING_CHANNEL_AND_RATE", MacChartEffects::kRevertToHail},
+};
 
 struct Pair {
   MacState state;
@@ -71,6 +122,24 @@ ProxResult proxLocalCommChange(starcom::ccsds::MacSession& m,
   return proxDispatch(m, PROX_EV_LOCAL_COMM_CHANGE, &cv);
 }
 
+std::uint32_t proxEffectsToMask(ProxResult const& r) noexcept {
+  std::uint32_t mask = MacChartEffects::kNone;
+  const std::uint8_t n = r.effect_n < PROX_EFFECT_CAP ? r.effect_n : PROX_EFFECT_CAP;
+  for (std::uint8_t i = 0; i < n; ++i) {
+    const char* name = r.effects[i];
+    if (name == nullptr) {
+      continue;
+    }
+    for (const EffectBit& entry : kEffectBits) {
+      if (std::strcmp(name, entry.name) == 0) {
+        mask |= entry.bit;
+        break;
+      }
+    }
+  }
+  return mask;
+}
+
 namespace {
 
 starcom::ccsds::MacChartOutcome macChartDispatch(starcom::ccsds::MacSession& m,
@@ -105,6 +174,7 @@ starcom::ccsds::MacChartOutcome macChartDispatch(starcom::ccsds::MacSession& m,
   o.handled = r.taken;
   o.state_changed = r.state_changed;
   o.state_after = r.state_after;
+  o.effects = proxEffectsToMask(r);
   return o;
 }
 
