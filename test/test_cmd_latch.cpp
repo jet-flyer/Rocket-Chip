@@ -203,13 +203,16 @@ TEST(CmdLatchFop, SentQueueClearedByInitializeIsNeverSuccess) {
         rc::cmd_latch_note_new_seq(latch, l.tx->fop.v_s);
         l.submit();
         EXPECT_GT(l.air(*l.tx, *l.rx), 0U);
+        l.submit();  // a second SDU waits in the Seq queue
+        EXPECT_GT(l.tx->seq_n, 0U);
 
         switch (how) {
         case How::kStartSession: sc::coppStartSession(*l.tx); break;  // SE0, PA5
         case How::kReset: sc::coppReset(*l.tx); break;                // SE0 on a session start
-        case How::kFopReset: sc::fopPReset(l.tx->fop); break;         // SE7 "Reset Request"; the controller issues it on Resync_Lifetime expiry
+        case How::kFopReset: sc::coppInitialize(*l.tx); break;         // SE7 "Reset Request" (Initialize only); the controller issues it on Resync_Lifetime expiry
         }
         EXPECT_EQ(l.tx->fop.sent_n, 0U);  // the Sent queue is empty
+        EXPECT_EQ(l.tx->seq_n, 0U);       // and so is the Seq queue (7.2.3.1.1 d)
         const auto step = rc::cmd_latch_step(latch, view_of(*l.tx), 50U, kDisplayTimeoutMs);
         EXPECT_EQ(step.event, rc::CmdLatchEvent::kNotConfirmed);
         EXPECT_FALSE(latch.active);
@@ -221,7 +224,7 @@ TEST(CmdLatchFop, SentQueueClearedByInitializeAtN255IsNeverSuccess) {
     l.warm_up();
     // Put the sender at N(S) = 255 (and the receiver at V(R) = 255).
     l.tx->fop.v_s = l.tx->fop.vv_s = l.tx->fop.nn_r = l.tx->fop.n_r = 255U;
-    sc::farmPSetVr(l.rx->farm, 255U);
+    sc::farmPSetVr(l.rx->farm, l.rx->sys, 255U);
     rc::CmdLatch latch{};
     rc::cmd_latch_arm(latch, view_of(*l.tx), 0U);
     rc::cmd_latch_note_new_seq(latch, l.tx->fop.v_s);
@@ -272,7 +275,7 @@ TEST(CmdLatchFop, NrWrapsPast255) {
     Loop l;
     l.warm_up();
     l.tx->fop.v_s = l.tx->fop.vv_s = l.tx->fop.nn_r = l.tx->fop.n_r = 255U;
-    sc::farmPSetVr(l.rx->farm, 255U);
+    sc::farmPSetVr(l.rx->farm, l.rx->sys, 255U);
     rc::CmdLatch latch{};
     rc::cmd_latch_arm(latch, view_of(*l.tx), 0U);
     rc::cmd_latch_note_new_seq(latch, l.tx->fop.v_s);
@@ -461,12 +464,12 @@ TEST(CmdLatchFop, MacHailFailClearsQueuedSeqFrameAndNextLatchGetsItsOwnNs) {
     EXPECT_FALSE(latch.active);
 
     // Nothing stale goes out after the Initialize.
-    l.tx->farm.need_plcw = false;
+    l.tx->sys.need_plcw = false;
     EXPECT_EQ(sc::coppBytesToSend(*l.tx, l.wire).value_or(1U), 0U);
 
     // The next command gets the first N(S) after Initialize, and its PLCW delivers it.
-    l.rx->farm.need_plcw = false;
-    sc::farmPInit(l.rx->farm);  // the vehicle end also starts over (RE0)
+    l.rx->sys.need_plcw = false;
+    sc::farmPInit(l.rx->farm, l.rx->sys);  // the vehicle end also starts over (RE0)
     rc::CmdLatch second{};
     rc::cmd_latch_arm(second, view_of(*l.tx), 20U);
     const uint8_t vs = l.tx->fop.v_s;

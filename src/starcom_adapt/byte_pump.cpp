@@ -926,11 +926,9 @@ void pump_tick(BytePump& p, starcom::ccsds::Tick now) noexcept {
   // SE2 or SE7 only), so the controller, this adapter, issues the Reset Request (SE7). FOP-P re-initializes and
   // returns to S1; a later invalid PLCW starts SE3 and SE4 again.
   if (p.mac.resync_abort) {
-    starcom::ccsds::fopPReset(p.copp.fop);
-    // Initialize also clears the Seq queue (7.2.3.1.1 d). The Seq queue is on the endpoint, and fopPReset resets
-    // only FopP, so clear it here, with the same helper coppStartSession uses. The local FARM-P is not changed
-    // (SE7 is a FOP-P event).
-    starcom::ccsds::coppClearSeqQueue(p.copp);
+    // SE7 is a FOP-P event: Initialize only (7.2.3.1.1), which empties the Sent and Seq queues.
+    // The local FARM-P, V(R) included, is not changed.
+    starcom::ccsds::coppInitialize(p.copp);
     p.mac.resync_abort = false;
   }
   // 211.0 table 6-10 E39: NEED_PLCW clear and an empty queue => token.
@@ -983,8 +981,8 @@ void pump_power_on_session(BytePump& p, bool caller,
     pump_start_session(p, false, now);
     return;
   }
+  // MODE inactive always runs enterS1 (macSetMode), which is the COP-P session startup: RE0, then Initialize.
   starcom::ccsds::macSetMode(p.mac, starcom::ccsds::MacMode::inactive, now);
-  starcom::ccsds::coppReset(p.copp);
   p.boot_wait = true;
   p.boot_wait_start = now;
   p.boot_wait_ms = pump_post_boot_wait_ms();
@@ -1017,8 +1015,9 @@ void pump_start_session(BytePump& p, bool caller,
   p.cc_held = false;
   p.peer_comm_change = false;
   p.remote_apply_now = false;
+  // MODE inactive always runs enterS1 (macSetMode), even when the MAC is already in S1. enterS1 is the COP-P
+  // session startup (RE0, then Initialize, once), so there is no separate coppReset.
   starcom::ccsds::macSetMode(p.mac, starcom::ccsds::MacMode::inactive, now);
-  starcom::ccsds::coppReset(p.copp);
   starcom::ccsds::macSetMode(
       p.mac,
       caller ? starcom::ccsds::MacMode::connecting_t
@@ -1060,8 +1059,13 @@ static starcom::ccsds::Result<std::size_t> air_to_send(
   // last_send_kind describes the frame this call assigns. A MAC SPDU is not a COP-P
   // frame, so clear it here; coppBytesToSend sets it when FOP-P assigns a COP-P frame.
   p.copp.fop.last_send_kind = starcom::ccsds::FopPSend::none;
-  const bool sdu_pending =
-      p.copp.exp_full || p.copp.seq_n != 0;
+  // SDU Pending (table 6-14 note 3): a U-frame is available to send. That includes FOP-P resend demand, the test SE1
+  // uses for Progressive Retransmission (NN(R) < V(S), which also covers VV(S) < V(S)): an unacked frame is a frame
+  // to send, so it is not idle and pump_copp_blocked does not stop it.
+  const bool seq_busy =
+      p.copp.seq_n != 0 ||
+      starcom::ccsds::seqLt(p.copp.fop.nn_r, p.copp.fop.v_s);
+  const bool sdu_pending = p.copp.exp_full || seq_busy;
   starcom::ccsds::macSetSduPending(p.mac, sdu_pending);
   const auto phy = starcom::ccsds::macPhy(p.mac);
   const auto src = starcom::ccsds::macFifoSource(p.mac);
@@ -1096,23 +1100,12 @@ static starcom::ccsds::Result<std::size_t> air_to_send(
   if (pump_copp_blocked(p, phy, src)) {
     return std::size_t{0};
   }
-  const bool seq_busy =
-      p.copp.seq_n != 0 ||
-      starcom::ccsds::seqLt(p.copp.fop.nn_r, p.copp.fop.v_s);
-  const bool fop_busy = sdu_pending || seq_busy;
-  // 211.0 table 6-14 / 7.2.2 h: NEED_PLCW is independent of FOP seq.
-  if (p.mac.need_plcw) {
-    p.copp.farm.need_plcw = true;
-  }
+  // 211.0 table 6-14 / 7.2.2 h: NEED_PLCW is one variable, p.copp.sys.need_plcw. The MAC reads and sets it
+  // through MacSession::sys, so there is nothing to copy here, and coppBytesToSend clears it when it sends the PLCW.
   if (src == starcom::ccsds::MacFifoSource::plcw ||
       src == starcom::ccsds::MacFifoSource::sdu ||
-      sdu_pending || p.copp.farm.need_plcw || fop_busy) {
-    const bool want_plcw = p.copp.farm.need_plcw;
-    const auto n = starcom::ccsds::coppBytesToSend(p.copp, out);
-    if (want_plcw && !p.copp.farm.need_plcw) {
-      p.mac.need_plcw = false;
-    }
-    return n;
+      sdu_pending || p.copp.sys.need_plcw) {
+    return starcom::ccsds::coppBytesToSend(p.copp, out);
   }
   return std::size_t{0};
 }

@@ -285,8 +285,10 @@ struct MacSession
   bool transmit_on = false;
   bool modulation = false;
   bool persistence = false;
-  bool need_plcw = true;
-  bool need_status_report = true;
+  // NEED_PLCW and NEED_STATUS_REPORT are COP-P system variables with one copy, on the endpoint (CoppSysVars).
+  // macInit points this at the endpoint's copy, or at caller-owned storage when there is no endpoint (unit tests,
+  // the proximity checker). Read and write them with macNeedPlcw / macSetNeedPlcw and the status-report pair.
+  CoppSysVars* sys = nullptr;
   bool carrier_acquired = false;
   bool symbol_inlock = false;
   std::uint8_t ss = 0;
@@ -341,7 +343,13 @@ struct MacSession
 };
 
 void macInit(MacSession& m, MacMib const& mib, MacDuplex duplex,
-              CoppEndpoint* copp = nullptr) noexcept;
+              CoppEndpoint* copp = nullptr, CoppSysVars* sys = nullptr) noexcept;
+// With an endpoint, sys is ignored and the endpoint's variables are used. With neither, a read gives false
+// and a write is dropped: a MAC with no COP-P endpoint has no PLCW or status report to send.
+bool macNeedPlcw(MacSession const& m) noexcept;
+void macSetNeedPlcw(MacSession& m, bool v) noexcept;
+bool macNeedStatusReport(MacSession const& m) noexcept;
+void macSetNeedStatusReport(MacSession& m, bool v) noexcept;
 
 // 6.3.3.1.2 - SET MODE inactive + COP-P SE0/RE0
 void macSetInitializeMode(MacSession& m, Tick now) noexcept;

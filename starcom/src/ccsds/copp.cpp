@@ -88,15 +88,16 @@ void clearSynch(FopP& f) noexcept
 
 }  // namespace
 
-void farmPInit(FarmP& f) noexcept
+void farmPInit(FarmP& f, CoppSysVars& sys) noexcept
 {
   f.r_s = false;
   f.v_r = 0;
   f.expedited_frame_counter = 0;
-  f.need_plcw = true;
+  sys.need_plcw = true;
+  sys.need_status_report = true;  // RE0 (7.3.1) sets both
 }
 
-FarmPDisposition farmPOnFrame(FarmP& f, bool valid, bool expedited,
+FarmPDisposition farmPOnFrame(FarmP& f, CoppSysVars& sys, bool valid, bool expedited,
                                  std::uint8_t n_s) noexcept
 {
   if (!valid)
@@ -113,23 +114,23 @@ FarmPDisposition farmPOnFrame(FarmP& f, bool valid, bool expedited,
   {
     f.r_s = false;
     f.v_r = static_cast<std::uint8_t>(f.v_r + 1U);
-    f.need_plcw = true;
+    sys.need_plcw = true;
     return FarmPDisposition::accepted;  // RE4
   }
   if (seqLt(f.v_r, n_s))
   {
     f.r_s = true;
-    f.need_plcw = true;
+    sys.need_plcw = true;
     return FarmPDisposition::discarded;  // RE5 gap
   }
   return FarmPDisposition::discarded;  // RE6 already received
 }
 
-void farmPSetVr(FarmP& f, std::uint8_t seq_ctrl_fsn) noexcept
+void farmPSetVr(FarmP& f, CoppSysVars& sys, std::uint8_t seq_ctrl_fsn) noexcept
 {
   f.r_s = false;
   f.v_r = seq_ctrl_fsn;
-  f.need_plcw = true;
+  sys.need_plcw = true;
 }
 
 Plcw16 farmPReport(FarmP const& f, Pcid pcid) noexcept
@@ -149,18 +150,11 @@ void fopPInit(FopP& f, CoppMib const& mib) noexcept
   std::memset(static_cast<void*>(&f), 0, sizeof(f));
   f.mib = keep;
   f.initialize_n = initialize_n + 1U;  // 7.2.3.1.1: count every Initialize (see FopP::initialize_n)
-  if (f.mib.transmission_window > kFopPSentCap)
-  {
-    f.mib.transmission_window = static_cast<std::uint8_t>(kFopPSentCap);
-  }
-  if (f.mib.transmission_window == 0U)
-  {
-    f.mib.transmission_window = 1;
-  }
   f.state = FopPState::s1_active;
-  f.need_plcw = f.need_status_report = true;
 }
 
+// The FOP-P part of Initialize (7.2.3.1.1): FOP-P variables and the Sent queue. coppInitialize
+// is the full Initialize; use it on an endpoint.
 void fopPReset(FopP& f) noexcept
 {
   const CoppMib mib = f.mib;
@@ -256,16 +250,46 @@ void coppOnPlcw(CoppEndpoint& e, Plcw16 const& plcw, bool format_ok) noexcept
   fopPOnPlcw(e.fop, plcw, format_ok);
 }
 
-void coppClearSeqQueue(CoppEndpoint& e) noexcept
+void coppInitialize(CoppEndpoint& e) noexcept
 {
-  e.seq_n = 0;
+  fopPReset(e.fop);  // FOP-P variables, Sent queue, initialize_n + 1
+  e.seq_n = 0;       // Seq queue (7.2.3.1.1 d)
+  e.sys.need_plcw = true;  // 7.2.3.1.1 c: NEED_PLCW and NEED_STATUS_REPORT are set true
+  e.sys.need_status_report = true;
 }
 
 void coppStartSession(CoppEndpoint& e) noexcept
 {
-  farmPInit(e.farm);  // RE0
-  fopPReset(e.fop);   // SE0, Initialize
-  coppClearSeqQueue(e);  // Initialize clears the Seq queue too (7.2.3.1.1 d)
+  farmPInit(e.farm, e.sys);  // RE0
+  coppInitialize(e);  // SE0
+}
+
+void coppReset(CoppEndpoint& e) noexcept
+{
+  coppStartSession(e);
+}
+
+void coppClearQueue(CoppEndpoint& e, CoppQueue kind) noexcept
+{
+  if (kind == CoppQueue::expedited)
+  {
+    e.exp_full = false;
+    e.exp_len = 0;
+    e.exp_user_defined = false;
+    return;
+  }
+  e.rx_n = 0;
+  e.farm_accepted_latched = false;
+}
+
+Pcid coppPcid(CoppEndpoint const& e) noexcept
+{
+  if (e.uslp)
+  {
+    // 732.1-B-3 C1.7: the first bit (MSB) of the 6-bit VCID is the PCID.
+    return Pcid{static_cast<std::uint8_t>((static_cast<std::uint32_t>(e.vcid) >> 5U) & 0x01U)};
+  }
+  return e.pcid;
 }
 
 bool fopPTick(FopP& f, Tick now) noexcept
@@ -304,6 +328,21 @@ void coppClear(CoppEndpoint& e) noexcept
   // In-place zero. `e = CoppEndpoint{}` still exceeds Pico Core 0's 4 KiB
   // (FopP sent copies are kFopPSentCap x kCoppHold).
   std::memset(static_cast<void*>(&e), 0, sizeof(e));
+  e.sys = CoppSysVars{};  // NEED_PLCW and NEED_STATUS_REPORT start true (7.2.3.1.1 c)
+}
+
+// Setup: the transmission-window clamp, done once (211.0 section 7.2.3.3 note 4: window 1..127).
+CoppMib coppClampMib(CoppMib mib) noexcept
+{
+  if (mib.transmission_window > kFopPSentCap)
+  {
+    mib.transmission_window = static_cast<std::uint8_t>(kFopPSentCap);
+  }
+  if (mib.transmission_window == 0U)
+  {
+    mib.transmission_window = 1;
+  }
+  return mib;
 }
 
 }  // namespace
@@ -319,22 +358,8 @@ void coppInit(CoppEndpoint& e, CoppMib const& mib, Pcid pcid, Scid local,
   e.local_scid = local;
   e.remote_scid = remote;
   e.port_id = port;
-  farmPInit(e.farm);
-  fopPInit(e.fop, mib);
-}
-
-void coppReset(CoppEndpoint& e) noexcept
-{
-  // coppInit clears the endpoint. Keep both counts (since boot), and copy the
-  // MIB first: coppInit zeroes the endpoint (e.fop.mib too) before it reads
-  // the MIB, so a reference to e.fop.mib would give Synch_Timeout 0,
-  // Resync_Local false and window 1 after every reset.
-  const std::uint32_t retransmit_n = e.retransmit_n;
-  const std::uint32_t sync_loss_n = e.sync_loss_n;
-  const CoppMib mib = e.fop.mib;
-  coppInit(e, mib, e.pcid, e.local_scid, e.remote_scid, e.port_id);  // continues initialize_n
-  e.retransmit_n = retransmit_n;
-  e.sync_loss_n = sync_loss_n;
+  farmPInit(e.farm, e.sys);
+  fopPInit(e.fop, coppClampMib(mib));
 }
 
 void coppInitUslp(CoppEndpoint& e, CoppMib const& mib, UslpScid local,
@@ -349,8 +374,8 @@ void coppInitUslp(CoppEndpoint& e, CoppMib const& mib, UslpScid local,
   e.uslp_remote = remote;
   e.vcid = vcid;
   e.map_id = map;
-  farmPInit(e.farm);
-  fopPInit(e.fop, mib);
+  farmPInit(e.farm, e.sys);
+  fopPInit(e.fop, coppClampMib(mib));
 }
 
 void coppTick(CoppEndpoint& e, Tick now) noexcept
@@ -504,7 +529,7 @@ void coppSpduDirectives(CoppEndpoint& e, std::span<const std::byte> data) noexce
     const auto vr = decodeSetVr(data.subspan(i, kSpduObjectOctets), nullptr);
     if (vr)
     {
-      farmPSetVr(e.farm, *vr);  // RE2
+      farmPSetVr(e.farm, e.sys, *vr);  // RE2
     }
   }
 }
@@ -547,7 +572,7 @@ void coppReceiveUslp(CoppEndpoint& e, PltuView const& pltu) noexcept
   const auto u = decodeUslp(pltu.frame);
   if (!u)
   {
-    if (farmPOnFrame(e.farm, false, false, 0) != FarmPDisposition::accepted)
+    if (farmPOnFrame(e.farm, e.sys, false, false, 0) != FarmPDisposition::accepted)
     {
       /* 211.0-B-6 7.3.1 RE1 discards an invalid frame. No FARM variable
          changes. This function returns and does not pass the frame on. */
@@ -560,7 +585,7 @@ void coppReceiveUslp(CoppEndpoint& e, PltuView const& pltu) noexcept
     return;
   }
   const auto fsn = static_cast<std::uint8_t>(u->fields.vcf_count & 0xFFU);
-  if (farmPOnFrame(e.farm, true, u->fields.expedited, fsn) !=
+  if (farmPOnFrame(e.farm, e.sys, true, u->fields.expedited, fsn) !=
       FarmPDisposition::accepted)
   {
     return;
@@ -573,7 +598,7 @@ void coppReceiveV3(CoppEndpoint& e, PltuView const& pltu) noexcept
   const auto v3 = decodeV3(pltu.frame);
   if (!v3)
   {
-    if (farmPOnFrame(e.farm, false, false, 0) != FarmPDisposition::accepted)
+    if (farmPOnFrame(e.farm, e.sys, false, false, 0) != FarmPDisposition::accepted)
     {
       /* 211.0-B-6 7.3.1 RE1 discards an invalid frame. No FARM variable
          changes. This function returns and does not pass the frame on. */
@@ -590,7 +615,7 @@ void coppReceiveV3(CoppEndpoint& e, PltuView const& pltu) noexcept
     coppReceiveSpdus(e, v3->data);
     return;
   }
-  if (farmPOnFrame(e.farm, true, v3->fields.qos_expedited, v3->fields.fsn) !=
+  if (farmPOnFrame(e.farm, e.sys, true, v3->fields.qos_expedited, v3->fields.fsn) !=
       FarmPDisposition::accepted)
   {
     return;
@@ -605,7 +630,7 @@ void coppReceiveBytes(CoppEndpoint& e, std::span<const std::byte> octets) noexce
   const auto pltu = decodePltu(octets);
   if (!pltu)
   {
-    if (farmPOnFrame(e.farm, false, false, 0) != FarmPDisposition::accepted)
+    if (farmPOnFrame(e.farm, e.sys, false, false, 0) != FarmPDisposition::accepted)
     {
       /* 211.0-B-6 7.3.1 RE1 discards an invalid frame. No FARM variable
          changes. This function returns and does not pass the frame on. */
@@ -649,12 +674,15 @@ namespace
 [[nodiscard]] Result<std::size_t> coppSendPlcw(CoppEndpoint& e, std::span<std::byte> out) noexcept
 {
   std::array<std::byte, kPlcwSize> raw{};
-  const auto n = encodePlcw(raw, farmPReport(e.farm, e.pcid));
+  const auto n = encodePlcw(raw, farmPReport(e.farm, coppPcid(e)));
   if (!n)
   {
     return n;
   }
-  e.farm.need_plcw = false;
+  // 6.2.3.6.2: each flag goes false when its unit is selected for output. There is no Type 3 status report SPDU
+  // (DLL-24): the PLCW is the status report, so selecting it clears both.
+  e.sys.need_plcw = false;
+  e.sys.need_status_report = false;
   if (e.uslp)
   {
     return coppEncodeUslp(e, out, true, true, 0,
@@ -663,7 +691,7 @@ namespace
   V3Fields hdr{};
   hdr.p_frame = true;
   hdr.qos_expedited = true;
-  hdr.pcid = e.pcid;
+  hdr.pcid = coppPcid(e);
   hdr.scid = e.remote_scid;
   hdr.destination = true;
   hdr.port_id = PortId{0};
@@ -678,7 +706,7 @@ namespace
 void coppTakePayload(CoppEndpoint& e, FopPSend kind, V3Fields& hdr,
                        std::span<const std::byte>& payload, bool& user_defined) noexcept
 {
-  hdr.pcid = e.pcid;
+  hdr.pcid = coppPcid(e);
   hdr.scid = e.remote_scid;
   hdr.destination = true;
   hdr.port_id = e.port_id;
@@ -752,7 +780,7 @@ std::uint32_t coppSyncLossCount(CoppEndpoint const& e) noexcept
 {
   // 211.0 table 6-14: NEED_PLCW before any SDU. section 7.2.3 SE1 fills the SDU slot.
   e.fop.last_send_kind = FopPSend::none;
-  if (e.farm.need_plcw)
+  if (e.sys.need_plcw)
   {
     return coppSendPlcw(e, out);
   }

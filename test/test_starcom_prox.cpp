@@ -33,12 +33,16 @@ constexpr std::uint8_t kIdxA = 3;  // any two different catalog rows
 constexpr std::uint8_t kIdxB = 4;
 
 sc::MacSession makeSession(sc::MacState s, std::uint8_t y = 0, std::uint8_t x = 0) {
+  // No COP-P endpoint here: the one set of NEED_PLCW / NEED_STATUS_REPORT variables is test-owned storage.
+  static sc::CoppSysVars sys;
+  sys = sc::CoppSysVars{};
   sc::MacSession m{};
+  m.sys = &sys;
   m.duplex = sc::MacDuplex::half;
   m.state = s;
   m.y = y;
   m.x = x;
-  m.need_plcw = false;
+  sc::macSetNeedPlcw(m, false);
   return m;
 }
 
@@ -98,7 +102,7 @@ TEST(StarcomProxTable, SeededRealHooksAgreeWithBookOracle) {
     const int v = k.vars;
     m.x = static_cast<std::uint8_t>(v / 32);
     m.y = static_cast<std::uint8_t>((v / 8) % 4);
-    m.need_plcw = ((v / 4) % 2) != 0;
+    sc::macSetNeedPlcw(m, ((v / 4) % 2) != 0);
     m.carrier_acquired = ((v / 2) % 2) != 0;
     m.role = (v % 2) != 0 ? sc::MacRole::caller : sc::MacRole::responder;
     const sc::MacCommValue cv = cvFor(kIdxA);
@@ -106,7 +110,7 @@ TEST(StarcomProxTable, SeededRealHooksAgreeWithBookOracle) {
     ++run;
     const Out& o = kOuts[k.out];
     const bool ok = r.routed && sa::proxStateFromLeaf(static_cast<ProxLeaf>(o.dst)) == r.state_after &&
-                    m.x == o.x && m.y == o.y && m.need_plcw == (o.n != 0);
+                    m.x == o.x && m.y == o.y && sc::macNeedPlcw(m) == (o.n != 0);
     if (!ok) {
       ++bad;
       if (bad <= 5) {
@@ -252,11 +256,11 @@ TEST(StarcomProxRows, E68OnlyAtY3) {
 TEST(StarcomProxRows, E69RemoteCommChange) {
   for (const auto s : {sc::MacState::s60, sc::MacState::s61}) {
     sc::MacSession m = makeSession(s);
-    m.need_plcw = false;
+    sc::macSetNeedPlcw(m, false);
     const sc::MacCommValue cv = cvFor(kIdxB);
     const sa::ProxResult r = sa::proxDispatch(m, PROX_EV_RECEIVE_COMM_CHANGE, &cv);
     EXPECT_EQ(r.state_after, sc::MacState::s51);
-    EXPECT_TRUE(m.need_plcw);
+    EXPECT_TRUE(sc::macNeedPlcw(m));
     EXPECT_TRUE(m.pending_cv_valid);
     EXPECT_EQ(idxOf(m), kIdxB);
   }

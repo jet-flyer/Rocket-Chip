@@ -261,7 +261,7 @@ static rc::CmdLatch g_cmdLatch = {};
 static constexpr uint8_t kStarcomDrainCap = 2;
 // R-32 R3: station PLCW/ACK air, not mute. Named cell "B5r (PLCW every 4th)"
 // in RADIO_SOAK_PASS_AB_2026-09-03.md (unrun). T1 B4 station-TX-on ~7.7 Hz
-// vs T3 mute ~9.9 Hz; busy_drop=0 (H3). Skip drain keeps farm.need_plcw.
+// vs T3 mute ~9.9 Hz; busy_drop=0 (H3). Skip drain keeps sys.need_plcw.
 static constexpr uint8_t kStationPlcwEveryNthNav = 4;
 static uint32_t g_stationLastAirMs = 0;
 static uint8_t g_stationNavRxSincePlcw = 0;
@@ -309,7 +309,7 @@ static void station_arm_sparse_plcw() {
         return;
     }
     g_stationNavRxSincePlcw = 0;
-    g_pump.copp.farm.need_plcw = true;
+    g_pump.copp.sys.need_plcw = true;
 }
 
 #ifndef ROCKETCHIP_HOST_TEST
@@ -575,9 +575,9 @@ static bool starcom_drain_to_radio() {
     if constexpr (job::kRadioModeRx) {
         const bool new_seq = g_pump.copp.seq_n != 0;
         const bool must_air_now = g_pendingCmd.pending || g_pendingAckValid;
-        if (must_air_now) {
-            g_pump.copp.farm.need_plcw = false;
-        }
+        // No write to NEED_PLCW here. It is one variable (211.0-B-6 6.2.3.6.2): it goes false only when a PLCW is
+        // selected for output. An owed PLCW airs first (table 6-14), then coppBytesToSend gives the expedited ACK
+        // before the Sequence Controlled command, so the drain (kStarcomDrainCap 2) airs the PLCW and the next frame.
         const auto src = rc::starcom_adapt::pump_fifo_source(g_pump);
         const bool contact_close =
             src == starcom::ccsds::MacFifoSource::spdu ||
@@ -703,12 +703,12 @@ static void encode_and_send(TelemAo* me) {
 
     // 211.0 table 6-14: NEED_PLCW / seq / exp before a new nav submit.
     if (g_pump.copp.seq_n != 0 || g_pump.copp.exp_full ||
-        g_pump.copp.farm.need_plcw || g_pump.mac.need_plcw) {
+        g_pump.copp.sys.need_plcw) {
         (void)starcom_drain_to_radio();
 #ifndef ROCKETCHIP_HOST_TEST
         if (!AO_Radio_tx_active() &&
             (g_pump.copp.seq_n != 0 || g_pump.copp.exp_full ||
-             g_pump.copp.farm.need_plcw || g_pump.mac.need_plcw)) {
+             g_pump.copp.sys.need_plcw)) {
             (void)starcom_drain_to_radio();
         }
 #endif

@@ -82,8 +82,8 @@ void applyTable66(MacSession& m) noexcept
   m.setvr_queued = false;
   m.token_fail_n = 0;
   m.fifo_empty = true;
-  m.need_plcw = true;
-  m.need_status_report = true;
+  macSetNeedPlcw(m, true);
+  macSetNeedStatusReport(m, true);
   m.radio_request = MacNotify::none;
   m.carrier_only_received = false;
   // Annex D notices already posted (hail_fail at PA8) must survive enterS1.
@@ -340,12 +340,10 @@ void enterS1(MacSession& m, Tick /*now*/, bool end) noexcept
   applyState(m, MacState::s1);
   if (m.copp != nullptr)
   {
-    farmPInit(m.copp->farm);
-    // Initialize clears the Sent queue (fopPInit) and the Seq queue (211.0-B-6 7.2.3.1.1 d).
-    // Every enterS1 caller goes through here: hail fail, E26, E57, SET INITIALIZE MODE,
-    // E28 / E61 / E73 and E58.
-    fopPInit(m.copp->fop, m.copp->fop.mib);
-    coppClearSeqQueue(*m.copp);
+    // Session startup: FARM-P RE0 (7.3.1), then Initialize (7.2.3.1.1), which empties the Sent
+    // and Seq queues. Every enterS1 caller goes through here: hail fail, E26, E57, SET
+    // INITIALIZE MODE, E28 / E61 / E73 and E58.
+    coppStartSession(*m.copp);
   }
   if (end && was_session)
   {
@@ -383,7 +381,7 @@ void macTickPlcw(MacSession& m, Tick dt) noexcept
   }
   if (tickDec(m.plcw_left, dt))
   {
-    m.need_plcw = true;
+    macSetNeedPlcw(m, true);
     m.plcw_left = m.mib.plcw_repeat_interval;
   }
 }
@@ -571,7 +569,7 @@ void macWaitExpiredFull(MacSession& m, Tick now) noexcept
       {  // E20
         m.y = 0;
         m.persistence = false;
-        m.need_plcw = true;
+        macSetNeedPlcw(m, true);
         m.modulation = false;
         applyState(m, MacState::s41);
         loadWait(m, m.mib.carrier_only_duration);
@@ -680,7 +678,7 @@ void onTokenPassLimit(MacSession& m) noexcept
   else
   {  // PA4
     applyState(m, MacState::s2);
-    m.need_plcw = true;
+    macSetNeedPlcw(m, true);
     m.persistence = false;
     m.token_fail_n = 0;
   }
@@ -930,12 +928,15 @@ void macOnValidCommChange(MacSession& m) noexcept
 }  // namespace
 
 void macInit(MacSession& m, MacMib const& mib, MacDuplex duplex,
-              CoppEndpoint* copp) noexcept
+              CoppEndpoint* copp, CoppSysVars* sys) noexcept
 {
   m = MacSession{};
   m.mib = mib;
   m.duplex = duplex;
   m.copp = copp;
+  m.sys = (copp != nullptr) ? &copp->sys : sys;
+  macSetNeedPlcw(m, true);
+  macSetNeedStatusReport(m, true);
   applyTable66(m);
   applyState(m, MacState::s1);
 }
@@ -977,7 +978,7 @@ void macSetMode(MacSession& m, MacMode mode, Tick now) noexcept
     applyState(m, MacState::s2);  // E1 / E29
     if (m.duplex == MacDuplex::half)
     {
-      m.need_plcw = true;
+      macSetNeedPlcw(m, true);
     }
     m.role = MacRole::responder;
     return;
@@ -1036,12 +1037,12 @@ void macOnHailReceived(MacSession& m, Tick now) noexcept
     m.transmit_on = false;
     m.persistence = false;
     m.token_fail_n = 0;
-    m.need_plcw = true;
+    macSetNeedPlcw(m, true);
   }
   if (m.state == MacState::s2 && m.duplex == MacDuplex::full)
   {
     applyState(m, MacState::s41);  // E3
-    m.need_plcw = true;
+    macSetNeedPlcw(m, true);
     m.transmit_on = true;
     loadWait(m, m.mib.carrier_only_duration);
     m.hail_life_left = 0;  // c9(i): stop Hail_Lifetime once the hail succeeds
@@ -1233,7 +1234,7 @@ void macOnNoFramesPending(MacSession& m, Tick now) noexcept
     queueCommChangeSpdus(m);
     return;
   }
-  if (m.state == MacState::s50 && m.y == 0 && !m.need_plcw)
+  if (m.state == MacState::s50 && m.y == 0 && !macNeedPlcw(m))
   {  // E39
     applyState(m, MacState::s56);
     queueControl(m, true, false);
@@ -1388,7 +1389,7 @@ void macOnRemoteCommChange(MacSession& m, Tick now) noexcept
     if (!runChart(m, MacChartEvent::receive_comm_change))
     {
       applyState(m, MacState::s51);
-      m.need_plcw = true;
+      macSetNeedPlcw(m, true);
     }
     // Project echo, not in the E69 row: Y=2 makes the responder send the
     // COMM_CHANGE back (E65). See CONFORMANCE.md, "COMM_CHANGE echo".
@@ -1554,6 +1555,32 @@ MacPhy macPhy(MacSession const& m) noexcept
   return p;
 }
 
+bool macNeedPlcw(MacSession const& m) noexcept
+{
+  return m.sys != nullptr && m.sys->need_plcw;
+}
+
+void macSetNeedPlcw(MacSession& m, bool v) noexcept
+{
+  if (m.sys != nullptr)
+  {
+    m.sys->need_plcw = v;
+  }
+}
+
+bool macNeedStatusReport(MacSession const& m) noexcept
+{
+  return m.sys != nullptr && m.sys->need_status_report;
+}
+
+void macSetNeedStatusReport(MacSession& m, bool v) noexcept
+{
+  if (m.sys != nullptr)
+  {
+    m.sys->need_status_report = v;
+  }
+}
+
 MacFifoSource macFifoSource(MacSession const& m) noexcept
 {
   if (!m.transmit_on || !m.modulation)
@@ -1575,7 +1602,7 @@ MacFifoSource macFifoSource(MacSession const& m) noexcept
       return MacFifoSource::spdu;
     }
     // Table 6-10 E39 waits on NEED_PLCW. Persistence stops user data only.
-    if (m.need_plcw)
+    if (macNeedPlcw(m))
     {
       return MacFifoSource::plcw;
     }
@@ -1583,7 +1610,7 @@ MacFifoSource macFifoSource(MacSession const& m) noexcept
     {
       return MacFifoSource::idle;
     }
-    if (m.need_status_report)
+    if (macNeedStatusReport(m))
     {
       return MacFifoSource::plcw;
     }
@@ -1633,7 +1660,7 @@ void macOnSetVrDirective(MacSession& m, std::uint8_t seq_ctrl_fsn) noexcept
 {
   if (m.copp != nullptr)
   {
-    farmPSetVr(m.copp->farm, seq_ctrl_fsn);  // RE2
+    farmPSetVr(m.copp->farm, m.copp->sys, seq_ctrl_fsn);  // RE2
   }
 }
 

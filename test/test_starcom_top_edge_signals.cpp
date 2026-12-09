@@ -188,8 +188,7 @@ TEST(StarcomTopEdgeSignals, FrameStampedOnPhyClock) {
     static BytePump vehicle{};
     pump_init(station, starcom::ccsds::Scid{2}, starcom::ccsds::Scid{1});
     fresh(vehicle);
-    station.copp.farm.need_plcw = true;
-    station.mac.need_plcw = true;
+    station.copp.sys.need_plcw = true;
     std::array<std::byte, 255> wire{};
     const auto n = pump_air_to_send(station, wire);
     ASSERT_TRUE(n.has_value());

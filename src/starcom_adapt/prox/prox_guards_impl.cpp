@@ -24,7 +24,7 @@ extern "C" {
 // E39: Y = 0 .AND. NEED_PLCW is false | X ≠ 1 .AND. X ≠ 4 [ruling PC1: S50 guard order E53/E55, E65, E39; the X condition is added by the project] [ruling U12b: project choice PC1, the order of the rows in S50]
 bool ProxImpl_E39_guard(ProxImpl* self) {
   const sc::MacSession& m = mac(self);
-  return m.y == 0 && !m.need_plcw && m.x != 1 && m.x != 4;
+  return m.y == 0 && !sc::macNeedPlcw(m) && m.x != 1 && m.x != 4;
 }
 
 // E42: Y = 0

@@ -311,8 +311,7 @@ TEST(StarcomBytePump, PlcwThenSeqInOneContact) {
     ASSERT_TRUE(pump_submit_sdu(
                     station, std::span<const std::byte>(cmd.data(), *cn), false)
                     .has_value());
-    station.copp.farm.need_plcw = true;
-    station.mac.need_plcw = true;
+    station.copp.sys.need_plcw = true;
 
     std::array<std::byte, 255> wire{};
     const auto n = pump_air_to_send(station, wire);
@@ -324,7 +323,7 @@ TEST(StarcomBytePump, PlcwThenSeqInOneContact) {
     const auto v3 = starcom::ccsds::decodeV3(pltu->frame);
     ASSERT_TRUE(v3.has_value());
     EXPECT_TRUE(v3->fields.p_frame);
-    EXPECT_FALSE(station.copp.farm.need_plcw);
+    EXPECT_FALSE(station.copp.sys.need_plcw);
 
     pump_handle_air(vehicle, std::span<const std::byte>(wire.data(), *n));
     EXPECT_TRUE(vehicle.copp.fop.plcw_heard);
@@ -346,8 +345,7 @@ TEST(StarcomBytePump, PlcwThenSeqInOneContact) {
     ASSERT_TRUE(tn.has_value());
     ASSERT_EQ(*tn, *cn);
 
-    station.copp.farm.need_plcw = false;
-    station.mac.need_plcw = false;
+    station.copp.sys.need_plcw = false;
     const auto n3 = pump_air_to_send(station, wire);
     ASSERT_TRUE(n3.has_value());
     ASSERT_GT(*n3, 0u);
@@ -371,8 +369,7 @@ TEST(StarcomBytePump, SendContactEmitsPlcwWithoutNav) {
         if (vehicle.mac.persistence) {
             break;
         }
-        vehicle.copp.farm.need_plcw = true;
-        vehicle.mac.need_plcw = true;
+        vehicle.copp.sys.need_plcw = true;
         const auto n = pump_air_to_send(vehicle, wire);
         if (!n.has_value() || *n == 0) {
             continue;
@@ -383,11 +380,205 @@ TEST(StarcomBytePump, SendContactEmitsPlcwWithoutNav) {
         const auto v3 = starcom::ccsds::decodeV3(pltu->frame);
         ASSERT_TRUE(v3.has_value());
         EXPECT_TRUE(v3->fields.p_frame);
-        EXPECT_FALSE(vehicle.copp.farm.need_plcw);
+        EXPECT_FALSE(vehicle.copp.sys.need_plcw);
         saw_plcw = true;
         break;
     }
     EXPECT_TRUE(saw_plcw);
+}
+
+// The station's must-air-now case (a pending command and an ACK, with a PLCW owed) in a send contact. NEED_PLCW is
+// one variable: nothing clears it before a PLCW is selected for output (6.2.3.6.2). Table 6-14 puts the owed PLCW
+// first, FOP-P puts the expedited frame (the ACK) before the Sequence Controlled frame (the command), and the pass
+// token (E39) waits for the owed PLCW.
+TEST(StarcomBytePump, OwedPlcwAirsFirstThenAckThenCommandThenToken) {
+    static BytePump p{};
+    pump_init(p, starcom::ccsds::Scid{1}, starcom::ccsds::Scid{2});
+    pump_start_session(p, false, 0);
+    starcom::ccsds::macOnHailReceived(p.mac, 1);
+    ASSERT_EQ(pump_poll_mac_notify(p), starcom::ccsds::MacNotify::hail_ok);
+    bool in_s50 = false;
+    for (starcom::ccsds::Tick t = 10; t <= 400 && !in_s50; t += 10) {
+        pump_tick(p, t);
+        (void)pump_poll_mac_notify(p);
+        in_s50 = p.mac.state == starcom::ccsds::MacState::s50 && !p.mac.persistence;
+    }
+    ASSERT_TRUE(in_s50);
+
+    std::array<std::byte, 64> cmd{};
+    const auto cn = pump_pack_cmd_packet(p, cmd, rc::CmdSduFields{400, 1, {1.0F, 0.0F, 0.0F, 0.0F, 0.0F}});
+    ASSERT_TRUE(cn.has_value());
+    rc::ccsds::CommandAckPayload ack{};
+    ack.cmd_id = 400;
+    std::array<std::byte, 64> pkt{};
+    const auto an = pump_pack_ack_packet(p, pkt, ack);
+    ASSERT_TRUE(an.has_value());
+    ASSERT_TRUE(pump_submit_sdu(p, std::span<const std::byte>(cmd.data(), *cn), false).has_value());
+    ASSERT_TRUE(pump_submit_sdu(p, std::span<const std::byte>(pkt.data(), *an), true).has_value());
+    p.copp.sys.need_plcw = true;  // owed
+
+    struct Kind {
+        bool p_frame;
+        bool expedited;
+    };
+    std::array<Kind, 3> kinds{};
+    std::array<std::byte, 255> wire{};
+    for (std::size_t i = 0; i < kinds.size(); ++i) {
+        const auto n = pump_air_to_send(p, wire);
+        ASSERT_TRUE(n.has_value());
+        ASSERT_GT(*n, 0u);
+        const auto pltu = starcom::ccsds::decodePltu(std::span<const std::byte>(wire.data(), *n));
+        ASSERT_TRUE(pltu.has_value());
+        const auto v3 = starcom::ccsds::decodeV3(pltu->frame);
+        ASSERT_TRUE(v3.has_value());
+        kinds[i] = {v3->fields.p_frame, v3->fields.qos_expedited};
+        // The token is not passed while a frame is still to go.
+        EXPECT_EQ(p.mac.state, starcom::ccsds::MacState::s50);
+        if (i == 0) {
+            EXPECT_FALSE(p.copp.sys.need_plcw);  // cleared by selecting the PLCW, not before
+        }
+    }
+    EXPECT_TRUE(kinds[0].p_frame);                              // the owed PLCW
+    EXPECT_FALSE(kinds[1].p_frame);                             // then the expedited ACK
+    EXPECT_TRUE(kinds[1].expedited);
+    EXPECT_FALSE(kinds[2].p_frame);                             // then the Sequence Controlled command
+    EXPECT_FALSE(kinds[2].expedited);
+}
+
+// Table 6-10 E39 is one owed PLCW, then the pass token. With NEED_PLCW true and nothing else to send, the MAC holds
+// the token in S50. The PLCW airs, which clears the one variable, and only then does the token go (S56).
+TEST(StarcomBytePump, OwedPlcwHoldsTokenUntilItAirs) {
+    static BytePump p{};
+    pump_init(p, starcom::ccsds::Scid{1}, starcom::ccsds::Scid{2});
+    pump_start_session(p, false, 0);
+    starcom::ccsds::macOnHailReceived(p.mac, 1);
+    ASSERT_EQ(pump_poll_mac_notify(p), starcom::ccsds::MacNotify::hail_ok);
+    starcom::ccsds::Tick now = 0;
+    bool in_s50 = false;
+    for (now = 10; now <= 400 && !in_s50; now += 10) {
+        pump_tick(p, now);
+        (void)pump_poll_mac_notify(p);
+        in_s50 = p.mac.state == starcom::ccsds::MacState::s50 && !p.mac.persistence;
+    }
+    ASSERT_TRUE(in_s50);
+    ASSERT_EQ(p.mac.y, 0);
+    p.copp.sys.need_plcw = true;  // owed
+    starcom::ccsds::macOnNoFramesPending(p.mac, now);
+    EXPECT_EQ(p.mac.state, starcom::ccsds::MacState::s50);  // E39 waits for the PLCW
+    std::array<std::byte, 255> wire{};
+    const auto n = pump_air_to_send(p, wire);
+    ASSERT_TRUE(n.has_value());
+    ASSERT_GT(*n, 0u);
+    EXPECT_FALSE(p.copp.sys.need_plcw);
+    starcom::ccsds::macOnNoFramesPending(p.mac, now);
+    EXPECT_EQ(p.mac.state, starcom::ccsds::MacState::s56);  // the token goes after the PLCW
+}
+
+namespace {
+// Item 3 fixture: the vehicle in S50 (PERSISTENCE false) with one SEQ frame aired and not acknowledged, its Seq queue
+// empty. Returns the tick of S50 entry.
+starcom::ccsds::Tick enter_s50_with_one_unacked(BytePump& p) {
+    pump_init(p, starcom::ccsds::Scid{1}, starcom::ccsds::Scid{2});
+    pump_start_session(p, false, 0);
+    starcom::ccsds::macOnHailReceived(p.mac, 1);
+    EXPECT_EQ(pump_poll_mac_notify(p), starcom::ccsds::MacNotify::hail_ok);
+    starcom::ccsds::Tick t0 = 0;
+    bool in_s50 = false;
+    for (starcom::ccsds::Tick t = 10; t <= 400 && !in_s50; t += 10) {
+        pump_tick(p, t);
+        (void)pump_poll_mac_notify(p);
+        in_s50 = p.mac.state == starcom::ccsds::MacState::s50 && !p.mac.persistence;
+        t0 = t;
+    }
+    EXPECT_TRUE(in_s50);
+    std::array<std::byte, 64> cmd{};
+    const auto cn = pump_pack_cmd_packet(p, cmd, rc::CmdSduFields{400, 1, {1.0F, 0.0F, 0.0F, 0.0F, 0.0F}});
+    EXPECT_TRUE(cn.has_value());
+    EXPECT_TRUE(pump_submit_sdu(p, std::span<const std::byte>(cmd.data(), cn.value_or(0U)), false).has_value());
+    std::array<std::byte, 255> wire{};
+    bool sent = false;
+    for (int i = 0; i < 3 && !sent; ++i) {  // an owed PLCW goes first (table 6-14)
+        const auto n = pump_air_to_send(p, wire);
+        EXPECT_TRUE(n.has_value() && *n > 0U);
+        sent = p.copp.fop.last_send_kind == starcom::ccsds::FopPSend::new_seq;
+    }
+    EXPECT_TRUE(sent);
+    return t0;
+}
+}  // namespace
+
+// Item 3 (7.2.3.3 SE1): an aired, unacked SEQ frame is a U-frame to send even with no new SDU, so sdu_pending is true,
+// the FIFO source is the SDU, and pump_copp_blocked does not stop the resend.
+TEST(StarcomBytePump, UnackedFrameResentWithNoNewSdu) {
+    static BytePump p{};
+    (void)enter_s50_with_one_unacked(p);
+    ASSERT_EQ(p.mac.state, starcom::ccsds::MacState::s50);
+    ASSERT_FALSE(p.mac.persistence);
+    ASSERT_EQ(p.copp.seq_n, 0u);
+    ASSERT_FALSE(p.copp.exp_full);
+    ASSERT_FALSE(p.copp.sys.need_plcw);
+    std::array<std::byte, 255> wire{};
+    const auto n = pump_air_to_send(p, wire);
+    ASSERT_TRUE(n.has_value());
+    EXPECT_GT(*n, 0u);
+    EXPECT_EQ(p.copp.fop.last_send_kind, starcom::ccsds::FopPSend::resend_seq);
+    EXPECT_EQ(pump_fifo_source(p), starcom::ccsds::MacFifoSource::sdu);  // as set by that call (seq_n == 0)
+}
+
+// Item 3 and table 6-10 E38/E39: unacked frames keep the sender in S50 for its Send_Duration, airing a frame each call
+// (a resend, or a PLCW when the PLCW TIMER fires). E38 then sets PERSISTENCE, and E39 passes the token (S56) once
+// NEED_PLCW is false.
+TEST(StarcomBytePump, UnackedFramesHoldS50UntilSendDuration) {
+    static BytePump p{};
+    const starcom::ccsds::Tick t0 = enter_s50_with_one_unacked(p);
+    const starcom::ccsds::Tick sd = p.mac.mib.send_duration;
+    RecordProperty("send_duration", static_cast<int>(sd));
+    ASSERT_GT(sd, 0u);
+    std::array<std::byte, 255> wire{};
+    bool persisted = false;
+    starcom::ccsds::Tick t_persist = 0;
+    bool left = false;
+    starcom::ccsds::Tick t_left = 0;
+    for (starcom::ccsds::Tick t = t0 + 10; t <= t0 + sd + 100; t += 10) {
+        pump_tick(p, t);
+        (void)pump_poll_mac_notify(p);
+        if (!persisted && p.mac.persistence) {
+            persisted = true;
+            t_persist = t;
+        }
+        if (p.mac.state != starcom::ccsds::MacState::s50) {
+            left = true;
+            t_left = t;
+            if (!persisted) {  // E38 and E39 in the same tick
+                persisted = true;
+                t_persist = t;
+            }
+            break;
+        }
+        if (!persisted) {
+            EXPECT_LT(t - t0, sd + 10u) << "PERSISTENCE late at t=" << t;
+            const bool plcw_owed = p.copp.sys.need_plcw;
+            const auto n = pump_air_to_send(p, wire);
+            ASSERT_TRUE(n.has_value());
+            EXPECT_GT(*n, 0u) << "no frame at t=" << t;
+            if (plcw_owed) {
+                EXPECT_FALSE(p.copp.sys.need_plcw);
+            } else {
+                EXPECT_EQ(p.copp.fop.last_send_kind, starcom::ccsds::FopPSend::resend_seq);
+            }
+        } else if (p.copp.sys.need_plcw) {  // E39 waits on NEED_PLCW: the owed PLCW still airs
+            const auto n = pump_air_to_send(p, wire);
+            ASSERT_TRUE(n.has_value());
+            EXPECT_GT(*n, 0u);
+            EXPECT_FALSE(p.copp.sys.need_plcw);
+        }
+    }
+    ASSERT_TRUE(persisted);
+    EXPECT_GE(t_persist + 10u, t0 + sd);
+    EXPECT_LE(t_persist, t0 + sd + 10u);
+    ASSERT_TRUE(left);
+    EXPECT_EQ(p.mac.state, starcom::ccsds::MacState::s56);
+    EXPECT_LE(t_left, t_persist + 10u);
 }
 
 // 211.0 table 6-14 + 7.3.1 RE3: NEED_PLCW then expedited ACK U-frame.
@@ -404,8 +595,7 @@ TEST(StarcomBytePump, PlcwThenExpAckInOneContact) {
     ASSERT_TRUE(pump_submit_sdu(
                     vehicle, std::span<const std::byte>(pkt.data(), *n), true)
                     .has_value());
-    vehicle.copp.farm.need_plcw = true;
-    vehicle.mac.need_plcw = true;
+    vehicle.copp.sys.need_plcw = true;
 
     std::array<std::byte, 255> wire{};
     const auto n1 = pump_air_to_send(vehicle, wire);
@@ -417,7 +607,7 @@ TEST(StarcomBytePump, PlcwThenExpAckInOneContact) {
     const auto v31 = starcom::ccsds::decodeV3(pltu1->frame);
     ASSERT_TRUE(v31.has_value());
     EXPECT_TRUE(v31->fields.p_frame);
-    EXPECT_FALSE(vehicle.copp.farm.need_plcw);
+    EXPECT_FALSE(vehicle.copp.sys.need_plcw);
     EXPECT_TRUE(vehicle.copp.exp_full);
 
     const auto n2 = pump_air_to_send(vehicle, wire);
@@ -447,8 +637,7 @@ TEST(StarcomBytePump, CmdAckIsExpedited) {
     ASSERT_TRUE(pump_submit_sdu(
                     vehicle, std::span<const std::byte>(pkt.data(), *n), true)
                     .has_value());
-    vehicle.copp.farm.need_plcw = false;
-    vehicle.mac.need_plcw = false;
+    vehicle.copp.sys.need_plcw = false;
     std::array<std::byte, 255> wire{};
     const auto air = pump_air_to_send(vehicle, wire);
     ASSERT_TRUE(air.has_value());
@@ -474,8 +663,7 @@ TEST(StarcomBytePump, NavDoesNotStarveFarmPlcw) {
     ASSERT_TRUE(pump_submit_sdu(
                     vehicle, std::span<const std::byte>(pkt.data(), *pn), true)
                     .has_value());
-    vehicle.copp.farm.need_plcw = true;
-    vehicle.mac.need_plcw = true;
+    vehicle.copp.sys.need_plcw = true;
 
     std::array<std::byte, 255> wire{};
     const auto n = pump_air_to_send(vehicle, wire);
@@ -487,7 +675,7 @@ TEST(StarcomBytePump, NavDoesNotStarveFarmPlcw) {
     const auto v3 = starcom::ccsds::decodeV3(pltu->frame);
     ASSERT_TRUE(v3.has_value());
     EXPECT_TRUE(v3->fields.p_frame);
-    EXPECT_FALSE(vehicle.copp.farm.need_plcw);
+    EXPECT_FALSE(vehicle.copp.sys.need_plcw);
 
     const auto n2 = pump_air_to_send(vehicle, wire);
     ASSERT_TRUE(n2.has_value());
@@ -517,7 +705,7 @@ TEST(StarcomBytePump, ConnectingLDoesNotRadiate) {
     ASSERT_TRUE(pump_submit_sdu(
                     vehicle, std::span<const std::byte>(pkt.data(), *pn), true)
                     .has_value());
-    vehicle.copp.farm.need_plcw = true;
+    vehicle.copp.sys.need_plcw = true;
     std::array<std::byte, 255> wire{};
     const auto n = pump_air_to_send(vehicle, wire);
     ASSERT_TRUE(n.has_value());
@@ -1320,7 +1508,7 @@ TEST(StarcomBytePump, StationReinitLocksOnVehiclePlcw) {
             vehicle, std::span<const std::byte>(pkt.data(), *pn), true);
         const auto phy = pump_mac_phy(vehicle);
         if (phy.transmit && !vehicle.mac.persistence) {
-            vehicle.copp.farm.need_plcw = true;
+            vehicle.copp.sys.need_plcw = true;
         }
         std::array<std::byte, 255> vwire{};
         const auto vn = pump_air_to_send(vehicle, vwire);
@@ -1358,7 +1546,7 @@ TEST(StarcomBytePump, FarmSeqCmdAfterLockViaHandleAir) {
     ASSERT_GT(*vnav, 0u);
     pump_handle_air(station, std::span<const std::byte>(wire.data(), *vnav));
 
-    station.copp.farm.need_plcw = true;
+    station.copp.sys.need_plcw = true;
     const auto splcw = pump_air_to_send(station, wire);
     ASSERT_TRUE(splcw.has_value());
     ASSERT_GT(*splcw, 0u);
@@ -1762,6 +1950,25 @@ TEST(StarcomBytePump, PumpInitCountsEveryInitialize) {
     EXPECT_EQ(pump.copp.fop.initialize_n, first + 1u);
     starcom::ccsds::coppReset(pump.copp);
     EXPECT_EQ(pump.copp.fop.initialize_n, first + 2u);
+}
+
+// A pump session start is one COP-P session startup, so one Initialize: MODE inactive runs enterS1, which is RE0
+// then Initialize. The power-on caller path (SET MODE inactive, then the boot wait) is the same.
+TEST(StarcomBytePump, SessionStartIsOneInitialize) {
+    static BytePump pump{};
+    pump_init(pump, starcom::ccsds::Scid{1}, starcom::ccsds::Scid{2});
+    std::uint32_t n = pump.copp.fop.initialize_n;
+    pump_start_session(pump, false, 0);
+    EXPECT_EQ(pump.copp.fop.initialize_n, n + 1u);
+    n = pump.copp.fop.initialize_n;
+    pump_start_session(pump, true, 0);
+    EXPECT_EQ(pump.copp.fop.initialize_n, n + 1u);
+    n = pump.copp.fop.initialize_n;
+    rc::starcom_adapt::pump_power_on_session(pump, true, 0);
+    EXPECT_EQ(pump.copp.fop.initialize_n, n + 1u);
+    n = pump.copp.fop.initialize_n;
+    rc::starcom_adapt::pump_power_on_session(pump, false, 0);
+    EXPECT_EQ(pump.copp.fop.initialize_n, n + 1u);
 }
 
 // Host build is the vehicle role. Local SCID 1, remote SCID 2.

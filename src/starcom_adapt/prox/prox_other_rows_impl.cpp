@@ -32,7 +32,7 @@ extern "C" {
 
 // E29: Set NEED_PLCW = true
 void ProxImpl_E29_NEED_PLCW_set_true(ProxImpl* self) {
-  mac(self).need_plcw = true;
+  sc::macSetNeedPlcw(mac(self), true);
 }
 
 // E30: WT = Carrier_Only_Duration

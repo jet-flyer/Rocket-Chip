@@ -568,7 +568,7 @@ void expect_e69_to(sa::BytePump const& veh, std::uint8_t idx) {
   EXPECT_FALSE(veh.peer_comm_change);
   EXPECT_EQ(veh.mac.state, sc::MacState::s51);  // E69
   EXPECT_EQ(veh.mac.y, 2);
-  EXPECT_TRUE(veh.mac.need_plcw);
+  EXPECT_TRUE(veh.copp.sys.need_plcw);
   EXPECT_EQ(veh.turn_cause, sa::TurnCause::remote_comm_change);
   EXPECT_EQ(sa::pump_hail_catalog_idx(veh), kIdx250);  // HC1: unchanged
 }

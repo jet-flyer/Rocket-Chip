@@ -8,6 +8,8 @@
 
 #include "heap_trap.h"
 #include "starcom/ccsds/copp.h"
+#include "starcom/ccsds/pltu.h"
+#include "starcom/ccsds/v3.h"
 #include "starcom/ccsds/space_packet.h"
 
 #include <algorithm>
@@ -17,6 +19,14 @@
 #include <cstdio>
 #include <span>
 
+using starcom::ccsds::coppClearQueue;
+using starcom::ccsds::coppInitialize;
+using starcom::ccsds::coppPcid;
+using starcom::ccsds::CoppQueue;
+using starcom::ccsds::decodePlcw;
+using starcom::ccsds::decodePltu;
+using starcom::ccsds::decodeUslp;
+using starcom::ccsds::decodeV3;
 using starcom::ccsds::coppBytesToSend;
 using starcom::ccsds::CoppEndpoint;
 using starcom::ccsds::CoppEvent;
@@ -35,6 +45,7 @@ using starcom::ccsds::coppTick;
 using starcom::ccsds::encodeSpacePacket;
 using starcom::ccsds::FarmP;
 using starcom::ccsds::FarmPDisposition;
+using starcom::ccsds::CoppSysVars;
 using starcom::ccsds::farmPInit;
 using starcom::ccsds::farmPOnFrame;
 using starcom::ccsds::farmPReport;
@@ -87,30 +98,34 @@ void test_seq_compare()
 void test_farm_p_table()
 {
   FarmP f{};
-  farmPInit(f);
+  CoppSysVars sys{};
+  sys.need_plcw = false;
+  sys.need_status_report = false;
+  farmPInit(f, sys);
   CHECK(f.v_r == 0);
   CHECK(!f.r_s);
-  CHECK(f.need_plcw);
+  CHECK(sys.need_plcw);
+  CHECK(sys.need_status_report);  // RE0 sets both (7.3.1)
 
-  CHECK(farmPOnFrame(f, false, false, 0) == FarmPDisposition::discarded);
+  CHECK(farmPOnFrame(f, sys, false, false, 0) == FarmPDisposition::discarded);
 
-  CHECK(farmPOnFrame(f, true, true, 9) == FarmPDisposition::accepted);
+  CHECK(farmPOnFrame(f, sys, true, true, 9) == FarmPDisposition::accepted);
   CHECK(f.expedited_frame_counter == 1);
 
-  CHECK(farmPOnFrame(f, true, false, 0) == FarmPDisposition::accepted);
+  CHECK(farmPOnFrame(f, sys, true, false, 0) == FarmPDisposition::accepted);
   CHECK(f.v_r == 1);
   CHECK(!f.r_s);
 
-  CHECK(farmPOnFrame(f, true, false, 3) == FarmPDisposition::discarded);
+  CHECK(farmPOnFrame(f, sys, true, false, 3) == FarmPDisposition::discarded);
   CHECK(f.r_s);
 
-  CHECK(farmPOnFrame(f, true, false, 0) == FarmPDisposition::discarded);
+  CHECK(farmPOnFrame(f, sys, true, false, 0) == FarmPDisposition::discarded);
 
-  CHECK(farmPOnFrame(f, true, false, 1) == FarmPDisposition::accepted);
+  CHECK(farmPOnFrame(f, sys, true, false, 1) == FarmPDisposition::accepted);
   CHECK(f.v_r == 2);
   CHECK(!f.r_s);
 
-  farmPSetVr(f, 10);
+  farmPSetVr(f, sys, 10);
   CHECK(f.v_r == 10);
   CHECK(!f.r_s);
 
@@ -211,8 +226,8 @@ void test_copp_encode_failure_still_reports_new_seq()
   CoppEndpoint b{};
   coppInit(a, mib, Pcid{0}, Scid{1}, Scid{2}, PortId{1});
   coppInit(b, mib, Pcid{0}, Scid{2}, Scid{1}, PortId{1});
-  a.farm.need_plcw = false;
-  b.farm.need_plcw = false;
+  a.sys.need_plcw = false;
+  b.sys.need_plcw = false;
   SpacePacketFields sp{};
   const std::array<std::byte, 1> user{std::byte{0xAA}};
   std::array<std::byte, 16> pkt{};
@@ -338,10 +353,10 @@ void test_plcw_on_air_every_report_value()
     coppInit(rx, mib, Pcid{0}, Scid{2}, Scid{1}, PortId{1});
     CoppEndpoint tx{};
     coppInit(tx, mib, Pcid{0}, Scid{1}, Scid{2}, PortId{1});
-    farmPSetVr(rx.farm, nr);
+    farmPSetVr(rx.farm, rx.sys, nr);
     const auto before = static_cast<std::uint8_t>(nr + 100U);
     tx.farm.v_r = before;
-    tx.farm.need_plcw = false;
+    tx.sys.need_plcw = false;
     tx.fop.v_s = nr;
     tx.fop.vv_s = nr;
     tx.fop.n_r = static_cast<std::uint8_t>(nr - 1U);
@@ -451,19 +466,19 @@ void test_copp_lossy_loop()
   coppTick(b, now);
   require_frame(b, a);
   require_frame(a, b);
-  CHECK(!a.farm.need_plcw);
-  CHECK(!b.farm.need_plcw);
+  CHECK(!a.sys.need_plcw);
+  CHECK(!b.sys.need_plcw);
 
   // Both ends already agree at 0. Move the base to 4 before any user SDU.
   a.fop.v_s = kBase;
   a.fop.vv_s = kBase;
   a.fop.n_r = kBase;
   a.fop.nn_r = kBase;
-  farmPSetVr(b.farm, kBase);
+  farmPSetVr(b.farm, b.sys, kBase);
   require_frame(b, a);
   CHECK(a.fop.nn_r == kBase);
   CHECK(b.farm.v_r == kBase);
-  CHECK(!b.farm.need_plcw);
+  CHECK(!b.sys.need_plcw);
 
   struct Held
   {
@@ -526,7 +541,7 @@ void test_copp_lossy_loop()
       coppTick(a, now);
       coppTick(b, now);
       (void)pass_frame(b, a);
-      const bool plc = a.farm.need_plcw;
+      const bool plc = a.sys.need_plcw;
       const std::uint8_t vs = a.fop.v_s;
       const auto n = coppBytesToSend(a, wire);
       CHECK(n.has_value());
@@ -565,7 +580,7 @@ void test_copp_lossy_loop()
     coppTick(a, now);
     coppTick(b, now);
     (void)pass_frame(b, a);
-    const bool plc = a.farm.need_plcw;
+    const bool plc = a.sys.need_plcw;
     const std::uint8_t vs = a.fop.v_s;
     const auto n = coppBytesToSend(a, wire);
     CHECK(n.has_value());
@@ -649,6 +664,310 @@ void test_copp_lossy_loop()
   CHECK(coppSyncLossCount(a) == a_sync);
 }
 
+// The PLCW SPDU inside one PLTU on the wire (V-3 or USLP).
+Plcw16 plcw_in_pltu(std::span<const std::byte> wire)
+{
+  Plcw16 w{};
+  const auto pltu = decodePltu(wire);
+  CHECK(pltu.has_value());
+  if (!pltu.has_value())
+  {
+    return w;
+  }
+  std::span<const std::byte> data{};
+  if (const auto u = decodeUslp(pltu->frame))
+  {
+    CHECK(u->fields.protocol_control);
+    data = u->tfdz;
+  }
+  else if (const auto v3 = decodeV3(pltu->frame))
+  {
+    CHECK(v3->fields.p_frame);
+    data = v3->data;
+  }
+  const auto plcw = decodePlcw(data);
+  CHECK(plcw.has_value());
+  if (plcw.has_value())
+  {
+    w = *plcw;
+  }
+  return w;
+}
+
+// The PCID bit of the V-3 frame header of one PLTU on the wire (211.0-B-6 3.2.2.7.1).
+Pcid v3_header_pcid(std::span<const std::byte> wire)
+{
+  const auto pltu = decodePltu(wire);
+  CHECK(pltu.has_value());
+  if (!pltu.has_value())
+  {
+    return Pcid{0};
+  }
+  const auto v3 = decodeV3(pltu->frame);
+  CHECK(v3.has_value());
+  return v3.has_value() ? v3->fields.pcid : Pcid{0};
+}
+
+// Sends the next PLTU from `from` to `to`, unless drop is true. Returns the octets sent.
+std::size_t pass_pltu(CoppEndpoint& from, CoppEndpoint& to, std::span<std::byte> wire,
+                      bool drop = false)
+{
+  const auto n = coppBytesToSend(from, wire);
+  CHECK(n.has_value() && *n > 0U);
+  if (!n.has_value() || *n == 0U)
+  {
+    return 0U;
+  }
+  if (!drop)
+  {
+    coppReceiveBytes(to, wire.first(*n));
+  }
+  return *n;
+}
+
+// Before a reset: e has sent its PLCW and two SEQ frames, but only the first SEQ frame reached
+// the peer. The peer's PLCW (Report Value 1) acknowledges it, so NN(R) is 1 and one frame stays
+// in the Sent queue. One more SDU waits in the Seq queue. The peer has also sent one SEQ frame
+// to e, so e's FARM-P V(R) is 1.
+void load_before_reset(CoppEndpoint& e, CoppEndpoint& peer)
+{
+  std::array<std::byte, 256> wire{};
+  const std::array<std::byte, 4> sdu{std::byte{1}, std::byte{2}, std::byte{3}, std::byte{4}};
+  for (int i = 0; i < 3; ++i)
+  {
+    CHECK(coppSubmitSdu(e, std::span<const std::byte>(sdu.data(), sdu.size()), false).has_value());
+  }
+  CHECK(e.seq_n == 3U);
+  e.sys.need_plcw = true;
+  // NEED_PLCW comes before any SDU (table 6-14): i 0 is the PLCW, i 1 and i 2 are SEQ frames.
+  for (int i = 0; i < 3; ++i)
+  {
+    (void)pass_pltu(e, peer, wire, i != 1);
+  }
+  CHECK(e.fop.v_s == 2U);
+  CHECK(e.fop.sent_n == 2U);
+  CHECK(e.seq_n == 1U);
+  CHECK(peer.farm.v_r == 1U);
+
+  // The peer's PLCW back to e: FOP-P SE2, NN(R) 1.
+  (void)pass_pltu(peer, e, wire);
+  CHECK(e.fop.nn_r == 1U);
+  CHECK(e.fop.sent_n == 1U);
+
+  // One SEQ frame from the peer to e: e's FARM-P V(R) 1, and the SDU waits in e's rx queue.
+  CHECK(coppSubmitSdu(peer, std::span<const std::byte>(sdu.data(), sdu.size()), false).has_value());
+  for (int i = 0; i < 2; ++i)
+  {
+    (void)pass_pltu(peer, e, wire);  // the peer's PLCW if NEED_PLCW, then the SEQ frame
+    if (e.farm.v_r == 1U)
+    {
+      break;
+    }
+  }
+  CHECK(e.farm.v_r == 1U);
+  CHECK(e.rx_n == 1U);
+  CHECK(e.farm_accepted_latched);
+}
+
+void check_setup_kept(CoppEndpoint const& e, std::uint8_t window, Tick synch_timeout,
+                      bool resync_local)
+{
+  CHECK(e.fop.mib.transmission_window == window);
+  CHECK(e.fop.mib.synch_timeout == synch_timeout);
+  CHECK(e.fop.mib.resync_local == resync_local);
+}
+
+// Session startup (coppReset): setup kept; V(S), NN(R), Sent and Seq cleared; FARM-P reset
+// (RE0); initialize_n + 1; the I/O queues kept.
+void check_session_startup_reset(CoppEndpoint& e, CoppEndpoint& peer)
+{
+  load_before_reset(e, peer);
+  const std::uint8_t window = e.fop.mib.transmission_window;
+  const Tick synch_timeout = e.fop.mib.synch_timeout;
+  const bool resync_local = e.fop.mib.resync_local;
+  const std::uint32_t initialize_n = e.fop.initialize_n;
+
+  coppReset(e);
+
+  check_setup_kept(e, window, synch_timeout, resync_local);
+  CHECK(e.fop.v_s == 0U);
+  CHECK(e.fop.nn_r == 0U);
+  CHECK(e.fop.sent_n == 0U);
+  CHECK(e.seq_n == 0U);
+  CHECK(e.farm.v_r == 0U);
+  CHECK(e.sys.need_plcw);
+  CHECK(e.fop.initialize_n == initialize_n + 1U);
+  CHECK(e.rx_n == 1U);
+  CHECK(e.farm_accepted_latched);
+}
+
+void test_copp_reset_uslp_session_startup()
+{
+  CoppMib mib{};
+  mib.transmission_window = 4;
+  mib.synch_timeout = 10;
+  mib.resync_local = true;
+  CoppEndpoint e{};
+  CoppEndpoint peer{};
+  // VCID 0x20: the first bit (MSB) of the 6-bit VCID is 1, so the PCID is 1 (732.1-B-3 C1.7).
+  coppInitUslp(e, mib, UslpScid{5}, UslpScid{6}, Vcid{0x20}, MapId{2});
+  coppInitUslp(peer, mib, UslpScid{6}, UslpScid{5}, Vcid{0x20}, MapId{2});
+  CHECK(e.uslp);
+  CHECK(coppPcid(e) == Pcid{1});
+
+  std::array<std::byte, 256> wire{};
+  auto n = coppBytesToSend(e, wire);  // NEED_PLCW: the PLCW
+  CHECK(n.has_value() && *n > 0U);
+  CHECK(plcw_in_pltu(std::span<const std::byte>(wire.data(), n.value_or(0U))).pcid == Pcid{1});
+  e.sys.need_plcw = true;
+
+  check_session_startup_reset(e, peer);
+
+  n = coppBytesToSend(e, wire);
+  CHECK(n.has_value() && *n > 0U);
+  CHECK(plcw_in_pltu(std::span<const std::byte>(wire.data(), n.value_or(0U))).pcid == Pcid{1});
+  CHECK(e.uslp);
+  CHECK(e.uslp_local == UslpScid{5});
+  CHECK(e.uslp_remote == UslpScid{6});
+  CHECK(e.vcid == Vcid{0x20});
+  CHECK(e.map_id == MapId{2});
+}
+
+void test_copp_reset_v3_session_startup()
+{
+  CoppMib mib{};
+  mib.transmission_window = 4;
+  mib.synch_timeout = 10;
+  mib.resync_local = true;
+  CoppEndpoint e{};
+  CoppEndpoint peer{};
+  coppInit(e, mib, Pcid{1}, Scid{1}, Scid{2}, PortId{3});
+  coppInit(peer, mib, Pcid{1}, Scid{2}, Scid{1}, PortId{3});
+  CHECK(!e.uslp);
+  CHECK(coppPcid(e) == Pcid{1});
+
+  std::array<std::byte, 256> wire{};
+  const std::array<std::byte, 4> sdu{std::byte{1}, std::byte{2}, std::byte{3}, std::byte{4}};
+  auto n = coppBytesToSend(e, wire);  // NEED_PLCW: the PLCW
+  CHECK(n.has_value() && *n > 0U);
+  CHECK(plcw_in_pltu(std::span<const std::byte>(wire.data(), n.value_or(0U))).pcid == Pcid{1});
+  e.sys.need_plcw = false;  // so the next PLTU is the expedited U-frame, not a PLCW
+  // A V-3 U-frame (expedited) carries the PCID in its frame header, from the same accessor.
+  CHECK(coppSubmitSdu(e, std::span<const std::byte>(sdu.data(), sdu.size()), true).has_value());
+  n = coppBytesToSend(e, wire);
+  CHECK(n.has_value() && *n > 0U);
+  CHECK(v3_header_pcid(std::span<const std::byte>(wire.data(), n.value_or(0U))) == Pcid{1});
+  CHECK(!e.exp_full);
+
+  check_session_startup_reset(e, peer);
+
+  CHECK(!e.uslp);
+  CHECK(e.pcid == Pcid{1});
+  CHECK(e.local_scid == Scid{1});
+  CHECK(e.remote_scid == Scid{2});
+  CHECK(e.port_id == PortId{3});
+  n = coppBytesToSend(e, wire);
+  CHECK(n.has_value() && *n > 0U);
+  CHECK(plcw_in_pltu(std::span<const std::byte>(wire.data(), n.value_or(0U))).pcid == Pcid{1});
+}
+
+// SE7 (Reset Request): Initialize only. FOP-P and the Sent and Seq queues reset; FARM-P, V(R)
+// included, stays. Initialize sets NEED_PLCW and NEED_STATUS_REPORT true (7.2.3.1.1 c).
+void test_copp_se7_initialize_keeps_farm_p()
+{
+  CoppMib mib{};
+  mib.transmission_window = 4;
+  mib.synch_timeout = 10;
+  mib.resync_local = true;
+  CoppEndpoint e{};
+  CoppEndpoint peer{};
+  coppInit(e, mib, Pcid{0}, Scid{1}, Scid{2}, PortId{1});
+  coppInit(peer, mib, Pcid{0}, Scid{2}, Scid{1}, PortId{1});
+  load_before_reset(e, peer);
+  const std::uint32_t initialize_n = e.fop.initialize_n;
+  e.sys.need_plcw = false;  // the one NEED_PLCW: Initialize must set it again
+  e.sys.need_status_report = false;
+
+  coppInitialize(e);
+
+  CHECK(e.fop.v_s == 0U);
+  CHECK(e.fop.nn_r == 0U);
+  CHECK(e.fop.sent_n == 0U);
+  CHECK(e.seq_n == 0U);
+  CHECK(e.fop.initialize_n == initialize_n + 1U);
+  CHECK(e.farm.v_r == 1U);
+  CHECK(e.sys.need_plcw);
+  CHECK(e.sys.need_status_report);
+  CHECK(!e.farm.r_s);
+  CHECK(e.farm.expedited_frame_counter == 0U);
+  CHECK(e.rx_n == 1U);
+}
+
+// A session startup keeps a queued expedited frame and an undelivered received SDU. The CLEAR
+// QUEUE directive (coppClearQueue) empties them.
+void test_copp_reset_keeps_io_queues()
+{
+  CoppMib mib{};
+  mib.transmission_window = 4;
+  CoppEndpoint e{};
+  CoppEndpoint peer{};
+  coppInit(e, mib, Pcid{0}, Scid{1}, Scid{2}, PortId{1});
+  coppInit(peer, mib, Pcid{0}, Scid{2}, Scid{1}, PortId{1});
+  load_before_reset(e, peer);
+  const std::array<std::byte, 3> exp{std::byte{7}, std::byte{8}, std::byte{9}};
+  CHECK(coppSubmitSdu(e, std::span<const std::byte>(exp.data(), exp.size()), true).has_value());
+  CHECK(e.exp_full);
+  CHECK(e.rx_n == 1U);
+
+  coppReset(e);
+
+  CHECK(e.exp_full);
+  CHECK(e.exp_len == exp.size());
+  CHECK(e.exp_q[0] == std::byte{7});
+  CHECK(e.rx_n == 1U);
+
+  coppClearQueue(e, CoppQueue::expedited);
+  CHECK(!e.exp_full);
+  CHECK(e.exp_len == 0U);
+  CHECK(e.rx_n == 1U);
+  coppClearQueue(e, CoppQueue::receive);
+  CHECK(e.rx_n == 0U);
+  CHECK(!e.farm_accepted_latched);
+}
+// R-50 Option A (6.2.3.6.2): selecting the PLCW for output clears NEED_PLCW and NEED_STATUS_REPORT. There is no
+// Type 3 status report SPDU (DLL-24), so the PLCW is the status report. RE0 (farmPInit) and Initialize (SE7) set both.
+void test_copp_plcw_clears_both_flags()
+{
+  CoppMib mib{};
+  mib.transmission_window = 4;
+  CoppEndpoint e{};
+  coppInit(e, mib, Pcid{0}, Scid{1}, Scid{2}, PortId{1});
+  e.sys.need_plcw = true;
+  e.sys.need_status_report = true;
+  std::array<std::byte, 64> wire{};
+  const auto n = coppBytesToSend(e, wire);
+  CHECK(n.has_value() && *n > 0U);
+  const auto pltu = decodePltu(std::span<const std::byte>(wire.data(), n.value_or(0U)));
+  CHECK(pltu.has_value());
+  if (pltu.has_value())
+  {
+    const auto v3 = decodeV3(pltu->frame);
+    CHECK(v3.has_value() && v3->fields.p_frame);
+  }
+  CHECK(!e.sys.need_plcw);
+  CHECK(!e.sys.need_status_report);
+
+  farmPInit(e.farm, e.sys);
+  CHECK(e.sys.need_plcw);
+  CHECK(e.sys.need_status_report);
+
+  e.sys.need_plcw = false;
+  e.sys.need_status_report = false;
+  coppInitialize(e);
+  CHECK(e.sys.need_plcw);
+  CHECK(e.sys.need_status_report);
+}
+
 void test_heap()
 {
   CoppMib mib{};
@@ -656,9 +975,10 @@ void test_heap()
   FopP fop{};
   starcom::test::heapTrapReset();
   starcom::test::heapTrapArm();
-  farmPInit(farm);
+  CoppSysVars sys{};
+  farmPInit(farm, sys);
   fopPInit(fop, mib);
-  (void)farmPOnFrame(farm, true, false, 0);
+  (void)farmPOnFrame(farm, sys, true, false, 0);
   (void)fopPNeedFrame(fop, false, true);
   Plcw16 w{};
   w.report_value = 1;
@@ -683,6 +1003,11 @@ int run_copp_tests()
   test_plcw_on_air_every_report_value();
   test_uslp_host_loop();
   test_copp_lossy_loop();
+  test_copp_reset_uslp_session_startup();
+  test_copp_reset_v3_session_startup();
+  test_copp_se7_initialize_keeps_farm_p();
+  test_copp_reset_keeps_io_queues();
+  test_copp_plcw_clears_both_flags();
   test_heap();
   return g_fails;
 }

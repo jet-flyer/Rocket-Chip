@@ -50,18 +50,28 @@ enum class FarmPDisposition : std::uint8_t
   accepted,
 };
 
+// The COP-P system variables NEED_PLCW and NEED_STATUS_REPORT (211.0-B-6 7.2.2 h, 6.2.3.6). Each is one
+// variable: FARM-P sets NEED_PLCW, Initialize sets both (7.2.3.1.1 c), and the MAC reads them for data
+// selection. They live once, on the endpoint (CoppEndpoint::sys). The MAC reaches them through
+// MacSession::sys (macNeedPlcw / macSetNeedPlcw), which macInit points at the endpoint's copy.
+struct CoppSysVars
+{
+  bool need_plcw = true;
+  bool need_status_report = true;
+};
+
 struct FarmP
 {
   std::uint8_t v_r = 0;
   bool r_s = false;
   std::uint8_t expedited_frame_counter = 0;  // modulo 8
-  bool need_plcw = true;
 };
 
-void farmPInit(FarmP& f) noexcept;
-FarmPDisposition farmPOnFrame(FarmP& f, bool valid, bool expedited,
+// FARM-P events that set NEED_PLCW write the one variable in sys.
+void farmPInit(FarmP& f, CoppSysVars& sys) noexcept;  // RE0: V(R), R(S), counter 0; NEED_PLCW and NEED_STATUS_REPORT true
+FarmPDisposition farmPOnFrame(FarmP& f, CoppSysVars& sys, bool valid, bool expedited,
                                  std::uint8_t n_s) noexcept;
-void farmPSetVr(FarmP& f, std::uint8_t seq_ctrl_fsn) noexcept;  // RE2
+void farmPSetVr(FarmP& f, CoppSysVars& sys, std::uint8_t seq_ctrl_fsn) noexcept;  // RE2
 Plcw16 farmPReport(FarmP const& f, Pcid pcid) noexcept;          // RE7
 
 enum class FopPState : std::uint8_t
@@ -92,8 +102,6 @@ struct FopP
   bool r_r = false;
   bool rr_r = false;
   bool resync = false;
-  bool need_plcw = true;
-  bool need_status_report = true;
   bool synch_running = false;
   bool plcw_heard = false;  // at least one format-ok in-range PLCW (peer lock)
   Tick synch_deadline = 0;
@@ -116,6 +124,8 @@ struct FopP
   std::uint32_t initialize_n = 0;
 };
 
+// FOP-P part of setup/Initialize. The setup functions (coppInit, coppInitUslp) do the transmission-window
+// clamp, so fopPInit does not. It stays public for the unit tests of a bare FopP.
 void fopPInit(FopP& f, CoppMib const& mib) noexcept;
 FopPSend fopPNeedFrame(FopP& f, bool exp_available, bool seq_available) noexcept;
 void fopPOnPlcw(FopP& f, Plcw16 const& plcw, bool format_ok) noexcept;
@@ -131,13 +141,29 @@ enum class CoppEvent : std::uint8_t
 
 // One COP-P endpoint (FOP-P + FARM-P). Wait/rx queues are host-loop caps,
 // not MIB. Sent copies live on FopP (kFopPSentCap), not a 256-FSN table.
+//
+// The members fall in four groups:
+// - Setup: written only by coppInit / coppInitUslp. The mode (uslp), the V-3 SCIDs, PCID and
+//   port, the USLP SCIDs, VCID and MAP ID, and the MIB (fop.mib). The transmission-window clamp
+//   is done once, in setup. No reset changes setup.
+// - Protocol state: the FOP-P variables and the Sent queue (in fop), the Seq queue, and the
+//   FARM-P state including V(R). Initialize (7.2.3.1.1) resets the FOP-P part and empties the
+//   Sent and Seq queues. RE0 (7.3.1) resets FARM-P.
+// - I/O queues: exp_q / exp_full, rx_q / rx_n, and farm_accepted_latched. Neither Initialize nor
+//   RE0 touches them. Only setup and coppClearQueue clear them.
+// - Counts since process start: retransmit_n, sync_loss_n, and fop.initialize_n. Never cleared.
 
 struct CoppEndpoint
 {
+  // Protocol state: FARM-P (RE0).
   FarmP farm{};
+  // Protocol state: NEED_PLCW and NEED_STATUS_REPORT, one copy. Initialize sets both true.
+  CoppSysVars sys{};
+  // Protocol state: FOP-P variables and the Sent queue. Setup: fop.mib. Count: fop.initialize_n.
   FopP fop{};
+  // Setup.
   bool uslp = false;  // IVP 11: Version-4 VC/MAP; PLCW still the Prox report
-  Pcid pcid{};
+  Pcid pcid{};        // V-3 PCID as given to coppInit. Read it through coppPcid.
   Scid local_scid{};
   Scid remote_scid{};
   PortId port_id{};
@@ -145,38 +171,56 @@ struct CoppEndpoint
   UslpScid uslp_remote{};
   Vcid vcid{};
   MapId map_id{};
+  // I/O: set when FARM-P accepts a frame into rx_q.
   bool farm_accepted_latched = false;
+  // Protocol state: the Sequence Controlled queue (Initialize empties it, 7.2.3.1.1 d).
   std::array<std::array<std::byte, kCoppHold>, kCoppSeqSlots> seq_q{};
   std::array<std::size_t, kCoppSeqSlots> seq_len{};
   std::array<bool, kCoppSeqSlots> seq_user_defined{};
   std::uint8_t seq_n = 0;
+  // I/O: the expedited queue.
   std::array<std::byte, kCoppHold> exp_q{};
   std::size_t exp_len = 0;
   bool exp_full = false;
   bool exp_user_defined = false;
   // Wait + sent copies still exceed a 4 KiB Pico stack. coppInit memsets
   // in place - do not `e = CoppEndpoint{}`.
+  // I/O: the receive queue.
   std::array<std::array<std::byte, kCoppHold>, kCoppSeqSlots> rx_q{};
   std::array<std::size_t, kCoppSeqSlots> rx_len{};
   std::uint8_t rx_n = 0;
-  // Sequence-controlled resends since process start. coppReset does not clear it.
+  // Counts. Sequence-controlled resends since process start. coppReset does not clear it.
   std::uint32_t retransmit_n = 0;
-  // 211.0-B-6 Annex D item 8. One count per SE4 notification. coppReset does not clear it.
+  // Counts. 211.0-B-6 Annex D item 8. One count per SE4 notification. coppReset does not clear it.
   std::uint32_t sync_loss_n = 0;
 };
 
+// The PCID this endpoint puts in its PLCW (211.0-B-6 3.2.4.3.2.5.1) and in its V-3 frame header
+// (3.2.2.7.1). V-3: the PCID given to coppInit. USLP: the first bit (MSB) of the 6-bit VCID
+// (732.1-B-3 C1.7).
+Pcid coppPcid(CoppEndpoint const& e) noexcept;
+
 void coppInit(CoppEndpoint& e, CoppMib const& mib, Pcid pcid, Scid local,
                Scid remote, PortId port) noexcept;
-void coppReset(CoppEndpoint& e) noexcept;  // 211.0 7.2.3 SE0 / 7.3.1 RE0
-// The COP-P variables of a session startup, keeping the endpoint set-up:
-// FARM-P RE0 (211.0-B-6 7.3.1) and FOP-P SE0 'Initialize' (7.2.3.3
-// note 1, 7.2.3.1.1). Initialize clears the Sent queue and the Seq queue
-// (7.2.3.1.1 d). Project ruling PA5 (coppOnPlcw, only while Synch_Timeout is 0).
+// Initialize (211.0-B-6 7.2.3.1.1 a-d): the FOP-P variables, and the Sent and Seq queues are
+// emptied. initialize_n adds one. FARM-P, setup and the I/O queues are not touched. The SE7
+// Reset Request runs Initialize only.
+void coppInitialize(CoppEndpoint& e) noexcept;
+// Session startup: FARM-P RE0 (211.0-B-6 7.3.1), then Initialize (SE0, 7.2.3.3 note 1,
+// 7.2.3.1.1). Setup, the I/O queues and the counts are kept. coppReset and the MAC enterS1
+// (SET INITIALIZE MODE) are the same session startup.
 void coppStartSession(CoppEndpoint& e) noexcept;
-// Clears the Sequence Controlled queue on the endpoint (211.0-B-6 7.2.3.1.1 d). coppStartSession
-// the MAC enterS1 Initialize, and the controller's SE7 (Reset Request) in the adapter call it. coppInit, coppInitUslp and
-// coppReset clear the whole endpoint, so they clear this queue too.
-void coppClearSeqQueue(CoppEndpoint& e) noexcept;
+// Session startup, same as coppStartSession (211.0 7.2.3 SE0 / 7.3.1 RE0). The Rocket-Chip
+// adapter calls it at power-on and at a new session.
+void coppReset(CoppEndpoint& e) noexcept;
+// The CLEAR QUEUE local directive (211.0-B-6 4.4.4.3 note, 7.2.1 note 2) for the expedited
+// queue or the receive queue (with farm_accepted_latched).
+enum class CoppQueue : std::uint8_t
+{
+  expedited = 0,
+  receive,
+};
+void coppClearQueue(CoppEndpoint& e, CoppQueue kind) noexcept;
 // A received PLCW: project ruling PA5, then FOP-P (7.2.3.3 SE2/SE3).
 void coppOnPlcw(CoppEndpoint& e, Plcw16 const& plcw, bool format_ok) noexcept;
 void coppInitUslp(CoppEndpoint& e, CoppMib const& mib, UslpScid local,

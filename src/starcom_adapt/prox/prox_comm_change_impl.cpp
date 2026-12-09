@@ -155,7 +155,7 @@ void ProxImpl_E69_CVB_set_TRANSMITTER_AND_RECEIVER_PARAMETERS(ProxImpl* self) {
 
 // E69: Set NEED_PLCW = true
 void ProxImpl_E69_NEED_PLCW_set_true(ProxImpl* self) {
-  mac(self).need_plcw = true;
+  sc::macSetNeedPlcw(mac(self), true);
 }
 
 // ---- project rows --------------------------------------------------------------------------------------------

@@ -17,6 +17,7 @@
 
 using starcom::ccsds::CoppEndpoint;
 using starcom::ccsds::CoppMib;
+using starcom::ccsds::coppBytesToSend;
 using starcom::ccsds::coppInit;
 using starcom::ccsds::coppReceiveBytes;
 using starcom::ccsds::encodePltu;
@@ -44,7 +45,12 @@ using starcom::ccsds::kSetVrDirectiveType;
 using starcom::ccsds::macDriveSetVr;
 using starcom::ccsds::macFifoSource;
 using starcom::ccsds::macCopySpdu;
+using starcom::ccsds::CoppSysVars;
 using starcom::ccsds::macInit;
+using starcom::ccsds::macNeedPlcw;
+using starcom::ccsds::macNeedStatusReport;
+using starcom::ccsds::macSetNeedPlcw;
+using starcom::ccsds::macSetNeedStatusReport;
 using starcom::ccsds::macLoadPendingCommValue;
 using starcom::ccsds::macLocalCommChange;
 using starcom::ccsds::macLocalNoMoreData;
@@ -108,6 +114,15 @@ void drainNotifies(MacSession& s)
   }
 }
 
+// A MAC with no COP-P endpoint still reads NEED_PLCW / NEED_STATUS_REPORT (E39, table 6-14). The test owns the
+// one copy: slot 0 for s, 1 for a, 2 for b, 3 for t. Each call resets the slot to the initial values (both true).
+CoppSysVars& noEndpointSys(std::size_t slot)
+{
+  static std::array<CoppSysVars, 4> vars{};
+  vars[slot] = CoppSysVars{};
+  return vars[slot];
+}
+
 MacMib test_mib()
 {
   MacMib m{};
@@ -164,13 +179,13 @@ void test_s1_initialize()
 void test_full_hail_tables()
 {
   MacSession s{};
-  macInit(s, test_mib(), MacDuplex::full, nullptr);
+  macInit(s, test_mib(), MacDuplex::full, nullptr, &noEndpointSys(0));
   macSetMode(s, MacMode::connecting_l, 0);
   CHECK(s.state == MacState::s2);
   CHECK(macPhy(s).receive);
   CHECK(!macPhy(s).transmit);
 
-  macInit(s, test_mib(), MacDuplex::full, nullptr);
+  macInit(s, test_mib(), MacDuplex::full, nullptr, &noEndpointSys(0));
   macSetMode(s, MacMode::connecting_t, 0);
   CHECK(s.state == MacState::s31);
   CHECK(s.ss == 1);
@@ -205,17 +220,17 @@ void test_full_hail_tables()
 void test_full_responder_hail()
 {
   MacSession s{};
-  macInit(s, test_mib(), MacDuplex::full, nullptr);
+  macInit(s, test_mib(), MacDuplex::full, nullptr, &noEndpointSys(0));
   macSetMode(s, MacMode::connecting_l, 0);
   macOnHailReceived(s, 1);
   CHECK(s.state == MacState::s41);
-  CHECK(s.need_plcw);
+  CHECK(macNeedPlcw(s));
 }
 
 void test_half_and_simplex()
 {
   MacSession s{};
-  macInit(s, test_mib(), MacDuplex::half, nullptr);
+  macInit(s, test_mib(), MacDuplex::half, nullptr, &noEndpointSys(0));
   macSetMode(s, MacMode::connecting_t, 0);
   CHECK(s.state == MacState::s11);
   CHECK(!macPhy(s).receive);
@@ -235,14 +250,14 @@ void test_half_and_simplex()
   CHECK(macPhy(s).receive);
   CHECK(!macPhy(s).transmit);
 
-  macInit(s, test_mib(), MacDuplex::simplex_transmit, nullptr);
+  macInit(s, test_mib(), MacDuplex::simplex_transmit, nullptr, &noEndpointSys(0));
   macSetMode(s, MacMode::active, 0);
   CHECK(s.state == MacState::s71);
   CHECK(s.duplex == MacDuplex::simplex_transmit);
   macSetMode(s, MacMode::inactive, 1);
   CHECK(s.state == MacState::s1);
 
-  macInit(s, test_mib(), MacDuplex::simplex_receive, nullptr);
+  macInit(s, test_mib(), MacDuplex::simplex_receive, nullptr, &noEndpointSys(0));
   macSetMode(s, MacMode::active, 0);
   CHECK(s.state == MacState::s72);
   CHECK(macPhy(s).receive);
@@ -252,7 +267,7 @@ void test_half_and_simplex()
 void test_set_duplex_s1_only()
 {
   MacSession s{};
-  macInit(s, test_mib(), MacDuplex::full, nullptr);
+  macInit(s, test_mib(), MacDuplex::full, nullptr, &noEndpointSys(0));
   macSetDuplex(s, MacDuplex::half);
   CHECK(s.duplex == MacDuplex::half);
   macSetMode(s, MacMode::connecting_t, 0);
@@ -288,6 +303,29 @@ void test_set_vr_persistent()
   CHECK(e.fop.state == FopPState::s1_active);
   CHECK(macPollNotify(s) == MacNotify::resync_ok);
   CHECK(!s.persistence);
+}
+
+// NEED_PLCW is one variable (211.0-B-6 7.2.2 h, 6.2.3.6). A MAC event that sets it is seen by COP-P:
+// coppBytesToSend then sends the PLCW and clears the same flag the MAC reads.
+void test_mac_event_need_plcw_seen_by_copp()
+{
+  MacSession s{};
+  CoppEndpoint e{};
+  CoppMib cm{};
+  coppInit(e, cm, Pcid{0}, Scid{1}, Scid{2}, PortId{0});
+  macInit(s, test_mib(), MacDuplex::half, &e);
+  CHECK(s.sys == &e.sys);
+  std::array<std::byte, 256> wire{};
+  CHECK(coppBytesToSend(e, wire).has_value());  // the owed PLCW goes out and clears NEED_PLCW
+  CHECK(!e.sys.need_plcw);
+  CHECK(!macNeedPlcw(s));
+  macSetMode(s, MacMode::connecting_l, 0);  // half duplex: sets NEED_PLCW
+  CHECK(e.sys.need_plcw);
+  CHECK(macNeedPlcw(s));
+  const auto n = coppBytesToSend(e, wire);  // COP-P sees it and sends a PLCW
+  CHECK(n.has_value() && *n > 0U);
+  CHECK(!e.sys.need_plcw);
+  CHECK(!macNeedPlcw(s));
 }
 
 // 211.0-B-6 7.2.3.2.2: one SET V(R) when SE4 sets Resync, a repeat only at
@@ -416,7 +454,7 @@ void test_inbound_set_vr()
   macOnSetVrDirective(s, 42);
   CHECK(e.farm.v_r == 42);
   CHECK(!e.farm.r_s);
-  CHECK(e.farm.need_plcw);
+  CHECK(e.sys.need_plcw);
 }
 
 // A Version-3 P-frame PLTU to SCID 2 that carries data (211.0-B-6 3.2.2.3, 211.2-B-3 3.2).
@@ -473,14 +511,14 @@ void test_set_vr_on_air_round_trip()
     CoppEndpoint far{};
     coppInit(far, CoppMib{}, Pcid{0}, Scid{2}, Scid{1}, PortId{0});
     far.farm.v_r = static_cast<std::uint8_t>(fsn + 17U);
-    far.farm.need_plcw = false;
+    far.sys.need_plcw = false;
     far.fop.v_s = 9;
     far.fop.vv_s = 9;
     far.fop.n_r = 9;
     far.fop.nn_r = 9;
     coppReceiveBytes(far, std::span<const std::byte>(wire.data(), wn));
     CHECK(far.farm.v_r == fsn);
-    CHECK(far.farm.need_plcw);
+    CHECK(far.sys.need_plcw);
     CHECK(far.fop.nn_r == 9);
     CHECK(far.fop.v_s == 9);
     CHECK(far.fop.state == FopPState::s1_active);
@@ -500,7 +538,7 @@ void copp_mid_session(MacSession& s, CoppEndpoint& e, CoppMib const& cm)
   e.fop.sent[0] = 3;
   e.fop.sent_n = 1;
   e.farm.v_r = 5;
-  e.farm.need_plcw = false;
+  e.sys.need_plcw = false;
 }
 
 Plcw16 plcw_reporting(CoppEndpoint const& e, std::uint8_t n_r, bool retransmit)
@@ -533,7 +571,7 @@ void test_plcw_too_small_starts_new_session()
     CHECK(!e.fop.resync);
     CHECK(e.farm.v_r == 0);
     CHECK(!e.farm.r_s);
-    CHECK(e.farm.need_plcw);
+    CHECK(e.sys.need_plcw);
   }
 }
 
@@ -587,7 +625,7 @@ void test_plcw_keeps_counters_unless_too_small()
 void test_carrier_loss_caller()
 {
   MacSession s{};
-  macInit(s, test_mib(), MacDuplex::full, nullptr);
+  macInit(s, test_mib(), MacDuplex::full, nullptr, &noEndpointSys(0));
   macSetMode(s, MacMode::connecting_t, 0);
   macTick(s, 2);
   macTick(s, 4);
@@ -651,7 +689,7 @@ void test_annex_b_codecs()
 void test_half_hail_octets()
 {
   MacSession s{};
-  macInit(s, test_mib(), MacDuplex::half, nullptr);
+  macInit(s, test_mib(), MacDuplex::half, nullptr, &noEndpointSys(0));
   macSetMode(s, MacMode::connecting_t, 0);
   macTick(s, 2);
   macTick(s, 4);
@@ -831,7 +869,7 @@ void test_half_e48_e49_carrier()
   // 211.0 table 6-12: E49 token swap; E48 missed-token backup; E44
   // sender-overran only while CARRIER_ACQUIRED (6.5.2) is still true.
   MacSession s{};
-  macInit(s, test_mib(), MacDuplex::half, nullptr);
+  macInit(s, test_mib(), MacDuplex::half, nullptr, &noEndpointSys(0));
   macSetMode(s, MacMode::connecting_t, 0);
   macTick(s, 2);
   macTick(s, 4);
@@ -844,7 +882,7 @@ void test_half_e48_e49_carrier()
   macOnToken(s, 7);
   CHECK(s.state == MacState::s51);  // E49
 
-  macInit(s, test_mib(), MacDuplex::half, nullptr);
+  macInit(s, test_mib(), MacDuplex::half, nullptr, &noEndpointSys(0));
   macSetMode(s, MacMode::connecting_t, 0);
   macTick(s, 2);
   macTick(s, 4);
@@ -856,7 +894,7 @@ void test_half_e48_e49_carrier()
   macTick(s, 11);  // receive_duration = 5
   CHECK(s.state == MacState::s51);  // E48
 
-  macInit(s, test_mib(), MacDuplex::half, nullptr);
+  macInit(s, test_mib(), MacDuplex::half, nullptr, &noEndpointSys(0));
   macSetMode(s, MacMode::connecting_t, 0);
   macTick(s, 2);
   macTick(s, 4);
@@ -874,13 +912,13 @@ void test_half_e42_tail_e50_counts_miss()
 {
   // 211.0 table 6-10 E42 is the tail only. Annex C counts S62->E50.
   MacSession s{};
-  macInit(s, test_mib(), MacDuplex::half, nullptr);
+  macInit(s, test_mib(), MacDuplex::half, nullptr, &noEndpointSys(0));
   macSetMode(s, MacMode::connecting_l, 0);
   macOnHailReceived(s, 1);
   macTick(s, 3);
   macTick(s, 5);
   macTick(s, 10);
-  s.need_plcw = false;
+  macSetNeedPlcw(s, false);
   macOnNoFramesPending(s, 15);
   CHECK(s.state == MacState::s56);
   CHECK(s.token_fail_n == 0);
@@ -900,7 +938,7 @@ void test_half_e83_rehail()
   mb.maximum_failed_token_passes = 2;
   mb.drop_carrier_duration = 2;
   MacSession s{};
-  macInit(s, mb, MacDuplex::half, nullptr);
+  macInit(s, mb, MacDuplex::half, nullptr, &noEndpointSys(0));
   macSetMode(s, MacMode::connecting_t, 0);
   macTick(s, 2);
   macTick(s, 4);
@@ -930,7 +968,7 @@ void test_half_e83_responder_listens()
   MacMib mb = test_mib();
   mb.maximum_failed_token_passes = 2;
   MacSession s{};
-  macInit(s, mb, MacDuplex::half, nullptr);
+  macInit(s, mb, MacDuplex::half, nullptr, &noEndpointSys(0));
   macSetMode(s, MacMode::connecting_l, 0);
   macOnHailReceived(s, 1);
   CHECK(s.state == MacState::s51);
@@ -953,7 +991,7 @@ void test_half_rehail_while_active()
   // Project step to S2 (not E85/E82: no timer expiry), then E30 -> S51
   // (not ignore / E69).
   MacSession s{};
-  macInit(s, test_mib(), MacDuplex::half, nullptr);
+  macInit(s, test_mib(), MacDuplex::half, nullptr, &noEndpointSys(0));
   macSetMode(s, MacMode::connecting_l, 0);
   macOnHailReceived(s, 1);
   CHECK(s.state == MacState::s51);
@@ -1056,7 +1094,7 @@ void test_half_e85_then_hail_keeps_cop_p()
 void test_half_token_octets()
 {
   MacSession s{};
-  macInit(s, test_mib(), MacDuplex::half, nullptr);
+  macInit(s, test_mib(), MacDuplex::half, nullptr, &noEndpointSys(0));
   macSetMode(s, MacMode::connecting_l, 0);
   macOnHailReceived(s, 1);
   CHECK(s.state == MacState::s51);
@@ -1066,10 +1104,10 @@ void test_half_token_octets()
   CHECK(s.state == MacState::s50);
   macTick(s, 10);  // E38 sets PERSISTENCE; NEED_PLCW still blocks E39
   CHECK(s.persistence);
-  CHECK(s.need_plcw);
+  CHECK(macNeedPlcw(s));
   CHECK(s.state == MacState::s50);
   CHECK(macFifoSource(s) == MacFifoSource::plcw);
-  s.need_plcw = false;
+  macSetNeedPlcw(s, false);
   s.sdu_pending = true;
   CHECK(macFifoSource(s) == MacFifoSource::idle);
   macOnNoFramesPending(s, 15);  // E39
@@ -1082,6 +1120,32 @@ void test_half_token_octets()
   CHECK(ctl->pass);
 }
 
+// R-50 Option A and item 3: with the PLCW sent (both flags false) and PERSISTENCE false in S50, SS 0, the FIFO source
+// is the SDU when sdu_pending is true, and idle when nothing is pending. NEED_STATUS_REPORT alone still gives the PLCW
+// (until item 4 adds the U-frame_last_sent rule).
+void test_fifo_source_sdu_or_idle_after_plcw()
+{
+  MacSession s{};
+  macInit(s, test_mib(), MacDuplex::half, nullptr, &noEndpointSys(0));
+  macSetMode(s, MacMode::connecting_l, 0);
+  macOnHailReceived(s, 1);
+  CHECK(s.state == MacState::s51);
+  macTick(s, 3);
+  CHECK(s.state == MacState::s52);
+  macTick(s, 5);
+  CHECK(s.state == MacState::s50);
+  CHECK(s.ss == starcom::ccsds::kMacSs0);
+  CHECK(!s.persistence);
+  macSetNeedPlcw(s, false);
+  macSetNeedStatusReport(s, false);
+  s.sdu_pending = true;
+  CHECK(macFifoSource(s) == MacFifoSource::sdu);
+  s.sdu_pending = false;
+  CHECK(macFifoSource(s) == MacFifoSource::idle);
+  macSetNeedStatusReport(s, true);
+  CHECK(macFifoSource(s) == MacFifoSource::plcw);
+}
+
 void test_half_s50_e53_e55_before_e39()
 {
   // W5: the hand-coded path matches the chart (PC1). In S50, E53 (X=1) and
@@ -1092,7 +1156,7 @@ void test_half_s50_e53_e55_before_e39()
 
   // X=1, NEED_PLCW already false. Book: E53, stay in S50, X=2, RNMD queued.
   MacSession a{};
-  macInit(a, test_mib(), MacDuplex::half, nullptr);
+  macInit(a, test_mib(), MacDuplex::half, nullptr, &noEndpointSys(1));
   macSetMode(a, MacMode::connecting_l, 0);
   macOnHailReceived(a, 1);
   macTick(a, 3);
@@ -1101,7 +1165,7 @@ void test_half_s50_e53_e55_before_e39()
   CHECK(a.y == 0);
   macLocalNoMoreData(a, 5);
   CHECK(a.x == 1);
-  a.need_plcw = false;
+  macSetNeedPlcw(a, false);
   macOnNoFramesPending(a, 6);
   const bool book_e53 = (a.state == MacState::s50 && a.x == 2);
   const bool starved_e39_x1 = (a.state == MacState::s56 && a.x == 1);
@@ -1110,7 +1174,7 @@ void test_half_s50_e53_e55_before_e39()
 
   // X=4, NEED_PLCW already false. Book: E55, to S54, X=5, RNMD queued.
   MacSession b{};
-  macInit(b, test_mib(), MacDuplex::half, nullptr);
+  macInit(b, test_mib(), MacDuplex::half, nullptr, &noEndpointSys(2));
   macSetMode(b, MacMode::connecting_t, 0);
   macTick(b, 2);
   macTick(b, 4);
@@ -1126,7 +1190,7 @@ void test_half_s50_e53_e55_before_e39()
   CHECK(b.state == MacState::s50);
   macLocalNoMoreData(b, 10);
   CHECK(b.x == 4);
-  b.need_plcw = false;
+  macSetNeedPlcw(b, false);
   macOnNoFramesPending(b, 11);
   const bool book_e55 = (b.state == MacState::s54 && b.x == 5);
   const bool starved_e39_x4 = (b.state == MacState::s56 && b.x == 4);
@@ -1137,7 +1201,7 @@ void test_half_s50_e53_e55_before_e39()
 void test_half_comm_change_and_revert()
 {
   MacSession s{};
-  macInit(s, test_mib(), MacDuplex::half, nullptr);
+  macInit(s, test_mib(), MacDuplex::half, nullptr, &noEndpointSys(0));
   macSetMode(s, MacMode::connecting_l, 0);
   macOnHailReceived(s, 1);
   macTick(s, 3);
@@ -1153,7 +1217,7 @@ void test_half_comm_change_and_revert()
   macLocalCommChange(s, 5);
   CHECK(s.y == 2);
   CHECK(macPollNotify(s) == MacNotify::comm_change_apply_rx);
-  s.need_plcw = false;
+  macSetNeedPlcw(s, false);
   macOnNoFramesPending(s, 6);
   CHECK(s.state == MacState::s56);
   CHECK(s.mac_queue_len == 4);
@@ -1176,7 +1240,7 @@ void test_half_comm_change_and_revert()
 void test_half_comm_change_ok()
 {
   MacSession s{};
-  macInit(s, test_mib(), MacDuplex::half, nullptr);
+  macInit(s, test_mib(), MacDuplex::half, nullptr, &noEndpointSys(0));
   macSetMode(s, MacMode::connecting_l, 0);
   macOnHailReceived(s, 1);
   macTick(s, 3);
@@ -1189,7 +1253,7 @@ void test_half_comm_change_ok()
   drainNotifies(s);
   macLocalCommChange(s, 5);
   CHECK(macPollNotify(s) == MacNotify::comm_change_apply_rx);
-  s.need_plcw = false;
+  macSetNeedPlcw(s, false);
   macOnNoFramesPending(s, 6);
   macOnNoFramesPending(s, 7);
   CHECK(s.state == MacState::s58);
@@ -1205,7 +1269,7 @@ void test_half_comm_change_ok()
 // Caller at S62 with Y=3 after one COMM_CHANGE send (E63, E65, E67).
 Tick half_comm_change_to_s62(MacSession& s, MacMib const& mib)
 {
-  macInit(s, mib, MacDuplex::half, nullptr);
+  macInit(s, mib, MacDuplex::half, nullptr, &noEndpointSys(0));
   macSetMode(s, MacMode::connecting_l, 0);
   macOnHailReceived(s, 1);
   macTick(s, 3);
@@ -1216,7 +1280,7 @@ Tick half_comm_change_to_s62(MacSession& s, MacMib const& mib)
   macLoadPendingCommValue(s, cv);
   macLocalCommChange(s, 5);
   (void)macPollNotify(s);
-  s.need_plcw = false;
+  macSetNeedPlcw(s, false);
   macOnNoFramesPending(s, 6);
   macOnNoFramesPending(s, 7);
   macTick(s, 9);
@@ -1297,7 +1361,7 @@ void test_half_comm_change_token_aborts_at_lifetime()
 void test_half_remote_comm_change_echo()
 {
   MacSession s{};
-  macInit(s, test_mib(), MacDuplex::half, nullptr);
+  macInit(s, test_mib(), MacDuplex::half, nullptr, &noEndpointSys(0));
   macSetMode(s, MacMode::connecting_t, 0);
   macTick(s, 2);
   macTick(s, 4);
@@ -1330,7 +1394,7 @@ void test_half_remote_comm_change_echo()
 void test_half_comm_change_fifo_empty_leaves_s56()
 {
   MacSession s{};
-  macInit(s, test_mib(), MacDuplex::half, nullptr);
+  macInit(s, test_mib(), MacDuplex::half, nullptr, &noEndpointSys(0));
   macSetMode(s, MacMode::connecting_l, 0);
   macOnHailReceived(s, 1);
   macTick(s, 3);
@@ -1341,7 +1405,7 @@ void test_half_comm_change_fifo_empty_leaves_s56()
   cv.rx.encoding = kPhyEncodingBypass;
   macLoadPendingCommValue(s, cv);
   macLocalCommChange(s, 5);
-  s.need_plcw = false;
+  macSetNeedPlcw(s, false);
   macOnNoFramesPending(s, 6);
   CHECK(s.state == MacState::s56);
   macOnFifoEmpty(s, 6);
@@ -1403,7 +1467,7 @@ Tick half_responder_to_s50(MacSession& s)
 Tick half_responder_to_s58(MacSession& s)
 {
   Tick now = half_responder_to_s50(s);
-  s.need_plcw = false;
+  macSetNeedPlcw(s, false);
   macOnNoFramesPending(s, now);
   CHECK(s.state == MacState::s56);
   macOnFifoEmpty(s, now);
@@ -1428,7 +1492,7 @@ Tick half_responder_comm_to_s58(MacSession& s)
   CHECK(s.y == 2);
   CHECK(s.persistence);
   CHECK(s.pending_cv_valid);
-  s.need_plcw = false;
+  macSetNeedPlcw(s, false);
   macOnNoFramesPending(s, now);
   CHECK(s.state == MacState::s56);
   macOnNoFramesPending(s, now);
@@ -1448,7 +1512,7 @@ void check_half_expiry(MacSession& s, MacState state, std::uint8_t y, bool persi
   CHECK(s.y == y);
   CHECK(s.persistence == persistence);
   CHECK(s.modulation == modulation);
-  CHECK(s.need_plcw == need_plcw);
+  CHECK(macNeedPlcw(s) == need_plcw);
   CHECK(s.transmit_on == transmit_on);
   CHECK(s.token_fail_n == token_fail_n);
   CHECK(s.pending_cv_valid == pending);
@@ -1466,7 +1530,7 @@ void test_half_s50_e38_token_below_and_off()
     MacMib mb = test_mib();
     mb.maximum_failed_token_passes = 2;
     MacSession s{};
-    macInit(s, mb, MacDuplex::half, nullptr);
+    macInit(s, mb, MacDuplex::half, nullptr, &noEndpointSys(0));
     Tick now = half_caller_to_s50(s);
     s.token_fail_n = 1;
     (void)macPollNotify(s);
@@ -1480,7 +1544,7 @@ void test_half_s50_e38_token_below_and_off()
     MacMib mb = test_mib();
     mb.maximum_failed_token_passes = 2;
     MacSession s{};
-    macInit(s, mb, MacDuplex::half, nullptr);
+    macInit(s, mb, MacDuplex::half, nullptr, &noEndpointSys(0));
     Tick now = half_caller_to_s50(s);
     s.token_fail_n = 1;
     s.y = 1;
@@ -1494,7 +1558,7 @@ void test_half_s50_e38_token_below_and_off()
   // Limit 0 disables the check. A high token_fail_n still takes E38 (Y=0).
   {
     MacSession s{};
-    macInit(s, test_mib(), MacDuplex::half, nullptr);
+    macInit(s, test_mib(), MacDuplex::half, nullptr, &noEndpointSys(0));
     Tick now = half_caller_to_s50(s);
     CHECK(s.mib.maximum_failed_token_passes == 0);
     s.token_fail_n = 9;
@@ -1507,7 +1571,7 @@ void test_half_s50_e38_token_below_and_off()
   // J28 / W5: E38 has no Y guard. Limit 0 and Y!=0 still sets PERSISTENCE.
   {
     MacSession s{};
-    macInit(s, test_mib(), MacDuplex::half, nullptr);
+    macInit(s, test_mib(), MacDuplex::half, nullptr, &noEndpointSys(0));
     Tick now = half_caller_to_s50(s);
     s.token_fail_n = 9;
     s.y = 1;
@@ -1525,7 +1589,7 @@ void test_half_s52_e64_y1_and_y3()
   // Y=1 at S52: E41, then E64, then E65. Ends in S56. Wait stays Send_Duration.
   {
     MacSession s{};
-    macInit(s, test_mib(), MacDuplex::half, nullptr);
+    macInit(s, test_mib(), MacDuplex::half, nullptr, &noEndpointSys(0));
     macSetMode(s, MacMode::connecting_t, 0);
     Tick now = s.mib.carrier_only_duration;
     macTick(s, now);
@@ -1559,7 +1623,7 @@ void test_half_s52_e64_y1_and_y3()
     MacSession s{};
     MacMib mib = test_mib();
     mib.comm_change_lifetime = 1;
-    macInit(s, mib, MacDuplex::half, nullptr);
+    macInit(s, mib, MacDuplex::half, nullptr, &noEndpointSys(0));
     Tick now = half_responder_comm_to_s58(s);
     (void)macPollNotify(s);
     now += s.mib.tail_idle_duration;
@@ -1592,7 +1656,7 @@ void test_half_s55_e57_enter_s1()
   mb.plcw_repeat_interval = 1000;
   mb.carrier_loss_timer_duration = 1000;
   MacSession s{};
-  macInit(s, mb, MacDuplex::half, nullptr);
+  macInit(s, mb, MacDuplex::half, nullptr, &noEndpointSys(0));
   macSetMode(s, MacMode::connecting_t, 0);
   Tick now = s.mib.carrier_only_duration;
   macTick(s, now);
@@ -1638,8 +1702,8 @@ void test_half_s55_e57_enter_s1()
   s.z = 9;
   s.persistence = true;
   s.modulation = true;
-  s.need_plcw = false;
-  s.need_status_report = false;
+  macSetNeedPlcw(s, false);
+  macSetNeedStatusReport(s, false);
   s.token_fail_n = 4;
   s.resync_life_left = 1000;
   s.resync_wait_left = 1000;
@@ -1659,8 +1723,8 @@ void test_half_s55_e57_enter_s1()
   CHECK(s.ss == 0);
   CHECK(!s.persistence);
   CHECK(!s.modulation);
-  CHECK(s.need_plcw);
-  CHECK(s.need_status_report);
+  CHECK(macNeedPlcw(s));
+  CHECK(macNeedStatusReport(s));
   CHECK(!s.transmit_on);
   CHECK(s.token_fail_n == 0);
   CHECK(s.pending_cv_valid);
@@ -1685,7 +1749,7 @@ void test_half_s61_e45_and_e50()
   // E45: carrier still held when the S61 receive wait ends.
   {
     MacSession s{};
-    macInit(s, test_mib(), MacDuplex::half, nullptr);
+    macInit(s, test_mib(), MacDuplex::half, nullptr, &noEndpointSys(0));
     Tick now = half_responder_to_s58(s);
     (void)macPollNotify(s);
     now += s.mib.tail_idle_duration;
@@ -1704,7 +1768,7 @@ void test_half_s61_e45_and_e50()
   // E50 from S61, Y!=3.
   {
     MacSession s{};
-    macInit(s, test_mib(), MacDuplex::half, nullptr);
+    macInit(s, test_mib(), MacDuplex::half, nullptr, &noEndpointSys(0));
     Tick now = half_responder_to_s58(s);
     (void)macPollNotify(s);
     now += s.mib.tail_idle_duration;
@@ -1723,7 +1787,7 @@ void test_half_s61_e45_and_e50()
   // (211.0 4.2.2.5.4), clear the pending COMM value, PERSISTENCE false (4.2.2.5.5).
   {
     MacSession s{};
-    macInit(s, test_mib(), MacDuplex::half, nullptr);
+    macInit(s, test_mib(), MacDuplex::half, nullptr, &noEndpointSys(0));
     Tick now = half_responder_comm_to_s58(s);
     (void)macPollNotify(s);
     now += s.mib.tail_idle_duration;
@@ -1748,7 +1812,7 @@ void test_half_s62_carrier_no_e50()
   // Carrier is already true in S58, so S62 does not leave on E47.
   // The receive wait then ends with the carrier still held: E50 does not run.
   MacSession s{};
-  macInit(s, test_mib(), MacDuplex::half, nullptr);
+  macInit(s, test_mib(), MacDuplex::half, nullptr, &noEndpointSys(0));
   Tick now = half_responder_to_s58(s);
   macSetCarrierAcquired(s, true, now);
   CHECK(s.state == MacState::s58);
@@ -1772,9 +1836,9 @@ void test_half_wait_expired_other_state()
 {
   // S56 is not a case in macWaitExpiredHalf. The armed send wait still ends.
   MacSession s{};
-  macInit(s, test_mib(), MacDuplex::half, nullptr);
+  macInit(s, test_mib(), MacDuplex::half, nullptr, &noEndpointSys(0));
   Tick now = half_responder_to_s50(s);
-  s.need_plcw = false;
+  macSetNeedPlcw(s, false);
   macOnNoFramesPending(s, now);
   CHECK(s.state == MacState::s56);
   CHECK(s.wait_armed);
@@ -1812,7 +1876,7 @@ void test_half_s50_token_fail_caller_full()
   MacMib mb = test_mib();
   mb.maximum_failed_token_passes = 2;
   MacSession s{};
-  macInit(s, mb, MacDuplex::half, nullptr);
+  macInit(s, mb, MacDuplex::half, nullptr, &noEndpointSys(0));
   Tick now = half_caller_to_s50(s);
   s.token_fail_n = 2;
   (void)macPollNotify(s);
@@ -1830,7 +1894,7 @@ void test_half_s50_token_fail_responder_full()
   MacMib mb = test_mib();
   mb.maximum_failed_token_passes = 2;
   MacSession s{};
-  macInit(s, mb, MacDuplex::half, nullptr);
+  macInit(s, mb, MacDuplex::half, nullptr, &noEndpointSys(0));
   Tick now = half_responder_to_s50(s);
   s.token_fail_n = 2;
   (void)macPollNotify(s);
@@ -1848,7 +1912,7 @@ void test_half_s50_token_limit_unarmed_wait()
     MacMib mb = test_mib();
     mb.maximum_failed_token_passes = 2;
     MacSession s{};
-    macInit(s, mb, MacDuplex::half, nullptr);
+    macInit(s, mb, MacDuplex::half, nullptr, &noEndpointSys(0));
     Tick now = caller ? half_caller_to_s50(s) : half_responder_to_s50(s);
     s.token_fail_n = 2;
     s.wait_armed = false;
@@ -1880,7 +1944,7 @@ void test_half_s50_token_limit_one_below_no_notify()
     MacMib mb = test_mib();
     mb.maximum_failed_token_passes = 2;
     MacSession s{};
-    macInit(s, mb, MacDuplex::half, nullptr);
+    macInit(s, mb, MacDuplex::half, nullptr, &noEndpointSys(0));
     Tick now = caller ? half_caller_to_s50(s) : half_responder_to_s50(s);
     s.token_fail_n = 1;
     (void)macPollNotify(s);
@@ -1902,7 +1966,7 @@ void run_lost_partner(MacSession& s, Tick now, int& limit_notes, std::uint8_t& m
     macTick(s, t);
     if (s.state == MacState::s50 && s.persistence)
     {
-      s.need_plcw = false;
+      macSetNeedPlcw(s, false);
       macOnNoFramesPending(s, t);
     }
     if (s.state == MacState::s56)
@@ -1942,7 +2006,7 @@ void test_half_s50_token_limit_resets_y_and_cvb()
       MacMib mb = test_mib();
       mb.maximum_failed_token_passes = 2;
       MacSession s{};
-      macInit(s, mb, MacDuplex::half, nullptr);
+      macInit(s, mb, MacDuplex::half, nullptr, &noEndpointSys(0));
       Tick now = caller ? half_caller_to_s50(s) : half_responder_to_s50(s);
       MacCommValue cv{};
       cv.tx.encoding = kPhyEncodingBypass;
@@ -1978,7 +2042,7 @@ void test_half_lost_partner_counts_to_limit()
     MacMib mb = test_mib();
     mb.maximum_failed_token_passes = 3;
     MacSession s{};
-    macInit(s, mb, MacDuplex::half, nullptr);
+    macInit(s, mb, MacDuplex::half, nullptr, &noEndpointSys(0));
     const Tick now = half_responder_to_s50(s);
     int notes = 0;
     std::uint8_t max_fail = 0;
@@ -1994,7 +2058,7 @@ void test_half_lost_partner_counts_to_limit()
     MacMib mb = test_mib();
     mb.maximum_failed_token_passes = 3;
     MacSession s{};
-    macInit(s, mb, MacDuplex::half, nullptr);
+    macInit(s, mb, MacDuplex::half, nullptr, &noEndpointSys(0));
     const Tick now = half_caller_to_s50(s);
     int notes = 0;
     std::uint8_t max_fail = 0;
@@ -2011,7 +2075,7 @@ void test_half_lost_partner_counts_to_limit()
 void test_half_s51_e40_and_s52_y0_full()
 {
   MacSession s{};
-  macInit(s, test_mib(), MacDuplex::half, nullptr);
+  macInit(s, test_mib(), MacDuplex::half, nullptr, &noEndpointSys(0));
   macSetMode(s, MacMode::connecting_l, 0);
   macOnHailReceived(s, 0);
   CHECK(s.state == MacState::s51);
@@ -2030,7 +2094,7 @@ void test_half_s51_e40_and_s52_y0_full()
 void test_half_s52_y2_full()
 {
   MacSession s{};
-  macInit(s, test_mib(), MacDuplex::half, nullptr);
+  macInit(s, test_mib(), MacDuplex::half, nullptr, &noEndpointSys(0));
   Tick now = half_caller_to_s60(s);
   MacCommValue cv{};
   cv.tx.encoding = kPhyEncodingBypass;
@@ -2055,7 +2119,7 @@ void test_half_s58_full()
 {
   {
     MacSession s{};
-    macInit(s, test_mib(), MacDuplex::half, nullptr);
+    macInit(s, test_mib(), MacDuplex::half, nullptr, &noEndpointSys(0));
     Tick now = half_responder_comm_to_s58(s);
     (void)macPollNotify(s);
     now += s.mib.tail_idle_duration;
@@ -2065,7 +2129,7 @@ void test_half_s58_full()
   }
   {
     MacSession s{};
-    macInit(s, test_mib(), MacDuplex::half, nullptr);
+    macInit(s, test_mib(), MacDuplex::half, nullptr, &noEndpointSys(0));
     Tick now = half_responder_to_s58(s);
     (void)macPollNotify(s);
     now += s.mib.tail_idle_duration;
@@ -2079,7 +2143,7 @@ void test_half_s60_full()
 {
   {
     MacSession s{};
-    macInit(s, test_mib(), MacDuplex::half, nullptr);
+    macInit(s, test_mib(), MacDuplex::half, nullptr, &noEndpointSys(0));
     Tick now = half_caller_to_s60(s);
     macSetCarrierAcquired(s, true, now);
     (void)macPollNotify(s);
@@ -2090,7 +2154,7 @@ void test_half_s60_full()
   }
   {
     MacSession s{};
-    macInit(s, test_mib(), MacDuplex::half, nullptr);
+    macInit(s, test_mib(), MacDuplex::half, nullptr, &noEndpointSys(0));
     Tick now = half_caller_to_s60(s);
     CHECK(!s.carrier_acquired);
     (void)macPollNotify(s);
@@ -2107,7 +2171,7 @@ void test_half_s60_full()
 void test_half_s62_e50_y3_full()
 {
   MacSession s{};
-  macInit(s, test_mib(), MacDuplex::half, nullptr);
+  macInit(s, test_mib(), MacDuplex::half, nullptr, &noEndpointSys(0));
   Tick now = half_responder_comm_to_s58(s);
   (void)macPollNotify(s);
   now += s.mib.tail_idle_duration;
@@ -2124,7 +2188,7 @@ void test_half_s62_e50_y3_full()
 void test_half_s62_e50_y0_full()
 {
   MacSession s{};
-  macInit(s, test_mib(), MacDuplex::half, nullptr);
+  macInit(s, test_mib(), MacDuplex::half, nullptr, &noEndpointSys(0));
   Tick now = half_responder_to_s58(s);
   (void)macPollNotify(s);
   now += s.mib.tail_idle_duration;
@@ -2142,14 +2206,14 @@ void test_plcw_repeat_arms()
   MacSession s{};
   MacMib m = test_mib();
   m.plcw_repeat_interval = 4;
-  macInit(s, m, MacDuplex::half, nullptr);
+  macInit(s, m, MacDuplex::half, nullptr, &noEndpointSys(0));
   macSetMode(s, MacMode::connecting_l, 0);
-  s.need_plcw = false;
+  macSetNeedPlcw(s, false);
   macTick(s, 1);
-  CHECK(!s.need_plcw);
+  CHECK(!macNeedPlcw(s));
   CHECK(s.plcw_left == 4);
   macTick(s, 5);
-  CHECK(s.need_plcw);
+  CHECK(macNeedPlcw(s));
   CHECK(s.plcw_left == 4);
 }
 
@@ -2158,7 +2222,7 @@ void test_plcw_repeat_arms()
 void test_hail_queue_pl_extensions()
 {
   MacSession s{};
-  macInit(s, test_mib(), MacDuplex::half, nullptr);
+  macInit(s, test_mib(), MacDuplex::half, nullptr, &noEndpointSys(0));
   MacCommValue cv{};
   cv.tx.encoding = kPhyEncodingBypass;
   cv.rx.encoding = kPhyEncodingBypass;
@@ -2205,7 +2269,7 @@ void test_hail_queue_pl_extensions()
 void test_valid_frame_active_clears_token()
 {
   MacSession s{};
-  macInit(s, test_mib(), MacDuplex::half, nullptr);
+  macInit(s, test_mib(), MacDuplex::half, nullptr, &noEndpointSys(0));
   macSetMode(s, MacMode::connecting_t, 0);
   Tick now = s.mib.carrier_only_duration;
   macTick(s, now);
@@ -2230,7 +2294,7 @@ void test_valid_frame_active_clears_token()
 void test_valid_frame_s48_e17()
 {
   MacSession s{};
-  macInit(s, test_mib(), MacDuplex::full, nullptr);
+  macInit(s, test_mib(), MacDuplex::full, nullptr, &noEndpointSys(0));
   macSetMode(s, MacMode::connecting_t, 0);
   Tick now = s.mib.carrier_only_duration;
   macTick(s, now);
@@ -2272,7 +2336,7 @@ void test_valid_frame_s48_e17()
 void test_valid_frame_s61_e46()
 {
   MacSession s{};
-  macInit(s, test_mib(), MacDuplex::half, nullptr);
+  macInit(s, test_mib(), MacDuplex::half, nullptr, &noEndpointSys(0));
   Tick now = half_responder_to_s58(s);
   (void)macPollNotify(s);
   now += s.mib.tail_idle_duration;
@@ -2296,7 +2360,7 @@ void test_valid_frame_s61_e68()
 {
   {
     MacSession s{};
-    macInit(s, test_mib(), MacDuplex::half, nullptr);
+    macInit(s, test_mib(), MacDuplex::half, nullptr, &noEndpointSys(0));
     Tick now = half_responder_comm_to_s58(s);
     const MacCommValue pending = s.pending_cv;
     (void)macPollNotify(s);
@@ -2324,7 +2388,7 @@ void test_valid_frame_s61_e68()
   }
   {
     MacSession s{};
-    macInit(s, test_mib(), MacDuplex::half, nullptr);
+    macInit(s, test_mib(), MacDuplex::half, nullptr, &noEndpointSys(0));
     Tick now = half_responder_comm_to_s58(s);
     (void)macPollNotify(s);
     now += s.mib.tail_idle_duration;
@@ -2392,7 +2456,7 @@ void test_valid_frame_s62_y3_bound_decline_falls_back()
 void test_valid_frame_s62_y0()
 {
   MacSession s{};
-  macInit(s, test_mib(), MacDuplex::half, nullptr);
+  macInit(s, test_mib(), MacDuplex::half, nullptr, &noEndpointSys(0));
   Tick now = half_responder_to_s58(s);
   (void)macPollNotify(s);
   now += s.mib.tail_idle_duration;
@@ -2412,7 +2476,7 @@ void test_heap()
   MacSession s{};
   starcom::test::heapTrapReset();
   starcom::test::heapTrapArm();
-  macInit(s, test_mib(), MacDuplex::full, nullptr);
+  macInit(s, test_mib(), MacDuplex::full, nullptr, &noEndpointSys(0));
   macSetMode(s, MacMode::connecting_t, 0);
   macTick(s, 2);
   macTick(s, 4);
@@ -2440,7 +2504,7 @@ void test_hail_lifetime_fail_keeps_hail_fail()
   MacMib mb = test_mib();
   mb.hail_lifetime = 5;
   MacSession s{};
-  macInit(s, mb, MacDuplex::half, nullptr);
+  macInit(s, mb, MacDuplex::half, nullptr, &noEndpointSys(0));
   macSetMode(s, MacMode::connecting_t, 0);
   CHECK(s.hail_life_left == 5);
   CHECK(s.persistence);
@@ -2477,7 +2541,7 @@ void s1_submit(CoppEndpoint& e, std::byte tag)
 void s1_queue_two(CoppEndpoint& e)
 {
   std::array<std::byte, 128> wire{};
-  e.farm.need_plcw = false;
+  e.sys.need_plcw = false;
   s1_submit(e, std::byte{0xA1});
   CHECK(starcom::ccsds::coppBytesToSend(e, wire).value_or(0U) > 0U);
   CHECK(e.fop.last_send_kind == starcom::ccsds::FopPSend::new_seq);
@@ -2494,7 +2558,7 @@ void s1_check_fresh_after_initialize(CoppEndpoint& e, std::uint32_t init_before)
   CHECK(e.fop.sent_n == 0U);
   CHECK(e.fop.initialize_n == init_before + 1U);
   std::array<std::byte, 128> wire{};
-  e.farm.need_plcw = false;
+  e.sys.need_plcw = false;
   const std::uint8_t vs = e.fop.v_s;
   CHECK(starcom::ccsds::coppBytesToSend(e, wire).value_or(0U) == 0U);  // nothing stale goes out
   s1_submit(e, std::byte{0xC3});
@@ -2557,7 +2621,7 @@ void test_hail_ok_stops_hail_lifetime()
   MacMib mb = test_mib();
   mb.hail_lifetime = 20;
   MacSession s{};
-  macInit(s, mb, MacDuplex::full, nullptr);
+  macInit(s, mb, MacDuplex::full, nullptr, &noEndpointSys(0));
   macSetMode(s, MacMode::connecting_t, 0);
   CHECK(s.hail_life_left == 20);
   macTick(s, 2);
@@ -2579,7 +2643,7 @@ void test_half_e38_sets_persistence_when_y_not_0()
   // J28: E38 has no Y guard. Send_Duration expiry in S50 at Y=2 sets
   // PERSISTENCE.
   MacSession s{};
-  macInit(s, test_mib(), MacDuplex::half, nullptr);
+  macInit(s, test_mib(), MacDuplex::half, nullptr, &noEndpointSys(0));
   Tick now = half_caller_to_s50(s);
   CHECK(s.state == MacState::s50);
   s.y = 2;
@@ -2594,7 +2658,7 @@ void test_e36_carrier_only_notice()
 {
   // Table 6-10 E36: Annex D #11 only when CARRIER ONLY RECEIVED.
   MacSession s{};
-  macInit(s, test_mib(), MacDuplex::half, nullptr);
+  macInit(s, test_mib(), MacDuplex::half, nullptr, &noEndpointSys(0));
   macSetMode(s, MacMode::connecting_t, 0);
   macTick(s, 2);
   macTick(s, 4);
@@ -2607,7 +2671,7 @@ void test_e36_carrier_only_notice()
   CHECK(macPollNotify(s) == MacNotify::none);
 
   MacSession t{};
-  macInit(t, test_mib(), MacDuplex::half, nullptr);
+  macInit(t, test_mib(), MacDuplex::half, nullptr, &noEndpointSys(3));
   macSetMode(t, MacMode::connecting_t, 0);
   macTick(t, 2);
   macTick(t, 4);
@@ -2649,7 +2713,7 @@ void test_token_pass_limit_notifies_comm_change_failed()
   MacMib mb = test_mib();
   mb.maximum_failed_token_passes = 1;
   MacSession s{};
-  macInit(s, mb, MacDuplex::half, nullptr);
+  macInit(s, mb, MacDuplex::half, nullptr, &noEndpointSys(0));
   Tick now = half_caller_to_s50(s);
   s.y = 2;
   s.pending_cv_valid = true;
@@ -2669,7 +2733,7 @@ void test_first_tick_does_not_consume_uptime()
   MacMib mb = test_mib();
   mb.hail_lifetime = 20;
   MacSession s{};
-  macInit(s, mb, MacDuplex::half, nullptr);
+  macInit(s, mb, MacDuplex::half, nullptr, &noEndpointSys(0));
   // Session starts at uptime 1000. The clock must be anchored there, not at 0.
   macSetMode(s, MacMode::connecting_t, 1000);
   CHECK(s.hail_life_left == 20);
@@ -2694,6 +2758,7 @@ int run_mac_tests()
   test_half_and_simplex();
   test_set_duplex_s1_only();
   test_set_vr_persistent();
+  test_mac_event_need_plcw_seen_by_copp();
   test_set_vr_once_then_response();
   test_resync_end_keeps_other_directives();
   test_inbound_set_vr();
@@ -2713,6 +2778,7 @@ int run_mac_tests()
   test_half_e83_responder_listens();
   test_half_rehail_while_active();
   test_half_token_octets();
+  test_fifo_source_sdu_or_idle_after_plcw();
   test_half_s50_e53_e55_before_e39();
   test_half_comm_change_and_revert();
   test_half_comm_change_ok();
