@@ -695,9 +695,17 @@ TEST(StarcomBytePump, PersistenceNeedPlcwUFrameNotLastSendsOnlyPlcw) {
     ASSERT_TRUE(v3.has_value());
     EXPECT_TRUE(v3->fields.p_frame);
     EXPECT_FALSE(p.copp.sys.need_plcw);
+    // R-55 / E39: once the owed PLCW clears NEED_PLCW, E39 moves S50 -> S56 and
+    // queues the SET CONTROL token P-frame; the queued command still does not go.
     n = pump_air_to_send(p, wire);
     ASSERT_TRUE(n.has_value());
-    EXPECT_EQ(*n, 0u);
+    EXPECT_GT(*n, 0u);
+    const auto token_pltu = starcom::ccsds::decodePltu(std::span<const std::byte>(wire.data(), *n));
+    ASSERT_TRUE(token_pltu.has_value());
+    const auto token_v3 = starcom::ccsds::decodeV3(token_pltu->frame);
+    ASSERT_TRUE(token_v3.has_value());
+    EXPECT_TRUE(token_v3->fields.p_frame);
+    EXPECT_EQ(p.mac.state, starcom::ccsds::MacState::s58);
     EXPECT_EQ(p.copp.seq_n, seq_n);
     EXPECT_EQ(p.copp.fop.v_s, vs);
 }
@@ -909,11 +917,6 @@ TEST(StarcomBytePump, S50DwellEventOnEachS50Exit) {
                          starcom::ccsds::macOnNoFramesPending(q.mac, t);
                      }),
                      MacState::s54, 0, "row 4 E55");
-    // Row 5: Output FIFO empty in S50 with Y=2 (the COMM_CHANGE echo sent while still in S50).
-    expect_one_dwell(run_s50_exit(p, [](BytePump& q, starcom::ccsds::Tick t) {
-                         starcom::ccsds::macOnFifoEmpty(q.mac, t);
-                     }, 2),
-                     MacState::s58, 2, "row 5 echo");
     // Row 6: token pass limit, caller (E83). Y := 0 before the state change, so y is the Y the contact had.
     expect_one_dwell(run_s50_exit(p, [](BytePump& q, starcom::ccsds::Tick) {
                          q.mac.role = starcom::ccsds::MacRole::caller;
@@ -1246,10 +1249,10 @@ TEST(StarcomBytePump, HailCatalogInS61IsE69) {
     // R-37: E47 (S62 to S61) runs before dispatch (211.0 table 6-10). The
     // state decides, not the preset (211.0-B-6 6.3.3.2.1, 6.3.3.1.3; Duke
     // 2026-11-28): in S61 the directives are table 6-11 E69, even for the
-    // hail preset (the boot default, ruling HC1). Y=2 and a remote apply.
+    // hail preset (the boot default, ruling HC1). Book E69 keeps Y=0 and no echo.
     EXPECT_NE(pump_poll_mac_notify(vehicle), starcom::ccsds::MacNotify::hail_ok);
     EXPECT_TRUE(vehicle.remote_apply_now);
-    EXPECT_EQ(vehicle.mac.y, 2u);
+    EXPECT_EQ(vehicle.mac.y, 0u);
     EXPECT_EQ(vehicle.mac.state, starcom::ccsds::MacState::s51);
 }
 
@@ -1610,6 +1613,10 @@ TEST(StarcomBytePump, DeferredFifoEmptyHoldsUntilComplete) {
             pump_spdu_air_complete(vehicle, t + 5);
             EXPECT_EQ(vehicle.mac.state, starcom::ccsds::MacState::s58);
             break;
+        } else if (n.has_value() && *n > 0) {
+            pump_spdu_air_complete(vehicle, t);
+        } else {
+            /* idle tick */
         }
     }
     EXPECT_TRUE(posted_spdu);
@@ -1790,6 +1797,12 @@ TEST(StarcomBytePump, CommChangeApplyRxAfterHail) {
               starcom::ccsds::MacNotify::comm_change_apply_rx);
     EXPECT_TRUE(vehicle.pending_catalog_valid);
     EXPECT_EQ(vehicle.pending_catalog_idx, 3u);
+    // R-55 / X108: owed PLCW from session start leaves first before E66 ends S56.
+    std::array<std::byte, 255> plcw_wire{};
+    const auto plcw = pump_air_to_send(vehicle, plcw_wire);
+    ASSERT_TRUE(plcw.has_value());
+    ASSERT_GT(*plcw, 0u);
+    EXPECT_EQ(vehicle.mac.state, starcom::ccsds::MacState::s56);
     const auto hop = pump_air_to_send(vehicle, wire);
     ASSERT_TRUE(hop.has_value());
     ASSERT_GT(*hop, 0u);
@@ -1798,13 +1811,18 @@ TEST(StarcomBytePump, CommChangeApplyRxAfterHail) {
     EXPECT_EQ(vehicle.mac.state, starcom::ccsds::MacState::s62);
     EXPECT_TRUE(vehicle.pending_catalog_valid);
 
-    pump_handle_air(vehicle, std::span<const std::byte>(wire.data(), *hop));
-    EXPECT_TRUE(vehicle.peer_comm_change);
+    // Any valid peer frame (here a PLCW) on the new RX confirms E68 without echo.
+    pump_handle_air(vehicle, std::span<const std::byte>(plcw_wire.data(), *plcw));
     EXPECT_FALSE(vehicle.remote_apply_now);
     EXPECT_TRUE(vehicle.local_comm_change);
+    EXPECT_EQ(vehicle.mac.y, 0);
+    EXPECT_EQ(vehicle.mac.state, starcom::ccsds::MacState::s60);
+    EXPECT_EQ(pump_poll_mac_notify(vehicle), starcom::ccsds::MacNotify::comm_change_ok);
 }
 
-TEST(StarcomBytePump, CommChangeEchoDoesNotE69Initiator) {
+// 211.0-B-6 Table 6-11 E69 + E68 without echo: responder applies immediately at
+// E69, does not echo COMM_CHANGE, and its next frame (PLCW) confirms E68.
+TEST(StarcomBytePump, CommChangeNoEchoAnyValidFrameConfirmsE68) {
     static BytePump station{};
     static BytePump vehicle{};
     pump_init(station, starcom::ccsds::Scid{2}, starcom::ccsds::Scid{1});
@@ -1829,6 +1847,11 @@ TEST(StarcomBytePump, CommChangeEchoDoesNotE69Initiator) {
     ASSERT_EQ(vehicle.mac.state, starcom::ccsds::MacState::s50);
 
     EXPECT_TRUE(pump_begin_comm_change(vehicle, 3, 40 + kExtraAcqMs));
+    // R-55 / X108: owed PLCW from session start leaves first before E66 ends S56.
+    const auto init_plcw = pump_air_to_send(vehicle, wire);
+    ASSERT_TRUE(init_plcw.has_value());
+    ASSERT_GT(*init_plcw, 0u);
+    EXPECT_EQ(vehicle.mac.state, starcom::ccsds::MacState::s56);
     const auto hop = pump_air_to_send(vehicle, wire);
     ASSERT_TRUE(hop.has_value());
     ASSERT_GT(*hop, 0u);
@@ -1841,24 +1864,20 @@ TEST(StarcomBytePump, CommChangeEchoDoesNotE69Initiator) {
     EXPECT_FALSE(station.local_comm_change);
     EXPECT_EQ(station.pending_catalog_idx, 3u);
     EXPECT_EQ(station.mac.state, starcom::ccsds::MacState::s51);
-    EXPECT_EQ(station.mac.y, 2);
+    EXPECT_EQ(station.mac.y, 0);
 
     pump_tick(station, 60 + kExtraAcqMs);
     pump_tick(station, 70 + 2 * kExtraAcqMs);
-    EXPECT_EQ(station.mac.state, starcom::ccsds::MacState::s56);
-    const auto echo = pump_air_to_send(station, wire);
-    ASSERT_TRUE(echo.has_value());
-    ASSERT_GT(*echo, 0u);
-    EXPECT_EQ(station.mac.state, starcom::ccsds::MacState::s58);
-    pump_tick(station, 80 + 2 * kExtraAcqMs);
-    EXPECT_EQ(station.mac.state, starcom::ccsds::MacState::s62);
-    EXPECT_TRUE(pump_mac_phy(station).receive);
-    EXPECT_FALSE(pump_mac_phy(station).transmit);
+    EXPECT_EQ(station.mac.state, starcom::ccsds::MacState::s50);
+    const auto plcw = pump_air_to_send(station, wire);
+    ASSERT_TRUE(plcw.has_value());
+    ASSERT_GT(*plcw, 0u);
 
-    pump_handle_air(vehicle, std::span<const std::byte>(wire.data(), *echo));
-    EXPECT_TRUE(vehicle.peer_comm_change);
+    pump_handle_air(vehicle, std::span<const std::byte>(wire.data(), *plcw));
     EXPECT_FALSE(vehicle.remote_apply_now);
     EXPECT_EQ(vehicle.mac.state, starcom::ccsds::MacState::s60);
+    EXPECT_EQ(vehicle.mac.y, 0);
+    EXPECT_EQ(pump_poll_mac_notify(vehicle), starcom::ccsds::MacNotify::comm_change_ok);
 }
 
 // Jam reset: station COP-P/MAC reinit. Vehicle must emit PLCW without a USB POR
@@ -2153,7 +2172,7 @@ TEST(StarcomBytePump, AsymmetricHdSendDuration) {
               vehicle.mac.mib.receive_duration + turn +
                   vehicle.mac.mib.send_duration + contact_tail);
     EXPECT_EQ(vehicle.mac.mib.receive_duration,
-              station.mac.mib.send_duration + contact_tail);
+              station.mac.mib.send_duration + (2U * contact_tail));
     EXPECT_EQ(station.mac.mib.carrier_loss_timer_duration,
               vehicle.mac.mib.send_duration + contact_tail);
 }
@@ -2451,11 +2470,11 @@ sc::Tick expected_end(sc::Tick dense_end, sc::Tick gap_at, sc::Tick gap_ms) {
 
 } // namespace
 
-// R-37: station Receive_Duration (2391 ms) ends at the same wall time with
+// R-37: station Receive_Duration (2674 ms) ends at the same wall time with
 // or without a 70 ms skipped-tick gap (early, middle, and at the end).
 TEST(StarcomBytePump, ReceiveWindowKeepsWallLengthAcrossTickSkip) {
     const sc::MacMib mib = station_flight_mib();
-    EXPECT_EQ(mib.receive_duration, 2391U);
+    EXPECT_EQ(mib.receive_duration, 2674U);
     auto left_s60 = [](const sc::MacSession& m) {
         return m.state != sc::MacState::s60;
     };
@@ -2601,4 +2620,82 @@ TEST(StarcomBytePump, Se7ResyncAbortThroughPumpTickClearsSeqQueue) {
     EXPECT_EQ(p.copp.fop.initialize_n, init_before + 1U);
     EXPECT_EQ(p.copp.seq_n, 0U);
     EXPECT_EQ(p.copp.fop.sent_n, 0U);
+}
+
+// R-55: pump_check_no_frames_pending waits when TX is busy or NEED_PLCW is true,
+// and fires E65 / E66 once the FIFO is empty and nothing is selectable.
+TEST(StarcomBytePump, R55NoFramesPendingWaitsForTxBusyAndOwedPlcw) {
+    static BytePump p{};
+    pump_init(p, starcom::ccsds::Scid{2}, starcom::ccsds::Scid{1});
+    pump_start_session(p, true, 0);
+    pump_tick(p, rc::starcom_adapt::kCarrierOnlyMs);
+    pump_tick(p, rc::starcom_adapt::kCarrierOnlyMs +
+                     rc::starcom_adapt::kAcquisitionIdleMs);
+    std::array<std::byte, 255> wire{};
+    ASSERT_GT(*pump_air_to_send(p, wire), 0u);
+    pump_tick(p, 30 + kExtraAcqMs);
+    starcom::ccsds::macOnValidFrame(p.mac, 30 + kExtraAcqMs);
+    pump_tick(p, 3000);
+    // Drive S60 -> S51 -> S52 -> S50 (E48 then E40, E41)
+    const starcom::ccsds::Tick s50_t = 3000 + p.mac.mib.receive_duration +
+                                       p.mac.mib.carrier_only_duration +
+                                       p.mac.mib.acquisition_idle_duration;
+    pump_tick(p, 3000 + p.mac.mib.receive_duration);
+    pump_tick(p, 3000 + p.mac.mib.receive_duration + p.mac.mib.carrier_only_duration);
+    pump_tick(p, s50_t);
+    ASSERT_EQ(p.mac.state, starcom::ccsds::MacState::s50);
+
+    starcom::ccsds::macSetNeedPlcw(p.mac, true);
+    EXPECT_TRUE(pump_begin_comm_change(p, 3, s50_t + 10U, true));
+    EXPECT_EQ(p.mac.state, starcom::ccsds::MacState::s50);  // tx_busy held E65
+    pump_check_no_frames_pending(p, s50_t + 20U, false);
+    EXPECT_EQ(p.mac.state, starcom::ccsds::MacState::s50);  // NEED_PLCW still owed
+    starcom::ccsds::macSetNeedPlcw(p.mac, false);
+    pump_check_no_frames_pending(p, s50_t + 30U, false);
+    EXPECT_EQ(p.mac.state, starcom::ccsds::MacState::s56);  // E65 ran now
+}
+
+// R-57: A received COMM_CHANGE in S60 or S61 starts E69 even while this end
+// has local_comm_change set (Y=1 buffered from E62, not yet in S62 Y=3).
+TEST(StarcomBytePump, R57RemoteCommChangeRunsE69EvenWithLocalPress) {
+    static BytePump v{};
+    pump_init(v, starcom::ccsds::Scid{1}, starcom::ccsds::Scid{2});
+    pump_start_session(v, false, 0);
+    starcom::ccsds::macOnHailReceived(v.mac, 1);
+    const auto t_end = v.mac.mib.send_duration + 200U;
+    for (starcom::ccsds::Tick t = 10U; t <= t_end; t += 10U) {
+        pump_tick(v, t);
+        std::array<std::byte, 255> dump{};
+        (void)pump_air_to_send(v, dump);
+        if (v.mac.state == starcom::ccsds::MacState::s62) {
+            break;
+        }
+    }
+    starcom::ccsds::macSetCarrierAcquired(v.mac, true, t_end + 10U);
+    ASSERT_EQ(v.mac.state, starcom::ccsds::MacState::s61);
+    ASSERT_TRUE(pump_begin_comm_change(v, 3, t_end + 10U));
+    ASSERT_EQ(v.mac.y, 1);
+
+    std::array<std::byte, 2> pl{};
+    ASSERT_TRUE(starcom::ccsds::encodeSetPlExt(
+                    pl, pump_comm_value_for_catalog(4).pl_tx)
+                    .has_value());
+    starcom::ccsds::V3Fields hdr{};
+    hdr.p_frame = true;
+    hdr.qos_expedited = true;
+    hdr.pcid = rc::starcom_adapt::kSoakPcid;
+    hdr.scid = v.local_scid;
+    hdr.destination = true;
+    std::array<std::byte, 32> frame{};
+    const auto vn = starcom::ccsds::encodeV3(frame, hdr, type1_spdu(pl));
+    ASSERT_TRUE(vn.has_value());
+    std::array<std::byte, 255> wire{};
+    const auto pn = starcom::ccsds::encodePltu(
+        wire, std::span<const std::byte>(frame.data(), *vn));
+    ASSERT_TRUE(pn.has_value());
+    pump_handle_air(v, std::span<const std::byte>(wire.data(), *pn));
+    EXPECT_EQ(v.mac.state, starcom::ccsds::MacState::s51);
+    EXPECT_TRUE(v.remote_apply_now);
+    EXPECT_EQ(v.pending_catalog_idx, 4U);
+    EXPECT_FALSE(v.cc_drop_new);
 }

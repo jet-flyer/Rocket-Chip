@@ -410,6 +410,7 @@ void macPostNotify(MacSession& m, MacNotify n) noexcept;
 MacNotify macPollNotify(MacSession& m) noexcept;
 MacPhy macPhy(MacSession const& m) noexcept;
 MacFifoSource macFifoSource(MacSession const& m) noexcept;  // table 6-14
+[[nodiscard]] bool macHasSelectableFrame(MacSession const& m) noexcept;  // 211.0 6.3.2.3 / 6.6.5
 
 // Annex B1.5 SET V(R): type 011, spare 0, SEQ_CTRL_FSN.
 inline constexpr std::uint8_t kSetVrDirectiveType = 0x03;

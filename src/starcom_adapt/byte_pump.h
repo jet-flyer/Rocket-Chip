@@ -174,7 +174,6 @@ enum class TurnCause : std::uint8_t {
 // R-37 logs. Why a received COMM_CHANGE did not start E69 (table 6-11).
 enum class CommChangeDrop : std::uint8_t {
   none = 0,
-  own_hop,    // this side has a hop of its own in flight (Y=1, 2 or 3)
   not_s60_61, // table 6-11 E69 starts only in S60 or S61
 };
 
@@ -225,7 +224,6 @@ struct BytePump {
   std::uint8_t pending_catalog_idx = 0;
   bool pending_catalog_valid = false;
   bool remote_apply_now = false;
-  bool peer_comm_change = false;
   bool local_comm_change = false;
   // A local COMM_CHANGE pressed in S56 with Y=0. The book has no row that lets Y=1 leave S56 (E42 needs Y=0, E66 needs
   // Y=2), so the press is held here and given to the machine (E62) when S56 ends. See docs/plans/ITEM3_STARS_CODEGEN_ROUTE_PLAN_2026-11-28.md.
@@ -311,7 +309,12 @@ void pump_note_modem_sample(BytePump& p, rc::radio_top::ModemSample const& s,
                             starcom::ccsds::Tick now) noexcept;
 starcom::ccsds::Result<std::size_t> pump_take_sdu(
     BytePump& p, std::span<std::byte> out) noexcept;
-void pump_tick(BytePump& p, starcom::ccsds::Tick now) noexcept;
+void pump_tick(BytePump& p, starcom::ccsds::Tick now,
+               bool tx_busy = false) noexcept;
+// 211.0-B-6 §6.3.2.3 / §6.6.5: detect No_Frames_Pending when the Output FIFO
+// is empty and no frame is selectable (after Persistence / MAC-queue exits).
+void pump_check_no_frames_pending(BytePump& p, starcom::ccsds::Tick now,
+                                  bool tx_busy = false) noexcept;
 void pump_start_session(BytePump& p, bool caller,
                         starcom::ccsds::Tick now) noexcept;
 // Power-on (ruling PA6). The responder starts at once (S2). The caller stays off the air for
@@ -347,7 +350,8 @@ bool pump_catalog_fits(std::uint8_t idx) noexcept;
 // with Y=0, and E62 would set Y=1 there). Half duplex goes through the
 // generated Prox machine (E62, E63, PA2).
 bool pump_begin_comm_change(BytePump& p, std::uint8_t idx,
-                            starcom::ccsds::Tick now) noexcept;
+                            starcom::ccsds::Tick now,
+                            bool tx_busy = false) noexcept;
 // R-37: end a local hop after MacNotify::comm_change_failed. Clears the hop
 // flags and loads the hail value again. The hail value is a project choice:
 // 211.0 does not say which settings the caller keeps after the abort.

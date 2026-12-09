@@ -90,10 +90,8 @@ void AO_Radio_set_pending_config(const rc::RadioConfig& cfg);
 // Updates both RX and TX holds, then writes the set for the current direction.
 void AO_Radio_apply_config_now(const rc::RadioConfig& cfg);
 
-// E63/E64: fill only a pending stored RX settings set. Does not change
-// the active RX or TX hold, and does not write the chip. The caller
-// keeps receiving on the old settings; both holds switch when the echo
-// arrives (AO_Radio_apply_config_now). Live RX retune is step 4.
+// E63/E64: write the active RX hold for the next start_rx turnaround while
+// keeping the active TX hold untouched until E68 (AO_Radio_apply_config_now).
 void AO_Radio_load_rx_config(const rc::RadioConfig& cfg);
 
 RadioAoQState AO_Radio_qstate();

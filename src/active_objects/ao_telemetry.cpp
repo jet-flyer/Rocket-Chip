@@ -319,19 +319,20 @@ static rc::RadioConfig radio_from_catalog(uint8_t idx) {
     return cfg;
 }
 static bool g_commChangeArmed = false;
-static bool g_remoteApplyOnReceive = false;
 static rc::RadioConfig g_commChangePending = rc::kDefaultRocketRadioConfig;
 
-// R-37: end a local hop that will not complete. Keep the old PHY.
+static bool starcom_tx_path_busy() {
+    return AO_Radio_tx_active() || (g_scTxRing.pending() != 0U) ||
+           g_pump.spdu_on_air;
+}
+
+// End a local hop that will not complete. Keep the old PHY.
 static void starcom_end_hop(starcom::ccsds::MacNotify n) {
-    // 211.0 4.2.2.5.4-4.2.2.5.5: no echo inside Comm_Change_Lifetime. The
-    // MAC aborted the activity. The station never left the old PHY.
     if (n == starcom::ccsds::MacNotify::comm_change_failed) {
         const auto idx = g_pump.pending_catalog_idx;
         rc::starcom_adapt::pump_cancel_comm_change(g_pump);
         g_commChangeArmed = false;
-        g_remoteApplyOnReceive = false;
-        rc::rc_log("[SC] COMM_CHANGE no echo, cancelled idx=%u\n",
+        rc::rc_log("[SC] COMM_CHANGE cancelled idx=%u\n",
                    static_cast<unsigned>(idx));
     }
     // A new session (hail fail) ends the hop. Do not keep TX held.
@@ -409,11 +410,10 @@ static const char* starcom_turn_event_text(rc::starcom_adapt::TurnEvent t) {
 // is one line for each dropped SPDU; idx=255 means no SET PL in the frame.
 static void starcom_log_pump_event(rc::starcom_adapt::PumpEvent const& e) {
     if (e.turn == rc::starcom_adapt::TurnEvent::none) {
-        const bool own = e.why == rc::starcom_adapt::CommChangeDrop::own_hop;
         rc::rc_log("[SC] COMM_CHANGE dropped S%u why=%s n=%lu idx=%u "
                    "cmd=%u/%u type=%s t=%lu\n",
                    static_cast<unsigned>(e.state),
-                   own ? "own-hop" : "not-S60/S61",
+                   "not-S60/S61",
                    static_cast<unsigned long>(e.drop_n),
                    static_cast<unsigned>(e.idx),
                    static_cast<unsigned>(e.cmd_pos),
@@ -448,9 +448,8 @@ static void starcom_log_pump_event(rc::starcom_adapt::PumpEvent const& e) {
 static void starcom_log_comm_change_air() {
     if (g_pump.cc_sent_new) {
         g_pump.cc_sent_new = false;
-        rc::rc_log("[SC] COMM_CHANGE sent idx=%u %s S%u turn=%s try=%u\n",
+        rc::rc_log("[SC] COMM_CHANGE sent idx=%u request S%u turn=%s try=%u\n",
                    static_cast<unsigned>(g_pump.pending_catalog_idx),
-                   g_pump.local_comm_change ? "request" : "echo",
                    static_cast<unsigned>(g_pump.cc_sent_state),
                    starcom_turn_text(g_pump.cc_sent_turn),
                    static_cast<unsigned>(g_pump.cc_sent_n) + 1U);
@@ -479,7 +478,6 @@ static void starcom_log_comm_change_air() {
 // and the FARM-P/FOP-P values are kept (E83 "Utilize (do not reset)").
 static void starcom_back_to_hail(bool limit) {
     g_commChangeArmed = false;
-    g_remoteApplyOnReceive = false;
     if (limit) {
         rc::starcom_adapt::pump_cancel_comm_change(g_pump);
     } else {
@@ -506,14 +504,16 @@ static void starcom_poll_mac_radio() {
             g_pump.pending_catalog_valid) {
             g_commChangePending = radio_from_catalog(g_pump.pending_catalog_idx);
             g_commChangeArmed = true;
-            // E63/E64: stage a pending RX set only. The chip and the active
-            // holds stay on the old settings until the echo (comm_change_ok
-            // -> apply_config_now), same as 3.2. Live RX retune is step 4.
             AO_Radio_load_rx_config(g_commChangePending);
             rc::rc_log("[SC] COMM_CHANGE RX armed idx=%u BW=%u nav=%u\n",
                        static_cast<unsigned>(g_pump.pending_catalog_idx),
                        static_cast<unsigned>(g_commChangePending.bandwidth_khz),
                        static_cast<unsigned>(g_commChangePending.nav_rate_hz));
+        } else if (n == starcom::ccsds::MacNotify::comm_change_ok) {
+            g_pump.local_comm_change = false;
+            g_commChangeArmed = false;
+            AO_Radio_apply_config_now(g_commChangePending);
+            rc::rc_log("[SC] COMM_CHANGE ok\n");
         } else if (n == starcom::ccsds::MacNotify::comm_change_revert ||
                    n == starcom::ccsds::MacNotify::token_pass_limit) {
             starcom_back_to_hail(n == starcom::ccsds::MacNotify::token_pass_limit);
@@ -527,28 +527,15 @@ static void starcom_poll_mac_radio() {
         }
         starcom_end_hop(n);
     }
-    // E69: stay on the old PHY through the following send so the
-    // initiator can hear a frame (E68) before anyone retunes.
+    // E69 (ruling J4): responder applies TX and RX immediately upon COMM_CHANGE receipt.
     if (g_pump.remote_apply_now && g_pump.pending_catalog_valid) {
+        const auto idx = g_pump.pending_catalog_idx;
         g_pump.remote_apply_now = false;
-        g_commChangePending = radio_from_catalog(g_pump.pending_catalog_idx);
-        g_remoteApplyOnReceive = true;
+        g_commChangePending = radio_from_catalog(idx);
+        AO_Radio_set_controls(rc::starcom_adapt::pump_radio_controls(g_pump));
         rc::rc_log("[SC] COMM_CHANGE remote armed idx=%u\n",
-                   static_cast<unsigned>(g_pump.pending_catalog_idx));
-    }
-    if (g_pump.peer_comm_change && g_commChangeArmed) {
-        g_pump.peer_comm_change = false;
-        g_pump.local_comm_change = false;
-        g_commChangeArmed = false;
-        g_remoteApplyOnReceive = false;
+                   static_cast<unsigned>(idx));
         AO_Radio_apply_config_now(g_commChangePending);
-        rc::rc_log("[SC] COMM_CHANGE ok\n");
-    }
-    const auto phy = rc::starcom_adapt::pump_mac_phy(g_pump);
-    if (g_remoteApplyOnReceive && phy.receive && !phy.transmit) {
-        const auto idx = g_pump.pending_catalog_idx;  // the apply below ends the hop flags
-        AO_Radio_apply_config_now(g_commChangePending);
-        g_remoteApplyOnReceive = false;
         rc::rc_log("[SC] COMM_CHANGE remote apply idx=%u\n",
                    static_cast<unsigned>(idx));
     }
@@ -680,7 +667,8 @@ static bool starcom_tx_held_to_spdu() {
 #ifndef ROCKETCHIP_HOST_TEST
     if (g_commChangeArmed) {
         const auto src = rc::starcom_adapt::pump_fifo_source(g_pump);
-        if (src == starcom::ccsds::MacFifoSource::spdu) {
+        if (src == starcom::ccsds::MacFifoSource::spdu ||
+            src == starcom::ccsds::MacFifoSource::plcw) {
             (void)starcom_drain_to_radio();
         }
         return true;
@@ -1456,7 +1444,13 @@ static QState telem_ao_running(TelemAo * const me, QEvt const * const e) {
 #ifndef ROCKETCHIP_HOST_TEST
         starcom_take_modem_sample();
 #endif
-        rc::starcom_adapt::pump_tick(g_pump, static_cast<starcom::ccsds::Tick>(now_ms()));
+#ifndef ROCKETCHIP_HOST_TEST
+        const bool tx_busy = starcom_tx_path_busy();
+#else
+        const bool tx_busy = (g_scTxRing.pending() != 0U) || g_pump.spdu_on_air;
+#endif
+        rc::starcom_adapt::pump_tick(
+            g_pump, static_cast<starcom::ccsds::Tick>(now_ms()), tx_busy);
 #ifndef ROCKETCHIP_HOST_TEST
         starcom_poll_mac_radio();
 #endif
@@ -1543,7 +1537,6 @@ static void power_on_starcom_session() {
 void AO_Telemetry_on_radio_phy_applied() {
 #ifndef ROCKETCHIP_HOST_TEST
     g_commChangeArmed = false;
-    g_remoteApplyOnReceive = false;
     // The radio sampled the old settings before the retune; credit those
     // counts to the contact that ends below.
     starcom_take_modem_sample();
@@ -1557,11 +1550,19 @@ void AO_Telemetry_on_radio_phy_applied() {
 }
 
 bool AO_Telemetry_request_comm_change(uint8_t catalog_idx) {
+#ifndef ROCKETCHIP_HOST_TEST
+    const bool tx_busy = starcom_tx_path_busy();
+#else
+    const bool tx_busy = (g_scTxRing.pending() != 0U) || g_pump.spdu_on_air;
+#endif
     const bool ok = rc::starcom_adapt::pump_begin_comm_change(
-        g_pump, catalog_idx, static_cast<starcom::ccsds::Tick>(now_ms()));
+        g_pump, catalog_idx, static_cast<starcom::ccsds::Tick>(now_ms()), tx_busy);
     if (!ok) {
         return false;
     }
+#ifndef ROCKETCHIP_HOST_TEST
+    starcom_poll_mac_radio();
+#endif
     (void)starcom_drain_to_radio();
     rc::rc_log("[SC] COMM_CHANGE queued idx=%u\n",
                static_cast<unsigned>(catalog_idx));
@@ -1607,12 +1608,21 @@ StarcomLinkStatus AO_Telemetry_get_starcom_link() {
 
 bool AO_Telemetry_drain_after_tx() {
     // 211.0 6.3.2.3: FIFO empty after TxDone, then table 6-14 next fill.
-    rc::starcom_adapt::pump_spdu_air_complete(
-        g_pump, static_cast<starcom::ccsds::Tick>(now_ms()));
+    const auto now = static_cast<starcom::ccsds::Tick>(now_ms());
+    rc::starcom_adapt::pump_spdu_air_complete(g_pump, now);
+    const bool drained = starcom_drain_to_radio();
+    if (!drained) {
+#ifndef ROCKETCHIP_HOST_TEST
+        const bool tx_busy = starcom_tx_path_busy();
+#else
+        const bool tx_busy = (g_scTxRing.pending() != 0U) || g_pump.spdu_on_air;
+#endif
+        rc::starcom_adapt::pump_check_no_frames_pending(g_pump, now, tx_busy);
+    }
 #ifndef ROCKETCHIP_HOST_TEST
     starcom_poll_mac_radio();
 #endif
-    return starcom_drain_to_radio();
+    return drained;
 }
 
 void AO_Telemetry_tx_event_taken() {

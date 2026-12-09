@@ -140,7 +140,6 @@ void ProxImpl_E68_PERSISTENCE_set_false(ProxImpl* self) {
 void ProxImpl_E68_SET_TRANSMITTER_PARAMETERS_FROM_CVB(ProxImpl* self) {
   ProxImpl_note_hook(self, "E68_SET_TRANSMITTER_PARAMETERS_FROM_CVB");
   sc::MacSession& m = mac(self);
-  m.pending_cv_valid = false;
   request(self, "E68_SET_TRANSMITTER_PARAMETERS_FROM_CVB");
   sc::macPostNotify(m, sc::MacNotify::comm_change_ok);
 }

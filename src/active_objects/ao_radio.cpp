@@ -1023,9 +1023,11 @@ void AO_Radio_apply_config_now(const rc::RadioConfig& cfg) {
     s.runtime_config = cfg;
     ao_radio_apply_runtime_config(s);
     g_configJustChanged = true;
-    rfm95w_start_rx(&s.radio);
-    // Same as pending-apply: otherwise initiator stays S60 and the
-    // peer's post-apply hail (SET PL) looks like E69 and hops back.
+    if (ao_radio_rx_allowed(s)) {
+        rfm95w_start_rx(&s.radio);
+    } else {
+        (void)rfm95w_receiver_off(&s.radio);
+    }
     if (phy_changed) {
         AO_Telemetry_on_radio_phy_applied();
     }
@@ -1036,11 +1038,11 @@ void AO_Radio_load_rx_config(const rc::RadioConfig& cfg) {
     const uint8_t bw_reg = (cfg.bandwidth_khz >= 500) ? rfm95w::kBw500 :
                            (cfg.bandwidth_khz >= 250) ? rfm95w::kBw250 :
                                                        rfm95w::kBw125;
-    // Pending only: the active RX hold and the chip stay on the old
-    // settings through the next tx->rx turnaround (same as 3.2).
-    rfm95w_stage_pending_rx_settings(&s.radio, bw_reg, cfg.spreading_factor,
-                                     cfg.coding_rate,
-                                     static_cast<int8_t>(cfg.power_dbm));
+    // E63/E64: retune caller RX via active hold on the next start_rx,
+    // leaving tx_set unchanged until E68.
+    rfm95w_hold_rx_settings(&s.radio, bw_reg, cfg.spreading_factor,
+                            cfg.coding_rate,
+                            static_cast<int8_t>(cfg.power_dbm));
 }
 
 RadioAoQState AO_Radio_qstate() {

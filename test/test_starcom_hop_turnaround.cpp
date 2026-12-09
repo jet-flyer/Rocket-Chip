@@ -64,7 +64,8 @@ struct Side {
   Air air{};
   bool station = false;
   sc::Tick phase = 0;
-  std::uint8_t phy = kIdx250;
+  std::uint8_t phy = kIdx250;     // active TX hold
+  std::uint8_t rx_phy = kIdx250;  // active RX hold (switches at E63/E64)
   // AO_Radio state. tx_active stays set until the radio tick polls TxDone.
   bool tx_active = false;
   bool rx_on = false;
@@ -76,7 +77,6 @@ struct Side {
   bool mac_session = false;  // g_macSessionActive
   // Adapter state (ao_telemetry.cpp).
   bool armed = false;
-  bool remote_on_rx = false;
   std::uint8_t pend = 0;
   int ok = 0;
   int revert = 0;
@@ -99,66 +99,62 @@ void boot(Side& s, sc::Tick t) {
 // AO_Radio_apply_config_now, then AO_Telemetry_on_radio_phy_applied: PHY change, session kept (W6),
 // RX started now. Unused: t, kept for the callers.
 void apply(Side& s, std::uint8_t idx, sc::Tick t) {
-  (void)t;
-  if (idx == s.phy) {
+  if (idx == s.phy && idx == s.rx_phy) {
     return;
   }
   s.phy = idx;
+  s.rx_phy = idx;
   s.armed = false;
-  s.remote_on_rx = false;
   sa::pump_on_phy_applied(s.p);
-  s.rx_on = true;
-  s.rx_arm = t;
-  s.rx_pending = false;
+  if (!(s.mac_session && s.mac_tx)) {
+    s.rx_on = true;
+    s.rx_arm = t;
+    s.rx_pending = false;
+  }
 }
 
 // starcom_poll_mac_radio, including AO_Radio_set_mac_dir.
 void poll(Side& s, sc::Tick t) {
-  const auto n = sa::pump_poll_mac_notify(s.p);
-  if (n == sc::MacNotify::comm_change_apply_rx && s.p.pending_catalog_valid) {
-    s.pend = s.p.pending_catalog_idx;
-    s.armed = true;
-  } else if (n == sc::MacNotify::comm_change_revert) {
-    s.armed = false;
-    s.remote_on_rx = false;
-    s.p.local_comm_change = false;
-    ++s.revert;
-    apply(s, sa::pump_hail_catalog_idx(s.p), t);
-  } else if (n == sc::MacNotify::hail_fail) {
-    sa::pump_start_session(s.p, s.station, t);
-  } else if (n == sc::MacNotify::comm_change_failed) {
-    sa::pump_cancel_comm_change(s.p);
-    s.armed = false;
-    s.remote_on_rx = false;
-    ++s.cancelled;
-  } else {
-    /* other notifies: no adapter action */
+  for (;;) {
+    const auto n = sa::pump_poll_mac_notify(s.p);
+    if (n == sc::MacNotify::none) {
+      break;
+    }
+    if (n == sc::MacNotify::comm_change_apply_rx && s.p.pending_catalog_valid) {
+      s.pend = s.p.pending_catalog_idx;
+      s.rx_phy = s.pend;  // E63/E64: live RX hold retuned before TX->RX turnaround
+      s.armed = true;
+    } else if (n == sc::MacNotify::comm_change_ok) {
+      s.p.local_comm_change = false;
+      s.armed = false;
+      ++s.ok;
+      apply(s, s.pend, t);
+    } else if (n == sc::MacNotify::comm_change_revert) {
+      s.armed = false;
+      s.p.local_comm_change = false;
+      ++s.revert;
+      apply(s, sa::pump_hail_catalog_idx(s.p), t);
+    } else if (n == sc::MacNotify::hail_fail) {
+      sa::pump_start_session(s.p, s.station, t);
+    } else if (n == sc::MacNotify::comm_change_failed) {
+      sa::pump_cancel_comm_change(s.p);
+      s.armed = false;
+      ++s.cancelled;
+    } else {
+      /* other notifies: no adapter action */
+    }
   }
   if (s.armed && !s.p.local_comm_change) {
     s.armed = false;
   }
+  s.mac_tx = sa::pump_mac_phy(s.p).transmit;
+  s.mac_session = (s.p.mac.mode == sc::MacMode::active);
   if (s.p.remote_apply_now && s.p.pending_catalog_valid) {
     s.p.remote_apply_now = false;
     s.pend = s.p.pending_catalog_idx;
-    s.remote_on_rx = true;
-  }
-  if (s.p.peer_comm_change && s.armed) {
-    s.p.peer_comm_change = false;
-    s.p.local_comm_change = false;
-    s.armed = false;
-    s.remote_on_rx = false;
-    ++s.ok;
+    ++s.remote_apply;
     apply(s, s.pend, t);
-  } else {
-    const auto phy = sa::pump_mac_phy(s.p);
-    if (s.remote_on_rx && phy.receive && !phy.transmit) {
-      s.remote_on_rx = false;
-      ++s.remote_apply;
-      apply(s, s.pend, t);
-    }
   }
-  s.mac_tx = sa::pump_mac_phy(s.p).transmit;
-  s.mac_session = (s.p.mac.mode == sc::MacMode::active);
 }
 
 struct Sim {
@@ -187,7 +183,7 @@ struct Sim {
   void finish_air(Side& tx, Side& rx) {
     tx.air.busy = false;
     const bool heard = !tx.air.lost && rx.rx_on && !rx.air.busy &&
-                       rx.phy == tx.air.phy &&
+                       rx.rx_phy == tx.air.phy &&
                        (rx.rx_arm + detect_ms(tx.air.phy) <= tx.air.start);
     if (heard) {
       rx.rx_pending = true;
@@ -229,8 +225,11 @@ struct Sim {
       s.tx_active = false;
       // handle_tx_done: AO_Telemetry_drain_after_tx.
       sa::pump_spdu_air_complete(s.p, now);
-      poll(s, now);
-      if (start_air(s, peer, now)) {
+      if (!start_air(s, peer, now)) {
+        sa::pump_check_no_frames_pending(s.p, now, s.tx_active);
+        poll(s, now);
+      } else {
+        poll(s, now);
         return;
       }
       if (s.mac_session && s.mac_tx) {
@@ -258,13 +257,13 @@ struct Sim {
 
   // AO_Telemetry SIG_TELEM_TICK: pump_tick, poll, nav submit, drain.
   void telem_tick(Side& s, Side& peer, sc::Tick now, sc::Tick qf) {
-    sa::pump_tick(s.p, now);
+    sa::pump_tick(s.p, now, s.tx_active);
     poll(s, now);
     if (s.station && press_pending && s.p.mac.mode == sc::MacMode::active &&
         s.p.mac.state == sc::MacState::s60) {
       press_pending = false;
       press_done = true;
-      press_accepted = sa::pump_begin_comm_change(s.p, press_idx, now);
+      press_accepted = sa::pump_begin_comm_change(s.p, press_idx, now, s.tx_active);
       poll(s, now);
     }
     if (!s.station && ((qf - s.phase) % kNavPeriod) == 0) {

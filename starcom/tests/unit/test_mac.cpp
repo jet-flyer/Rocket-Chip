@@ -1330,7 +1330,7 @@ void test_half_comm_change_ok()
   macOnValidFrame(s, 10);
   CHECK(s.state == MacState::s60);
   CHECK(macPollNotify(s) == MacNotify::comm_change_ok);
-  CHECK(!s.pending_cv_valid);
+  CHECK(s.pending_cv_valid);
 }
 
 // Caller at S62 with Y=3 after one COMM_CHANGE send (E63, E65, E67).
@@ -1385,9 +1385,11 @@ void test_half_comm_change_lifetime_repeats()
   now = half_tick_out_of(s, MacState::s51, now);
   CHECK(s.state == MacState::s52);
   now = half_tick_out_of(s, MacState::s52, now);
-  CHECK(s.state == MacState::s56);  // E64, then E65
+  CHECK(s.state == MacState::s50);  // E41 + E64; E65 waits for No_Frames_Pending
   CHECK(s.y == 2);
   CHECK(macPollNotify(s) == MacNotify::comm_change_apply_rx);
+  macOnNoFramesPending(s, now);
+  CHECK(s.state == MacState::s56);  // E65
   macOnNoFramesPending(s, now);
   CHECK(s.state == MacState::s58);
   now = half_tick_out_of(s, MacState::s58, now);
@@ -1402,30 +1404,9 @@ void test_half_comm_change_lifetime_repeats()
   CHECK(macPollNotify(s) == MacNotify::comm_change_revert);
 }
 
-// Lifetime 0 (no repeat): E47 then E49 (token) at Y=3 and no response. The
-// S52 expiry aborts (4.2.2.5.4) and reports comm_change_failed with
-// PERSISTENCE false (4.2.2.5.5). No second send.
-void test_half_comm_change_token_aborts_at_lifetime()
-{
-  MacSession s{};
-  Tick now = half_comm_change_to_s62(s, test_mib());
-  CHECK(s.state == MacState::s62);
-  macSetCarrierAcquired(s, true, now);
-  CHECK(s.state == MacState::s61);  // E47
-  macOnToken(s, now);
-  CHECK(s.state == MacState::s51);  // E49
-  CHECK(s.y == 3);
-  now = half_tick_out_of(s, MacState::s51, now);
-  CHECK(s.state == MacState::s52);
-  (void)half_tick_out_of(s, MacState::s52, now);
-  CHECK(s.state == MacState::s50);
-  CHECK(s.y == 0);
-  CHECK(!s.persistence);
-  CHECK(!s.pending_cv_valid);
-  CHECK(macPollNotify(s) == MacNotify::comm_change_failed);
-}
-
-void test_half_remote_comm_change_echo()
+// 211.0-B-6 Table 6-11 E69 (no echo): S60/S61 + receive_comm_change -> S51,
+// NEED_PLCW true, Y stays 0, PERSISTENCE stays false, WT = Carrier_Only_Duration.
+void test_half_remote_comm_change_no_echo()
 {
   MacSession s{};
   macInit(s, test_mib(), MacDuplex::half, nullptr, &noEndpointSys(0));
@@ -1440,22 +1421,40 @@ void test_half_remote_comm_change_echo()
   cv.tx.encoding = kPhyEncodingBypass;
   cv.rx.encoding = kPhyEncodingBypass;
   macLoadPendingCommValue(s, cv);
+  macSetNeedPlcw(s, false);
   macOnRemoteCommChange(s, 6);
   CHECK(s.state == MacState::s51);
-  CHECK(s.y == 2);
-  macTick(s, 8);
-  CHECK(s.state == MacState::s52);
-  macTick(s, 10);
+  CHECK(s.y == 0);
+  CHECK(!s.persistence);
+  CHECK(macNeedPlcw(s));
+  CHECK(s.wait_left == s.mib.carrier_only_duration);
+}
+
+// 211.0-B-6 6.3.2.3 / 6.6.5 (R-55 / X105): macOnFifoEmpty in S56 stays in S56
+// while an owed PLCW is still selectable under NEED_PLCW.
+void test_s56_owed_plcw_defers_e66()
+{
+  MacSession s{};
+  macInit(s, test_mib(), MacDuplex::half, nullptr, &noEndpointSys(0));
+  macSetMode(s, MacMode::connecting_l, 0);
+  macOnHailReceived(s, 1);
+  macTick(s, 3);
+  macTick(s, 5);
+  CHECK(s.state == MacState::s50);
+  MacCommValue cv{};
+  cv.tx.encoding = kPhyEncodingBypass;
+  cv.rx.encoding = kPhyEncodingBypass;
+  macLoadPendingCommValue(s, cv);
+  macLocalCommChange(s, 5);
+  macSetNeedPlcw(s, false);
+  macOnNoFramesPending(s, 6);
   CHECK(s.state == MacState::s56);
-  CHECK(s.mac_frame_pending);
-  macOnFifoEmpty(s, 10);
+  macSetNeedPlcw(s, true);
+  macOnFifoEmpty(s, 6);
+  CHECK(s.state == MacState::s56);
+  macSetNeedPlcw(s, false);
+  macOnNoFramesPending(s, 7);
   CHECK(s.state == MacState::s58);
-  CHECK(!s.mac_frame_pending);
-  macTick(s, 12);
-  CHECK(s.state == MacState::s62);
-  CHECK(s.y == 3);
-  CHECK(macPhy(s).receive);
-  CHECK(!macPhy(s).transmit);
 }
 
 void test_half_comm_change_fifo_empty_leaves_s56()
@@ -1535,6 +1534,7 @@ Tick half_responder_to_s58(MacSession& s)
 {
   Tick now = half_responder_to_s50(s);
   macSetNeedPlcw(s, false);
+  macSetNeedStatusReport(s, false);
   macOnNoFramesPending(s, now);
   CHECK(s.state == MacState::s56);
   macOnFifoEmpty(s, now);
@@ -1560,9 +1560,10 @@ Tick half_responder_comm_to_s58(MacSession& s)
   CHECK(s.persistence);
   CHECK(s.pending_cv_valid);
   macSetNeedPlcw(s, false);
+  macSetNeedStatusReport(s, false);
   macOnNoFramesPending(s, now);
   CHECK(s.state == MacState::s56);
-  macOnNoFramesPending(s, now);
+  macOnFifoEmpty(s, now);
   CHECK(s.state == MacState::s58);
   CHECK(s.y == 2);
   CHECK(s.wait_armed);
@@ -1650,10 +1651,11 @@ void test_half_s50_e38_token_below_and_off()
   }
 }
 
-// Pins current behavior. FAILS 211.0-B-6 Table 6-11 E65 (needs No Frames Pending AND Y=2). Fix is a later step.
+// E41 in S52 enters S50; E64 sets Y=2 and PERSISTENCE=true without assuming
+// No_Frames_Pending (211.0 6.3.2.3). macOnNoFramesPending then runs E65 -> S56.
 void test_half_s52_e64_y1_and_y3()
 {
-  // Y=1 at S52: E41, then E64, then E65. Ends in S56. Wait stays Send_Duration.
+  // Y=1 at S52: E41, then E64 -> S50 (Y=2, comm_change_apply_rx), then E65 on NoFramesPending.
   {
     MacSession s{};
     macInit(s, test_mib(), MacDuplex::half, nullptr, &noEndpointSys(0));
@@ -1679,13 +1681,14 @@ void test_half_s52_e64_y1_and_y3()
     (void)macPollNotify(s);
     now += s.mib.acquisition_idle_duration;
     macTick(s, now);
-    check_half_expiry(s, MacState::s56, 2, true, true, true, true, 0, false, true,
+    check_half_expiry(s, MacState::s50, 2, true, true, true, true, 0, false, true,
                       s.mib.send_duration, MacNotify::comm_change_apply_rx);
+    CHECK(!s.mac_frame_pending);
+    macOnNoFramesPending(s, now);
+    CHECK(s.state == MacState::s56);
     CHECK(s.mac_frame_pending);
   }
-  // Y=3 at S52 with Comm_Change_Lifetime left (211.0 6.2.4.10): same E64
-  // then E65. pending_cv_valid stays set. Lifetime 0 aborts here instead
-  // (test_half_comm_change_token_aborts_at_lifetime).
+  // Y=3 at S52: E41 + E64 -> S50 (Y=2, comm_change_apply_rx); E65 waits for NoFramesPending.
   {
     MacSession s{};
     MacMib mib = test_mib();
@@ -1709,8 +1712,11 @@ void test_half_s52_e64_y1_and_y3()
     (void)macPollNotify(s);
     now += s.mib.acquisition_idle_duration;
     macTick(s, now);
-    check_half_expiry(s, MacState::s56, 2, true, true, false, true, 0, true, true,
+    check_half_expiry(s, MacState::s50, 2, true, true, false, true, 0, true, true,
                       s.mib.send_duration, MacNotify::comm_change_apply_rx);
+    CHECK(!s.mac_frame_pending);
+    macOnNoFramesPending(s, now);
+    CHECK(s.state == MacState::s56);
     CHECK(s.mac_frame_pending);
   }
 }
@@ -2157,7 +2163,7 @@ void test_half_s51_e40_and_s52_y0_full()
                     s.mib.send_duration, MacNotify::none);
 }
 
-// Pins current behavior. FAILS 211.0-B-6 Table 6-11 E65 (needs No Frames Pending AND Y=2). Fix is a later step.
+// S52 E41 with Y=0 enters S50; E65 waits for real No_Frames_Pending.
 void test_half_s52_y2_full()
 {
   MacSession s{};
@@ -2169,17 +2175,16 @@ void test_half_s52_y2_full()
   macLoadPendingCommValue(s, cv);
   macOnRemoteCommChange(s, now);
   CHECK(s.state == MacState::s51);
-  CHECK(s.y == 2);
+  CHECK(s.y == 0);
   now += s.mib.carrier_only_duration;
   macTick(s, now);
   CHECK(s.state == MacState::s52);
-  CHECK(s.y == 2);
   (void)macPollNotify(s);
   now += s.mib.acquisition_idle_duration;
   macTick(s, now);
-  check_half_expiry(s, MacState::s56, 2, true, true, true, true, 0, true, true,
+  check_half_expiry(s, MacState::s50, 0, false, true, true, true, 0, true, true,
                     s.mib.send_duration, MacNotify::none);
-  CHECK(s.mac_frame_pending);
+  CHECK(!s.mac_frame_pending);
 }
 
 void test_half_s58_full()
@@ -2504,7 +2509,7 @@ void test_valid_frame_s61_e68()
     CHECK(s.state == MacState::s60);
     CHECK(s.y == 0);
     CHECK(!s.persistence);
-    CHECK(!s.pending_cv_valid);
+    CHECK(s.pending_cv_valid);
     CHECK(s.hail_cv.tx.frequency == 7);
     CHECK(s.hail_cv.rx.frequency == 7);
     CHECK(s.token_fail_n == 0);
@@ -2549,7 +2554,7 @@ void test_valid_frame_s62_y3_e47_then_e68()
   CHECK(s.state == MacState::s60);
   CHECK(s.y == 0);
   CHECK(!s.persistence);
-  CHECK(!s.pending_cv_valid);
+  CHECK(s.pending_cv_valid);
   CHECK(s.carrier_acquired);  // E47
   CHECK(macPollNotify(s) == MacNotify::comm_change_ok);  // E68
 }
@@ -2572,7 +2577,7 @@ void test_valid_frame_s62_y3_bound_decline_falls_back()
   CHECK(s.state == MacState::s60);
   CHECK(s.y == 0);
   CHECK(!s.persistence);
-  CHECK(!s.pending_cv_valid);
+  CHECK(s.pending_cv_valid);
   CHECK(s.carrier_acquired);  // E47 fallback
   CHECK(macPollNotify(s) == MacNotify::comm_change_ok);  // E68 fallback
 }
@@ -2911,8 +2916,8 @@ int run_mac_tests()
   test_half_comm_change_and_revert();
   test_half_comm_change_ok();
   test_half_comm_change_lifetime_repeats();
-  test_half_comm_change_token_aborts_at_lifetime();
-  test_half_remote_comm_change_echo();
+  test_half_remote_comm_change_no_echo();
+  test_s56_owed_plcw_defers_e66();
   test_half_comm_change_fifo_empty_leaves_s56();
   test_half_s50_e38_token_below_and_off();
   test_half_s52_e64_y1_and_y3();

@@ -52,9 +52,9 @@ struct Side {
   sa::BytePump p{};
   Air air{};
   bool station = false;
-  std::uint8_t phy = kIdx250;
+  std::uint8_t phy = kIdx250;     // active TX hold (and agreed PHY)
+  std::uint8_t rx_phy = kIdx250;  // active RX hold (switches at E63/E64)
   bool armed = false;
-  bool remote_on_rx = false;
   std::uint8_t pend = 0;
   int ok = 0;
   int revert = 0;
@@ -89,65 +89,60 @@ sc::Tick air_steps_ms(std::uint8_t phy, std::size_t octets) {
 // pump_start_session). Unused: t, kept for the callers.
 void apply(Side& s, std::uint8_t idx, sc::Tick t) {
   (void)t;
-  if (idx == s.phy) {
+  if (idx == s.phy && idx == s.rx_phy) {
     return;
   }
   s.phy = idx;
+  s.rx_phy = idx;
   s.armed = false;
-  s.remote_on_rx = false;
   sa::pump_on_phy_applied(s.p);
 }
 
 // starcom_poll_mac_radio.
 void poll(Side& s, sc::Tick t) {
-  const auto n = sa::pump_poll_mac_notify(s.p);
-  if (n == sc::MacNotify::comm_change_apply_rx && s.p.pending_catalog_valid) {
-    s.pend = s.p.pending_catalog_idx;
-    s.armed = true;
-  } else if (n == sc::MacNotify::comm_change_revert) {
-    s.armed = false;
-    s.remote_on_rx = false;
-    s.p.local_comm_change = false;
-    ++s.revert;
-    apply(s, sa::pump_hail_catalog_idx(s.p), t);
-  } else if (n == sc::MacNotify::token_pass_limit) {
-    // E83 (caller) or PA4 (responder): back to the initial Hail settings.
-    s.armed = false;
-    s.remote_on_rx = false;
-    sa::pump_cancel_comm_change(s.p);
-    ++s.token_limit;
-    apply(s, sa::pump_hail_catalog_idx(s.p), t);
-  } else if (n == sc::MacNotify::hail_fail) {
-    sa::pump_start_session(s.p, s.station, t);
-  } else if (n == sc::MacNotify::comm_change_failed) {
-    sa::pump_cancel_comm_change(s.p);
-    s.armed = false;
-    s.remote_on_rx = false;
-    ++s.cancelled;
-  } else {
-    /* other notifies: no adapter action */
+  for (;;) {
+    const auto n = sa::pump_poll_mac_notify(s.p);
+    if (n == sc::MacNotify::none) {
+      break;
+    }
+    if (n == sc::MacNotify::comm_change_apply_rx && s.p.pending_catalog_valid) {
+      s.pend = s.p.pending_catalog_idx;
+      s.rx_phy = s.pend;  // E63/E64: live caller RX hold retunes before E67
+      s.armed = true;
+    } else if (n == sc::MacNotify::comm_change_ok) {
+      s.p.local_comm_change = false;
+      s.armed = false;
+      ++s.ok;
+      apply(s, s.pend, t);
+    } else if (n == sc::MacNotify::comm_change_revert) {
+      s.armed = false;
+      s.p.local_comm_change = false;
+      ++s.revert;
+      apply(s, sa::pump_hail_catalog_idx(s.p), t);
+    } else if (n == sc::MacNotify::token_pass_limit) {
+      // E83 (caller) or PA4 (responder): back to the initial Hail settings.
+      s.armed = false;
+      sa::pump_cancel_comm_change(s.p);
+      ++s.token_limit;
+      apply(s, sa::pump_hail_catalog_idx(s.p), t);
+    } else if (n == sc::MacNotify::hail_fail) {
+      sa::pump_start_session(s.p, s.station, t);
+    } else if (n == sc::MacNotify::comm_change_failed) {
+      sa::pump_cancel_comm_change(s.p);
+      s.armed = false;
+      ++s.cancelled;
+    } else {
+      /* other notifies: no adapter action */
+    }
   }
   if (s.armed && !s.p.local_comm_change) {
     s.armed = false;
   }
+  // E69 (ruling J4): responder applies TX and RX immediately upon receipt.
   if (s.p.remote_apply_now && s.p.pending_catalog_valid) {
     s.p.remote_apply_now = false;
     s.pend = s.p.pending_catalog_idx;
-    s.remote_on_rx = true;
     ++s.remote_armed;
-  }
-  if (s.p.peer_comm_change && s.armed) {
-    s.p.peer_comm_change = false;
-    s.p.local_comm_change = false;
-    s.armed = false;
-    s.remote_on_rx = false;
-    ++s.ok;
-    apply(s, s.pend, t);
-    return;
-  }
-  const auto phy = sa::pump_mac_phy(s.p);
-  if (s.remote_on_rx && phy.receive && !phy.transmit) {
-    s.remote_on_rx = false;
     ++s.remote_apply;
     apply(s, s.pend, t);
   }
@@ -158,7 +153,7 @@ struct Sim {
   Side veh{};
   sc::Tick t = 0;
   int drop_station_requests = 0;  // lose this many station request frames
-  int drop_vehicle_echoes = 0;    // lose this many vehicle echo frames
+  int drop_vehicle_responses = 0; // lose this many vehicle response frames on new PHY
   int requests_aired = 0;
   int echoes_aired = 0;
   // How the station got the send turn for each request it aired.
@@ -185,16 +180,16 @@ struct Sim {
 
   void step() {
     t += kStep;
-    sa::pump_tick(stn.p, t);
+    sa::pump_tick(stn.p, t, stn.air.busy);
     poll(stn, t);
-    sa::pump_tick(veh.p, t);
+    sa::pump_tick(veh.p, t, veh.air.busy);
     poll(veh, t);
     if (press_pending && stn.p.mac.mode == sc::MacMode::active &&
         (press_any_state || stn.p.mac.state == press_state)) {
       press_pending = false;
       press_done = true;
       // AO_Telemetry_request_comm_change.
-      press_accepted = sa::pump_begin_comm_change(stn.p, press_idx, t);
+      press_accepted = sa::pump_begin_comm_change(stn.p, press_idx, t, stn.air.busy);
       poll(stn, t);
     }
     if ((t % kNavPeriod) == 0) {
@@ -218,8 +213,9 @@ struct Sim {
     }
     tx.air.busy = false;
     sa::pump_spdu_air_complete(tx.p, t);
+    sa::pump_check_no_frames_pending(tx.p, t, tx.air.busy);
     poll(tx, t);
-    if (!tx.air.lost && rx.phy == tx.air.phy && !(veh_deaf && !rx.station)) {
+    if (!tx.air.lost && rx.rx_phy == tx.air.phy && !(veh_deaf && !rx.station)) {
       sa::pump_handle_air(rx.p,
                           std::span<const std::byte>(tx.air.buf.data(),
                                                      tx.air.n));
@@ -249,7 +245,7 @@ struct Sim {
     tx.air.n = *n;
     tx.air.phy = tx.phy;
     tx.air.end = t + air_steps_ms(tx.phy, *n);
-    tx.air.lost = rx.air.busy || rx_closed(rx) || rx.phy != tx.phy;
+    tx.air.lost = rx.air.busy || rx_closed(rx) || rx.rx_phy != tx.phy;
     if (rx.air.busy) {
       rx.air.lost = true;
     }
@@ -260,9 +256,9 @@ struct Sim {
     const bool request = stn.p.local_comm_change && stn.p.mac.y == 2 &&
                          sa::pump_fifo_source(stn.p) == sc::MacFifoSource::spdu;
     const sa::TurnCause turn = stn.p.turn_cause;
-    // Count only a request on the vehicle PHY (a repeat on the old PHY
+    // Count only a request on the vehicle RX PHY (a repeat on the old PHY
     // after the vehicle retuned does not reach it).
-    if (!start_air(stn, veh) || !request || veh.phy != stn.phy) {
+    if (!start_air(stn, veh) || !request || veh.rx_phy != stn.phy) {
       return;
     }
     if (static_cast<std::size_t>(requests_aired) < request_turns.size()) {
@@ -277,15 +273,17 @@ struct Sim {
   }
 
   void start_vehicle_air() {
-    // The vehicle echo: E69 armed the remote apply, and the SPDU leaves.
-    const bool echo = veh.remote_on_rx && veh.p.mac.y == 2 &&
-                      sa::pump_fifo_source(veh.p) == sc::MacFifoSource::spdu;
-    if (!start_air(veh, stn) || !echo || veh.phy != stn.phy) {
+    // No echo: track if an E65 COMM_CHANGE were ever mistakenly sent by responder.
+    const bool unexpected_echo = !veh.p.local_comm_change && veh.p.mac.y == 2 &&
+                                 sa::pump_fifo_source(veh.p) == sc::MacFifoSource::spdu;
+    if (!start_air(veh, stn)) {
       return;
     }
-    ++echoes_aired;
-    if (drop_vehicle_echoes > 0) {
-      --drop_vehicle_echoes;
+    if (unexpected_echo) {
+      ++echoes_aired;
+    }
+    if (drop_vehicle_responses > 0 && stn.p.mac.y == 3 && veh.phy == stn.rx_phy) {
+      --drop_vehicle_responses;
       veh.air.lost = true;
     }
   }
@@ -325,7 +323,7 @@ struct Sim {
     if (!run_until_pressed(t + 5000)) {
       return false;
     }
-    run_until(t + 4000);
+    run_until(t + 6500);
     return press_accepted;
   }
 };
@@ -529,19 +527,17 @@ TEST(StarcomCommChange, VehicleInS62TakesStationRequest) {
   EXPECT_TRUE(veh.remote_apply_now);
   EXPECT_TRUE(veh.pending_catalog_valid);
   EXPECT_EQ(veh.pending_catalog_idx, kIdx500);
-  EXPECT_FALSE(veh.peer_comm_change);
   EXPECT_EQ(veh.mac.state, sc::MacState::s51);  // E69
-  EXPECT_EQ(veh.mac.y, 2);
+  EXPECT_EQ(veh.mac.y, 0);                      // no echo
   // Table 6-11 E69 loads the TX and the RX values in one event. The first
-  // SPDU (SET PL) gives the catalog idx, and pump_comm_value_for_catalog
-  // makes all four values from it. SPDUs 2 to 4 then meet S51 and drop.
-  // They carry the same catalog and the fixed bypass encoding.
+  // SPDU (SET PL) triggers E69 -> S51; remaining SPDUs in the same frame are
+  // skipped without spurious drop events.
   ASSERT_TRUE(veh.mac.pending_cv_valid);
   EXPECT_TRUE(veh.mac.pending_cv.has_pl_tx);
   EXPECT_TRUE(veh.mac.pending_cv.has_pl_rx);
   EXPECT_EQ(sa::pump_catalog_from_pl(veh.mac.pending_cv.pl_tx), kIdx500);
   EXPECT_EQ(sa::pump_catalog_from_pl(veh.mac.pending_cv.pl_rx), kIdx500);
-  EXPECT_EQ(veh.cc_drop_n, 3U);
+  EXPECT_EQ(veh.cc_drop_n, 0U);
 }
 
 TEST(StarcomCommChange, VehicleInS60TakesStationRequest) {
@@ -565,9 +561,8 @@ void expect_e69_to(sa::BytePump const& veh, std::uint8_t idx) {
   EXPECT_TRUE(veh.remote_apply_now);
   EXPECT_TRUE(veh.pending_catalog_valid);
   EXPECT_EQ(veh.pending_catalog_idx, idx);
-  EXPECT_FALSE(veh.peer_comm_change);
   EXPECT_EQ(veh.mac.state, sc::MacState::s51);  // E69
-  EXPECT_EQ(veh.mac.y, 2);
+  EXPECT_EQ(veh.mac.y, 0);                      // no echo
   EXPECT_TRUE(veh.copp.sys.need_plcw);
   EXPECT_EQ(veh.turn_cause, sa::TurnCause::remote_comm_change);
   EXPECT_EQ(sa::pump_hail_catalog_idx(veh), kIdx250);  // HC1: unchanged
@@ -679,7 +674,9 @@ TEST(StarcomCommChange, StationInitiatedHopEndToEnd) {
     EXPECT_EQ(sa::pump_hail_catalog_idx(sim.stn.p), kIdx250);
     EXPECT_EQ(sa::pump_hail_catalog_idx(sim.veh.p), kIdx250);
   }
-  EXPECT_EQ(sim.veh_state_at_request, sc::MacState::s62);
+  EXPECT_TRUE(sim.veh_state_at_request == sc::MacState::s60 ||
+              sim.veh_state_at_request == sc::MacState::s62);
+  EXPECT_EQ(sim.echoes_aired, 0);
   EXPECT_EQ(sim.stn.revert, 0);
   EXPECT_EQ(sim.stn.cancelled, 0);
 }
@@ -712,7 +709,7 @@ TEST(StarcomCommChange, SecondHopAfterFirstCompletes) {
   EXPECT_EQ(sim.stn.phy, kIdx125);
   EXPECT_EQ(sim.veh.phy, kIdx125);
   EXPECT_EQ(sim.veh.remote_armed, 2);
-  EXPECT_FALSE(sim.veh.p.peer_comm_change);
+  EXPECT_EQ(sim.echoes_aired, 0);
 }
 
 // Press time over one full contact cycle. Every accepted press completes.
@@ -778,9 +775,10 @@ std::size_t vehicle_frame(bool p_frame, std::span<const std::byte> data,
   return n ? *n : 0;
 }
 
-// Adapter gate: a SET CONTROL token is not the COMM_CHANGE echo. E47 and
-// E49 run (211.0 table 6-10); E68 does not.
-TEST(StarcomCommChange, TokenDoesNotConfirmHop) {
+// 211.0-B-6 §6.2.4.8 / Table 6-11 E68: with caller RX already on the new
+// settings (E63/E64), any valid frame (including a SET CONTROL token) confirms
+// E68 first (E47 -> E68 -> S60 Y=0) and then delivers E49 -> S51.
+TEST(StarcomCommChange, TokenOnNewRxRunsE68ThenE49) {
   static Sim sim{};
   sim = Sim{};
   sim.start();
@@ -790,7 +788,6 @@ TEST(StarcomCommChange, TokenDoesNotConfirmHop) {
   ASSERT_TRUE(sim.press_accepted);
   run_until_station_waits(sim);
   ASSERT_EQ(sim.stn.p.mac.y, 3);
-  ASSERT_FALSE(sim.stn.p.peer_comm_change);
   sc::MacControlParams ctl{};
   ctl.pass = true;
   std::array<std::byte, 2> spdu{};
@@ -801,16 +798,14 @@ TEST(StarcomCommChange, TokenDoesNotConfirmHop) {
   const auto n = vehicle_frame(true, p_data, wire);
   ASSERT_GT(n, 0U);
   sa::pump_handle_air(sim.stn.p, std::span<const std::byte>(wire.data(), n));
-  EXPECT_FALSE(sim.stn.p.peer_comm_change);
-  EXPECT_EQ(sim.stn.p.mac.y, 3);
-  EXPECT_EQ(sim.stn.p.mac.state, sc::MacState::s51);  // E49
-  EXPECT_NE(sa::pump_poll_mac_notify(sim.stn.p),
+  EXPECT_EQ(sim.stn.p.mac.y, 0);
+  EXPECT_EQ(sim.stn.p.mac.state, sc::MacState::s51);  // E68 (S60) then E49 (S51)
+  EXPECT_EQ(sa::pump_poll_mac_notify(sim.stn.p),
             sc::MacNotify::comm_change_ok);
 }
 
-// Adapter gate for all frame types: a U-frame (nav data) on the old PHY is
-// not the echo. E68 does not run; the station keeps waiting.
-TEST(StarcomCommChange, DataFrameDoesNotConfirmHop) {
+// 211.0-B-6 §6.2.4.8: any valid data frame on the new RX settings confirms E68.
+TEST(StarcomCommChange, AnyValidFrameOnNewRxConfirmsHop) {
   static Sim sim{};
   sim = Sim{};
   sim.start();
@@ -824,19 +819,17 @@ TEST(StarcomCommChange, DataFrameDoesNotConfirmHop) {
   const auto n = vehicle_frame(false, nav, wire);
   ASSERT_GT(n, 0U);
   sa::pump_handle_air(sim.stn.p, std::span<const std::byte>(wire.data(), n));
-  EXPECT_EQ(sim.stn.p.mac.y, 3);
-  EXPECT_EQ(sim.stn.p.mac.state, sc::MacState::s61);  // E47 only
-  EXPECT_TRUE(sim.stn.p.local_comm_change);
-  EXPECT_NE(sa::pump_poll_mac_notify(sim.stn.p),
+  EXPECT_EQ(sim.stn.p.mac.y, 0);
+  EXPECT_EQ(sim.stn.p.mac.state, sc::MacState::s60);  // E47 then E68
+  EXPECT_EQ(sa::pump_poll_mac_notify(sim.stn.p),
             sc::MacNotify::comm_change_ok);
 }
 
-// The request is lost. The vehicle keeps sending on the old PHY. No frame
-// runs E68. The station window holds the vehicle timer contact, so the
-// station gets the vehicle token (E49) with Comm_Change_Lifetime 0 used up.
-// It aborts (comm_change_failed, 4.2.2.5.4), keeps the old PHY and the hail
-// value, and the next press completes.
-TEST(StarcomCommChange, LostRequestCancelsHop) {
+// The request is lost; the vehicle stays on the old PHY while caller listens on
+// the new RX settings (no frame arrives on new RX). With Comm_Change_Lifetime 0
+// and no frame on new RX, S62 expires (E50) and reverts (comm_change_revert)
+// back to the hail preset, then the next press completes.
+TEST(StarcomCommChange, LostRequestRevertsToHailAndRecovers) {
   static Sim sim{};
   sim = Sim{};
   sim.start();
@@ -845,13 +838,13 @@ TEST(StarcomCommChange, LostRequestCancelsHop) {
   sim.drop_station_requests = 1;
   ASSERT_TRUE(sim.hop(kIdx500, sc::MacState::s60));
   EXPECT_EQ(sim.requests_aired, 1);
-  EXPECT_EQ(sim.stn.revert, 0);
-  EXPECT_EQ(sim.stn.cancelled, 1);
+  EXPECT_EQ(sim.stn.revert, 1);
   EXPECT_EQ(sim.stn.ok, 0);
   EXPECT_FALSE(sim.stn.armed);
   EXPECT_FALSE(sim.stn.p.local_comm_change);
   EXPECT_EQ(sim.stn.p.mac.y, 0);
   EXPECT_EQ(sim.stn.phy, kIdx250);
+  EXPECT_EQ(sim.stn.rx_phy, kIdx250);
   EXPECT_EQ(sim.veh.phy, kIdx250);
   EXPECT_EQ(sa::pump_catalog_from_pl(sim.stn.p.mac.hail_cv.pl_tx), kIdx250);
   EXPECT_EQ(sim.veh.remote_armed, 0);
@@ -860,67 +853,44 @@ TEST(StarcomCommChange, LostRequestCancelsHop) {
   EXPECT_EQ(sim.veh.phy, kIdx500);
 }
 
-// 211.0 6.2.4.10.2: with Comm_Change_Lifetime 1 (one repeat) the station
-// sends the COMM_CHANGE again after a lost request. The repeat follows the
-// vehicle token (E49, then E64 and E65). Here the repeat is lost too. After
-// the next token the lifetime is used up: the station aborts with
-// comm_change_failed (4.2.2.5.4) and both ends keep the old PHY.
-TEST(StarcomCommChange, LostRequestRepeatsWithinLifetime) {
+// 211.0 6.2.4.10.2: with Comm_Change_Lifetime 1 (one repeat), caller keeps TX on
+// the old PHY so after E50 -> S51 -> S52 -> S50 -> E65 the repeat still goes out
+// on the old PHY and reaches the responder if the first request was lost.
+TEST(StarcomCommChange, LostRequestRepeatsOnOldTxAndCompletes) {
   static Sim sim{};
   sim = Sim{};
   sim.start();
   sim.run_until(kSessionUp);
   sim.stn.p.mac.mib.comm_change_lifetime = 1;
-  sim.drop_station_requests = 2;
+  sim.drop_station_requests = 1;
   ASSERT_TRUE(sim.hop(kIdx500, sc::MacState::s60));
-  sim.run_until(sim.t + 4000);
   EXPECT_EQ(sim.requests_aired, 2);
-  EXPECT_EQ(sim.request_turns[1], sa::TurnCause::token);
   EXPECT_EQ(sim.stn.revert, 0);
-  EXPECT_EQ(sim.stn.cancelled, 1);
-  EXPECT_EQ(sim.stn.ok, 0);
-  EXPECT_FALSE(sim.stn.p.local_comm_change);
-  EXPECT_EQ(sim.stn.phy, kIdx250);
-  EXPECT_EQ(sim.veh.phy, kIdx250);
-  ASSERT_TRUE(sim.hop(kIdx500, sc::MacState::s60));
+  EXPECT_EQ(sim.stn.ok, 1);
+  EXPECT_EQ(sim.echoes_aired, 0);
   EXPECT_EQ(sim.stn.phy, kIdx500);
+  EXPECT_EQ(sim.stn.rx_phy, kIdx500);
   EXPECT_EQ(sim.veh.phy, kIdx500);
 }
 
-// Lost echo: the vehicle takes the request (E69), sends the echo on the old
-// PHY, then retunes on its next receive. The station does not hear the echo.
-// It repeats the request on the old PHY inside Comm_Change_Lifetime (2
-// repeats, 211.0-B-6 6.2.4.10), but the vehicle already left. Then it
-// aborts (comm_change_failed, 4.2.2.5.4) and stays on the old PHY.
-// OPEN DEFECT (R-37) before W6: the ends split on the working PHY. The vehicle re-init
-// on the new PHY restarted it in S2 on 500, and the station stayed on 250 and
-// later went to hailing (S11-S36).
-// Since W6 the vehicle keeps its session on the new PHY. Its Comm_Change_Lifetime
-// abort (comm_change_revert) then puts it back on the hail preset 250, where it
-// hears the station's repeated request, and the hop completes: both ends on 500,
-// both active. The working-PHY split is gone in this case (host sim; not benched).
-// The hail value stays the boot default on both ends (ruling HC1).
-TEST(StarcomCommChange, LostEchoSplitsPresets) {
+// R-71 eliminated: without COMM_CHANGE echo, losing the first frame the vehicle
+// sends on the new PHY (PLCW or nav) does not break the hop; the next frame
+// on the new PHY confirms E68 and completes the hop cleanly.
+TEST(StarcomCommChange, LostFirstResponseFrameStillCompletesHop) {
   static Sim sim{};
   sim = Sim{};
   sim.start();
   sim.run_until(kSessionUp);
-  sim.drop_vehicle_echoes = 1;
+  sim.drop_vehicle_responses = 1;
   ASSERT_TRUE(sim.hop(kIdx500, sc::MacState::s60));
-  EXPECT_EQ(sim.requests_aired, 1);  // the repeats leave on the old PHY
-  EXPECT_EQ(sim.echoes_aired, 1);
+  EXPECT_EQ(sim.requests_aired, 1);
+  EXPECT_EQ(sim.echoes_aired, 0);
   EXPECT_EQ(sim.veh.remote_apply, 1);
-  EXPECT_EQ(sim.stn.ok, 0);
-  // No check of the presets here: the hop window includes the vehicle's
-  // remote apply to 500 and, since W6, its revert to 250. The end state is below.
-  EXPECT_EQ(sim.stn.phy, kIdx250);
-  EXPECT_EQ(sa::pump_hail_catalog_idx(sim.stn.p), kIdx250);
-  EXPECT_EQ(sa::pump_hail_catalog_idx(sim.veh.p), kIdx250);
-  sim.run_until(sim.t + 60000);
-  EXPECT_EQ(sim.stn.revert + sim.stn.cancelled, 0);  // the station did not abort
-  EXPECT_EQ(sim.veh.revert, 1);  // the vehicle went back to the hail preset
-  EXPECT_EQ(sim.stn.ok, 1);      // then the repeated request completed the hop
+  EXPECT_EQ(sim.stn.revert, 0);
+  EXPECT_EQ(sim.stn.cancelled, 0);
+  EXPECT_EQ(sim.stn.ok, 1);
   EXPECT_EQ(sim.stn.phy, kIdx500);
+  EXPECT_EQ(sim.stn.rx_phy, kIdx500);
   EXPECT_EQ(sim.veh.phy, kIdx500);
   EXPECT_EQ(sim.stn.p.mac.mode, sc::MacMode::active);
   EXPECT_EQ(sim.veh.p.mac.mode, sc::MacMode::active);
@@ -996,12 +966,10 @@ TEST(StarcomCommChange, StartSessionClearsHop) {
   sa::pump_init(stn, sc::Scid{2}, sc::Scid{1});
   stn.local_comm_change = true;
   stn.cc_held = true;
-  stn.peer_comm_change = true;
   stn.remote_apply_now = true;
   sa::pump_start_session(stn, true, 0);
   EXPECT_FALSE(stn.local_comm_change);
   EXPECT_FALSE(stn.cc_held);
-  EXPECT_FALSE(stn.peer_comm_change);
   EXPECT_FALSE(stn.remote_apply_now);
 }
 
@@ -1231,11 +1199,12 @@ TEST(StarcomCommChange, TimeoutCarrierTrueIsE44CarrierFalseIsE48) {
   }
 }
 
-// R-37 hop 12 (bench 2026-11-25): a lost request on any preset. The
-// vehicle takes its next turn by the E48/E50 timer. The station window
-// holds that contact, so the repeat follows the vehicle token (E49), not the
-// station E50 timer, and the vehicle hears it. The hop completes at the
-// flight Comm_Change_Lifetime (211.0-B-6 6.2.4.10).
+// R-37 hop 12 (bench 2026-11-25): a lost request on any preset. With E63/E64
+// split RX/TX, the caller listens on the new RX while the vehicle stays on the
+// old PHY, so the caller cannot hear the vehicle token (E49); its repeat
+// follows E50 (Receive_Duration expiry), and with widened vehicle Receive_Duration
+// it lands inside the vehicle S62 window. The hop completes at the flight
+// Comm_Change_Lifetime (211.0-B-6 6.2.4.10).
 TEST(StarcomCommChange, LostRequestRecoversAtFlightLifetime) {
   for (std::size_t i = 0; i < rc::kRadioConfigTableSize; ++i) {
     const auto from = static_cast<std::uint8_t>(i);
@@ -1261,7 +1230,7 @@ TEST(StarcomCommChange, LostRequestRecoversAtFlightLifetime) {
     sim.run_until(sim.t + 3000);
     EXPECT_EQ(sim.requests_aired, 2);
     EXPECT_EQ(sim.request_turns[0], sa::TurnCause::token);
-    EXPECT_EQ(sim.request_turns[1], sa::TurnCause::token);  // E49, not E50
+    EXPECT_EQ(sim.request_turns[1], sa::TurnCause::timer_e50);  // E50 on split RX/TX
     EXPECT_EQ(sim.stn.cancelled, 0);
     EXPECT_EQ(sim.stn.revert, 0);
     EXPECT_EQ(sim.stn.ok, ok0 + 1);
@@ -1282,10 +1251,11 @@ TEST(StarcomCommChange, SessionWindowsStayConstantAcrossHops) {
   const sc::MacMib v0 = sim.veh.p.mac.mib;
   // Golden values (ms) for the rate table at 134db12d: worst nav PLTU
   // 129 ms and report PLTU 47 ms (125 kHz SF7), hail preset 250/10.
-  // Station: vehicle receive 348 + turn 60 + vehicle send 1700 + contact
-  // tail 283 (R-37 hop 12). Turn 60 = 10 + 40 + 10 (kAcquisitionIdleMs).
-  EXPECT_EQ(s0.receive_duration, 2391U);
-  EXPECT_EQ(v0.receive_duration, 348U);
+  // Vehicle receive: 65 + 2 * 283 = 631 ms (split-RX E50 repeat margin).
+  // Station: vehicle receive 631 + turn 60 + vehicle send 1700 + contact
+  // tail 283 = 2674 ms. Turn 60 = 10 + 40 + 10 (kAcquisitionIdleMs).
+  EXPECT_EQ(s0.receive_duration, 2674U);
+  EXPECT_EQ(v0.receive_duration, 631U);
   EXPECT_EQ(s0.send_duration, 65U);
   EXPECT_EQ(v0.send_duration, 1700U);
   ASSERT_TRUE(sim.hop(kIdx500, sc::MacState::s60));

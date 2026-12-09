@@ -84,7 +84,12 @@ MacWindows session_windows(starcom::ccsds::Tick nav_ms,
       turn_ms + worst_preset_airtime_ms(rc::kRadioConfigNavPltuBytes) +
       worst_preset_airtime_ms(kReportPltuSum) +
       worst_preset_airtime_ms(kTokenPltuSum);
-  w.veh_recv = w.stn_send + contact_tail;
+  // Project sizing choice (211.0-B-6 Annex C leaves Receive_Duration mission-defined;
+  // 210.0-G-2 4.1.6.5.3 uses token primary, timer backup): widen vehicle Receive_Duration
+  // by one extra contact_tail so that after a lost COMM_CHANGE request under E63/E64
+  // split RX/TX, the station's E50 repeat on the old TX lands inside the vehicle's S62
+  // receive window across all rate-table presets (zero cost to normal token turnarounds).
+  w.veh_recv = w.stn_send + (2U * contact_tail);
   // R-37 hop 12 (bench 2026-11-25). A lost station frame leaves the
   // vehicle without a token. The vehicle waits its Receive_Duration, takes
   // the turn by E48 or E50, then sends one whole contact. The station window
@@ -201,14 +206,14 @@ bool dispatch_local_comm_change(BytePump& p, std::uint8_t idx,
 }
 
 // Give a held press to the machine once S56 has ended.
-void release_held_comm_change(BytePump& p, starcom::ccsds::Tick now) noexcept {
+void release_held_comm_change(BytePump& p, starcom::ccsds::Tick now,
+                              bool tx_busy) noexcept {
   p.cc_held = false;
   if (!dispatch_local_comm_change(p, p.cc_held_idx, now)) {
     p.local_comm_change = false;  // PA2 refused it at release: the press ends here
     return;
   }
-  // Table 6-11 E65: NoFramesPending in S50 Y=2 queues COMM_CHANGE this contact.
-  starcom::ccsds::macOnNoFramesPending(p.mac, now);
+  pump_check_no_frames_pending(p, now, tx_busy);
 }
 
 // R-37 logs. Keep the event if the ring has space, else count it as lost.
@@ -380,8 +385,6 @@ void note_comm_change_drop(BytePump& p, CommChangeDrop why,
 // The state of this end does (Duke, 2026-11-28). The preset is never compared with the hail value: that value is
 // the boot default (ruling HC1), and a hop back to the default is an ordinary COMM_CHANGE.
 enum class DirectiveRole : std::uint8_t {
-  comm_change_response,  // sender, Y=3 (table 6-11 E67): the answer to this end's own COMM_CHANGE
-  own_hop,               // sender, Y=1 or 2: this end's own COMM_CHANGE is not sent yet
   hail,                  // receiver in S2 Waiting for Hail, MODE connecting-L: table 6-10 E30
   comm_change,           // receiver in S60 or S61, MODE active: table 6-11 E69
   not_listening,         // S50 to S52: this end holds the send turn
@@ -390,14 +393,6 @@ enum class DirectiveRole : std::uint8_t {
 
 DirectiveRole classify_directive(BytePump const& p) noexcept {
   using starcom::ccsds::MacState;
-  // Sender side. 211.0 §6.2.3.2: Y is set on the transmit side and reset on the receive side, and Y!=0 is a
-  // COMM_CHANGE of this end's own (table 6-11 E62 to E67). Tell the echo from a new request by Y (R-37).
-  if (p.mac.y == 3) {
-    return DirectiveRole::comm_change_response;
-  }
-  if (p.local_comm_change) {
-    return DirectiveRole::own_hop;
-  }
   // §6.2.2.1 b: the Hail activity is conducted while MODE is connecting-T (half duplex S11 to S13, entered by
   // E31 or E84). A hail sender sends the directives; it does not take them as a hail or as E69.
   if (p.mac.mode == starcom::ccsds::MacMode::connecting_t) {
@@ -420,22 +415,14 @@ DirectiveRole classify_directive(BytePump const& p) noexcept {
 
 void on_comm_change_spdu(BytePump& p, starcom::ccsds::Tick now,
                          bool have_pl, starcom::ccsds::MacPlExt const* pl,
-                         SpduPos const& at) noexcept {
+                         SpduPos const& at, bool& state_accepted) noexcept {
+  if (state_accepted) {
+    return;
+  }
   switch (classify_directive(p)) {
-    case DirectiveRole::comm_change_response:
-      // Only the echo with the catalog this end asked for confirms the hop (project echo, CONFORMANCE.md
-      // "COMM_CHANGE echo").
-      if (p.local_comm_change && have_pl && pl != nullptr && p.pending_catalog_valid &&
-          catalog_from_pl(*pl) == p.pending_catalog_idx) {
-        p.peer_comm_change = true;
-      }
-      break;
-    case DirectiveRole::own_hop:
-      // Do not take a peer request now; the peer hop ends at its lifetime.
-      note_comm_change_drop(p, CommChangeDrop::own_hop, at);
-      break;
     case DirectiveRole::hail:
       starcom::ccsds::macOnHailReceived(p.mac, now);  // E30
+      state_accepted = true;
       break;
     case DirectiveRole::comm_change:
       // E69: load the Comm Value Buffer, set NEED_PLCW. Any preset, the hail preset too.
@@ -447,6 +434,7 @@ void on_comm_change_spdu(BytePump& p, starcom::ccsds::Tick now,
         p.turn_cause = TurnCause::remote_comm_change;
       }
       p.remote_apply_now = p.pending_catalog_valid;
+      state_accepted = true;
       break;
     case DirectiveRole::not_listening:
       // Table 6-11 E69 starts only in S60 or S61, so the request is lost.
@@ -551,6 +539,7 @@ void dispatch_set_control(BytePump& p, std::span<const std::byte> chunk,
 bool dispatch_p_frame_spdu(BytePump& p, std::span<const std::byte> data,
                            starcom::ccsds::Tick now) noexcept {
   bool consumed = false;
+  bool state_accepted = false;
   const auto fd = frame_directives(data);
   SpduPos at{};
   at.idx = frame_catalog_idx(fd);
@@ -564,14 +553,14 @@ bool dispatch_p_frame_spdu(BytePump& p, std::span<const std::byte> data,
       const auto pl = starcom::ccsds::decodeSetPlExt(chunk);
       if (pl) {
         consumed = true;
-        on_comm_change_spdu(p, now, true, &*pl, at);
+        on_comm_change_spdu(p, now, true, &*pl, at, state_accepted);
       }
     } else if (type == starcom::ccsds::kSetTxDirectiveType ||
                type == starcom::ccsds::kSetRxDirectiveType) {
       bool is_tx = false;
       if (starcom::ccsds::decodeSetPhy(chunk, &is_tx)) {
         consumed = true;
-        on_comm_change_spdu(p, now, false, nullptr, at);
+        on_comm_change_spdu(p, now, false, nullptr, at, state_accepted);
       }
     } else if (type == starcom::ccsds::kSetControlDirectiveType) {
       dispatch_set_control(p, chunk, now, consumed);
@@ -591,7 +580,6 @@ void pump_init(BytePump& p, starcom::ccsds::Scid local,
   p.remote_scid = remote;
   p.pending_catalog_valid = false;
   p.remote_apply_now = false;
-  p.peer_comm_change = false;
   p.local_comm_change = false;
   p.cc_held = false;
   p.air_heard = false;
@@ -805,14 +793,6 @@ void pump_receive_bytes(BytePump& p, std::span<const std::byte> octets) noexcept
 
 namespace {
 
-// This side sent a COMM_CHANGE and waits for the response (211.0 table 6-11
-// E67: Y=3 in S62, or S61 after E47).
-bool hop_wait(BytePump const& p) noexcept {
-  return p.local_comm_change && p.mac.y == 3 &&
-         (p.mac.state == starcom::ccsds::MacState::s61 ||
-          p.mac.state == starcom::ccsds::MacState::s62);
-}
-
 void handle_air_frame(BytePump& p, std::span<const std::byte> octets) noexcept {
   const auto pltu = starcom::ccsds::decodePltu(octets);
   if (!pltu) {
@@ -827,40 +807,34 @@ void handle_air_frame(BytePump& p, std::span<const std::byte> octets) noexcept {
   const auto now = p.mac.last_now;
   p.air_heard = true;
   p.last_air_tick = now;
-  // R-37 adapter gate (CONFORMANCE.md "COMM_CHANGE echo"). The SX1276 has
-  // one modem setting for TX and RX, so the caller cannot listen on the new
-  // settings before E63/E64 as 211.0 table 6-11 expects. A frame on the old
-  // settings then proves nothing. While this side waits for the response,
-  // only the peer echo may run E68 (211.0 6.2.4.8). Any other frame (nav,
-  // PLCW, token, hail) does not.
-  const bool waiting = hop_wait(p);
+  // 211.0-B-6 §6.2.4.8 / Table 6-11 E68: with caller RX already on the new
+  // settings (E63/E64), any valid frame in S61/S62 at Y=3 confirms E68 first
+  // (S62 runs E47 -> S61, then E68 -> S60 with Y=0) before SPDUs or user data.
+  bool valid_handled = false;
+  if (p.mac.y == 3 && (p.mac.state == starcom::ccsds::MacState::s61 ||
+                       p.mac.state == starcom::ccsds::MacState::s62)) {
+    note_frame_evidence(p);
+    starcom::ccsds::macOnValidFrame(p.mac, now);
+    valid_handled = true;
+  }
   if (v3->fields.p_frame && !v3->data.empty()) {
     // 211.0 table 6-10 E30: hail is SET TX/RX/PL chunks, not a whole-P-frame type.
     const bool s2_hail = (p.mac.state == starcom::ccsds::MacState::s2);
     if (s2_hail || p_frame_is_mac_spdu(v3->data)) {
-      // R-37: a received frame means carrier (RxDone, row C2/C3). 211.0 table 6-10 E47 (S62 to
-      // S61) runs before the SPDUs, so a COMM_CHANGE request meets E69 in
-      // S61 (table 6-11), the same as the token path (E47 before E49).
       note_frame_evidence(p);
       if (dispatch_p_frame_spdu(p, v3->data, now)) {
-        // Reconnect hail (E30 S51) must not run macOnValidFrame (that reset
-        // token_fail and kept active). 211.0-B-6 2.1.4.3: a Transfer Frame
-        // carries user or protocol data (directives, reports), so a
-        // directive-only P-frame is a valid frame. In S36 it is the
-        // Hail_Response (6.2.4.12): table 6-10 E37, S36 to S60. E47 (S62 to
-        // S61) ran above; S61 E46/E68 run here.
         const auto st = p.mac.state;
         const bool session_rx = (st == starcom::ccsds::MacState::s60 ||
-                                 st == starcom::ccsds::MacState::s61) &&
-                                (!waiting || p.peer_comm_change);
-        if (session_rx || st == starcom::ccsds::MacState::s36) {
+                                 st == starcom::ccsds::MacState::s61);
+        if (!valid_handled &&
+            (session_rx || st == starcom::ccsds::MacState::s36)) {
           starcom::ccsds::macOnValidFrame(p.mac, now);
         }
         return;
       }
     }
   }
-  if (!waiting) {
+  if (!valid_handled) {
     starcom::ccsds::macOnValidFrame(p.mac, now);
   }
   note_frame_evidence(p);
@@ -883,7 +857,6 @@ void pump_note_modem_sample(BytePump& p, rc::radio_top::ModemSample const& s,
 void pump_cancel_comm_change(BytePump& p) noexcept {
   p.local_comm_change = false;
   p.cc_held = false;
-  p.peer_comm_change = false;
   p.remote_apply_now = false;
   p.pending_catalog_valid = false;
   // Project choice: 211.0 4.2.2.5.4 aborts the activity but does not say
@@ -927,7 +900,34 @@ static void note_tick_turn(BytePump& p, starcom::ccsds::MacState before,
   note_state(p);
 }
 
-void pump_tick(BytePump& p, starcom::ccsds::Tick now) noexcept {
+void pump_check_no_frames_pending(BytePump& p, starcom::ccsds::Tick now,
+                                  bool tx_busy) noexcept {
+  using starcom::ccsds::MacMode;
+  using starcom::ccsds::MacState;
+  if (tx_busy || p.spdu_on_air || !p.mac.fifo_empty) {
+    return;
+  }
+  if (p.mac.mode != MacMode::active || !p.mac.transmit_on || !p.mac.modulation) {
+    return;
+  }
+  const bool seq_busy =
+      p.copp.seq_n != 0 ||
+      starcom::ccsds::seqLt(p.copp.fop.nn_r, p.copp.fop.v_s);
+  starcom::ccsds::macSetSduPending(p.mac, p.copp.exp_full || seq_busy);
+  const bool data_finished =
+      p.mac.persistence || p.mac.state == MacState::s56 ||
+      p.mac.state == MacState::s54 ||
+      (p.mac.state == MacState::s50 && (p.mac.x == 1 || p.mac.x == 4));
+  if (!data_finished) {
+    return;
+  }
+  if (!starcom::ccsds::macHasSelectableFrame(p.mac)) {
+    starcom::ccsds::macOnNoFramesPending(p.mac, now);
+    note_state(p);
+  }
+}
+
+void pump_tick(BytePump& p, starcom::ccsds::Tick now, bool tx_busy) noexcept {
   // Ruling PA6: the post-boot wait is over, so the caller hails (Table 6-10 E31).
   if (p.boot_wait && (now - p.boot_wait_start) >= p.boot_wait_ms) {
     pump_start_session(p, true, now);
@@ -947,13 +947,10 @@ void pump_tick(BytePump& p, starcom::ccsds::Tick now) noexcept {
     starcom::ccsds::coppInitialize(p.copp);
     p.mac.resync_abort = false;
   }
-  // 211.0 table 6-10 E39: NEED_PLCW clear and an empty queue => token.
-  if (p.mac.mode == starcom::ccsds::MacMode::active && p.mac.persistence &&
-      !p.mac.mac_frame_pending) {
-    starcom::ccsds::macOnNoFramesPending(p.mac, now);
-  }
+  // 211.0-B-6 §6.3.2.3 / §6.6.5: real No_Frames_Pending check.
+  pump_check_no_frames_pending(p, now, tx_busy);
   if (p.cc_held && p.mac.state != starcom::ccsds::MacState::s56) {
-    release_held_comm_change(p, now);
+    release_held_comm_change(p, now, tx_busy);
   }
   note_state(p);
 }
@@ -1029,7 +1026,6 @@ void pump_start_session(BytePump& p, bool caller,
   // A new session ends any hop in flight (R-37).
   p.local_comm_change = false;
   p.cc_held = false;
-  p.peer_comm_change = false;
   p.remote_apply_now = false;
   // MODE inactive always runs enterS1 (macSetMode), even when the MAC is already in S1. enterS1 is the COP-P
   // session startup (RE0, then Initialize, once), so there is no separate coppReset.
@@ -1062,12 +1058,53 @@ static bool pump_copp_blocked(BytePump& p,
                  src == starcom::ccsds::MacFifoSource::none ||
                  src == starcom::ccsds::MacFifoSource::idle ||
                  src == starcom::ccsds::MacFifoSource::carrier_only)) {
-    if (p.mac.persistence && !p.mac.mac_frame_pending) {
-      starcom::ccsds::macOnNoFramesPending(p.mac, p.mac.last_now);
-    }
     return true;
   }
   return false;
+}
+
+static void finish_copp_air_send(
+    BytePump& p, starcom::ccsds::Result<std::size_t> n) noexcept {
+  if (!n.has_value() || *n == 0U) {
+    return;
+  }
+  p.mac.fifo_empty = false;
+  if (!p.defer_spdu_fifo_empty) {
+    p.mac.fifo_empty = true;
+    pump_check_no_frames_pending(p, p.mac.last_now, false);
+  }
+}
+
+static starcom::ccsds::Result<std::size_t> send_queued_spdu(
+    BytePump& p, std::span<std::byte> out) noexcept {
+  if (p.spdu_on_air) {
+    return std::size_t{0};
+  }
+  std::array<std::byte, starcom::ccsds::kMacSpduWireCap> spdu{};
+  const auto n = starcom::ccsds::macCopySpdu(p.mac, spdu);
+  if (!n || *n == 0) {
+    return std::size_t{0};
+  }
+  // 4.1.3.3 note 3: a MAC-queue frame is another frame sent, so U-frame_last_sent goes true.
+  p.copp.sys.u_frame_last_sent = true;
+  const auto pltu = wrap_mac_p_frame(
+      p, out, std::span<const std::byte>(spdu.data(), *n));
+  if (pltu && *pltu > 0) {
+    p.mac.fifo_empty = false;
+    // Table 6-11 E65/E66: Y=2 means this P-frame is the COMM_CHANGE.
+    if (p.mac.y == 2) {
+      p.cc_sent_new = true;
+      p.cc_sent_state = p.mac.state;
+      p.cc_sent_turn = p.turn_cause;
+      p.cc_sent_n = p.mac.comm_change_sends;
+    }
+    p.spdu_on_air = true;
+    if (!p.defer_spdu_fifo_empty) {
+      p.spdu_on_air = false;
+      starcom::ccsds::macOnFifoEmpty(p.mac, p.mac.last_now);
+    }
+  }
+  return pltu;
 }
 
 static starcom::ccsds::Result<std::size_t> air_to_send(
@@ -1086,33 +1123,7 @@ static starcom::ccsds::Result<std::size_t> air_to_send(
   const auto phy = starcom::ccsds::macPhy(p.mac);
   const auto src = starcom::ccsds::macFifoSource(p.mac);
   if (src == starcom::ccsds::MacFifoSource::spdu) {
-    if (p.spdu_on_air) {
-      return std::size_t{0};
-    }
-    std::array<std::byte, starcom::ccsds::kMacSpduWireCap> spdu{};
-    const auto n = starcom::ccsds::macCopySpdu(p.mac, spdu);
-    if (!n || *n == 0) {
-      return std::size_t{0};
-    }
-    // 4.1.3.3 note 3: a MAC-queue frame is another frame sent, so U-frame_last_sent goes true.
-    p.copp.sys.u_frame_last_sent = true;
-    const auto pltu = wrap_mac_p_frame(
-        p, out, std::span<const std::byte>(spdu.data(), *n));
-    if (pltu && *pltu > 0) {
-      // Table 6-11 E65/E66: Y=2 means this P-frame is the COMM_CHANGE.
-      if (p.mac.y == 2) {
-        p.cc_sent_new = true;
-        p.cc_sent_state = p.mac.state;
-        p.cc_sent_turn = p.turn_cause;
-        p.cc_sent_n = p.mac.comm_change_sends;
-      }
-      p.spdu_on_air = true;
-      if (!p.defer_spdu_fifo_empty) {
-        p.spdu_on_air = false;
-        starcom::ccsds::macOnFifoEmpty(p.mac, p.mac.last_now);
-      }
-    }
-    return pltu;
+    return send_queued_spdu(p, out);
   }
   // 211.0 6.5.1 / table 6-14: COP-P only in an active send contact.
   if (pump_copp_blocked(p, phy, src)) {
@@ -1129,10 +1140,13 @@ static starcom::ccsds::Result<std::size_t> air_to_send(
     }
     // 6.3.1.4.3: reload the PLCW TIMER at selection, not up to one tick later.
     starcom::ccsds::macApplyPlcwTimerReload(p.mac);
+    finish_copp_air_send(p, n);
     return n;
   }
   if (src == starcom::ccsds::MacFifoSource::sdu) {
-    return starcom::ccsds::coppBytesToSend(p.copp, out, starcom::ccsds::CoppOutput::u_frame);
+    const auto n = starcom::ccsds::coppBytesToSend(p.copp, out, starcom::ccsds::CoppOutput::u_frame);
+    finish_copp_air_send(p, n);
+    return n;
   }
   return std::size_t{0};
 }
@@ -1149,11 +1163,12 @@ starcom::ccsds::Result<std::size_t> pump_air_to_send(
 
 void pump_spdu_air_complete(BytePump& p,
                             starcom::ccsds::Tick now) noexcept {
-  if (!p.spdu_on_air) {
-    return;
+  if (p.spdu_on_air) {
+    p.spdu_on_air = false;
+    starcom::ccsds::macOnFifoEmpty(p.mac, now);
+  } else {
+    p.mac.fifo_empty = true;
   }
-  p.spdu_on_air = false;
-  starcom::ccsds::macOnFifoEmpty(p.mac, now);
   note_state(p);
 }
 
@@ -1210,7 +1225,7 @@ bool pump_catalog_fits(std::uint8_t idx) noexcept {
 }
 
 bool pump_begin_comm_change(BytePump& p, std::uint8_t idx,
-                            starcom::ccsds::Tick now) noexcept {
+                            starcom::ccsds::Tick now, bool tx_busy) noexcept {
   if (!pump_catalog_fits(idx)) {
     return false;
   }
@@ -1228,7 +1243,6 @@ bool pump_begin_comm_change(BytePump& p, std::uint8_t idx,
     p.cc_held_idx = idx;
     p.local_comm_change = true;
     p.remote_apply_now = false;
-    p.peer_comm_change = false;
     return true;
   }
   if (!dispatch_local_comm_change(p, idx, now)) {
@@ -1236,9 +1250,8 @@ bool pump_begin_comm_change(BytePump& p, std::uint8_t idx,
   }
   p.local_comm_change = true;
   p.remote_apply_now = false;
-  p.peer_comm_change = false;
-  // Table 6-11 E65: NoFramesPending in S50 Y=2 queues COMM_CHANGE this contact.
-  starcom::ccsds::macOnNoFramesPending(p.mac, now);
+  // Table 6-11 E65: check real No_Frames_Pending in S50 Y=2 (211.0 §6.3.2.3).
+  pump_check_no_frames_pending(p, now, tx_busy);
   note_state(p);
   return true;
 }

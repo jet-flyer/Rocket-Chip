@@ -238,7 +238,7 @@ TEST(StarcomProxRows, E65ToE68Chain) {
   EXPECT_EQ(m.y, 0);
   EXPECT_FALSE(m.persistence);
   EXPECT_EQ(m.notify, sc::MacNotify::comm_change_ok);
-  EXPECT_FALSE(m.pending_cv_valid);  // the CVB was used
+  EXPECT_TRUE(m.pending_cv_valid);  // 211.0 Table 6-11 E68 keeps CVB
   // Ruling HC1: the hail value stays the boot default; the CVB does not become it.
   EXPECT_EQ(sa::pump_catalog_from_pl(m.hail_cv.pl_tx), sa::prox::kHailingCatalogIdx);
 }
@@ -430,7 +430,7 @@ TEST(StarcomProxRows, ValidFrameInS62Y3IsE47ThenE68) {
   EXPECT_EQ(m.state, sc::MacState::s60);
   EXPECT_EQ(m.y, 0);
   EXPECT_FALSE(m.persistence);
-  EXPECT_FALSE(m.pending_cv_valid);
+  EXPECT_TRUE(m.pending_cv_valid);
   EXPECT_TRUE(m.carrier_acquired);
   EXPECT_EQ(sc::macPollNotify(m), sc::MacNotify::comm_change_ok);
 }
@@ -452,7 +452,7 @@ TEST(StarcomProxRows, ValidFrameInS62Y3BoundBeforePolledCarrier) {
   EXPECT_EQ(m.state, sc::MacState::s60);
   EXPECT_EQ(m.y, 0);
   EXPECT_FALSE(m.persistence);
-  EXPECT_FALSE(m.pending_cv_valid);
+  EXPECT_TRUE(m.pending_cv_valid);
   EXPECT_TRUE(m.carrier_acquired);
   EXPECT_EQ(sc::macPollNotify(m), sc::MacNotify::comm_change_ok);
 }
@@ -577,5 +577,30 @@ TEST(StarcomProxEffects, MasksCoverCommChangeAndControlRows) {
     pa4.effect_n = 1;
     pa4.effects[0] = "PA4_SET_TX_RX_TO_HAILING_CHANNEL_AND_RATE";
     EXPECT_EQ(sa::proxEffectsToMask(pa4), E::kRevertToHail);
+  }
+}
+
+// R-56: With chart bound, macOnNoFramesPending in S50 at Y=2 with X=1 (E53) or
+// X=4 (E55) executes only the RNMD effect and must not queue COMM_CHANGE.
+TEST(StarcomProxEffects, CoreExecutesRnmdWithoutCommChangeWhenChartBound) {
+  for (const std::uint8_t x : {std::uint8_t{1}, std::uint8_t{4}}) {
+    sc::MacSession m = makeSession(sc::MacState::s50, 2, x);
+    m.mode = sc::MacMode::active;
+    m.transmit_on = true;
+    m.modulation = true;
+    m.pending_cv_valid = true;
+    m.pending_cv = cvFor(kIdxA);
+    sa::proxBindMacChart(m);
+
+    sc::macOnNoFramesPending(m, 10);
+
+    EXPECT_EQ(m.x, x == 1 ? 2 : 5);
+    EXPECT_EQ(m.state, x == 1 ? sc::MacState::s50 : sc::MacState::s54);
+    EXPECT_EQ(m.mac_queue_len, 2U);
+    const auto ctl = sc::decodeSetControl(
+        std::span<const std::byte>(m.mac_queue.data(), 2U));
+    ASSERT_TRUE(ctl.has_value());
+    EXPECT_TRUE(ctl->rnmd);
+    EXPECT_FALSE(ctl->pass);
   }
 }
