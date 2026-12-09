@@ -47,6 +47,20 @@ A note on reliability: brand and model are almost always in your context, but th
 
 <!-- ADD NEW ENTRIES BELOW THIS LINE - newest first, directly under this marker. -->
 
+### 2026-12-08-001 | Grok Hamilton (Grok Bot) | feature, bugfix, tooling, documentation
+
+**Work dates: 2026-12-05 through 2026-12-08 (America/Chicago).** Item 3 continued after CHANGELOG `2026-12-05-001` (`ba5a816d`). `origin/main` is `8621c4bb`. This is a mid-item wrap-up: item 3 is not finished.
+
+The range covers plan steps W1 to W6b, the station command latch waiting on FOP-P (R-61, closed), the bench sweep script fix (R-60, closed), problem reports R-58 to R-69, and push-gate fixes. The last two pushes are the R-63 redesign:
+- C1 `0b75324d`: items 1 to 3. NEED_PLCW and NEED_STATUS_REPORT are each one variable; selecting a PLCW clears both; an aired, unacked SEQ frame is resent with no new SDU.
+- C2 `8621c4bb`: items 4 to 6. U-frame_last_sent; the MAC selects the COP-P unit (211.0-B-6 4.1.3.3); PLCW timer reload at selection (project reading of 6.3.1.4.3; on a TX fault the next PLCW can be up to one interval late, see R-70); `pump_bytes_to_send` removed.
+
+Held, not on `origin/main`: C3 `d9276955` (plan rev 6e, item 8 bench observability). Its push gate failed twice at round-trip step 4 (no uplink ACK after DISARM), from an older bug (`783a9946`, 2026-08-28): `starcom_post_pltu` uses one shared static TX event, so the third frame posted in one tick is lost. Problem report R-70 is in `docs/PROBLEM_REPORTS.md`. A fix plan (C2b, plan rev 6f) is drafted and reviewed, not coded; the work stopped there at the user's call.
+
+Problem reports in `docs/PROBLEM_REPORTS.md`: R-70 (the shared TX event buffer), R-71 (the transit-250/10 COMM_CHANGE echo loss) and R-72 (the empty push-gate banner read).
+
+Starcom library changes: `starcom/CHANGELOG.md` `2026-12-08-001`.
+
 ### 2026-12-05-001 | Grok Hamilton (Grok Bot) | feature, bugfix, documentation
 
 **Work dates: 2026-11-28 through 2026-12-05 (America/Chicago).** The pre-FSK plan item 3 series is on `origin/main` at `c5ea84e6`. Earlier entries already describe most of the Prox machine and protocol work: `2026-11-27-010` (STARS chart, COMM_CHANGE through the machine, hail default, token-pass limit) and `2026-11-28-001` to `-004` (PA5, R-38, PA6, PA7 and bit order; the 2026-12-04 addendum gives the main SHAs). The push-gate, safety-critical list and `scf_graph.py` spin-off work is in `2026-12-01-001` through `2026-12-03-001`; those commits reached main in this series (`2c0873c7`..`c6525f8a`, `c17cd146`).

@@ -6,6 +6,20 @@ Format: [Keep a Changelog](https://keepachangelog.com/) + SemVer. See [`VERSIONI
 
 ## Unreleased
 
+### 2026-12-08-001 | Grok Hamilton (Grok Bot) | behavior, API
+
+**Work dates: 2026-12-05 through 2026-12-08 (America/Chicago).** Prox-1 MAC and COP-P changes for the Rocket Chip item 3 steps W5 and W6b, the R-61 station command latch, and the R-63 redesign (C1, C2). Rocket Chip root changelog 2026-12-08-001 has the integration and the bench results.
+
+- W5 (`747db984`, `e5ad8e7a`): notification split (latest-wins PHY slot, 4-entry Annex D ring); Hail_Lifetime stops on a successful hail and its expiry goes to S1 without `end_session` (PA8); first-tick interval clock.
+- W6b (`90d227ff`): `coppReset` keeps the COP-P MIB; PA7 removed.
+- R-61 (`5f063d8f`, `22e8c4bb`, `82589db8`): `FopP::initialize_n`; FOP-P reports the N(S) of a new SEQ frame; `coppClearSeqQueue` on session start and Initialize (7.2.3.1.1 d).
+- R-63 C1 (`0b75324d`): `CoppSysVars` holds one NEED_PLCW and one NEED_STATUS_REPORT; `coppSendPlcw` clears both when the PLCW is selected (R-50 option A).
+- R-63 C2 (`8621c4bb`): `coppBytesToSend` takes a `CoppOutput {plcw, u_frame}`, so the MAC is the only selector of the 4.1.3.3 order; U-frame_last_sent in `CoppSysVars`; PLCW timer reload at selection (project reading of 6.3.1.4.3; on a TX fault the next PLCW can be up to one interval late, see R-70).
+
+Held, not on `origin/main`: C3 `d9276955` (PLCW transmit count), blocked by R-70 (see `docs/PROBLEM_REPORTS.md` R-70).
+
+No version bump. No tag.
+
 ### 2026-11-28-004 | Grok Hamilton (Grok Bot) | behavior, API, wire
 
 **Directive octets follow the book bit numbering, and a hail heard in S2 starts a new COP-P session.** Supported-API addition: `coppStartSession(CoppEndpoint&)` in `copp.h`. Rocket Chip root changelog 2026-11-28-004 has the integration (Duke, 2026-11-28).

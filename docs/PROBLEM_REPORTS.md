@@ -136,6 +136,229 @@ Inline notes after each table entry are fine when the row needs more context tha
 | R-67 | `--reboot-ends both` was rejected by `scripts/radio_link_bench.py` although the help says "both" | Hamilton, W6b bench, 2026-12-08. | closed | REMEDIATE | `parse_reboot_ends` accepted only `vehicle` and `station`. Fixed in 90d227ff (on main): `both` means vehicle,station, and comma lists that contain `both` work. Self-check cases added. The 38/38 bench of 90d227ff ran with `--checks all --reboot-ends both` and passed both reboot-one-end checks. | none | Closed 2026-12-08, fixed in 90d227ff. | — |
 | R-68 | Station side effects for SET_RADIO_CONFIG, QUERY and T-minus run when a PLCW covers the command frame, not when the vehicle ACK arrives | Hamilton, found during R-61, 2026-12-08. Code read on `90d227ff`, no boards. | open | — | `src/active_objects/ao_telemetry.cpp`: `note_seq_delivered` (line 1223, called at line 1273 after every received frame) builds a zero-filled `CommandAckPayload` with result `kAccepted` and calls `apply_cmd_ack_payload` (line 1068). That function then runs `station_on_set_radio_ack` (line 1107, the station switches its own radio), `station_on_query_ack` (line 1111) and `station_on_tminus_ack` (line 1114). A PLCW that covers the frame proves only link delivery: the far FARM-P received it (211.0-B-6 4.4.3.3 c, acknowledged transfer). It does not prove that the vehicle accepted or ran the command. Three effects: (1) if the vehicle denies a SET (for example a power reject), the station still switches its radio, and the two ends then differ. (2) The synthetic payload has no vehicle data, so QUERY prints nothing (`cfg_bw_khz` is 0) and T-minus unpacks a zero echo. (3) The vehicle ACK SDU that arrives later is ignored (`ack ignore ... pend=0`), so a `kDenied` result is lost. The right trigger is the vehicle ACK SDU (`CmdAckResult`), which carries the result and the echoed data. R-61 only changes the wording: a PLCW delivery now logs and shows "delivered", and the side effects still run as before. | R-61 | Open. Fix deferred to its own later commit: run the three side effects only on the vehicle ACK SDU with `kAccepted`, and keep the PLCW as "delivered" only. Needs a bench check that SET, QUERY and T-minus still complete. For the radio switch, base the station change on the COMM_CHANGE pattern in 211.0-B-6 instead of writing a new one: SET TRANSMITTER PARAMETERS and SET RECEIVER PARAMETERS (6.3.3.1.3, remote form over the link), staged with LOAD COMMUNICATIONS VALUE BUFFER (6.3.3.1.4); the directive layouts are in Annex B. | The station can switch its radio after the vehicle refused the SET, which breaks the link until the next hop or reset. No flight-critical path. |
 | R-69 | The station allows only one tracked command at a time; a command that never gets through blocks all new tracked commands until an operator Initialize | Hamilton, found during R-61 review (Duke), 2026-12-08. Code and book read, no boards. | open | — | `src/station/cmd_latch.cpp`: while one tracked command is pending, the station refuses any new tracked command. R-61 made the command wait for FOP-P (SE2 on a valid PLCW) and removed the retry limit, because FOP-P has no give-up (211.0-B-6 7.2.3.3). If the vehicle never receives the frame, the command stays pending and the station keeps the guard closed. The book does not require this. It allows up to Transmission_Window Sequence Controlled frames outstanding at once (7.2.3.3 note 4, at most 127). The only time-based failure in the book is LIFETIME, and it covers MAC activities such as a hail, not data frames (4.2.2.5.3 to 4.2.2.5.5). The way out of a long outage is an operator Initialize (SE7). The station then reports the command as "not confirmed", never as success. | R-61 | Open. Station limit, not a book defect. Not blocking. A later change can keep a short list of pending commands (up to the window) in place of one. Needs host tests for the list and a bench check. | The user cannot send a new tracked command during a long link outage until the user sends an Initialize. No flight-critical path. |
+| R-70 | AO_Telemetry posts every radio frame from one shared event buffer, so a second frame posted in the same tick overwrites the first: the PLCW and the expedited ACK are lost and the nav frame is sent twice (vehicle and station) | Hamilton, diagnosis of the C3 push-gate failure (Buzz, 2026-12-08 about 9:27 PM CST, C3 `d9276955`, branch `grok/r63-uslp-reset`). Code first written 2026-08-28 (`783a9946`). | open | — | `src/active_objects/ao_telemetry.cpp:269-280` `starcom_post_pltu`: one `static rc::RadioTxEvt g_txEvtSc` (`:273`), copied into on every post and posted by pointer (`:278`). See the sections below. | none | Hamilton: fix in plan revision 6f (commit C2b, ahead of C3; C3 is rebased onto C2b). | Flight link only: a lost expedited ACK or PLCW. No effect on pyro, the ESKF or the phase machine. |
+| R-71 | transit-250/10 radio-link step fails: one lost COMM_CHANGE echo ends the hop | Push-gate runs: first seen 2026-12-03 01:37 CST (gate run on e0386983); recurrence 2026-12-08 21:06 CST, first push-gate run on C1 (0b75324d), re-run passed 12/12 (FLAKY). | open | — | `src/active_objects/ao_telemetry.cpp` lines 494-505, 528-535, 536-543; `src/starcom_adapt/byte_pump.cpp` lines 403-440; `starcom/src/ccsds/mac.cpp` lines 620-645. See the sections below. | none | Next step (bench, no code change): run the 125/5 to 250/10 hop on warm boards many times in a row, and count lost echoes against `[CRCERR]` lines in the echo window. | — |
+| R-72 | The push-gate banner reader sometimes returns an empty banner, and the gate then blocks the push before any test runs | Buzz, first C1 push-gate run, 2026-12-08 19:47 CST (log file created 19:47:15, written 19:47:40 CST), commit `0b75324d`. Reproduced in a read-only peek diagnosis at 20:24 CST the same day. | open | — | Suspected code site: `scripts/_rc_test_common.py` `peek_banner` lines 453-509 (join at line 503, result stored at line 496), called through `scripts/ci/pre_push_gate.py` lines 727-731 (`role_banner.peek`). | none | Open. Found by Buzz. No fix recorded: no fix is benched. | — |
+
+### R-70 AO_Telemetry shares one TX event buffer between all posted frames
+
+**Status:** OPEN (older code; found by the C3 bench; fix planned as C2b, ahead of C3, not coded yet).
+
+**Written:** 2026-12-08 about 9:50 PM CST by Hamilton, so that an agent with no other context can work from this file. The number R-70 is the next free one: origin/main `8621c4bb` has R-69 as the highest. The two C1 drafts by Buzz (`r63-c1-bench\pr-draft-*.md`) are R-71 and R-72 in this file.
+
+**First seen:** 2026-12-08 about 9:27 PM CST, the first push-gate run on C3 (`d9276955`, main was `8621c4bb`). The bench stopped at step 4 of 12. Main did not move.
+
+#### Symptom
+
+- The gate's radio bench (`push-gate.log`, in `r63-c3-bench\`): open-ports PASS, power-2dBm PASS, link-up PASS (station Pkts=24, COP-P lock on both ends, -52 dBm, 10 dB SNR, line 90), then line 93:
+  `STEP round-trip: FAIL  telemetry advanced, but no uplink ACK after pad D (DISARM). Pkts 24 -> 64. QUERY_RADIO_CONFIG has no CLI key.`
+- So the station kept receiving nav telemetry, but the vehicle's ACK for the DISARM command never reached the station.
+- The failure is not the known `transit-250/10` flake. It did not repeat on C1 or C2 earlier the same evening.
+
+#### Exact log evidence
+
+Vehicle serial log `r63-c3-bench\2026-12-08_212746_veh.txt` (firmware `t=` values are milliseconds since boot):
+
+| Line | Text | Meaning |
+|---|---|---|
+| 128 | `[SC] MAC enter S50 t=25965` | Earlier send contact (normal) |
+| 129 | `[21:28:14.432] [SC] plcw tx t=26925` | A PLCW in it |
+| 130 | `[21:28:15.238] [SC] s50 dwell=1700 sd=1700 t=27665 y=0` | That contact ends |
+| 134 | `[SC] MAC enter S60 t=27795` | Receive contact |
+| 135 | `[SC] cmd SDU id=400 seq=0` | The DISARM command arrives |
+| 136 | `[FD] radio DISARM` | It is executed |
+| 137 | `[SC] ack SDU id=400 seq=0` | The ACK is submitted to COP-P as an expedited frame |
+| 138 | `[21:28:15.440] [SC] MAC E49 S51 t=27875` | Token pass |
+| 139 | `[SC] MAC enter S50 t=27945` | The tick that starts the next send contact |
+| 140 | `[27946657] RADIO: TX busy, dropping packet (69 bytes)` | AO_Radio drops a frame. The stamp reads as microseconds since boot: 1.7 ms after the S50 entry, so the same tick. |
+| 141 | `[SC] plcw tx t=27945` | The PLCW was selected in that same tick. C3 logs the line at selection, so this line does not prove it went on the air. |
+| 142 | `[21:28:17.253] [SC] plcw tx t=29653` | The next PLCW, 1708 ms later |
+
+Station log `2026-12-08_212746_stn.txt:1336`: `[21:28:14.057] >>> b'D'` (the DISARM key press). `:1945`: `[CMD] delivered (link, PLCW) seq=0; the vehicle ACK says if it ran`. There is no `[CMD] ACK'd` line in this station log, so the vehicle ACK did not reach the station.
+
+Files are in `C:\Users\pow-w\Documents\rc-wrap-2026-12-05\r63-c3-bench\`: `push-gate.log`, `2026-12-08_212746_veh.txt`, `2026-12-08_212746_stn.txt`, `image-check-after-block.txt`. Both boards were on `flight-d9276955` before the run (Buzz).
+
+#### Rerun: the C3 gate run after a cold replug (2026-12-08 9:42 to 9:47 PM CST)
+
+Evidence bundle `r63-c3-bench\shared-txevt-evidence-rerun.txt`, raw logs `2026-12-08_214418_veh.txt` and `2026-12-08_214418_stn.txt`. Both boards were on `flight-d9276955`. The gate was blocked again, at the same step, in the same way. That is 2 of 2 C3 gate runs.
+
+| Where | Line |
+|---|---|
+| `push-gate-rerun.log:92-93` | `timeout (10s) waiting for [CMD] ACK'd (seq=N) after pad D`; `STEP round-trip: FAIL  telemetry advanced, but no uplink ACK after pad D (DISARM). Pkts 26 -> 65.` |
+| Vehicle `2026-12-08_214418_veh.txt:134-137` | `MAC enter S60 t=27745`, `cmd SDU id=400 seq=0`, `[FD] radio DISARM`, `ack SDU id=400 seq=0` |
+| Vehicle `:138-141` | `MAC E49 S51 t=27825`, `MAC enter S50 t=27885`, `[27886682] RADIO: TX busy, dropping packet (69 bytes)`, `[SC] plcw tx t=27885` |
+| Station `2026-12-08_214418_stn.txt:1395` | `[21:44:46.230] >>> b'D'` |
+| Station `:1657-1658` | Station's own send contact: `MAC enter S50 t=20219`, `plcw tx t=20219` (host 21:44:47.403). The DISARM goes out in this contact; the vehicle receives it in its receive contact. |
+| Station `:1678` | `Air: starcom  COP-P lock  N(R)=0 V(S)=1 V(R)=0`: the station's send count advanced, so the command frame was sent. |
+| Station `:2004` | `[21:44:49.418] [CMD] delivered (link, PLCW) seq=0; the vehicle ACK says if it ran`. No `[CMD] ACK'd` line anywhere in the station log. |
+
+The gate's own re-run after its MCU reset (`2026-12-08_214637_*`) stopped earlier, at the vehicle hardware check (banner Hardware 11/11), so it says nothing about this defect.
+
+**C2 for comparison** (`r63-c2-bench\`, C2 `8621c4bb`, gate passed): the vehicle log has the same shape (`cmd SDU` `:124`, `ack SDU` `:126`, `MAC E49 S51 t=28045` `:127`, `MAC enter S50 t=28115` `:128`) and no `TX busy, dropping packet` line. The station log has `[CMD] ACK'd (seq=0)` (`2026-12-08_211907_stn.txt:1541`).
+
+**Repeated nav Seq numbers.** The station dashboard shows the same `Seq:` on two redraws while `Pkts:` goes up, before and after the pad D (rerun: Seq 16, 31, 34, 46, 51, 60, 68, 69, 85 and later). The C2 station log has the same (12 cases, for example Seq 16, 31, 34, 46) and so does C1. They are not new in C3 and do not by themselves show a lost or duplicated nav frame. They fit the dashboard redrawing the last nav Seq when another packet (a PLCW) is counted in `Pkts:`.
+
+#### Does C3 make the three-post tick happen on the DISARM tick?
+
+No, not by a code change. The full diff `8621c4bb..d9276955` (11 files) changes, in the firmware, only log prints and counters: `src/active_objects/ao_telemetry.cpp:403-445` (two `TurnEvent` text cases, the `plcw tx` and `s50 dwell` prints), `src/starcom_adapt/byte_pump.cpp:306-333` (S50 dwell event), `:611-626` (`pump_init` carries `plcw_tx_n`), `:1125-1129` (push the `plcw_tx` event; it does not post to the radio), `byte_pump.h`, `copp.h`, `copp.cpp:689` (`++e.plcw_tx_n`), the LINK line and the bench script. `starcom_post_pltu`, `kStarcomDrainCap` (`ao_telemetry.cpp:261`), the drain (`:576-644`), `encode_and_send` (`:720-770`) and the tick (`:1455-1467`) are the same in C2 and C3. No new drain call, no change to the cap or the order, and no PLCW posted on command receipt: the vehicle's receive handler drains (`:1391`) but does not post while TRANSMIT is off (`:584-590`).
+
+What puts a PLCW on the DISARM tick, in C2 and C3 alike: the DISARM is a Sequence Controlled frame, and when FARM-P accepts it, RE4 sets NEED_PLCW (`starcom/src/ccsds/copp.cpp:113-118`). The vehicle receives it in its receive contact, so the owed PLCW goes out at the next S50 entry. In both C3 vehicle logs the `plcw tx` line has the same `t` as the S50 entry on the DISARM tick and on the first S50 entry of the session; on the other S50 entries the `plcw tx` comes 0.7 to 1.4 s after the entry. The ACK is waiting in the expedited slot. So the DISARM tick always posts two frames, PLCW and ACK. The third, the nav frame, is posted only when nav is due in that tick. Two posts do not print the drop line (AO_Radio takes one for the send and one for the hold slot, `ao_radio.cpp:232-265`); the drop line is for the third entry. Both C3 runs have it on the DISARM tick, so both had a third post. C2's DISARM tick had none and the station got the ACK, so the nav frame was probably not due then. This is a reading of the logs, not a capture of the queue.
+
+#### Mechanism (file:line at `d9276955`)
+
+1. `starcom_post_pltu` (`src/active_objects/ao_telemetry.cpp:269-280`) copies each frame into one file-scope event `static rc::RadioTxEvt g_txEvtSc` (`:273`, `:276-277`) and posts its address with `QACTIVE_POST(AO_Radio, &g_txEvtSc.super, AO_Telemetry)` (`:278`).
+2. QP does not copy an event when it posts it. The queue holds the pointer. AO_Radio (priority 8) runs only after the AO_Telemetry handler (priority 3) returns; QV is cooperative (`main.cpp:498`, `:524`).
+3. In one `SIG_TELEM_TICK` run on the vehicle (`ao_telemetry.cpp:1455-1467`): `pump_tick` (`:1460`) enters S50; the drain `starcom_drain_to_radio` (`:1464`; loop `:615-643`, cap `kStarcomDrainCap` = 2 at `:261`) posts the owed PLCW and then the expedited ACK; then `encode_and_send` (`:1466`) finds a nav frame due and posts it (`:769`). Three queue entries, one buffer: all three now hold the nav frame.
+4. AO_Radio `handle_tx_event` (`src/active_objects/ao_radio.cpp:232-265`, called from `SIG_RADIO_TX` at `:817`): entry 1 starts a send (the nav frame). Entry 2 goes into the one-deep hold slot `g_heldTx` (`:160-161`, `:247-250`). Entry 3 finds the hold slot full and is dropped (`:251-254`, the `TX busy, dropping packet` line). The nav frame is then sent a second time from the hold slot at TxDone (`:281-287`).
+5. `AO_Radio_tx_active()` (`ao_radio.cpp:912`), checked by the drain at `ao_telemetry.cpp:581`, `:649` and `:732`, does not help. `tx_active` stays false for the whole handler run because AO_Radio has not run yet.
+6. COP-P counts a frame as sent at selection, before any post: `pump_air_to_send` (`src/starcom_adapt/byte_pump.cpp:1140`) calls `coppBytesToSend` (`starcom/src/ccsds/copp.cpp:787-836`), which updates the Sent queue, V(S), the expedited slot and `u_frame_last_sent`; for a PLCW `coppSendPlcw` (`copp.cpp:675-689`) clears NEED_PLCW, sets the PLCW TIMER reload and counts `plcw_tx_n`. When AO_Radio drops or overwrites the frame, none of that is undone.
+7. Nothing sends the expedited ACK again: an expedited frame is not in the FOP-P Sent queue, so SE1 cannot resend it. So the station never gets the ACK, and the bench step fails. A lost PLCW is covered later by the next PLCW; a Sequence Controlled frame is covered by FOP-P resend.
+
+Up to 10 frames can be posted in one vehicle tick today (five drain calls at `ao_telemetry.cpp:1464`, `:672`, `:730`, `:735`, `:769`, up to 2 each), and AO_Radio can take 2.
+
+#### Affected roles
+
+- **Vehicle:** shown by the log above (PLCW, ACK and nav in one tick).
+- **Station:** the same function. The station posts only from the drain (callers `:1391` after a receive, `:1464` tick, `:1616` after TxDone, `:1729` command send). A PLCW followed by a Sequence Controlled command in one drain (the drain loop continues while `seq_n != 0`, `:639`) gives two entries on one buffer: the PLCW is replaced by the command frame, and the command frame is sent twice. This follows from the code; it was not seen in a log.
+- The mechanism is in the AO glue, not in Starcom. Nothing in it is LoRa-specific or FSK-specific.
+
+#### How often
+
+- The loss needs a second or third frame posted in the same handler run. Two posts already alias (both queue entries hold the last frame), so a PLCW followed by one more frame in the same run is lost. The drop line `TX busy, dropping packet` is printed only for a third entry.
+- Nav is due every 10th tick (10 Hz on a 10 ms tick). If the nav phase is independent of the S50 entry, a nav frame is due in the S50 entry tick about 1 time in 10, and the ACK that waits there is lost then.
+- The bench saw the failure in 2 of 2 C3 gate runs. That is unlikely for 1 in 10 (about 1 in 100), but two runs are too few to say the rate is higher, and the code gives no C3 change that would raise it (section above). Treat "about 1 in 10" as an estimate.
+- Confidence: about 85% on the mechanism (the logs show the drop line in the S50 entry tick and the code path matches; I did not capture the queue contents).
+
+#### Why C1 and C2 passed
+
+The same code was in both (it has been in `ao_telemetry.cpp` since `783a9946`, 2026-08-28). The loss of the ACK needs the DISARM tick to be a nav tick as well, about 1 in 10, and C1 and C2 did not hit it in their round-trip step. C2's log shows the same DISARM sequence with no drop line, and its station got the ACK. C3 did not add the defect; it only made a lost PLCW visible in the new `plcw tx` log, which counts at selection (post time).
+
+#### Reviewer points so far (plan revision 6f)
+
+- **Goddard (QP):** no QP event pool exists (`include/rocketchip/ao_signals.h:113-115`: live posts use static or caller storage; `QF_MAX_EPOOL` is set at `lib/qep/qp_config.h:44` but nothing calls `QF_poolInit`). A small ring owned by `ao_telemetry` needs no new QP setup. The radio's only copy is the one-deep hold slot (`ao_radio.cpp:160`, `:237-254`); a buffer per post stops the overwrite, but a third post in one run still drops, so a cap of 2 posts per run is also required. The host test must cover both.
+- **Goddard, the same pattern at 17 other places (out of scope for the fix; a follow-up sweep):** `src/active_objects/ao_radio.cpp:582` (`g_rxEvt`, published; the first suspect: `handle_rx_poll` runs twice per tick, `:750-751`), `ao_radio.cpp:684`, `ao_flight_director.cpp:81`, `:92`, `:183`, `:201`, `:213`, `:221`, `ao_health_monitor.cpp:54`, `ao_led_engine.cpp:399`, `ao_notify.cpp:354`, `:374`, `:389`, `:396`, `:425`, `ao_telemetry.cpp:904` (`g_beaconCmdEvt`), `src/cli/rc_os_commands.cpp:1788`. Each matters only if one site posts twice before its receiver runs.
+- **Duke (CCSDS 211.0-B-6):**
+  - **4.1.3.3** (frame selection order), **4.1.3.2.2** (the PLCW is generated when NEED_PLCW is true), **4.4.4.3** (a frame leaves its queue only when it is extracted) and **7.2.1** / FOP-P SE1 ("needs a frame to transmit"): the book's model is pull: the frame is selected when the radio is ready. The firmware pushes frames at tick times. Making it pull is about 15 sites in 4 files and changes the on-air timing, so the fix keeps push and makes each push lossless. Pull is a future item.
+  - **6.3.1.4.3** ("The timer shall be loaded with the value in the MIB parameter PLCW_Repeat_Interval whenever a PLCW is transmitted.") and **6.2.4.19.1** ("PLCW_Repeat_Interval shall represent the maximum transmission time between successive PLCWs, even if PLCWs are not required for Sequence Control operations."): **Duke's decision (option a, 2026-12-08):** the reload, `plcw_tx_n` and the `plcw tx` event stay at selection. Known fault-path limit: on a TX timeout, a failed held start, a failed register write, or an uninitialized radio, nothing radiates, so after recovery the next PLCW can be up to one extra PLCW_Repeat_Interval late. The reload moves to the radiated notice (a future item).
+  - **4.4.2.1 c** (notify the user when an Expedited SDU is radiated) = PICS **DLL-39**, a CONFORMANCE gap (`starcom/docs/CONFORMANCE.md:307`). The fix does not add the notice (it needs a frame kind in `RadioTxEvt` and a TxDone call into the pump). DLL-39 stays a gap. Future item.
+
+#### Proposed fix
+
+Plan `C:\Users\pow-w\Documents\rc-wrap-2026-12-05\r63-remaining-plan.md`, section "C2b: one buffer per posted frame (revision 6f)". In short: a ring of 2 `RadioTxEvt` owned by AO_Telemetry in a new header `src/active_objects/ao_telemetry_tx.h`; a count of frames posted and not yet taken (AO_Radio calls `AO_Telemetry_tx_event_taken()` at the top of `handle_tx_event`); the drain checks for room before it selects a frame; the nav step waits one tick when two frames are already posted. Own commit (C2b) ahead of C3 on C2 `8621c4bb`, with C3 rebased onto it; each pushes alone, with a new host test `test/test_ao_telemetry_tx.cpp` that fails on today's code first (vehicle: PLCW, ACK and nav in one tick; station: PLCW and SEQ command).
+
+**The full fix also covers two drop paths in AO_Radio (Gene, 2026-12-08 about 10:06 PM CST).** These paths drop any frame AO_Radio has accepted, the expedited ACK included, not only a PLCW. They are older code. The room will not code C2b; the user is routing it to another agent, and that agent does these two paths as part of the full fix. Line numbers at `d9276955`.
+
+1. **(i) The hold slot is cleared before the start.** At TxDone, `handle_tx_done` sets `g_heldTxLen = 0` (`src/active_objects/ao_radio.cpp:283`) before `radio_start_tx(s, g_heldTx, n)` (`:284`), and if the start fails it returns without the frame (`:285-286`, fall-through to the drain at `:290`). On the radio tick the same happens at `:756-757`. So a held frame is lost when the start fails.
+   *Sketch of the fix:* clear the hold only after `radio_start_tx` returns true. On failure keep the held frame, and retry it at the next tick (`:754-758`) or the next TxDone; count the failed starts (for example a new counter next to `tx_busy_drop`, `src/diag/radio_rate_counters.cpp:138`) so the failure is visible. After a retry limit, count the frame as dropped.
+2. **(ii) The idle path skips a held frame after a TX timeout.** `handle_tx_timeout` (`:299-333`) aborts the frame on the air, sets `tx_active` false (`:304`, `:325`) and does not clear the hold. It calls `AO_Telemetry_drain_after_tx` (`:305`, `:326`), so the drain runs while `AO_Radio_tx_active()` is false (`ao_telemetry.cpp:581`). After C2b the posted-not-taken count is 0, so the drain can post up to 2 frames. The idle path of `handle_tx_event` (`:258-264`) does not check `g_heldTxLen`: it starts the new frame while the older held frame stays in the hold. The next post then finds `tx_active` and the hold full and is dropped (`:247-254`, drop at `:251-254`).
+   *Sketch of the fix:* the idle path defers to the held frame. If `g_heldTxLen > 0` and TX is allowed, it starts the held frame first (clear the hold only when that start succeeds, as in (i)), and the new frame goes into the now-empty hold, so frames keep their order and nothing is dropped. Also, `handle_tx_timeout` can release the held frame when TX is allowed, as the tick does at `:754-758`.
+
+**Other known drop paths in AO_Radio (listed, not sketched):**
+
+- The return of `radio_start_tx` is ignored on the idle path (`:264`), so a posted frame that fails to start is lost with no count.
+- `radio_start_tx` returns false when the radio is not initialized (`:208`) or the dev-mode DIO bench blocks TX (`:210-212`).
+- `AO_Radio_restore_lora_rx` (dev-mode DIO bench) sets `tx_active` false (`:896`) without checking the hold or the on-air frame, and on a failed reinit sets `initialized` false (`:902`), so the next held start fails.
+- A register write or mode set that fails inside `rfm95w_send_start` (`src/drivers/rfm95w.cpp:439-486`) makes it return false; the three call sites above then lose the frame.
+
+These paths are why a PLCW can be selected but not radiated (Duke's fault-path limit above). The radiated notice (future item) would let the PLCW TIMER reload follow what really aired.
+
+#### If it recurs, capture
+
+- The vehicle and station serial logs with host stamps (the bench writes them as `<stamp>_veh.txt` and `<stamp>_stn.txt`), the `push-gate.log` or bench log, and the image check output for both boards.
+- Whether the log has `RADIO: TX busy, dropping packet (<n> bytes)` and at which `t=` (it appears when a third frame is posted, and not at all when two frames alias, so also look for two identical-length frames in a row and a nav count one higher than expected).
+- The `MAC enter S50 t=` line of the same tick and the `plcw tx t=` line (same `t` means the PLCW was selected in the tick that lost frames).
+- The `tx_busy_drop` and `tx_hold_replace` values from the radio rate print (`src/diag/radio_rate_counters.cpp:138`) at the start and end of the run.
+- The firmware hash of both boards (`flight-<hash>`), and whether the run is before or after C2b (after C2b, any `TX busy, dropping packet` line is a new finding).
+- For a station-side case: the station `Pkts` count against the vehicle's `TX=` count, and whether the command ACK came late or never.
+
+#### Existing rows
+
+`docs/PROBLEM_REPORTS.md` on origin/main `8621c4bb` has no row for this defect. R-61 (station drops a pending command before the ACK arrives) and R-68 (station side effects when a PLCW covers the command) are different faults: they are about the station's command tracking, not about frames lost on the vehicle's send path. The vehicle NO-GO with IMU and baro UNHEALTHY after the gate's own MCU reset in this same run is a different fault (R-46, R-64: sensors not detected after a warm reset); it is not caused by this defect.
+
+### R-71 transit-250/10 radio-link step fails: one lost COMM_CHANGE echo ends the hop
+
+**Status:** OPEN
+
+**First seen:** 2026-12-03 01:37 CST (gate run on e0386983, worktree Rocket-Chip-hopfix). The step `radio-link:transit-250/10` failed, then passed on the re-run (FLAKY).
+
+**Recurrence:** 2026-12-08 21:06 CST. The first push-gate run on C1 (0b75324d) failed at the same step. The re-run on the same image passed 12/12. The gate logged FLAKY a second time for this check.
+
+**Symptom:**
+- The gate prints: `timeout (15s) waiting for remote armed / remote apply / ok for (250, 10)`.
+- The gate then prints: `station reported no echo / revert hail during this hop (armed=True apply=True ok=False accept=(250, 10, 2))`.
+- The hop is 125/5 to 250/10. The other nine steps in the run pass.
+- Both boards end the hop on the hail settings (250/10) and the link recovers. No board resets.
+- The 2026-12-03 failure has a different signature: `missing hop lines for BW250 10Hz ... remote armed=False remote apply=False ok=False`. In that run the vehicle never armed. The step and the target preset are the same. The log lines are not the same.
+
+**Evidence (2026-12-08):**
+- Vehicle: sends echo try 1 (E69) on 125/5. It then logs `radio PHY applied, session kept` and `COMM_CHANGE remote apply idx=2`. It sends echo tries 2 and 3 (E50-timer) on 250/10.
+- Station (initiator): sends request try 1 at t=49208 ms (E49-token). It enters S62 at +110 ms and S61 at +170 ms. This is the same timing as in a passing hop. In a passing hop, S60 follows 60 ms later and the station logs `radio PHY applied` and `COMM_CHANGE ok`.
+- Station: S60 never comes. The station logs `[CRCERR] t_ms=49438 rssi=-54 snr=3 n=3` (normal SNR on this link is 9 to 10 dB). It hears nothing after that: the radio header counter stays at 0x011B for 7 s.
+- Station: sends request tries 2 and 3 (E50-timer) on 125/5. The vehicle is on 250/10 and does not hear them. The station then logs `COMM_CHANGE revert hail`, `token pass limit, back to hail` and `hail ok`.
+- Log files (these board logs are no longer on disk: the rc-c1-push worktree is gone, so only the gate output remains): `rc-c1-push\logs\radio_link_bench\2026-12-08_210239_veh.txt` and `_stn.txt` (fail), `2026-12-08_210532_*` (pass), `rc-wrap-2026-12-05\r63-c1-bench\push-gate-fresh.log`.
+- Gate flaky history: `Rocket-Chip\.git\rc-bench-flaky.log` (lines dated 2026-12-03T01:37:37 and 2026-12-08T21:06:36 for this check).
+- Code: `src/active_objects/ao_telemetry.cpp` lines 494-505 (initiator stages the new RX set only), 528-535 (initiator applies the new settings only when it hears the echo), 536-543 (responder applies the new settings right after echo try 1, whether or not the station heard it), `src/starcom_adapt/byte_pump.cpp` lines 403-440, `starcom/src/ccsds/mac.cpp` lines 620-645.
+
+**Suspected cause (two parts):**
+1. Trigger: the station received the first echo with a bad CRC. This is an RF loss of one frame, not a settings mismatch. The station was on 125/5 and the echo came in on 125/5 at the expected time. Confidence: medium. The station logs about 1 CRC error in 100 frames at SNR 3 to 4 dB in passing runs as well.
+2. Amplifier: the responder moves to the new settings after echo try 1 and sends tries 2 and 3 there. The initiator stays on the old settings until it hears an echo. After one lost echo, the two boards are on different settings for the rest of the hop. Tries 2 and 3 and the station requests 2 and 3 cannot be heard. The hop ends at the Comm_Change lifetime. Confidence: high (the logs show this order).
+3. The 2026-12-03 failure (request not heard by the vehicle) may be the same weakness on the request side. It is not proven.
+
+**Not a cause (so far):** firmware change in C1 (the fault is older than R-63), image mismatch (both boards ran flight-0b75324d), board hang (both boards reached hail and recovered).
+
+**Next step (bench, no code change):** run the 125/5 to 250/10 hop on warm boards many times in a row, and count lost echoes against `[CRCERR]` lines in the echo window.
+
+### R-72 The push-gate banner reader sometimes returns an empty banner, and the gate then blocks the push before any test runs
+
+**Status:** OPEN
+
+**First seen:** 2026-12-08 19:47 CST. The first C1 push-gate run (`0b75324d`) stopped at the station image check, before any bench test ran.
+
+**Symptom:**
+- The gate found the station board: `pre-push: image check: station board: boards.local.json (...): USB serial BEC71B8EDC6AEBD1 -> COM7`.
+- Then the gate printed: `pre-push: station flash transport: USB (picotool load -f, over USB) (flash recorded, but the banner has no flight-<hash>)`.
+- Then: `PRE-PUSH BLOCKED: flash the build of 0b75324dea9e (picotool over USB, for each setup), record it, wait LED+CDC (docs/FLASHING.md), then run the same command again (--bench, or git push). The gate does not flash.`
+- The vehicle line in the same run was `vehicle flash transport: flash already recorded`.
+- The next gate runs on the same image read both banners: `push-gate2.log` (19:49 CST), `push-gate3.log` (19:50 CST), `push-gate-fresh.log` (21:06 CST) and `push-gate-retry.log` (21:13 CST). So the empty read is intermittent.
+- The diagnosis output shows the empty result directly: `veh 1 Banner(role=...UNKNOWN..., git_hash=None, ..., raw='')`.
+
+**Reproduction rate:** 1 empty banner in 7 peeks in `banner-peek-diag.txt` (station peeks 0 to 4, vehicle peeks 0 and 1). The empty peek was on the vehicle. In the gate, the empty read was on the station. So both boards can show it.
+- Station peek 0 took 5.0 s. Its text starts with the boot summary (`[i2c] por=1 ...`), so the board printed its connect banner.
+- Station peeks 1 to 4 took 1.3 s each. Their text starts with unsolicited `[sc] mac ...` log lines. They still gave `git_hash='0b75324d'`.
+- Vehicle peek 0 gave the vehicle banner. Vehicle peek 1 was empty.
+
+**Read window and timeouts (`scripts/_rc_test_common.py`, origin/main `0b75324d`):**
+- Line 484: the port opens with `open_cdc_hold_dtr(..., timeout=0.3)`. The serial read timeout is 0.3 s.
+- Line 449: the open waits 0.5 s after DTR goes high. Line 485: `peek_banner` waits 0.5 s more.
+- Line 486: one passive read of up to 8000 bytes. On Windows, pyserial waits the full 0.3 s when fewer bytes arrive.
+- Lines 488-493: if the passive text does not give a role (`passive_dump_needs_help`, lines 408-410), the reader sends `h`, waits `peek_timeout` = 2.0 s (line 454), and reads again.
+- Lines 500-503: all of this runs in a thread. The caller waits at most `open_timeout` = 3.0 s (line 455).
+- Lines 505-508: if the text is empty, it tries again. `retries` = 2 (line 456), with `retry_delay` = 0.6 s (line 457).
+- The result is stored only at line 496, after the close. If the join at line 503 ends first, the caller reads `result[0] = ''`. The thread keeps running in the background and keeps the port open.
+- Lines 497-498: an open error (`SerialException`, `OSError`, `PermissionError`) is ignored, and the text stays empty.
+
+**Time budget of one try:**
+- Passive path: 0.5 + 0.5 + 0.3 = about 1.3 s. This is less than the 3.0 s join. It agrees with the 1.3 s peeks in the diagnosis.
+- Path with `h`: about 1.3 + 2.0 + 0.3 = about 3.6 s. This is more than the 3.0 s join.
+
+**Suspected cause:**
+1. The firmware prints the banner only on a fresh DTR connect. The CLI checks DTR every 50 ms (20 Hz tick, `src/active_objects/ao_rcos.cpp:1084`). A DTR-low check clears `g_wasConnected` (`src/cli/rc_os.cpp:409-413`). The banner prints 5 checks after DTR is high again (`src/cli/rc_os.cpp:31`, `291-308`). `open_cdc_hold_dtr` does not hold DTR low in `peek_banner` (`dtr_low_s` = 0, line 419). Its docstring (lines 426-433) says: "A close/reopen faster than one poll is never seen as a disconnect, so no banner." When no banner comes, the passive read gets only unsolicited log lines, or nothing.
+2. The passive text often gives no role. Then the reader sends `h` and takes the 3.6 s path. The 3.0 s join ends first, and the caller gets an empty text, even if the board answers later.
+3. If try 1 is still in the `h` wait, try 2 can get `PermissionError` on the same port. The docstring at lines 465-469 names this Windows USB CDC release race. The error is ignored (lines 497-498). If both tries give empty text, `peek_banner` returns a Banner with `raw=''` and `git_hash=None` (line 509).
+4. The gate then reads `git_hash` None (`scripts/ci/pre_push_gate.py:770`). `flash_skip_ok` returns `flash recorded, but the banner has no flight-<hash>` (lines 703-704), and the gate blocks (lines 1377-1382). The gate wrapper at lines 727-731 also returns None on any exception. The logs do not show an exception.
+- Station peek 0 at 5.0 s agrees with this: 3.0 s (try 1 cut off by the join) + 0.6 s (retry delay) + about 1.3 s (try 2) = about 4.9 s.
+
+**Confidence:** medium (about 60%). The code timing and the 5.0 s peek agree with the join-timeout cause. The diagnosis did not record each try separately, so the cut-off try is not proven. A quiet board with no fresh DTR connect is part of the cause, not a separate fault.
+
+**Not a cause: C1 firmware.** The reader is host-side code. The firmware DTR banner logic did not change in C1. The next gate runs on the same `flight-0b75324d` image read both banners.
+
+**Evidence:**
+- `C:\Users\pow-w\Documents\rc-wrap-2026-12-05\r63-c1-bench\push-gate.log` (lines 12-17: the block)
+- `C:\Users\pow-w\Documents\rc-wrap-2026-12-05\r63-c1-bench\banner-peek-diag.txt` (7 peeks, 1 empty)
+- `C:\Users\pow-w\Documents\rc-wrap-2026-12-05\r63-c1-bench\push-gate2.log`, `push-gate3.log`, `push-gate-fresh.log`, `push-gate-retry.log` (banner read OK)
+- Code: `scripts/_rc_test_common.py:417-450`, `453-509`; `scripts/ci/pre_push_gate.py:696-709`, `712-751`, `754-770`, `1362-1382`; `src/cli/rc_os.cpp:31`, `291-308`, `409-413`; `src/active_objects/ao_rcos.cpp:1084`.
+
+**Existing rows:** `docs/PROBLEM_REPORTS.md` on origin/main `0b75324d` has no row for this fault. R-24 (closed) names `peek_banner` only as part of the build-parity check.
 
 ---
 
