@@ -47,6 +47,16 @@ A note on reliability: brand and model are almost always in your context, but th
 
 <!-- ADD NEW ENTRIES BELOW THIS LINE - newest first, directly under this marker. -->
 
+### 2026-12-08-002 | Gemini (Antigravity) | bugfix, tooling, documentation
+
+**Work date: 2026-12-08 to 2026-12-09 (America/Chicago).** This entry closes the R-63 clean-break push series (`08ff2f45`..`05a0019d`) on `origin/main`. It clears the R-70 block from `2026-12-08-001` so other-chat bug fixes can push onto a clean `main`. Item 3 steps W7–W13 stay deferred.
+
+- C2b `08ff2f45` (R-70 and partial R-68): replaced `AO_Telemetry`'s single shared static TX event buffer with a 2-slot ring and posted-not-taken cap (`src/active_objects/ao_telemetry_tx.h`), fixed the two `AO_Radio` hold drop paths (`src/active_objects/ao_radio_tx_hold.h`, `tx_start_fail_n`), and separated PLCW link delivery from the vehicle execution ACK SDU via `rc::ExecAckLatch` (`src/station/cmd_latch.h`). Host `ctest` passed `1480/1480`. Bench passed on key `acdfcc80fdbd` (vehicle `3/3 PASS`, station `4/4 PASS`, radio-link `12/12 PASS`, zero `TX busy, dropping packet` lines).
+- C3 `2fb29f15` (R-63 item 8): rebased bench observability (`plcw_tx_n`, `s50 dwell`, `plcw tx` logs, and uncounted `plcw floor`, `s50 dwell`, `pad rate`, `reboot` checks) onto `08ff2f45`. Host `ctest` passed `1483/1483`; Starcom MinGW passed `3/3`; `radio_link_bench.py --self-check` passed `212/212`. Verified at push: vehicle `3/3 PASS` (`flight-2fb29f15`), station `4/4 PASS` (`flight-2fb29f15`), radio-link `12/12 PASS`, and all 4 uncounted checks passed with zero `TX busy, dropping packet` lines (bench key `0f8f53c9dad4`, firmware tree `ab5f903e0a6d`).
+- C4 `05a0019d` (docs only): closed R-50, R-62, R-63, and R-70, updated R-61 and R-68 in `docs/PROBLEM_REPORTS.md`, and updated `starcom/docs/CONFORMANCE.md` (`DLL-26`, `DLL-28` exception `X108`, `DLL-74`, `DLL-82`, `DLL-109`, `DLL-170`, `X99`, `X100`), `COVERAGE.md`, and `SHALL_MATRIX.md`.
+
+See `docs/PROBLEM_REPORTS.md` R-68 and R-70 and `starcom/CHANGELOG.md` `2026-12-08-002` for details.
+
 ### 2026-12-08-001 | Grok Hamilton (Grok Bot) | feature, bugfix, tooling, documentation
 
 **Work dates: 2026-12-05 through 2026-12-08 (America/Chicago).** Item 3 continued after CHANGELOG `2026-12-05-001` (`ba5a816d`). `origin/main` is `8621c4bb`. This is a mid-item wrap-up: item 3 is not finished.

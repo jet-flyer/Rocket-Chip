@@ -6,6 +6,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/) + SemVer. See [`VERSIONI
 
 ## Unreleased
 
+### 2026-12-08-002 | Gemini (Antigravity) | behavior, docs
+
+**Work date: 2026-12-08 to 2026-12-09 (America/Chicago).** The held C3 commit from `2026-12-08-001` landed on `origin/main` as `2fb29f15` (`CoppEndpoint::plcw_tx_n` PLCW transmit count and unit test `test_copp_plcw_tx_count`), and `05a0019d` updated `starcom/docs/CONFORMANCE.md` (`DLL-26`, `DLL-109`, `DLL-28` exception `X108`, `DLL-74`, `DLL-82`, `DLL-170`), `starcom/docs/COVERAGE.md`, and `starcom/docs/SHALL_MATRIX.md`. See root `CHANGELOG.md` `2026-12-08-002` for integration and bench results.
+
+No version bump. No tag.
+
 ### 2026-12-08-001 | Grok Hamilton (Grok Bot) | behavior, API
 
 **Work dates: 2026-12-05 through 2026-12-08 (America/Chicago).** Prox-1 MAC and COP-P changes for the Rocket Chip item 3 steps W5 and W6b, the R-61 station command latch, and the R-63 redesign (C1, C2). Rocket Chip root changelog 2026-12-08-001 has the integration and the bench results.
