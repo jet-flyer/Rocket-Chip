@@ -686,6 +686,7 @@ namespace
   e.sys.need_status_report = false;
   e.sys.u_frame_last_sent = false;   // 4.1.3.3 note 2
   e.sys.plcw_timer_reload = true;    // 6.3.1.4.3: reload the PLCW TIMER when a PLCW is transmitted
+  ++e.plcw_tx_n;                     // bench count: PLCWs selected for output (both framings)
   if (e.uslp)
   {
     return coppEncodeUslp(e, out, true, true, 0,
@@ -776,6 +777,11 @@ std::uint32_t coppRetransmitCount(CoppEndpoint const& e) noexcept
 std::uint32_t coppSyncLossCount(CoppEndpoint const& e) noexcept
 {
   return e.sync_loss_n;
+}
+
+std::uint32_t coppPlcwTxCount(CoppEndpoint const& e) noexcept
+{
+  return e.plcw_tx_n;
 }
 
 [[nodiscard]] Result<std::size_t> coppBytesToSend(CoppEndpoint& e, std::span<std::byte> out,

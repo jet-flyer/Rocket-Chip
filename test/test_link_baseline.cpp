@@ -88,11 +88,11 @@ TEST_F(LinkBaselineTest, AirRemainderAndLine) {
     EXPECT_EQ(g_linkBaseline.air_bytes, 16u);
 
     char buf[192];
-    const size_t n = link_baseline_format(buf, sizeof(buf), 7, 4);
+    const size_t n = link_baseline_format(buf, sizeof(buf), 7, 4, 9);
     EXPECT_STREQ(
         buf,
         "LINK delivered=1 missing=0 crc_fail=1 copp_rtx=7 "
-        "air_ms=3 air_bytes=16 copp_sync_loss=4");
+        "air_ms=3 air_bytes=16 copp_sync_loss=4 plcw_tx=9");
     EXPECT_EQ(n, std::strlen(buf));
     EXPECT_LT(n, 128u);
 }
@@ -104,9 +104,10 @@ TEST_F(LinkBaselineTest, SoakScaleLineFitsLogBuffer) {
     g_linkBaseline.air_ms = 999999u;
     g_linkBaseline.air_bytes = 999999u;
     char buf[192];
-    const size_t n = link_baseline_format(buf, sizeof(buf), 999999u, 999999u);
-    EXPECT_LT(n, 127u);
+    const size_t n = link_baseline_format(buf, sizeof(buf), 999999u, 999999u, 999999u);
+    EXPECT_LT(n, 160u);  // the log buffer in link_baseline_dump is line[160]
     EXPECT_NE(std::strstr(buf, " copp_sync_loss=999999"), nullptr);
+    EXPECT_NE(std::strstr(buf, " plcw_tx=999999"), nullptr);
 }
 
 TEST(CoppRetransmit, CountsResendAndSurvivesReset) {

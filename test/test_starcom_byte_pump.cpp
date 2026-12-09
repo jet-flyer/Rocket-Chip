@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <array>
+#include <vector>
 
 static_assert(rc::starcom_adapt::kMacIdleTickMs == 10U);
 static_assert(rc::starcom_adapt::kHailWaitSlackMs == 20U);
@@ -731,6 +732,248 @@ TEST(StarcomBytePump, PlcwSendReloadsPlcwTimerInPump) {
     EXPECT_FALSE(p.copp.sys.need_plcw);
     EXPECT_EQ(p.mac.plcw_left, 1000u);
     EXPECT_FALSE(p.copp.sys.plcw_timer_reload);
+}
+
+// R-63 item 8c: each PLCW selected for output pushes one plcw_tx event stamped with the firmware clock. A U-frame
+// pushes none. plcw_tx_n (the LINK count) equals the number of events.
+namespace {
+using rc::starcom_adapt::PumpEvent;
+using rc::starcom_adapt::TurnEvent;
+
+std::vector<PumpEvent> drain_events(BytePump& p) {
+    std::vector<PumpEvent> out;
+    PumpEvent e{};
+    while (rc::starcom_adapt::pump_take_event(p, e)) {
+        out.push_back(e);
+    }
+    return out;
+}
+
+std::size_t count_turn(std::vector<PumpEvent> const& v, TurnEvent t) {
+    return static_cast<std::size_t>(std::count_if(v.begin(), v.end(),
+                                                  [t](PumpEvent const& e) { return e.turn == t; }));
+}
+}  // namespace
+
+TEST(StarcomBytePump, PlcwTxEventPerPlcw) {
+    static BytePump p{};
+    pump_init(p, starcom::ccsds::Scid{1}, starcom::ccsds::Scid{2});
+    enter_s50(p);
+    (void)drain_events(p);
+    ASSERT_EQ(starcom::ccsds::coppPlcwTxCount(p.copp), 0u);
+    std::array<std::byte, 255> wire{};
+    std::size_t plcw_events = 0;
+    // A PLCW: one event, stamped with the firmware clock.
+    p.copp.sys.need_plcw = true;
+    auto n = pump_air_to_send(p, wire);
+    ASSERT_TRUE(n.has_value());
+    ASSERT_GT(*n, 0u);
+    auto ev = drain_events(p);
+    ASSERT_EQ(count_turn(ev, TurnEvent::plcw_tx), 1u);
+    for (auto const& e : ev) {
+        if (e.turn == TurnEvent::plcw_tx) {
+            EXPECT_EQ(e.t, p.mac.last_now);
+        }
+    }
+    plcw_events += 1;
+    EXPECT_EQ(starcom::ccsds::coppPlcwTxCount(p.copp), plcw_events);
+    // Another PLCW.
+    p.copp.sys.need_plcw = true;
+    n = pump_air_to_send(p, wire);
+    ASSERT_TRUE(n.has_value());
+    ASSERT_GT(*n, 0u);
+    ev = drain_events(p);
+    EXPECT_EQ(count_turn(ev, TurnEvent::plcw_tx), 1u);
+    plcw_events += 1;
+    EXPECT_EQ(starcom::ccsds::coppPlcwTxCount(p.copp), plcw_events);
+    // A U-frame (a submitted command) pushes none and does not change the count.
+    std::array<std::byte, 64> cmd{};
+    const auto cn = pump_pack_cmd_packet(p, cmd, rc::CmdSduFields{400, 1, {1.0F, 0.0F, 0.0F, 0.0F, 0.0F}});
+    ASSERT_TRUE(cn.has_value());
+    ASSERT_TRUE(pump_submit_sdu(p, std::span<const std::byte>(cmd.data(), *cn), false).has_value());
+    p.copp.sys.need_plcw = false;
+    n = pump_air_to_send(p, wire);
+    ASSERT_TRUE(n.has_value());
+    ASSERT_GT(*n, 0u);
+    ASSERT_EQ(p.copp.fop.last_send_kind, starcom::ccsds::FopPSend::new_seq);
+    ev = drain_events(p);
+    EXPECT_EQ(count_turn(ev, TurnEvent::plcw_tx), 0u);
+    EXPECT_EQ(starcom::ccsds::coppPlcwTxCount(p.copp), plcw_events);
+    // Nothing selectable (idle): no event, no count.
+    p.copp.sys.need_plcw = false;
+    p.copp.sys.need_status_report = false;
+    (void)pump_air_to_send(p, wire);
+    ev = drain_events(p);
+    EXPECT_EQ(count_turn(ev, TurnEvent::plcw_tx), 0u);
+    EXPECT_EQ(starcom::ccsds::coppPlcwTxCount(p.copp), plcw_events);
+}
+
+// R-63 item 8b (plan revision 6d): one s50_dwell event on every exit from S50, whatever the cause, with
+// dwell_ms equal to the time from the enter_s50 event to the exit and y equal to the Y of the contact. Each row
+// below is a row of the S50 exit-path table (plan 2.5, 8b). Row 3 (E65 right after E41, one call, one t) is not
+// logged, by design (Duke): this test does not build that visit.
+namespace {
+struct S50Exit {
+    std::vector<PumpEvent> ev;
+    starcom::ccsds::MacState final_state = starcom::ccsds::MacState::s50;
+};
+
+// Enter S50 as the responder (the vehicle), set Y to `y0` (what E64 does on a COMM_CHANGE contact) and let one tick
+// note it, run `trigger` at the next tick time, tick once, and return the events. `final_state` is the state the
+// trigger itself left (read before the tick, which can move on from there); when the trigger leaves S50 to the tick
+// (the token pass limit rows), it is the state after the tick.
+template <typename Trigger>
+S50Exit run_s50_exit(BytePump& p, Trigger trigger, std::uint8_t y0 = 0) {
+    pump_init(p, starcom::ccsds::Scid{1}, starcom::ccsds::Scid{2});
+    enter_s50(p);
+    (void)drain_events(p);
+    S50Exit r;
+    // The S50 entry was logged by enter_s50 before the drain; re-read it from the open-visit fields.
+    EXPECT_TRUE(p.s50_open);
+    const starcom::ccsds::Tick t_enter = p.s50_enter_t;
+    p.mac.y = y0;
+    pump_tick(p, p.mac.last_now + 5);
+    EXPECT_EQ(p.mac.state, starcom::ccsds::MacState::s50);
+    EXPECT_EQ(count_turn(drain_events(p), TurnEvent::s50_dwell), 0u);
+    const starcom::ccsds::Tick t = p.mac.last_now + 5;
+    trigger(p, t);
+    r.final_state = p.mac.state;
+    pump_tick(p, t);
+    if (r.final_state == starcom::ccsds::MacState::s50) {
+        r.final_state = p.mac.state;
+    }
+    r.ev = drain_events(p);
+    // Every event of this exit: the dwell is the time from the entry to the exit.
+    for (auto const& e : r.ev) {
+        if (e.turn == TurnEvent::s50_dwell) {
+            EXPECT_EQ(e.dwell_ms, e.t - t_enter);
+            EXPECT_EQ(e.sd_ms, p.mac.mib.send_duration);  // plan 6e: the event carries the session send_duration
+        }
+    }
+    return r;
+}
+
+void expect_one_dwell(S50Exit const& r, starcom::ccsds::MacState to, std::uint8_t y, char const* row) {
+    EXPECT_EQ(count_turn(r.ev, TurnEvent::s50_dwell), 1u) << row;
+    EXPECT_EQ(r.final_state, to) << row;
+    for (auto const& e : r.ev) {
+        if (e.turn == TurnEvent::s50_dwell) {
+            EXPECT_EQ(e.y, y) << row;
+        }
+    }
+}
+}  // namespace
+
+TEST(StarcomBytePump, S50DwellEventOnEachS50Exit) {
+    using starcom::ccsds::MacState;
+    static BytePump p{};
+    // Row 1, E39: the normal token pass. The send contact runs Send_Duration, then E38 and E39.
+    {
+        pump_init(p, starcom::ccsds::Scid{1}, starcom::ccsds::Scid{2});
+        enter_s50(p);
+        (void)drain_events(p);
+        const starcom::ccsds::Tick t_enter = p.s50_enter_t;
+        std::array<std::byte, 255> wire{};
+        std::vector<PumpEvent> all;
+        for (starcom::ccsds::Tick t = p.mac.last_now + 10;
+             t <= t_enter + p.mac.mib.send_duration + 400 && p.mac.state == MacState::s50; t += 10) {
+            if (p.copp.sys.need_plcw) {
+                (void)pump_air_to_send(p, wire);
+            }
+            pump_tick(p, t);
+            (void)pump_poll_mac_notify(p);
+            for (auto const& e : drain_events(p)) {
+                all.push_back(e);
+            }
+        }
+        S50Exit r;
+        r.ev = all;
+        r.final_state = p.mac.state;
+        expect_one_dwell(r, MacState::s56, 0, "row 1 E39");
+        for (auto const& e : all) {
+            if (e.turn == TurnEvent::s50_dwell) {
+                EXPECT_EQ(e.sd_ms, p.mac.mib.send_duration);
+                EXPECT_GE(e.dwell_ms, p.mac.mib.send_duration);
+                EXPECT_LE(e.dwell_ms, p.mac.mib.send_duration + 20u);
+            }
+        }
+    }
+    // Row 2, E65: NoFramesPending in S50 with Y=2.
+    expect_one_dwell(run_s50_exit(p, [](BytePump& q, starcom::ccsds::Tick t) {
+                         starcom::ccsds::macOnNoFramesPending(q.mac, t);
+                     }, 2),
+                     MacState::s56, 2, "row 2 E65");
+    // Row 4, E55: NoFramesPending in S50 with X=4.
+    expect_one_dwell(run_s50_exit(p, [](BytePump& q, starcom::ccsds::Tick t) {
+                         q.mac.x = 4;
+                         starcom::ccsds::macOnNoFramesPending(q.mac, t);
+                     }),
+                     MacState::s54, 0, "row 4 E55");
+    // Row 5: Output FIFO empty in S50 with Y=2 (the COMM_CHANGE echo sent while still in S50).
+    expect_one_dwell(run_s50_exit(p, [](BytePump& q, starcom::ccsds::Tick t) {
+                         starcom::ccsds::macOnFifoEmpty(q.mac, t);
+                     }, 2),
+                     MacState::s58, 2, "row 5 echo");
+    // Row 6: token pass limit, caller (E83). Y := 0 before the state change, so y is the Y the contact had.
+    expect_one_dwell(run_s50_exit(p, [](BytePump& q, starcom::ccsds::Tick) {
+                         q.mac.role = starcom::ccsds::MacRole::caller;
+                         q.mac.mib.maximum_failed_token_passes = 3;
+                         q.mac.token_fail_n = 3;
+                         q.mac.wait_armed = false;
+                     }),
+                     MacState::s80, 0, "row 6 E83");
+    // Row 7: token pass limit, responder (PA4, project step).
+    expect_one_dwell(run_s50_exit(p, [](BytePump& q, starcom::ccsds::Tick) {
+                         q.mac.mib.maximum_failed_token_passes = 3;
+                         q.mac.token_fail_n = 3;
+                         q.mac.wait_armed = false;
+                     }),
+                     MacState::s2, 0, "row 7 PA4");
+    // Row 8: a hail heard by an active half-duplex responder (project step).
+    expect_one_dwell(run_s50_exit(p, [](BytePump& q, starcom::ccsds::Tick t) {
+                         starcom::ccsds::macOnHailReceived(q.mac, t);
+                     }),
+                     MacState::s51, 0, "row 8 hail");  // the MAC step is S2; the same call goes on to S51
+    // Row 9: E28, SET MODE inactive / a new session.
+    expect_one_dwell(run_s50_exit(p, [](BytePump& q, starcom::ccsds::Tick t) {
+                         pump_start_session(q, false, t);
+                     }),
+                     MacState::s2, 0, "row 9 E28");  // the MAC step is S1; the session start goes on to S2
+}
+
+// No dwell event while the board stays in S50: E53 (RNMD queued, X := 2) and E38 (PERSISTENCE set).
+TEST(StarcomBytePump, S50DwellNotLoggedWhileStayingInS50) {
+    using starcom::ccsds::MacState;
+    static BytePump p{};
+    // E53.
+    {
+        const auto r = run_s50_exit(p, [](BytePump& q, starcom::ccsds::Tick t) {
+            q.mac.x = 1;
+            starcom::ccsds::macOnNoFramesPending(q.mac, t);
+        });
+        EXPECT_EQ(r.final_state, MacState::s50);
+        EXPECT_EQ(count_turn(r.ev, TurnEvent::s50_dwell), 0u);
+        EXPECT_TRUE(p.s50_open);
+    }
+    // E38: tick to the end of Send_Duration with a PLCW owed, so E39 does not pass the token.
+    {
+        pump_init(p, starcom::ccsds::Scid{1}, starcom::ccsds::Scid{2});
+        enter_s50(p);
+        (void)drain_events(p);
+        const starcom::ccsds::Tick t_enter = p.s50_enter_t;
+        bool persisted = false;
+        for (starcom::ccsds::Tick t = p.mac.last_now + 10;
+             t <= t_enter + p.mac.mib.send_duration + 100 && !persisted; t += 10) {
+            p.copp.sys.need_plcw = true;
+            pump_tick(p, t);
+            (void)pump_poll_mac_notify(p);
+            persisted = p.mac.persistence;
+        }
+        ASSERT_TRUE(persisted);
+        EXPECT_EQ(p.mac.state, MacState::s50);
+        EXPECT_EQ(count_turn(drain_events(p), TurnEvent::s50_dwell), 0u);
+        EXPECT_TRUE(p.s50_open);
+    }
 }
 
 // 211.0 table 6-14 + 7.3.1 RE3: NEED_PLCW then expedited ACK U-frame.

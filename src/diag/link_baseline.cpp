@@ -90,24 +90,26 @@ void link_baseline_note_air(uint32_t add_us, uint32_t bytes) {
 }
 
 size_t link_baseline_format(char* buf, size_t n, uint32_t copp_rtx,
-                            uint32_t copp_sync_loss) {
+                            uint32_t copp_sync_loss, uint32_t plcw_tx) {
     return rc::rc_snprintf(
         buf, n,
         "LINK delivered=%lu missing=%lu crc_fail=%lu copp_rtx=%lu "
-        "air_ms=%lu air_bytes=%lu copp_sync_loss=%lu",
+        "air_ms=%lu air_bytes=%lu copp_sync_loss=%lu plcw_tx=%lu",
         static_cast<unsigned long>(g_linkBaseline.delivered),
         static_cast<unsigned long>(g_linkBaseline.missing),
         static_cast<unsigned long>(g_linkBaseline.crc_fail),
         static_cast<unsigned long>(copp_rtx),
         static_cast<unsigned long>(g_linkBaseline.air_ms),
         static_cast<unsigned long>(g_linkBaseline.air_bytes),
-        static_cast<unsigned long>(copp_sync_loss));
+        static_cast<unsigned long>(copp_sync_loss),
+        static_cast<unsigned long>(plcw_tx));
 }
 
 void link_baseline_dump(rc::starcom_adapt::BytePump const& p) {
     char line[160];
     (void)link_baseline_format(line, sizeof(line),
                                starcom::ccsds::coppRetransmitCount(p.copp),
-                               starcom::ccsds::coppSyncLossCount(p.copp));
+                               starcom::ccsds::coppSyncLossCount(p.copp),
+                               starcom::ccsds::coppPlcwTxCount(p.copp));
     rc::rc_log("%s\n", line);
 }

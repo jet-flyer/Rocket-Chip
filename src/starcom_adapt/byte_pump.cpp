@@ -306,15 +306,33 @@ void tick_phy_signals(BytePump& p, starcom::ccsds::Tick now_in) noexcept {
 }
 
 // R-37 logs. Record entry to S50 (send) or S60, S61, S62 (receive).
+// R-63: also one s50_dwell event on every exit from S50, whatever the cause. A visit that starts and ends inside
+// one pump entry is not seen (only the final state is).
 void note_state(BytePump& p) noexcept {
   follow_transmit(p);
   const auto st = p.mac.state;
+  if (st == starcom::ccsds::MacState::s50) {
+    p.s50_y = p.mac.y;  // Y can change inside S50 (E63 sets Y=2)
+  }
   if (st == p.ev_state) {
     return;
+  }
+  if (p.ev_state == starcom::ccsds::MacState::s50 && p.s50_open) {
+    PumpEvent e{};
+    e.t = p.mac.last_now;
+    e.turn = TurnEvent::s50_dwell;
+    e.state = st;
+    e.dwell_ms = static_cast<std::uint32_t>(p.mac.last_now - p.s50_enter_t);
+    e.y = p.s50_y;
+    e.sd_ms = static_cast<std::uint32_t>(p.mac.mib.send_duration);
+    push_event(p, e);
+    p.s50_open = false;
   }
   p.ev_state = st;
   switch (st) {
     case starcom::ccsds::MacState::s50:
+      p.s50_enter_t = p.mac.last_now;
+      p.s50_open = true;
       push_turn(p, TurnEvent::enter_s50);
       break;
     case starcom::ccsds::MacState::s60:
@@ -593,9 +611,11 @@ void pump_init(BytePump& p, starcom::ccsds::Scid local,
   // setting change no longer calls pump_init, W6; the counts stay as before).
   const std::uint32_t retransmit_n = p.copp.retransmit_n;
   const std::uint32_t sync_loss_n = p.copp.sync_loss_n;
+  const std::uint32_t plcw_tx_n = p.copp.plcw_tx_n;
   starcom::ccsds::coppInit(p.copp, mib, kSoakPcid, local, remote, kSoakPort);  // continues initialize_n
   p.copp.retransmit_n = retransmit_n;
   p.copp.sync_loss_n = sync_loss_n;
+  p.copp.plcw_tx_n = plcw_tx_n;
   starcom::ccsds::macInit(p.mac, flight_mac_mib(local),
                           starcom::ccsds::MacDuplex::half, &p.copp);
   // E64-E68 and E69 go through the generated machine (MacSession is the
@@ -606,6 +626,7 @@ void pump_init(BytePump& p, starcom::ccsds::Scid local,
   starcom::ccsds::macLoadHailCommValue(
       p.mac, pump_comm_value_for_catalog(prox::kHailingCatalogIdx));
   p.ev_state = p.mac.state;
+  p.s50_open = false;
 }
 
 void pump_init_for_this_job(BytePump& p) noexcept {
@@ -1101,7 +1122,11 @@ static starcom::ccsds::Result<std::size_t> air_to_send(
   // one variable, p.copp.sys.need_plcw, which coppBytesToSend clears when it sends the PLCW. Table 6-14 applies
   // only with TRANSMIT and MODULATION on, so none, carrier_only and idle make no COP-P call.
   if (src == starcom::ccsds::MacFifoSource::plcw) {
+    const std::uint32_t plcw_before = starcom::ccsds::coppPlcwTxCount(p.copp);
     const auto n = starcom::ccsds::coppBytesToSend(p.copp, out, starcom::ccsds::CoppOutput::plcw);
+    if (starcom::ccsds::coppPlcwTxCount(p.copp) != plcw_before) {
+      push_turn(p, TurnEvent::plcw_tx);  // R-63 bench log: one event per PLCW selected
+    }
     // 6.3.1.4.3: reload the PLCW TIMER at selection, not up to one tick later.
     starcom::ccsds::macApplyPlcwTimerReload(p.mac);
     return n;

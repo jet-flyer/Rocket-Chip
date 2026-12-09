@@ -158,7 +158,7 @@ enum class CoppEvent : std::uint8_t
 //   Sent and Seq queues. RE0 (7.3.1) resets FARM-P.
 // - I/O queues: exp_q / exp_full, rx_q / rx_n, and farm_accepted_latched. Neither Initialize nor
 //   RE0 touches them. Only setup and coppClearQueue clear them.
-// - Counts since process start: retransmit_n, sync_loss_n, and fop.initialize_n. Never cleared.
+// - Counts since process start: retransmit_n, sync_loss_n, plcw_tx_n, and fop.initialize_n. Never cleared.
 
 struct CoppEndpoint
 {
@@ -200,6 +200,8 @@ struct CoppEndpoint
   std::uint32_t retransmit_n = 0;
   // Counts. 211.0-B-6 Annex D item 8. One count per SE4 notification. coppReset does not clear it.
   std::uint32_t sync_loss_n = 0;
+  // Counts. PLCWs selected for output (coppSendPlcw), since process start. coppReset does not clear it.
+  std::uint32_t plcw_tx_n = 0;
 };
 
 // The PCID this endpoint puts in its PLCW (211.0-B-6 3.2.4.3.2.5.1) and in its V-3 frame header
@@ -249,6 +251,9 @@ std::uint32_t coppRetransmitCount(CoppEndpoint const& e) noexcept;
 // 211.0-B-6 Annex D item 8. One count per SE4 notification.
 // coppReset does not clear it. Separate from coppRetransmitCount.
 std::uint32_t coppSyncLossCount(CoppEndpoint const& e) noexcept;
+// PLCWs selected for output since process start (each coppBytesToSend(..., CoppOutput::plcw) that built one).
+// coppReset and coppInitialize do not clear it.
+std::uint32_t coppPlcwTxCount(CoppEndpoint const& e) noexcept;
 [[nodiscard]] Result<std::size_t> coppSubmitSdu(CoppEndpoint& e, std::span<const std::byte> packet,
                                     bool expedited) noexcept;
 // User Defined Data (211.0 3.2.3.5 / 2.2.2.3): opaque octets, DFC 11 on V-3

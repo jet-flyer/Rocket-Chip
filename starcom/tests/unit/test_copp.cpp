@@ -41,6 +41,7 @@ using starcom::ccsds::coppReset;
 using starcom::ccsds::coppRetransmitCount;
 using starcom::ccsds::coppSubmitSdu;
 using starcom::ccsds::coppSyncLossCount;
+using starcom::ccsds::coppPlcwTxCount;
 using starcom::ccsds::coppTakeSdu;
 using starcom::ccsds::coppTick;
 using starcom::ccsds::encodeSpacePacket;
@@ -1109,6 +1110,40 @@ void test_copp_plcw_sets_timer_reload()
   CHECK(!e.sys.plcw_timer_reload);
 }
 
+// R-63 item 8a: each PLCW selected for output adds one to plcw_tx_n. A U-frame does not. Neither
+// coppInitialize nor coppReset clears it. Both framings count.
+void test_copp_plcw_tx_count()
+{
+  CoppMib mib{};
+  mib.transmission_window = 4;
+  CoppEndpoint e{};
+  coppInit(e, mib, Pcid{0}, Scid{1}, Scid{2}, PortId{1});
+  CHECK(coppPlcwTxCount(e) == 0U);
+  std::array<std::byte, 128> wire{};
+  auto n = coppBytesToSend(e, wire, CoppOutput::plcw);
+  CHECK(n.has_value() && *n > 0U);
+  CHECK(coppPlcwTxCount(e) == 1U);
+  n = coppBytesToSend(e, wire, CoppOutput::plcw);
+  CHECK(n.has_value() && *n > 0U);
+  CHECK(coppPlcwTxCount(e) == 2U);
+  const std::array<std::byte, 4> sdu{std::byte{1}, std::byte{2}, std::byte{3}, std::byte{4}};
+  CHECK(coppSubmitSdu(e, std::span<const std::byte>(sdu.data(), sdu.size()), false).has_value());
+  n = coppBytesToSend(e, wire, CoppOutput::u_frame);
+  CHECK(n.has_value() && *n > 0U);
+  CHECK(coppPlcwTxCount(e) == 2U);
+  coppInitialize(e);
+  CHECK(coppPlcwTxCount(e) == 2U);
+  coppReset(e);
+  CHECK(coppPlcwTxCount(e) == 2U);
+  // USLP framing counts too.
+  CoppEndpoint u{};
+  coppInit(u, mib, Pcid{0}, Scid{1}, Scid{2}, PortId{1});
+  coppInitUslp(u, mib, UslpScid{1}, UslpScid{2}, Vcid{1}, MapId{0});
+  n = coppBytesToSend(u, wire, CoppOutput::plcw);
+  CHECK(n.has_value() && *n > 0U);
+  CHECK(coppPlcwTxCount(u) == 1U);
+}
+
 void test_heap()
 {
   CoppMib mib{};
@@ -1153,6 +1188,7 @@ int run_copp_tests()
   test_copp_uframe_last_sent_session_start();
   test_copp_output_refuses_unit_it_cannot_fill();
   test_copp_plcw_sets_timer_reload();
+  test_copp_plcw_tx_count();
   test_heap();
   return g_fails;
 }

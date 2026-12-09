@@ -190,6 +190,9 @@ enum class TurnEvent : std::uint8_t {
   e48,  // Receive_Duration ended in S60 without carrier: take the turn
   e49,  // token received: take the turn
   e50,  // Receive_Duration ended in S61 or S62 without carrier: take the turn
+  // R-63 bench logs, not turn events. They share the ring.
+  s50_dwell,  // the board left S50 (any exit): dwell_ms, y and sd_ms are set
+  plcw_tx,    // a PLCW was selected for output (coppBytesToSend, CoppOutput::plcw)
 };
 
 // R-37 logs. One pump event for the AO log, with the device time in ms.
@@ -204,6 +207,9 @@ struct PumpEvent {
   std::uint8_t cmd_n = 0;     // SPDUs in the frame
   std::uint8_t cmd_type = 0;  // 211.0 directive type of the dropped SPDU
   std::uint32_t drop_n = 0;   // cc_drop_n after this drop
+  std::uint32_t dwell_ms = 0;  // s50_dwell: time from the S50 entry to its exit
+  std::uint8_t y = 0;          // s50_dwell: the last MAC Y seen while in S50
+  std::uint32_t sd_ms = 0;     // s50_dwell: the session send_duration from the MIB
 };
 
 // Project choice: 16 events hold more than one contact cycle of turn events
@@ -265,6 +271,10 @@ struct BytePump {
   std::uint8_t ev_len = 0;
   std::uint32_t ev_lost = 0;  // events not kept because the ring was full
   starcom::ccsds::MacState ev_state = starcom::ccsds::MacState::s1;
+  // R-63 S50 dwell log: the S50 entry seen by note_state, until its exit is logged.
+  starcom::ccsds::Tick s50_enter_t = 0;
+  std::uint8_t s50_y = 0;
+  bool s50_open = false;
 };
 
 void pump_init(BytePump& p, starcom::ccsds::Scid local,

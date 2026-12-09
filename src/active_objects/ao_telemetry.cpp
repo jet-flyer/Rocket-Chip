@@ -395,6 +395,10 @@ static const char* starcom_turn_event_text(rc::starcom_adapt::TurnEvent t) {
         return "E49";
     case TurnEvent::e50:
         return "E50";
+    case TurnEvent::s50_dwell:
+        return "s50_dwell";
+    case TurnEvent::plcw_tx:
+        return "plcw_tx";
     case TurnEvent::none:
         break;
     }
@@ -416,6 +420,21 @@ static void starcom_log_pump_event(rc::starcom_adapt::PumpEvent const& e) {
                    static_cast<unsigned>(e.cmd_n),
                    starcom_spdu_text(e.cmd_type),
                    static_cast<unsigned long>(e.t));
+        return;
+    }
+    if (e.turn == rc::starcom_adapt::TurnEvent::plcw_tx) {
+        // R-63 bench log: one line per PLCW selected for output.
+        rc::rc_log("[SC] plcw tx t=%lu\n", static_cast<unsigned long>(e.t));
+        return;
+    }
+    if (e.turn == rc::starcom_adapt::TurnEvent::s50_dwell) {
+        // R-63 bench log: the board left S50 (any exit). dwell, sd and t are firmware ms; sd is the session
+        // send_duration, so the bench limit needs no constant.
+        rc::rc_log("[SC] s50 dwell=%lu sd=%lu t=%lu y=%u\n",
+                   static_cast<unsigned long>(e.dwell_ms),
+                   static_cast<unsigned long>(e.sd_ms),
+                   static_cast<unsigned long>(e.t),
+                   static_cast<unsigned>(e.y));
         return;
     }
     rc::rc_log("[SC] MAC %s S%u t=%lu\n", starcom_turn_event_text(e.turn),

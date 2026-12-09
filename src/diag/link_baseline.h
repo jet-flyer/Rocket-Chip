@@ -49,8 +49,10 @@ void link_baseline_note_air(uint32_t add_us, uint32_t bytes);
 // One line, no newline.
 // copp_rtx is the COP-P resend count.
 // copp_sync_loss is Annex D item 8 (SE4). It is not a resend.
+// plcw_tx is the PLCW count since process start (R-63 bench log). It is last, so the
+// older keys keep their positions.
 size_t link_baseline_format(char* buf, size_t n, uint32_t copp_rtx,
-                            uint32_t copp_sync_loss);
+                            uint32_t copp_sync_loss, uint32_t plcw_tx);
 // Counts are p.copp. The no-arg form is this board's pump.
 void link_baseline_dump(rc::starcom_adapt::BytePump const& p);
 void link_baseline_dump(void);

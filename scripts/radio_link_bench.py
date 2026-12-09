@@ -247,9 +247,21 @@ _ANSI_RE = re.compile(
 LINK_RE = re.compile(
     r"\bLINK delivered=(\d+) missing=(\d+) crc_fail=(\d+) "
     r"copp_rtx=(\d+) air_ms=(\d+) air_bytes=(\d+) copp_sync_loss=(\d+)"
+    r"(?: plcw_tx=(\d+))?"
 )
 LINK_KEYS = ("delivered", "missing", "crc_fail", "copp_rtx", "air_ms",
-             "air_bytes", "copp_sync_loss")
+             "air_bytes", "copp_sync_loss", "plcw_tx")
+# R-63 item 8 firmware lines (byte_pump events printed by ao_telemetry.cpp).
+# t is firmware ms. The dwell line is printed on every exit from S50.
+S50_DWELL_RE = re.compile(r"\[SC\] s50 dwell=(\d+) sd=(\d+) t=(\d+) y=(\d)")
+# Any dwell line, with or without sd: a line that is not S50_DWELL_RE fails the dwell check.
+S50_DWELL_ANY_RE = re.compile(r"\[SC\] s50 dwell=(\d+)")
+# Any firmware t= on a board [SC] line: the reboot check compares these within one file.
+SC_T_RE = re.compile(r"\[SC\][^\n]*?\bt=(\d+)")
+PLCW_TX_RE = re.compile(r"\[SC\] plcw tx t=(\d+)")
+MAC_ENTER_RE = re.compile(r"\[SC\] MAC enter S(\d+) t=(\d+)")
+MAC_E49_RE = re.compile(r"\[SC\] MAC E49 S51 t=(\d+)")
+MAC_LOST_RE = re.compile(r"\[SC\] MAC events lost")
 # Station CLI t (cmd_radio_status, kRadioModeRx): "    last=N.Ds ago".
 # Firmware prints tenths of a second: (gap/1000) and ((gap%1000)/100).
 # Responder S2 evidence in the vehicle serial stream (carrier-drop). The PA4
@@ -1384,7 +1396,9 @@ def last_link(text: str) -> dict[str, int] | None:
     hits = list(LINK_RE.finditer(text))
     if not hits:
         return None
-    return dict(zip(LINK_KEYS, (int(v) for v in hits[-1].groups())))
+    # plcw_tx is optional: a line from older firmware has None there.
+    return {k: int(v) for k, v in zip(LINK_KEYS, hits[-1].groups())
+            if v is not None}
 
 
 def log_link(bench: "Bench", label: str, text: str) -> None:
@@ -1949,6 +1963,7 @@ def run_self_check() -> int:
           "2nd reset flow: no picotool -> no reset, not tried")
 
     run_w2b_self_check(check)
+    run_r63_self_check(check)
 
     passed = sum(1 for ok, _ in checks if ok)
     total = len(checks)
@@ -2658,6 +2673,240 @@ def run_w2b_self_check(check) -> None:
             globals()["attached_ports"] = real_ports
 
 
+def run_r63_self_check(check) -> None:
+    """R-63 item 8 script cases (plan C3 tests T5 to T13): LINK plcw_tx, the PLCW
+    floor, span ends, reboot, zero lines, dwell and events lost, pad rate, and the
+    output of an uncounted failure."""
+    import contextlib
+    import io
+    from types import SimpleNamespace
+
+    # T5: LINK_RE with and without plcw_tx.
+    old = ("LINK delivered=5 missing=1 crc_fail=2 copp_rtx=3 air_ms=4 "
+           "air_bytes=6 copp_sync_loss=7")
+    new = old + " plcw_tx=9"
+    got_new, got_old = last_link(new + "\n"), last_link(old + "\n")
+    check(got_new is not None and got_new.get("plcw_tx") == 9
+          and got_new["copp_sync_loss"] == 7,
+          "R-63 T5: a LINK line with plcw_tx=9 parses, last_link has plcw_tx 9")
+    check(got_old is not None and "plcw_tx" not in got_old
+          and got_old["copp_sync_loss"] == 7 and len(got_old) == 7,
+          "R-63 T5: a baseline LINK line without plcw_tx still parses (no plcw_tx key)")
+
+    def floor(*lines: str) -> list[str]:
+        return floor_check_board("vehicle", parse_board_log(["\n".join(lines) + "\n"]))
+
+    def enter(t: int, st: int = 50) -> str:
+        return f"[SC] MAC enter S{st} t={t}"
+
+    def plcw(t: int) -> str:
+        return f"[SC] plcw tx t={t}"
+
+    def dwell(t: int, d: int = 1700, sd: int = 1700) -> str:
+        return f"[SC] s50 dwell={d} sd={sd} t={t} y=0"
+
+    cfg250 = "CFG: BW=250 SF=7 CR=5 nav=10Hz pwr=2dBm"
+    cfg125 = "CFG: BW=125 SF=7 CR=5 nav=5Hz pwr=2dBm"
+
+    # T6: plain pass and fail.
+    check(floor(enter(0), plcw(10), dwell(1700), enter(2000), plcw(2010), dwell(3700)) == [],
+          "R-63 T6: a PLCW at the next contact's start, due in the receive period, passes (B)")
+    check(floor(cfg250, enter(0), plcw(10), plcw(1800), dwell(3500)) == [],
+          "R-63 T6: the next plcw tx inside due + slack in a proven span passes (A)")
+    miss = floor(cfg250, enter(0), plcw(10), plcw(1900), dwell(3500))
+    check(len(miss) == 1 and "check A" in miss[0],
+          "R-63 T6: the next plcw tx later than due + slack in a proven span fails (A)")
+    miss = floor(cfg250, enter(0), plcw(10), dwell(1700), enter(2000), plcw(2200), dwell(3700))
+    check(len(miss) == 1 and "check B" in miss[0],
+          "R-63 T6: a first PLCW later than the next enter + slack fails (B)")
+
+    # T7: the preset hop between the last plcw tx and the judged line.
+    check(len(floor(cfg250, enter(0), plcw(10), plcw(1960), plcw(3600), dwell(5400))) == 1,
+          "R-63 T7: 250 kHz only: slack 140 ms, a plcw tx at due + 250 ms fails")
+    check(floor(cfg250, enter(0), plcw(10), cfg125, plcw(1960), plcw(3600), dwell(5400)) == [],
+          "R-63 T7: a hop 250 -> 125 kHz after the last plcw tx uses slack 268 ms: passes")
+    check((floor_slack_ms(125), floor_slack_ms(250), floor_slack_ms(500)) == (268, 140, 76),
+          "R-63 T7: slack is 268 / 140 / 76 ms at 125 / 250 / 500 kHz")
+
+    # T8: each way a span ends. A due time after the board left S50 and before the
+    # next MAC enter S50 is judged by check B: the plcw tx at 2900 would fail
+    # check A (limit 1850) and passes check B (next enter 3000, limit 3140).
+    ends = {"MAC enter S60": enter(1500, 60), "MAC enter S61": enter(1500, 61),
+            "MAC enter S62": enter(1500, 62), "MAC E49 S51": "[SC] MAC E49 S51 t=1500",
+            "the next MAC enter S50": enter(3000)}
+    for name, end in ends.items():
+        tail = [] if name == "the next MAC enter S50" else [enter(3000)]
+        ok_late = floor(cfg250, enter(0), plcw(10), end, *tail, plcw(2900), dwell(4700))
+        bad = floor(cfg250, enter(0), plcw(10), end, *tail, plcw(3200), dwell(4700))
+        check(ok_late == [] and len(bad) == 1 and "check B" in bad[0],
+              f"R-63 T8: a span ended by {name}: judged by check B (2900 passes, 3200 fails)")
+    check(floor(cfg250, enter(0), plcw(10), dwell(1700)) == []
+          and floor(cfg250, enter(0), plcw(10)) == [],
+          "R-63 T8: a span ended by the dwell line, or by the end of the log, with no later enter: passes")
+    check(len(floor(cfg250, enter(0), plcw(10), dwell(3500))) == 1
+          and floor(cfg250, enter(0), plcw(10), enter(1500, 62)) == [],
+          "R-63 T8: the same times fail with the dwell line (A) and pass with only a state line (B)")
+    # A station reboot step (carrier-drop), from the reboot-90d227ff vehicle log: the
+    # vehicle cycles S50 -> S62 -> S61 -> S60 -> S51 -> S50 with the due times in the
+    # receive periods, and prints token pass limit later. It must not fail.
+    veh = [cfg250, enter(13156), plcw(13170), enter(14896, 62), enter(14926, 61),
+           enter(14957, 60), "[SC] MAC E49 S51 t=15026", enter(15090), plcw(15104),
+           enter(16877, 62), enter(16917, 61), enter(16956, 60),
+           "[SC] MAC E49 S51 t=17017", enter(17077), plcw(17091),
+           enter(18806, 62), enter(18856, 61), enter(18908, 60),
+           "[SC] MAC E49 S51 t=18986", "[SC] token pass limit, back to hail",
+           enter(19700), plcw(19710), dwell(21400)]
+    check(floor(*veh) == [],
+          "R-63 T8: a station reboot step (S62/S51 cycles, token pass limit): judged by B, no fail")
+
+    # T9: reboot (revision 6e, 6.3).
+    banner = "  RocketChip 0.16.3-dev flight-abc1234"
+
+    def reboot(*texts: str) -> tuple[BoardLog, list[str]]:
+        lg = parse_board_log(["\n".join(x) + "\n" for x in texts])
+        return lg, reboot_check_board("vehicle", lg)
+
+    lg, rb = reboot([banner, enter(0), plcw(3000), enter(50), plcw(400), dwell(1750)])
+    check(rb == ["vehicle rebooted mid-run at t=50"] and len(lg.segments) == 2
+          and floor_check_board("vehicle", lg) == [],
+          "R-63 T9: t going backwards inside one file: 'vehicle rebooted mid-run at t=50', state reset")
+    lg, rb = reboot([banner, enter(0), plcw(10), dwell(1700), banner, enter(2000),
+                     plcw(2010), dwell(3700)])
+    check(rb == [] and len(lg.notes) == 1 and len(lg.segments) == 1,
+          "R-63 T9: a second banner without t going backwards is a note, reboot check PASS")
+    lg, rb = reboot([banner, enter(0), plcw(10)],
+                    [">>> b'h'", "  h  help", enter(100), plcw(110), dwell(1800)])
+    check(rb == [] and lg.notes == [] and len(lg.segments) == 2
+          and floor_check_board("vehicle", lg) == [],
+          "R-63 T9: a .rebootN.txt that starts with no banner is its planned reboot: PASS")
+    lg, rb = reboot(["[I2C] POR=1", banner, "[SC] hail ok", enter(100), plcw(110), dwell(1800)])
+    check(rb == [] and lg.notes == [] and len(lg.segments) == 1,
+          "R-63 T9: the --mcu-reset banner at the start of the base file: PASS")
+    lg, rb = reboot([banner, enter(100), plcw(100), dwell(1800, 1700), enter(1800)])
+    check(rb == [] and len(lg.segments) == 1,
+          "R-63 T9: an equal t inside one file is not a reboot: PASS")
+    lg, rb = reboot([banner, enter(9000), plcw(9010)],
+                    ["=== Ground Station ===", "Pkts: 0", banner, enter(100), plcw(110), dwell(1800)])
+    check(rb == [] and lg.notes == [] and len(lg.segments) == 2,
+          "R-63 T9: a lower t at the start of a new reboot file is not compared with the last file: PASS")
+
+    # T10: zero lines.
+    miss = floor(enter(0), dwell(1700))
+    check(any("no plcw tx lines" in m for m in miss),
+          "R-63 T10: S50 reached with no plcw tx lines fails: no plcw tx lines")
+    log = parse_board_log([enter(0) + "\n" + plcw(10) + "\n"])
+    check(any("no s50 dwell lines" in m for m in dwell_check_board("vehicle", log)),
+          "R-63 T10: S50 reached with no s50 dwell lines fails: no s50 dwell lines")
+    check(floor("[SC] hail ok") == []
+          and dwell_check_board("vehicle", parse_board_log(["[SC] hail ok\n"])) == [],
+          "R-63 T10: a board that never reached S50 has nothing to fail")
+
+    # T11: dwell upper bound (sd + slack + 10 ms, sd from the line) and events lost.
+    cfg500 = "CFG: BW=500 SF=7 CR=5 nav=20Hz pwr=2dBm"
+
+    def dwell_fails(cfg: str, d: int, sd: int) -> list[str]:
+        return dwell_check_board("vehicle", parse_board_log(
+            ["\n".join([cfg, enter(0), plcw(10), dwell(d, d, sd)]) + "\n"]))
+
+    for who, cfg, sd, lim in (("station", cfg250, 65, 215), ("station", cfg125, 65, 343),
+                              ("vehicle", cfg250, 1700, 1850), ("vehicle", cfg500, 1700, 1786),
+                              ("another sd,", cfg250, 100, 250)):
+        bw = CFG_RE.search(cfg).group(1)
+        over = dwell_fails(cfg, lim + 1, sd)
+        check(dwell_fails(cfg, lim, sd) == [] and len(over) == 1
+              and f"over limit {lim} ms" in over[0],
+              f"R-63 T11: {who} sd={sd} at {bw} kHz: limit {lim} ms; a dwell of {lim} passes, {lim + 1} fails")
+    no_sd = dwell_check_board("vehicle", parse_board_log(
+        ["\n".join([enter(0), plcw(10), "[SC] s50 dwell=1700 t=1700 y=0"]) + "\n"]))
+    check(any("s50 dwell line without sd at t=1700 ms" in f for f in no_sd),
+          "R-63 T11: a dwell line without sd (the older form) fails the dwell check")
+    miss = floor(enter(0), plcw(10), "[SC] MAC events lost n=3", dwell(1700))
+    check(len(miss) == 1 and "events lost" in miss[0],
+          "R-63 T11: a [SC] MAC events lost line fails the floor check")
+
+    # T11a: the exact dwell FAIL text, printed through the uncounted output.
+    veh_txt = "\n".join([cfg250, enter(0), plcw(10), dwell(1851, 1851, 1700)]) + "\n"
+    stn_txt = "\n".join([cfg125, enter(0), plcw(10), dwell(344, 344, 65)]) + "\n"
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        finish_run(SimpleNamespace(steps=[Step(f"s{i}", True) for i in range(12)]), 0,
+                   uncounted_results([veh_txt], [stn_txt]))
+    lines = out.getvalue().splitlines()
+    for n, m in ((1851, 1850), (344, 343)):
+        want = (f"s50 dwell check: FAIL. S50 dwell {n} ms over limit {m} ms; a MAC-queue frame "
+                f"(SET V(R), RNMD) is a legal cause, check the log")
+        check(want in lines, f"R-63 T11a: the dwell FAIL line is exactly the plan text ({n} over {m})")
+
+    # T12: pad rate. Pkts lines carry the host stamp of their chunk.
+    def hms(sec: float) -> str:
+        whole = int(sec)
+        return (f"[{whole // 3600 % 24:02d}:{whole // 60 % 60:02d}:{whole % 60:02d}."
+                f"{int(round((sec - whole) * 1000)):03d}]")
+
+    def pad_log(end_off: float, count: int, start: float = 70000.0,
+                last_off: float | None = None) -> str:
+        rows = [f"{hms(start)} Pkts: 2      CRC: 0     Last: 0.0s"]
+        rows += [f"Pkts: 3      CRC: 0     Last: 0.0s",
+                 f"{hms(start + 15)} CLI poll (no Pkts here)"]
+        if last_off is not None:
+            rows.append(f"{hms(start + last_off)} Pkts: 90     CRC: 0")
+        else:
+            rows.append(f"{hms(start + end_off)} Pkts: {count}     CRC: 0")
+        return "\n".join(rows) + "\n"
+
+    ok, detail = pad_rate_verdict([pad_log(42.0, 2 + round(PAD_RATE_CENTRE * 42))])
+    check(ok and "7.6" in detail, f"R-63 T12: a rate inside +-5% of 7.65/s passes ({detail})")
+    ok, detail = pad_rate_verdict([pad_log(42.0, 2 + 250)])
+    check(not ok and "5.9" in detail, f"R-63 T12: a rate outside the band fails ({detail})")
+    ok, detail = pad_rate_verdict([pad_log(0, 0, last_off=30.0)])
+    check(not ok and "no Pkts line at or after" in detail,
+          f"R-63 T12: no Pkts line at or after the end of the 42 s window fails ({detail})")
+    ok, detail = pad_rate_verdict([pad_log(42.2, 2 + 323)])
+    check(ok and "in 42.200 s" in detail and "7.65" in detail,
+          f"R-63 T12: a late redraw (+42.2 s) divides by the actual 42.2 s, not 42 s ({detail})")
+    rb = f"{hms(70020.0)} === RocketChip Ground Station ===\nPkts: 0\n"
+    ok, detail = pad_rate_verdict([pad_log(42.0, 2 + round(PAD_RATE_CENTRE * 42)), rb])
+    check(not ok and "station reboot step inside" in detail and "/s" not in detail,
+          f"R-63 T12: a station .rebootN.txt starting inside the window fails with no rate ({detail})")
+    rb_late = f"{hms(70100.0)} === RocketChip Ground Station ===\nPkts: 0\n"
+    ok, _detail = pad_rate_verdict([pad_log(42.0, 2 + round(PAD_RATE_CENTRE * 42)), rb_late])
+    check(ok, "R-63 T12: a station .rebootN.txt starting after the window does not matter")
+
+    # T13: an uncounted miss prints its FAIL line and exits 1 with no RESULT line.
+    def run_finish(steps, results):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = finish_run(SimpleNamespace(steps=steps), 0, results)
+        return rc, out.getvalue()
+
+    twelve = [Step(f"s{i}", True) for i in range(12)]
+    fail_res = [("plcw floor", False, "vehicle: check A: plcw tx at t=1 ms"),
+                ("s50 dwell", True, "ok"), ("pad rate", True, "7.650/s")]
+    rc, out = run_finish(twelve, fail_res)
+    check(rc == 1 and "plcw floor check: FAIL. vehicle: check A" in out
+          and "RESULT:" not in out,
+          "R-63 T13: an uncounted floor miss prints 'plcw floor check: FAIL. ...', exit 1, no RESULT line")
+    for name in ("s50 dwell", "pad rate", "reboot"):
+        res = [(n, True, "ok") for n in ("plcw floor", "s50 dwell", "pad rate", "reboot")]
+        res = [(n, n != name, "bad" if n == name else d) for n, _o, d in res]
+        rc, out = run_finish(twelve, res)
+        check(rc == 1 and f"{name} check: FAIL. bad" in out and "RESULT: 12/12" not in out,
+              f"R-63 T13: an uncounted {name} miss gives exit 1 and no 'RESULT: 12/12 FAIL'")
+    res = uncounted_results(["\n".join([banner, enter(0), plcw(3000), enter(50), plcw(400)]) + "\n"],
+                            ["[SC] hail ok\n"])
+    rc, out = run_finish(twelve, res)
+    check(rc == 1 and "reboot check: FAIL. vehicle rebooted mid-run at t=50" in out.splitlines()
+          and "RESULT:" not in out,
+          "R-63 T13: an unplanned reboot prints 'reboot check: FAIL. vehicle rebooted mid-run at t=50', exit 1")
+    rc, out = run_finish(twelve, [(n, True, "ok") for n in ("plcw floor", "s50 dwell", "pad rate", "reboot")])
+    check(rc == 0 and "RESULT: 12/12 PASS" in out and "reboot check: PASS. ok" in out,
+          "R-63 T13: all four uncounted checks pass: PASS lines, then RESULT: 12/12 PASS")
+    bad_steps = twelve[:11] + [Step("s11", False, "x")]
+    rc, out = run_finish(bad_steps, fail_res)
+    check(rc == 1 and "RESULT: 11/12 FAIL" in out and "check:" not in out,
+          "R-63 T13: a counted step failure still runs finish() as before")
+
+
 def parse_args(argv: list[str]) -> argparse.Namespace:
     ap = argparse.ArgumentParser(
         description="Two-board radio-link bench (power, round trip, forced TX "
@@ -3229,7 +3478,7 @@ def run_bench(bench: Bench, args: argparse.Namespace) -> int:
             f"is not complete",
         )
 
-    return finish(bench, 0 if all(s.ok for s in bench.steps) else 1)
+    return finish_run(bench, 0 if all(s.ok for s in bench.steps) else 1)
 
 
 def _return_to_pad(bench: Bench) -> bool:
@@ -3867,7 +4116,417 @@ def run_checks(bench: Bench, args: argparse.Namespace) -> int:
         bench.record("deadline", False,
                      f"overall deadline ({args.max_runtime:.0f}s) was reached; "
                      f"the run is not complete")
-    return finish(bench, 0 if all(s.ok for s in bench.steps) else 1)
+    return finish_run(bench, 0 if all(s.ok for s in bench.steps) else 1)
+
+
+# ---------------------------------------------------------------------------
+# R-63 item 8: checks that are not counted STEPs (PLCW floor, S50 dwell, pad rate).
+# They read the serial log files after step 12 and do not change the 12-step
+# count, the record file or the gate. The rules are in the R-63 plan, 6.2, 6.3
+# and 6.5. Every function that takes log text is pure, so --self-check tests it.
+# ---------------------------------------------------------------------------
+
+# PLCW_Repeat_Interval is the vehicle Send_Duration on both ends (flight_mac_mib).
+PLCW_REPEAT_MS = 1700
+# S50 dwell limit (plan 6e, 6.2): sd + slack + one 10 ms tick. sd is the session
+# send_duration printed on each dwell line, so no Send_Duration constant here.
+DWELL_TICK_MS = 10
+DWELL_FAIL_TEXT = ("S50 dwell {n} ms over limit {m} ms; a MAC-queue frame "
+                   "(SET V(R), RNMD) is a legal cause, check the log")
+# Nav-PLTU airtime per bandwidth in whole ms (SF7 CR 4/5, 69 octets, 6.3 table).
+NAV_AIRTIME_MS = {125: 129, 250: 65, 500: 33}
+BOOT_PRESET_BW = 250
+# Pad rate: the baseline mean +-5%, over the window from the first Pkts line.
+PAD_RATE_CENTRE = 7.65
+PAD_RATE_MIN = PAD_RATE_CENTRE * 0.95
+PAD_RATE_MAX = PAD_RATE_CENTRE * 1.05
+PAD_WINDOW_S = 42.0
+
+_STAMP_RE = re.compile(r"\[(\d\d):(\d\d):(\d\d)\.(\d\d\d)\]")
+_REBOOT_SUFFIX_RE = re.compile(r"((?:\.reboot\d+)+)\.txt$")
+
+
+def floor_slack_ms(bw: int) -> int:
+    """Our own tolerance on the PLCW floor: 2 x nav-PLTU airtime + 10 ms."""
+    return 2 * NAV_AIRTIME_MS.get(bw, NAV_AIRTIME_MS[125]) + 10
+
+
+def board_log_files(path: str) -> list[str]:
+    """The base log file of a board and each .rebootN.txt after it, in order
+    (the base file, then by the last rebootN number: N is one counter for both
+    boards and a second reboot of one board chains the names)."""
+    m = _REBOOT_SUFFIX_RE.search(path)
+    base = path[:m.start()] + ".txt" if m else path
+    stem = os.path.basename(base)[:-4]
+    folder = os.path.dirname(base) or "."
+    pat = re.compile(re.escape(stem) + r"((?:\.reboot\d+)+)\.txt")
+    later = []
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        names = []
+    for name in names:
+        hit = pat.fullmatch(name)
+        if hit:
+            later.append((int(re.findall(r"\d+", hit.group(1))[-1]),
+                          os.path.join(folder, name)))
+    return [base] + [p for _n, p in sorted(later)]
+
+
+@dataclass
+class BoardLog:
+    """One board's serial log, cut at each reboot. segments: lists of
+    (kind, t, value) in log order; kind is cfg (value = BW kHz; t is the last
+    firmware t seen before it), enter (value = state), e49, dwell (value =
+    (dwell ms, sd ms)) or plcw. The other fields count over the whole run."""
+    segments: list = field(default_factory=list)
+    s50_enters: int = 0
+    plcw_lines: int = 0
+    dwell_lines: int = 0
+    dwell_no_sd: list = field(default_factory=list)   # t of each dwell line without sd
+    events_lost: int = 0
+    unplanned: list = field(default_factory=list)     # t of each unplanned reboot
+    notes: list = field(default_factory=list)          # reboot check notes
+    dwells: list = field(default_factory=list)         # (t, dwell_ms, sd_ms)
+
+
+def parse_board_log(texts: list[str]) -> BoardLog:
+    """Parse the files of one board, base file first (plan 6e, 6.3 reboot rules).
+    The start of each file is a planned reboot (the --mcu-reset banner in the base
+    file, a reboot step in a .rebootN.txt) and starts a new segment; the first banner
+    in each file belongs to it, and a file can start with no banner. Inside one file,
+    a firmware t strictly lower than the last one on that board's [SC] lines is an
+    unplanned reboot: it is recorded and starts a new segment (the check state
+    resets). An equal t does not count, and t is never compared across files. A
+    second banner without t going backwards is a note only."""
+    log = BoardLog()
+    for idx, text in enumerate(texts):
+        seg: list = []
+        log.segments.append(seg)
+        prev_t = None
+        banners = 0
+        for line in text.splitlines():
+            if BANNER_RE.search(line):
+                banners += 1
+                if banners > 1:
+                    log.notes.append(f"file {idx}: banner again with no t going backwards"
+                                     + (f" (last t={prev_t})" if prev_t is not None else ""))
+            m = SC_T_RE.search(line)
+            if m:
+                t_any = int(m.group(1))
+                if prev_t is not None and t_any < prev_t:
+                    log.unplanned.append(t_any)
+                    seg = []
+                    log.segments.append(seg)
+                prev_t = t_any
+            if MAC_LOST_RE.search(line):
+                log.events_lost += 1
+            ev = None
+            m = CFG_RE.search(line)
+            if m:
+                ev = ("cfg", prev_t if prev_t is not None else -1, int(m.group(1)))
+            m = PLCW_TX_RE.search(line)
+            if m:
+                ev = ("plcw", int(m.group(1)), 0)
+                log.plcw_lines += 1
+            m = S50_DWELL_RE.search(line)
+            if m:
+                d, sd, t = int(m.group(1)), int(m.group(2)), int(m.group(3))
+                ev = ("dwell", t, (d, sd))
+                log.dwell_lines += 1
+                log.dwells.append((t, d, sd))
+            elif S50_DWELL_ANY_RE.search(line):
+                tm = re.search(r"\bt=(\d+)", line)
+                log.dwell_no_sd.append(int(tm.group(1)) if tm else None)
+            m = MAC_ENTER_RE.search(line)
+            if m:
+                ev = ("enter", int(m.group(2)), int(m.group(1)))
+                if int(m.group(1)) == 50:
+                    log.s50_enters += 1
+            m = MAC_E49_RE.search(line)
+            if m:
+                ev = ("e49", int(m.group(1)), 0)
+            if ev is not None:
+                seg.append(ev)
+    return log
+
+
+def slack_between(seg: list, lo: int, hi: int) -> int:
+    """Slack (2 x nav-PLTU airtime + 10 ms) of the preset in force at firmware t lo
+    (the nearest preceding CFG: line; the boot preset before any), or the largest
+    one seen after it up to hi."""
+    cfgs = [(e[1], floor_slack_ms(e[2])) for e in seg if e[0] == "cfg"]
+    cur = floor_slack_ms(BOOT_PRESET_BW)
+    for pt, sl in cfgs:
+        if pt <= lo:
+            cur = sl
+    best = cur
+    for pt, sl in cfgs:
+        if lo < pt <= hi:
+            best = max(best, sl)
+    return best
+
+
+def segment_floor_misses(seg: list) -> tuple[list[str], int, int]:
+    """Judge the PLCW floor of one segment (6.3). Returns (misses, judged by
+    check A, judged by check B). A deadline is due = last plcw tx +
+    PLCW_REPEAT_MS. Check A: due is inside a sending span whose end the dwell
+    line proves, and not in the span's last slack: the next plcw tx must come by
+    due + slack. Check B: otherwise (a receive period, the last slack, or a span
+    end shown only by a state line, the next enter or the end of the log): the
+    next plcw tx must come within slack of the next MAC enter S50."""
+    plcws = [e[1] for e in seg if e[0] == "plcw"]
+    enters = [e[1] for e in seg if e[0] == "enter" and e[2] == 50]
+    last_t = max([e[1] for e in seg if e[0] != "cfg"] or [0])
+    spans: list = []   # (start, end), end None when no dwell line proves it
+    open_start = None
+    for kind, t, val in seg:
+        if kind == "enter" and val == 50:
+            if open_start is not None:
+                spans.append((open_start, None))
+            open_start = t
+        elif kind == "dwell":
+            if open_start is not None:
+                spans.append((open_start, t))
+                open_start = None
+        elif (kind == "enter" and val in (60, 61, 62)) or kind == "e49":
+            if open_start is not None:
+                spans.append((open_start, None))
+                open_start = None
+    if open_start is not None:
+        spans.append((open_start, None))
+
+    misses: list[str] = []
+    n_a = n_b = 0
+    for i, last in enumerate(plcws):
+        nxt = plcws[i + 1] if i + 1 < len(plcws) else None
+        due = last + PLCW_REPEAT_MS
+        if nxt is not None and nxt <= due:
+            continue
+        slack = slack_between(seg, last, nxt if nxt is not None else last_t)
+        inside = [(s, e) for s, e in spans if e is not None and s <= due <= e]
+        if inside and due <= inside[0][1] - slack:
+            kind, limit = "A", due + slack
+        else:
+            later = [t for t in enters if t >= due]
+            if not later:
+                continue          # the board never came back to S50: no deadline
+            kind, limit = "B", later[0] + slack
+        met = nxt is not None and nxt <= limit
+        if not met and last_t < limit:
+            continue              # the log ended before the deadline
+        if kind == "A":
+            n_a += 1
+        else:
+            n_b += 1
+        if not met:
+            misses.append(
+                f"check {kind}: plcw tx at t={last} ms, due t={due} ms, next plcw "
+                f"tx " + (f"at t={nxt} ms" if nxt is not None else "none")
+                + f", limit t={limit} ms (slack {slack} ms)")
+    return misses, n_a, n_b
+
+
+def floor_check_board(role: str, log: BoardLog) -> list[str]:
+    """Failures of the PLCW floor check for one board (empty list: pass)."""
+    out: list[str] = []
+    if log.events_lost:
+        out.append(f"{role}: MAC events lost x{log.events_lost}, so a missing "
+                   f"plcw tx line cannot be told from a missing PLCW")
+    if log.s50_enters and not log.plcw_lines:
+        out.append(f"{role}: no plcw tx lines (the board reached S50)")
+    for seg in log.segments:
+        for miss in segment_floor_misses(seg)[0]:
+            out.append(f"{role}: {miss}")
+    return out
+
+
+def segment_dwell_limits(seg: list) -> list[tuple[int, int, int]]:
+    """(t, dwell ms, limit ms) for each dwell line of one segment. limit = sd + slack
+    + 10 ms, sd from the same line, slack from the nearest preceding CFG: line, the
+    largest since the last plcw tx (plan 6e, 6.2)."""
+    out = []
+    last_plcw = -1
+    for kind, t, val in seg:
+        if kind == "plcw":
+            last_plcw = t
+        elif kind == "dwell":
+            dwell, sd = val
+            out.append((t, dwell, sd + slack_between(seg, last_plcw, t) + DWELL_TICK_MS))
+    return out
+
+
+def dwell_check_board(role: str, log: BoardLog) -> list[str]:
+    """Failures of the S50 dwell check for one board: only the upper bound. Each
+    over-limit dwell gives one detail in the fixed text (plan 6e)."""
+    out: list[str] = []
+    if log.s50_enters and not log.dwell_lines:
+        out.append(f"{role}: no s50 dwell lines (the board reached S50)")
+    for t in log.dwell_no_sd:
+        out.append(f"{role}: s50 dwell line without sd"
+                   + (f" at t={t} ms" if t is not None else ""))
+    for seg in log.segments:
+        for _t, dwell, limit in segment_dwell_limits(seg):
+            if dwell > limit:
+                out.append(DWELL_FAIL_TEXT.format(n=dwell, m=limit))
+    return out
+
+
+def reboot_check_board(role: str, log: BoardLog) -> list[str]:
+    """Failures of the reboot check for one board: one per unplanned reboot."""
+    return [f"{role} rebooted mid-run at t={t}" for t in log.unplanned]
+
+
+def _stamps_in(line: str) -> list[tuple[int, float]]:
+    return [(m.start(), int(m.group(1)) * 3600 + int(m.group(2)) * 60
+             + int(m.group(3)) + int(m.group(4)) / 1000.0)
+            for m in _STAMP_RE.finditer(line)]
+
+
+def station_pkts_lines(texts: list[str]) -> tuple[list[tuple[float, int]], list]:
+    """The station Pkts lines as (host time in s, Pkts), and the first host stamp of
+    each file (None when it has none). The log stamps each serial chunk, not each
+    line, so a line takes the stamp of the chunk that holds it: a stamp in the line
+    before the Pkts text, else the last stamp seen on an earlier line."""
+    pkts: list[tuple[float, int]] = []
+    firsts: list = []
+    cur = None
+    day = 0.0
+    prev_raw = None
+    for text in texts:
+        first = None
+        for line in text.splitlines():
+            stamps = []
+            for pos, secs in _stamps_in(line):
+                if prev_raw is not None and secs < prev_raw - 6 * 3600:
+                    day += 86400.0
+                prev_raw = secs
+                stamps.append((pos, secs + day))
+            if stamps and first is None:
+                first = stamps[0][1]
+            m = DASH_PKTS_RE.search(line)
+            if m:
+                before = [s for pos, s in stamps if pos <= m.start()]
+                at = before[-1] if before else cur
+                if at is not None:
+                    pkts.append((at, int(m.group(1))))
+            if stamps:
+                cur = stamps[-1][1]
+        firsts.append(first)
+    return pkts, firsts
+
+
+def pad_rate_verdict(texts: list[str]) -> tuple[bool, str]:
+    """Pad rate of the station log (Buzz's method, 6.2): from the first Pkts line to
+    the first Pkts line at or after start + 42 s, as the Pkts delta over the actual
+    host-stamped time between the two lines. Fails when no line is at or after the
+    end of the window, and when a station .rebootN.txt starts inside the window."""
+    pkts, firsts = station_pkts_lines(texts)
+    if not pkts:
+        return False, "no Pkts lines in the station log"
+    t0, c0 = pkts[0]
+    end = next(((t, c) for t, c in pkts if t >= t0 + PAD_WINDOW_S), None)
+    t_end = end[0] if end else t0 + PAD_WINDOW_S
+    for i, first in enumerate(firsts[1:], start=1):
+        if first is not None and t0 <= first <= t_end:
+            return False, (f"station reboot step inside the {PAD_WINDOW_S:.0f} s "
+                           f"window (file {i} starts {first - t0:.1f} s after the "
+                           f"first Pkts line)")
+    if end is None:
+        return False, (f"no Pkts line at or after start + {PAD_WINDOW_S:.0f} s "
+                       f"(the last is {pkts[-1][0] - t0:.1f} s after the first)")
+    t1, c1 = end
+    if c1 < c0 or t1 <= t0:
+        return False, f"Pkts went from {c0} to {c1} over the window"
+    rate = (c1 - c0) / (t1 - t0)
+    detail = (f"{rate:.3f}/s ({c1 - c0} Pkts in {t1 - t0:.3f} s; band "
+              f"{PAD_RATE_MIN:.4f} to {PAD_RATE_MAX:.4f}/s)")
+    return PAD_RATE_MIN <= rate <= PAD_RATE_MAX, detail
+
+
+def uncounted_results(veh_texts: list[str], stn_texts: list[str]) -> list[tuple[str, bool, str]]:
+    """The uncounted checks as (name, ok, detail). A check with more than one
+    failure gives one FAIL entry per failure, so each prints on its own line. ok
+    None is a reboot note (a second banner) printed next to a reboot FAIL."""
+    veh = parse_board_log(veh_texts)
+    stn = parse_board_log(stn_texts)
+    boards = (("vehicle", veh), ("station", stn))
+    floor = [f for r, lg in boards for f in floor_check_board(r, lg)]
+    dwell = [f for r, lg in boards for f in dwell_check_board(r, lg)]
+    reboot = [f for r, lg in boards for f in reboot_check_board(r, lg)]
+    judged = {r: [sum(x) for x in zip(*[segment_floor_misses(sg)[1:] for sg in lg.segments])]
+              for r, lg in boards}
+    res: list[tuple[str, bool, str]] = []
+    if floor:
+        res += [("plcw floor", False, f) for f in floor]
+    else:
+        res.append(("plcw floor", True,
+                    f"vehicle {veh.plcw_lines} plcw tx lines, station {stn.plcw_lines}; "
+                    f"deadlines judged (A, B): vehicle {judged['vehicle'] or [0, 0]}, "
+                    f"station {judged['station'] or [0, 0]}"))
+    if dwell:
+        res += [("s50 dwell", False, d) for d in dwell]
+    else:
+        def most(lg: BoardLog) -> str:
+            rows = [(d, lim) for sg in lg.segments for _t, d, lim in segment_dwell_limits(sg)]
+            if not rows:
+                return "none"
+            d, lim = max(rows, key=lambda r: r[0] - r[1])
+            return f"closest {d} ms of limit {lim} ms"
+        res.append(("s50 dwell", True,
+                    f"vehicle {veh.dwell_lines} dwell lines ({most(veh)}), station "
+                    f"{stn.dwell_lines} ({most(stn)}); limit sd + slack + {DWELL_TICK_MS} ms"))
+    pad_ok, pad_detail = pad_rate_verdict(stn_texts)
+    res.append(("pad rate", pad_ok, pad_detail))
+    notes = [f"{r}: {n}" for r, lg in boards for n in lg.notes]
+    if reboot:
+        res += [("reboot", False, r) for r in reboot]
+        res += [("reboot", None, n) for n in notes]   # printed as a note, not a result
+    else:
+        res.append(("reboot", True, "no unplanned reboot"
+                    + (f"; notes: {'; '.join(notes)}" if notes else "")))
+    return res
+
+
+def _read_log(path: str) -> str:
+    with open(path, encoding="utf-8", errors="replace") as fh:
+        return fh.read()
+
+
+def bench_uncounted_results(bench) -> list[tuple[str, bool, str]]:
+    """Read the serial log files of a live run (base file plus each .rebootN.txt per
+    board) and run the three checks. No files (a stand-in bench): no checks."""
+    veh_path = getattr(bench.veh, "path", None)
+    stn_path = getattr(bench.stn, "path", None)
+    if not isinstance(veh_path, str) or not isinstance(stn_path, str):
+        return []
+    try:
+        veh = [_read_log(p) for p in board_log_files(veh_path)]
+        stn = [_read_log(p) for p in board_log_files(stn_path)]
+    except OSError as exc:
+        return [(n, False, f"cannot read the serial log files: {exc}")
+                for n in ("plcw floor", "s50 dwell", "pad rate", "reboot")]
+    return uncounted_results(veh, stn)
+
+
+def finish_run(bench, code: int, results=None) -> int:
+    """finish() for the two normal ends of a run, plus the uncounted checks. When
+    the counted steps passed and only an uncounted check failed, print its FAIL
+    line and return 1 without finish(), which would print RESULT: 12/12 FAIL. The
+    record is written only on return code 0, so none is written."""
+    counted_ok = (code == 0 and bool(bench.steps)
+                  and all(s.ok for s in bench.steps))
+    if not counted_ok:
+        return finish(bench, code)
+    if results is None:
+        results = bench_uncounted_results(bench)
+    for name, ok, detail in results:
+        word = "note" if ok is None else ("PASS" if ok else "FAIL")
+        print(f"{name} check: {word}. {detail}", flush=True)
+    if any(ok is False for _n, ok, _d in results):
+        return 1
+    return finish(bench, 0)
+
 
 def finish(bench: Bench, code: int) -> int:
     passed = sum(1 for s in bench.steps if s.ok)
