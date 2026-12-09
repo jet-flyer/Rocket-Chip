@@ -43,7 +43,7 @@ from _rc_test_common import (  # noqa: E402
     TARGET_VEHICLE_ANY, TARGET_VEHICLE_FLIGHT,
     TARGET_STATION_ANY, TARGET_STATION_FLIGHT,
     TARGET_EITHER_ANY,
-    classify_banner, passive_dump_needs_help, rc_test,
+    classify_banner, passive_dump_needs_help, peek_banner, rc_test,
     ExpectedImage, banner_matches_elf_error, elf_sha256,
     flash_stamp_error, record_flashed_elf,
 )
@@ -1263,6 +1263,86 @@ def _working_tree_mode_checks(g, tree_matches_elf_error, firmware_tree) -> None:
               err is not None and 'unstaged' in err, repr(err))
 
 
+def test_peek_banner_r72_fixes() -> None:
+    print('test_peek_banner_r72_fixes')
+    import _rc_test_common as rtc
+
+    orig_open = rtc.open_cdc_hold_dtr
+    orig_sleep = rtc.time.sleep
+
+    class FakeSerial:
+        def __init__(self, chunks):
+            self._chunks = list(chunks)
+            self.writes = []
+            self.closed = False
+            self.dtr = True
+
+        def read(self, _n=8000):
+            return self._chunks.pop(0) if self._chunks else b''
+
+        def write(self, data):
+            self.writes.append(data)
+
+        def flush(self):
+            pass
+
+        def close(self):
+            self.closed = True
+
+    try:
+        rtc.time.sleep = lambda _s: None
+
+        # 1) R-72 regression: passive read needs 'h' and finishes even when open_timeout is small
+        #    relative to peek_timeout.
+        s1 = FakeSerial([b'[sc] mac\n', VEHICLE_FLIGHT_BANNER.encode('utf-8')])
+        calls = []
+
+        def fake_open_1(port, baud=115200, timeout=0.3, dtr_low_s=0.0):
+            calls.append((port, dtr_low_s))
+            return s1
+
+        rtc.open_cdc_hold_dtr = fake_open_1
+        b1 = peek_banner('COM99', peek_timeout=0.4, open_timeout=0.1, retries=1, retry_delay=0.0)
+        check('R-72: h fallback completes and returns VEHICLE',
+              b1.role is Role.VEHICLE and s1.writes == [b'h'] and s1.closed,
+              f'got {b1}, writes={s1.writes}, closed={s1.closed}')
+        check('R-72: first attempt uses dtr_low_s=0.0',
+              calls == [('COM99', 0.0)], str(calls))
+
+        # 2) PermissionError on attempt 0 triggers retry with dtr_low_s > 0.
+        s2 = FakeSerial([STATION_DASHBOARD_BANNER.encode('utf-8')])
+        retry_calls = []
+
+        def fake_open_2(port, baud=115200, timeout=0.3, dtr_low_s=0.0):
+            retry_calls.append(dtr_low_s)
+            if len(retry_calls) == 1:
+                raise PermissionError('busy')
+            return s2
+
+        rtc.open_cdc_hold_dtr = fake_open_2
+        b2 = peek_banner('COM98', peek_timeout=0.1, open_timeout=0.5, retries=2, retry_delay=0.0)
+        check('R-72: retry after PermissionError classifies STATION with DTR pulse',
+              b2.role is Role.STATION and len(retry_calls) == 2 and retry_calls[1] > 0.0,
+              f'got {b2}, retry_calls={retry_calls}')
+
+        # 3) Wedged open returns UNKNOWN cleanly near open_timeout without hanging.
+        import threading
+        release = threading.Event()
+
+        def fake_open_wedged(*_a, **_kw):
+            release.wait(timeout=2.0)
+            return FakeSerial([])
+
+        rtc.open_cdc_hold_dtr = fake_open_wedged
+        b3 = peek_banner('COM97', peek_timeout=0.1, open_timeout=0.05, retries=1, retry_delay=0.0)
+        release.set()
+        check('R-72: wedged port returns Role.UNKNOWN cleanly',
+              b3.role is Role.UNKNOWN, str(b3))
+    finally:
+        rtc.open_cdc_hold_dtr = orig_open
+        rtc.time.sleep = orig_sleep
+
+
 def main() -> int:
     tests = [
         test_classify_vehicle_flight,
@@ -1295,6 +1375,7 @@ def main() -> int:
         test_firmware_tree_identity_gate,
         test_working_tree_mode_uses_staged_tree,
         test_flash_stamp_refuses_rebuilt_elf,
+        test_peek_banner_r72_fixes,
     ]
 
     print(f'=== _rc_test_common.py host tests ===')

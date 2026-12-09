@@ -107,7 +107,6 @@ In the core: `std::span`, `expected`/`Result`, `enum class`, and `constexpr` are
 
 ### Documentation mistakes
 
-- **Don't** ingest Blue Book PDFs (`starcom/standards/ccsds/`) into graphify. Clause walk and neighbors live in [`COVERAGE.md`](COVERAGE.md); the PDF stays the authority.
 - **Don't** retcon a CONFORMANCE Level to Full because a `COVERAGE.md` row looks done. CONFORMANCE is the published tick; Full there still needs a test pointer.
 - **Don't** scatter new Starcom library docs under `docs/research/` at repo root — they belong in `starcom/docs/`.
 - **Don't** edit `DESIGN.md` substantively until the condensation session merges the six research artifacts into one canonical record.

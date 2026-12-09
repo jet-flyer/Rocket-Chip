@@ -200,6 +200,10 @@ def main(argv=None) -> int:
     cache_nodes, cache_edges, cache_src_stub = _load_cache(args.cache)
     if not cache_nodes:
         _log("FAIL-SAFE: semantic cache empty or unreadable")
+        _write_flag({
+            "flag": "STALE_NO_CACHE",
+            "reason": "semantic cache empty or unreadable; live graph is raw AST rebuild only; run /graphify semantic pass to refresh",
+        })
         return 2
 
     base_nodes = {n["id"]: n for n in baseline["nodes"]}

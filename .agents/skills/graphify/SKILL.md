@@ -7,6 +7,8 @@ description: "Use for any question about a codebase, its architecture, file rela
 
 Turn any folder of files into a navigable knowledge graph with community detection, an honest audit trail, and three outputs: interactive HTML, GraphRAG-ready JSON, and a plain-language GRAPH_REPORT.md.
 
+> **Rocket-Chip workspace rule:** Never ingest `starcom/standards/ccsds/` PDFs or `docs/debugging/` captures into graphify (enforced by `.graphifyignore`). Use `python starcom/standards/ccsds/navigator/query_ccsds.py` for CCSDS lookups instead.
+
 ## Usage
 
 ```

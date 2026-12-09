@@ -288,6 +288,10 @@ LAST_RX_AGE_RE = re.compile(r"\blast(?:=|:\s+)(\d+)\.(\d+)s(?:\s+ago)?", re.I)
 # slowest catalog nav of 2 Hz). Used on both ends.
 RX_FRESH_S = 3.0
 STATION_RX_FRESH_S = RX_FRESH_S  # alias
+# Vehicle CLI t polls RX packet counts in steps across a window longer than one
+# ~2.0-2.33 s half-duplex station E49 cycle so samples do not false-fail (R-46).
+VEHICLE_RX_POLL_STEP_S = 1.0
+VEHICLE_RX_MAX_WAIT_S = 3.2
 CFG_RE = re.compile(
     r"CFG:\s*BW=(\d+)\s+SF=(\d+)\s+CR=(\d+)\s+nav=(\d+)Hz\s+pwr=(\d+)dBm",
     re.I,
@@ -2583,6 +2587,42 @@ def run_w2b_self_check(check) -> None:
     probe = _SimBench(survive=True, flat_polls=2)
     check(not link_is_active(probe)[0],
           "sweep step flow: one sample pair on a flat RX count reads the link as down")
+
+    # R-46: _vehicle_rx_age polls past one station E49 cycle before failing.
+    class _RxStepBench:
+        def __init__(self, counts: list[int], dt_step: float = 0.05) -> None:
+            self._counts = counts
+            self._dt = dt_step
+            self._idx = 0
+
+        def cap(self, seconds: float) -> float:
+            return min(seconds, self._dt)
+
+        def remain(self) -> float:
+            return 100.0
+
+        def vehicle_t(self) -> str:
+            i = min(self._idx, len(self._counts) - 1)
+            self._idx += 1
+            return (
+                "TX: 10 sent  0 fail  tx=idle\n"
+                f"RX: {self._counts[i]} pkts  0 CRC err\n"
+                "COP-P: lock  N(R)=0 V(S)=0 V(R)=3  MAC A/s60\n"
+            )
+
+    t1, age1 = _vehicle_rx_age(_RxStepBench([10, 12]), _RxStepBench([10, 12]).vehicle_t())
+    check(age1 is not None and 0 <= age1 < RX_FRESH_S and "RX: 12 pkts" in t1,
+          "R-46: immediate vehicle RX rise returns fresh age")
+    b_delay = _RxStepBench([10, 10, 13], dt_step=0.05)
+    t2, age2 = _vehicle_rx_age(b_delay, b_delay.vehicle_t(),
+                               step_s=0.05, max_wait_s=0.5)
+    check(age2 is not None and 0 <= age2 < RX_FRESH_S and "RX: 13 pkts" in t2,
+          "R-46: delayed vehicle RX rise across station E49 cycle still returns fresh age")
+    b_dead = _RxStepBench([10, 10, 10, 10, 10], dt_step=0.05)
+    _, age3 = _vehicle_rx_age(b_dead, b_dead.vehicle_t(),
+                              step_s=0.05, max_wait_s=0.16)
+    check(age3 is None,
+          "R-46: flat vehicle RX across full wait window returns None")
     sim, ok = sweep_sim(flat=2)
     detail = sim.steps[-1].detail
     check(ok and "DISARM sent=True ACK'd=True" in detail and sim.vs == 4 and sim.vr == 4
@@ -3673,27 +3713,38 @@ def _hop_until(
 # W2b opt-in checks (--checks). They run after the default steps, only when
 # every default step passed. None of them writes the 12/12 record.
 # ----------------------------------------------------------------------
-def _vehicle_rx_age(bench: "Bench", first: str) -> tuple[str, float | None]:
+def _vehicle_rx_age(bench: "Bench", first: str,
+                    step_s: float = VEHICLE_RX_POLL_STEP_S,
+                    max_wait_s: float = VEHICLE_RX_MAX_WAIT_S) -> tuple[str, float | None]:
     """Vehicle t has no last-RX age print. If the text already has one, use
-    it. Otherwise take a second t and treat a rising RX packet count in
-    under RX_FRESH_S as fresh (age = the interval, or a short stand-in
-    when the second sample is instant, as in the self-check sim)."""
+    it. Otherwise poll in stepped intervals across max_wait_s (> one ~2.33 s
+    station E49 cycle) and treat a rising RX packet count within a step as
+    fresh (age = step duration, or 0.2 s for instant _SimBench polls)."""
     age = last_rx_age_s(first)
     if age is not None:
         return first, age
-    pk0 = last_pkts(first)
+    pk_prev = last_pkts(first)
+    if pk_prev is None:
+        return first, None
     instant = type(bench).__name__ == "_SimBench"
-    t0 = time.monotonic()
-    if not instant:
-        time.sleep(min(1.0, bench.cap(1.0)))
-    second = bench.vehicle_t()
-    dt = time.monotonic() - t0
-    if instant:
-        dt = 0.2
-    pk1 = last_pkts(second)
-    if pk0 is not None and pk1 is not None and pk1 > pk0 and 0 <= dt < RX_FRESH_S:
-        return second, dt
-    return second, None
+    t_start = time.monotonic()
+    t_prev = t_start
+    last_sample = first
+    while True:
+        if not instant:
+            time.sleep(min(step_s, bench.cap(step_s)))
+        second = bench.vehicle_t()
+        now = time.monotonic()
+        dt = 0.2 if instant else (now - t_prev)
+        last_sample = second
+        pk_cur = last_pkts(second)
+        if pk_cur is not None and pk_cur > pk_prev:
+            return second, (dt if 0 <= dt < RX_FRESH_S else None)
+        if instant or (now - t_start) >= max_wait_s:
+            return last_sample, None
+        t_prev = now
+        if pk_cur is not None:
+            pk_prev = pk_cur
 
 
 def copp_both(bench: "Bench") -> dict:

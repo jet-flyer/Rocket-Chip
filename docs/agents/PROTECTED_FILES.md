@@ -41,6 +41,7 @@ General requests like "update the docs" or "fix the instructions" do NOT grant p
 - `standards/CODING_STANDARDS.md` - Project coding standards
 - `standards/STANDARDS_AUDIT.md` - Comprehensive compliance audit
 - `standards/RP2350_ERRATA.md` - RP2350 errata tracker and E2 incident log
+- `docs/hardware/PERIPHERAL_ERRATA.md` - Peripheral silicon errata tracker (SX1276, ICM-20948, DPS310, MT3333)
 - `COUNCIL_PROCESS.md` - Council review protocol
 
 #### Architecture Documents Pending Review

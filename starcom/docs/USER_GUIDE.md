@@ -32,6 +32,8 @@ Use these names:
 
 The core does not read the radio. You give octets and `tick(now)` to the core. The core gives octets and events to you. The CMake target is `Starcom::starcom`. The core has no radio, no GPIO, and no QP.
 
+If you want to browse the local CCSDS books offline, open `starcom/standards/ccsds/navigator/index.html` in a browser or run `python starcom/standards/ccsds/navigator/query_ccsds.py --books`. Usage and search syntax live in [`../standards/ccsds/navigator/README.md`](../standards/ccsds/navigator/README.md), and the stored PDF list lives in [`../standards/ccsds/README.md`](../standards/ccsds/README.md).
+
 ---
 
 ## Which frame you send

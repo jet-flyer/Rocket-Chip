@@ -466,7 +466,9 @@ def peek_banner(port_name: str,
     back-to-back on the same port hits a USB CDC release race where the
     second open returns PermissionError because the OS has not yet
     finished closing the previous handle. A short retry_delay between
-    attempts is sufficient to clear it.
+    attempts is sufficient to clear it. On retry attempts (`attempt >= 1`),
+    pulse DTR low briefly (`dtr_low_s=0.15`) so firmware (`ao_rcos.cpp`)
+    sees a fresh connect edge and emits its boot/connect banner.
 
     Returns Banner with role=UNKNOWN on persistent failure (port held,
     no response, classification fails). Never raises.
@@ -478,32 +480,49 @@ def peek_banner(port_name: str,
     text = ''
     for attempt in range(retries):
         result: list[str] = ['']
+        opened = threading.Event()
+        dtr_low = 0.15 if attempt >= 1 else 0.0
 
         def _go() -> None:
+            s = None
             try:
-                s = open_cdc_hold_dtr(port_name, baud=115200, timeout=0.3)
+                s = open_cdc_hold_dtr(port_name, baud=115200,
+                                      timeout=0.3, dtr_low_s=dtr_low)
+                opened.set()
                 time.sleep(0.5)
                 data = s.read(8000)
                 text_so_far = data.decode('utf-8', errors='replace')
+                result[0] = text_so_far
                 if passive_dump_needs_help(classify_banner(text_so_far)):
                     s.write(b'h')
                     s.flush()
                     time.sleep(peek_timeout)
                     text_so_far += s.read(8000).decode('utf-8',
                                                        errors='replace')
-                s.dtr = False
-                s.close()
-                result[0] = text_so_far
+                    result[0] = text_so_far
             except (serial.SerialException, OSError, PermissionError):
                 pass
+            finally:
+                if s is not None:
+                    try:
+                        s.dtr = False
+                    except Exception:
+                        pass
+                    try:
+                        s.close()
+                    except Exception:
+                        pass
 
         t = threading.Thread(target=_go, daemon=True,
                              name=f'peek-{port_name}-{attempt}')
         t.start()
-        t.join(timeout=open_timeout)
+        if opened.wait(timeout=open_timeout):
+            t.join(timeout=peek_timeout + 2.5)
         text = result[0]
         if text:
             break
+        if t.is_alive():
+            t.join(timeout=1.0)
         if attempt < retries - 1:
             time.sleep(retry_delay)
     return classify_banner(text)

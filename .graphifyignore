@@ -36,11 +36,15 @@ scripts/
 mcps/
 terminals/
 starcom/
+starcom/standards/ccsds/
 logs/
 # Historical / point-in-time docs — keep the graph a current-state map (prune churn):
 docs/plans/
 docs/audits/
 docs/baselines/
+docs/debugging/
+docs/deprecated/
+docs/reports/
 CHANGELOG.md
 # Agent / editor tooling config (not firmware architecture):
 .claude/
@@ -56,6 +60,8 @@ graphify-grok-pass3-BACKUP-2026-06-27/
 
 # Images / papers / audio / video — deferred (skipping photos for now, 2026-06-27).
 # Docs/standards markdown is now INGESTED (deferral block removed for the full run).
+# Never ingest CCSDS PDFs or navigator JSON/HTML artifacts into graphify.
+# Use starcom/standards/ccsds/navigator/query_ccsds.py instead.
 **/*.png
 **/*.jpg
 **/*.jpeg

@@ -166,6 +166,8 @@ except Exception as exc:
 
 '''
 _log = os.environ.get('GRAPHIFY_REBUILD_LOG') or os.path.join(os.path.expanduser('~'), '.cache', 'graphify-rebuild.log')
+if os.name == 'nt' and _log.startswith('/'):
+    _log = os.path.join(os.path.expanduser('~'), '.cache', 'graphify-rebuild.log')
 try:
     os.makedirs(os.path.dirname(_log), exist_ok=True)
     _out = open(_log, 'a', buffering=1, encoding='utf-8', errors='replace')
