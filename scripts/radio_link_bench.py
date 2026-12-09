@@ -2877,40 +2877,69 @@ def run_r63_self_check(check) -> None:
                 f"(SET V(R), RNMD) is a legal cause, check the log")
         check(want in lines, f"R-63 T11a: the dwell FAIL line is exactly the plan text ({n} over {m})")
 
-    # T12: pad rate. Pkts lines carry the host stamp of their chunk.
+    # T12: adaptive pre-hop steady-state pad rate. Pkts lines carry the host stamp of their chunk.
     def hms(sec: float) -> str:
         whole = int(sec)
         return (f"[{whole // 3600 % 24:02d}:{whole // 60 % 60:02d}:{whole % 60:02d}."
                 f"{int(round((sec - whole) * 1000)):03d}]")
 
     def pad_log(end_off: float, count: int, start: float = 70000.0,
-                last_off: float | None = None) -> str:
+                extra_lines: list[str] | None = None) -> str:
         rows = [f"{hms(start)} Pkts: 2      CRC: 0     Last: 0.0s"]
-        rows += [f"Pkts: 3      CRC: 0     Last: 0.0s",
-                 f"{hms(start + 15)} CLI poll (no Pkts here)"]
-        if last_off is not None:
-            rows.append(f"{hms(start + last_off)} Pkts: 90     CRC: 0")
-        else:
-            rows.append(f"{hms(start + end_off)} Pkts: {count}     CRC: 0")
+        rows += ["Pkts: 3      CRC: 0     Last: 0.0s",
+                 f"{hms(start + 7)} CLI poll (no Pkts here)",
+                 f"{hms(start + end_off)} Pkts: {count}     CRC: 0"]
+        if extra_lines:
+            rows += extra_lines
         return "\n".join(rows) + "\n"
 
-    ok, detail = pad_rate_verdict([pad_log(42.0, 2 + round(PAD_RATE_CENTRE * 42))])
-    check(ok and "7.6" in detail, f"R-63 T12: a rate inside +-5% of 7.65/s passes ({detail})")
-    ok, detail = pad_rate_verdict([pad_log(42.0, 2 + 250)])
-    check(not ok and "5.9" in detail, f"R-63 T12: a rate outside the band fails ({detail})")
-    ok, detail = pad_rate_verdict([pad_log(0, 0, last_off=30.0)])
-    check(not ok and "no Pkts line at or after" in detail,
-          f"R-63 T12: no Pkts line at or after the end of the 42 s window fails ({detail})")
-    ok, detail = pad_rate_verdict([pad_log(42.2, 2 + 323)])
-    check(ok and "in 42.200 s" in detail and "7.65" in detail,
-          f"R-63 T12: a late redraw (+42.2 s) divides by the actual 42.2 s, not 42 s ({detail})")
-    rb = f"{hms(70020.0)} === RocketChip Ground Station ===\nPkts: 0\n"
-    ok, detail = pad_rate_verdict([pad_log(42.0, 2 + round(PAD_RATE_CENTRE * 42)), rb])
+    ok, detail = pad_rate_verdict([pad_log(15.0, 2 + round(9.6 * 15.0))])
+    check(ok and "9.6" in detail and "nav=10Hz" in detail,
+          f"R-63 T12: steady-state 9.6/s passes at default 10 Hz ({detail})")
+    ok, detail = pad_rate_verdict([pad_log(15.0, 2 + 90)])
+    check(not ok and "6.0" in detail,
+          f"R-63 T12: low rate 6.0/s fails ({detail})")
+    ok, detail = pad_rate_verdict([pad_log(15.0, 2 + 180)])
+    check(not ok and "12.0" in detail,
+          f"R-63 T12: over-band rate 12.0/s fails ({detail})")
+    ok, detail = pad_rate_verdict([pad_log(6.0, 2 + 57)])
+    check(not ok and "too short" in detail,
+          f"R-63 T12: short pre-hop window fails ({detail})")
+    hop_tail = [f"{hms(70016.0)} [SC] COMM_CHANGE queued idx=3",
+                f"{hms(70045.0)} Pkts: 180     CRC: 0"]
+    ok, detail = pad_rate_verdict([pad_log(15.0, 2 + round(9.6 * 15.0), extra_lines=hop_tail)])
+    check(ok and "in 15.000 s" in detail,
+          f"R-63 T12: stops before first COMM_CHANGE hop ({detail})")
+    cfg_after_hop = [f"{hms(70016.0)} [SC] COMM_CHANGE queued idx=3",
+                     f"{hms(70017.0)} CFG: BW=250 SF=7 CR=5 nav=20Hz pwr=2dBm"]
+    ok, detail = pad_rate_verdict(
+        [pad_log(15.0, 2 + round(19.0 * 15.0), extra_lines=cfg_after_hop)])
+    check(not ok, f"R-63 T12: 19.0/s fails at default 10 Hz when CFG=20Hz is post-hop ({detail})")
+    ok, detail = pad_rate_verdict(
+        [f"{hms(69999.0)} CFG: BW=250 SF=7 CR=5 nav=20Hz pwr=2dBm\n"
+         + pad_log(15.0, 2 + round(19.0 * 15.0))])
+    check(ok and "19.0" in detail and "nav=20Hz" in detail,
+          f"R-63 T12: adapts band to parsed boot nav=20Hz ({detail})")
+    rb = f"{hms(70010.0)} === RocketChip Ground Station ===\nPkts: 0\n"
+    ok, detail = pad_rate_verdict([pad_log(15.0, 2 + round(9.6 * 15.0)), rb])
     check(not ok and "station reboot step inside" in detail and "/s" not in detail,
           f"R-63 T12: a station .rebootN.txt starting inside the window fails with no rate ({detail})")
-    rb_late = f"{hms(70100.0)} === RocketChip Ground Station ===\nPkts: 0\n"
-    ok, _detail = pad_rate_verdict([pad_log(42.0, 2 + round(PAD_RATE_CENTRE * 42)), rb_late])
+    rb_late = f"{hms(70050.0)} === RocketChip Ground Station ===\nPkts: 0\n"
+    ok, _detail = pad_rate_verdict([pad_log(15.0, 2 + round(9.6 * 15.0)), rb_late])
     check(ok, "R-63 T12: a station .rebootN.txt starting after the window does not matter")
+    mac_i_log = "\n".join([
+        f"{hms(70000.0)} Pkts: 10     CRC: 0     Last: 0.0s",
+        f"{hms(70000.0)} Air: starcom  COP-P waiting  MAC I/s1",
+        f"{hms(70004.0)} Pkts: 20     CRC: 0     Last: 2.0s",
+        f"{hms(70004.0)} Air: starcom  COP-P waiting  MAC I/s1",
+        f"{hms(70006.0)} Pkts: 21     CRC: 0     Last: 0.0s",
+        f"{hms(70006.0)} Air: starcom  COP-P lock  N(R)=0 V(S)=0 V(R)=0  MAC A/s60  nav",
+        f"{hms(70018.0)} Pkts: {21 + 114}     CRC: 0     Last: 0.0s",
+        f"{hms(70018.0)} Air: starcom  COP-P lock  N(R)=0 V(S)=0 V(R)=0  MAC A/s60  nav",
+    ]) + "\n"
+    ok, detail = pad_rate_verdict([mac_i_log])
+    check(ok and "9.500/s" in detail and "12.000 s" in detail,
+          f"R-63 T12: excludes pre-session MAC I/ lines from active rate ({detail})")
 
     # T13: an uncounted miss prints its FAIL line and exits 1 with no RESULT line.
     def run_finish(steps, results):
@@ -4187,11 +4216,16 @@ DWELL_FAIL_TEXT = ("S50 dwell {n} ms over limit {m} ms; a MAC-queue frame "
 # Nav-PLTU airtime per bandwidth in whole ms (SF7 CR 4/5, 69 octets, 6.3 table).
 NAV_AIRTIME_MS = {125: 129, 250: 65, 500: 33}
 BOOT_PRESET_BW = 250
-# Pad rate: the baseline mean +-5%, over the window from the first Pkts line.
-PAD_RATE_CENTRE = 7.65
-PAD_RATE_MIN = PAD_RATE_CENTRE * 0.95
-PAD_RATE_MAX = PAD_RATE_CENTRE * 1.05
-PAD_WINDOW_S = 42.0
+# Steady-state pre-hop pad rate: fraction of the boot preset's nav_rate_hz
+# (parsed from the station log's CFG/Radio line before the first hop, so future
+# hop-speed changes and FSK/LoRa rate changes do not break the check).
+BOOT_NAV_RATE_HZ = 10
+PAD_RATE_MIN_FRAC = 0.80
+PAD_RATE_MAX_FRAC = 1.05
+PAD_MIN_WINDOW_S = 10.0
+_BOOT_NAV_CFG_RE = re.compile(r"CFG:[^\n]*\bnav=(\d+)Hz")
+_BOOT_NAV_RADIO_RE = re.compile(r"Radio:\s+BW\d+\s+(\d+)Hz")
+_DASH_MAC_MODE_RE = re.compile(r"\bMAC\s+([A-Z])/")
 
 _STAMP_RE = re.compile(r"\[(\d\d):(\d\d):(\d\d)\.(\d\d\d)\]")
 _REBOOT_SUFFIX_RE = re.compile(r"((?:\.reboot\d+)+)\.txt$")
@@ -4434,17 +4468,34 @@ def _stamps_in(line: str) -> list[tuple[int, float]]:
             for m in _STAMP_RE.finditer(line)]
 
 
+def boot_nav_rate_hz(texts: list[str]) -> int:
+    """Parse the boot preset nav rate (Hz) before the first hop, else BOOT_NAV_RATE_HZ."""
+    saw_pkts = False
+    for text in texts:
+        for line in text.splitlines():
+            if saw_pkts and ("COMM_CHANGE" in line or "NAV_PRESET" in line):
+                return BOOT_NAV_RATE_HZ
+            m = _BOOT_NAV_CFG_RE.search(line) or _BOOT_NAV_RADIO_RE.search(line)
+            if m and int(m.group(1)) > 0:
+                return int(m.group(1))
+            if DASH_PKTS_RE.search(line):
+                saw_pkts = True
+    return BOOT_NAV_RATE_HZ
+
+
 def station_pkts_lines(texts: list[str]) -> tuple[list[tuple[float, int]], list]:
-    """The station Pkts lines as (host time in s, Pkts), and the first host stamp of
-    each file (None when it has none). The log stamps each serial chunk, not each
-    line, so a line takes the stamp of the chunk that holds it: a stamp in the line
-    before the Pkts text, else the last stamp seen on an earlier line."""
-    pkts: list[tuple[float, int]] = []
+    """The active pre-hop steady-state station Pkts lines as (host time in s, Pkts),
+    and the first host stamp of each file (None when it has none). Stops appending
+    once the first COMM_CHANGE/NAV_PRESET hop begins, and when dashboard MAC lines
+    are present keeps only active session (MAC A/) frames."""
+    raw: list[tuple[float, int, str | None]] = []
     firsts: list = []
     cur = None
     day = 0.0
     prev_raw = None
-    for text in texts:
+    hop_started = False
+    pending: tuple[float, int] | None = None
+    for file_idx, text in enumerate(texts):
         first = None
         for line in text.splitlines():
             stamps = []
@@ -4455,44 +4506,67 @@ def station_pkts_lines(texts: list[str]) -> tuple[list[tuple[float, int]], list]
                 stamps.append((pos, secs + day))
             if stamps and first is None:
                 first = stamps[0][1]
-            m = DASH_PKTS_RE.search(line)
-            if m:
-                before = [s for pos, s in stamps if pos <= m.start()]
-                at = before[-1] if before else cur
-                if at is not None:
-                    pkts.append((at, int(m.group(1))))
+            if file_idx == 0 and not hop_started:
+                if (raw or pending is not None) and ("COMM_CHANGE" in line or "NAV_PRESET" in line):
+                    if pending is not None:
+                        raw.append((pending[0], pending[1], None))
+                        pending = None
+                    hop_started = True
+                else:
+                    m = DASH_PKTS_RE.search(line)
+                    if m:
+                        before = [s for pos, s in stamps if pos <= m.start()]
+                        at = before[-1] if before else cur
+                        if at is not None:
+                            if pending is not None:
+                                raw.append((pending[0], pending[1], None))
+                            pending = (at, int(m.group(1)))
+                    elif pending is not None:
+                        mm = _DASH_MAC_MODE_RE.search(line)
+                        if mm:
+                            raw.append((pending[0], pending[1], mm.group(1)))
+                            pending = None
             if stamps:
                 cur = stamps[-1][1]
+        if file_idx == 0 and pending is not None:
+            raw.append((pending[0], pending[1], None))
+            pending = None
         firsts.append(first)
+    if any(mode is not None for _, _, mode in raw):
+        pkts = [(t, c) for t, c, mode in raw if mode == "A"]
+    else:
+        pkts = [(t, c) for t, c, _ in raw]
     return pkts, firsts
 
 
 def pad_rate_verdict(texts: list[str]) -> tuple[bool, str]:
-    """Pad rate of the station log (Buzz's method, 6.2): from the first Pkts line to
-    the first Pkts line at or after start + 42 s, as the Pkts delta over the actual
-    host-stamped time between the two lines. Fails when no line is at or after the
-    end of the window, and when a station .rebootN.txt starts inside the window."""
+    """Pre-hop steady-state pad rate on the boot preset (between the first and
+    last Pkts line before the first COMM_CHANGE hop), checked against fractions
+    of the parsed boot nav_rate_hz."""
     pkts, firsts = station_pkts_lines(texts)
     if not pkts:
         return False, "no Pkts lines in the station log"
     t0, c0 = pkts[0]
-    end = next(((t, c) for t, c in pkts if t >= t0 + PAD_WINDOW_S), None)
-    t_end = end[0] if end else t0 + PAD_WINDOW_S
+    t1, c1 = pkts[-1]
+    span = t1 - t0
+    guard_end = max(t1, t0 + PAD_MIN_WINDOW_S)
     for i, first in enumerate(firsts[1:], start=1):
-        if first is not None and t0 <= first <= t_end:
-            return False, (f"station reboot step inside the {PAD_WINDOW_S:.0f} s "
-                           f"window (file {i} starts {first - t0:.1f} s after the "
+        if first is not None and t0 <= first <= guard_end:
+            return False, (f"station reboot step inside the steady-state window "
+                           f"(file {i} starts {first - t0:.1f} s after the "
                            f"first Pkts line)")
-    if end is None:
-        return False, (f"no Pkts line at or after start + {PAD_WINDOW_S:.0f} s "
-                       f"(the last is {pkts[-1][0] - t0:.1f} s after the first)")
-    t1, c1 = end
+    if span < PAD_MIN_WINDOW_S:
+        return False, (f"pre-hop steady-state window too short "
+                       f"({span:.1f} s < {PAD_MIN_WINDOW_S:.0f} s)")
     if c1 < c0 or t1 <= t0:
         return False, f"Pkts went from {c0} to {c1} over the window"
-    rate = (c1 - c0) / (t1 - t0)
-    detail = (f"{rate:.3f}/s ({c1 - c0} Pkts in {t1 - t0:.3f} s; band "
-              f"{PAD_RATE_MIN:.4f} to {PAD_RATE_MAX:.4f}/s)")
-    return PAD_RATE_MIN <= rate <= PAD_RATE_MAX, detail
+    nav_hz = boot_nav_rate_hz(texts)
+    lo = nav_hz * PAD_RATE_MIN_FRAC
+    hi = nav_hz * PAD_RATE_MAX_FRAC
+    rate = (c1 - c0) / span
+    detail = (f"{rate:.3f}/s ({c1 - c0} Pkts in {span:.3f} s; "
+              f"nav={nav_hz}Hz band {lo:.3f} to {hi:.3f}/s)")
+    return lo <= rate <= hi, detail
 
 
 def uncounted_results(veh_texts: list[str], stn_texts: list[str]) -> list[tuple[str, bool, str]]:
