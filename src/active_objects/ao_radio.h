@@ -65,7 +65,7 @@ void AO_Radio_rx_quality_dump();
 bool AO_Radio_restore_lora_rx();
 #endif
 
-// True while a send is in flight. Telemetry must not drain a COP-P AD
+// True while a send is in flight or held. Telemetry must not drain a COP-P AD
 // that Radio would then be unable to start.
 bool AO_Radio_tx_active();
 

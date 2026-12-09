@@ -16,6 +16,7 @@ struct RadioRateCounters {
     uint32_t tx_done_n;
     uint32_t tx_busy_drop_n;
     uint32_t tx_hold_replace_n;
+    uint32_t tx_start_fail_n;
     uint32_t rx_crc_ok_n;
     uint32_t rx_crc_fail_n;
     uint32_t station_tx_n;
@@ -49,6 +50,9 @@ inline void radio_rate_inc_tx_busy_drop(void) {
 }
 inline void radio_rate_inc_tx_hold_replace(void) {
     g_radioRateCounters.tx_hold_replace_n++;
+}
+inline void radio_rate_inc_tx_start_fail(void) {
+    g_radioRateCounters.tx_start_fail_n++;
 }
 inline void radio_rate_inc_rx_crc_ok(void) {
     g_radioRateCounters.rx_crc_ok_n++;

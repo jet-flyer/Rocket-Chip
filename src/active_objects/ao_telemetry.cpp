@@ -9,6 +9,7 @@
 //============================================================================
 
 #include "ao_telemetry.h"
+#include "ao_telemetry_tx.h"
 #include "ao_radio.h"
 #include "ao_flight_director.h"
 #include "flight_director/flight_director.h"
@@ -249,6 +250,8 @@ static struct {
 
 // R-61: FOP-P completion for the pending command (station/cmd_latch.h).
 static rc::CmdLatch g_cmdLatch = {};
+// R-68: matches the vehicle's Expedited execution ACK SDU after PLCW delivery.
+static rc::ExecAckLatch g_awaitingExecAck = {};
 
 // Radio reconfigure lives in AO_Radio. After SET_RADIO_CONFIG validates,
 // AO_Radio_set_pending_config() applies on the next TxDone (outgoing ACK).
@@ -259,25 +262,14 @@ static rc::CmdLatch g_cmdLatch = {};
 // 211.0 table 6-14: NEED_PLCW then SDU. Cap 2 posts the SDU while PLCW
 // is on air (hold until TxDone). Status PLCWs stop after one fill.
 static constexpr uint8_t kStarcomDrainCap = 2;
+// One slot per posted frame; QP posts the pointer (R-70 / 6f.1).
+static rc::ScTxRing g_scTxRing;
 // R-32 R3: station PLCW/ACK air, not mute. Named cell "B5r (PLCW every 4th)"
 // in RADIO_SOAK_PASS_AB_2026-09-03.md (unrun). T1 B4 station-TX-on ~7.7 Hz
 // vs T3 mute ~9.9 Hz; busy_drop=0 (H3). Skip drain keeps sys.need_plcw.
 static constexpr uint8_t kStationPlcwEveryNthNav = 4;
 static uint32_t g_stationLastAirMs = 0;
 static uint8_t g_stationNavRxSincePlcw = 0;
-
-static void starcom_post_pltu(std::span<const std::byte> octets) {
-    if (octets.empty() || octets.size() > sizeof(rc::RadioTxEvt::buf)) {
-        return;
-    }
-    static rc::RadioTxEvt g_txEvtSc;
-    g_txEvtSc.super.sig = rc::SIG_RADIO_TX;
-    g_txEvtSc.super.refCtr_ = 0;
-    memcpy(g_txEvtSc.buf, octets.data(), octets.size());
-    g_txEvtSc.len = static_cast<uint8_t>(octets.size());
-    QACTIVE_POST(AO_Radio, &g_txEvtSc.super, AO_Telemetry);
-    radio_rate_inc_pltu_post();
-}
 
 static bool station_plcw_cadence_allows() {
     if constexpr (!job::kRadioModeRx) {
@@ -554,6 +546,28 @@ static void starcom_take_modem_sample() {
 }
 #endif
 
+static void starcom_on_frame_selected() {
+#ifdef ROCKETCHIP_JOB_STATION
+    // Send New SEQ Frame reports V(S) to the I/O sublayer (211.0-B-6 7.2.3.1.8 f).
+    // Record that N(S) for the pending command. Only the first new SEQ frame
+    // after arming counts (cmd_latch_note_new_seq). This runs before the
+    // error check: if the encode failed, the frame still has its N(S) in the
+    // Sent queue and goes out later as a resend.
+    if (g_cmdLatch.active && !g_cmdLatch.ns_known &&
+        g_pump.copp.fop.last_send_kind == starcom::ccsds::FopPSend::new_seq) {
+        rc::cmd_latch_note_new_seq(g_cmdLatch, g_pump.copp.fop.last_send_fsn);
+    }
+#endif
+}
+
+static void starcom_post_tx_evt(rc::RadioTxEvt* evt) {
+    QACTIVE_POST(AO_Radio, &evt->super, AO_Telemetry);
+    radio_rate_inc_pltu_post();
+    if constexpr (job::kRadioModeRx) {
+        g_stationLastAirMs = now_ms();
+    }
+}
+
 static bool starcom_drain_to_radio() {
 #ifndef ROCKETCHIP_HOST_TEST
     // pump_air_to_send takes the next frame the MAC selected, which can be a COP-P AD. Do not drain while the
@@ -593,35 +607,9 @@ static bool starcom_drain_to_radio() {
         }
     }
 #endif
-    bool posted = false;
-    for (uint8_t i = 0; i < kStarcomDrainCap; ++i) {
-        std::byte buf[rc::starcom_adapt::kAirMtu];
-        const auto n = rc::starcom_adapt::pump_air_to_send(
-            g_pump, std::span<std::byte>(buf, sizeof(buf)));
-#ifdef ROCKETCHIP_JOB_STATION
-        // Send New SEQ Frame reports V(S) to the I/O sublayer (211.0-B-6 7.2.3.1.8 f).
-        // Record that N(S) for the pending command. Only the first new SEQ frame
-        // after arming counts (cmd_latch_note_new_seq). This runs before the
-        // error check: if the encode failed, the frame still has its N(S) in the
-        // Sent queue and goes out later as a resend.
-        if (g_cmdLatch.active && !g_cmdLatch.ns_known &&
-            g_pump.copp.fop.last_send_kind == starcom::ccsds::FopPSend::new_seq) {
-            rc::cmd_latch_note_new_seq(g_cmdLatch, g_pump.copp.fop.last_send_fsn);
-        }
-#endif
-        if (!n.has_value() || *n == 0) {
-            return posted;
-        }
-        starcom_post_pltu(std::span<const std::byte>(buf, *n));
-        posted = true;
-        if constexpr (job::kRadioModeRx) {
-            g_stationLastAirMs = now_ms();
-        }
-        if (g_pump.copp.seq_n == 0 && !g_pump.copp.exp_full) {
-            return posted;
-        }
-    }
-    return posted;
+    // room() is checked before selection, so a selected frame always has an accepted post (6f.4).
+    return rc::drain_frames(g_pump, g_scTxRing, kStarcomDrainCap,
+                            starcom_post_tx_evt, starcom_on_frame_selected);
 }
 
 static void send_pending_ack_if_any() {
@@ -730,6 +718,10 @@ static void encode_and_send(TelemAo* me) {
         if (src == starcom::ccsds::MacFifoSource::spdu) {
             (void)starcom_drain_to_radio();
         }
+        return;
+    }
+    if (!g_scTxRing.room()) {
+        // Two frames already posted this run: nav waits one tick (still due next tick).
         return;
     }
     g_navTickAcc = 0;
@@ -1113,11 +1105,26 @@ static void cmd_latch_sync_resends() {
                                             : static_cast<uint8_t>(resends);
 }
 
-// link_only: the caller saw a PLCW cover the frame (FARM-P received it, 211.0-B-6
-// 4.4.3.3 c "acknowledged transfer"). That proves delivery over the link. It
-// does not prove the vehicle ran the command: only its ACK SDU (CmdAckResult) does.
-static bool apply_cmd_ack_payload(const rc::ccsds::CommandAckPayload& ack,
-                                  bool link_only = false) {
+static void dispatch_station_ack_side_effects(
+    const rc::ccsds::CommandAckPayload& ack, uint16_t cmd_id,
+    const MavCmdParams& params) {
+#ifdef ROCKETCHIP_JOB_STATION
+    if (cmd_id == 31011U /* MAV_CMD_USER_2 */) {
+        station_on_set_radio_ack(params.p1, params.p2, params.p3,
+                                 params.p4, params.p5);
+    } else if (cmd_id == 31012U /* MAV_CMD_USER_3 */) {
+        station_on_query_ack(ack);
+    } else if (cmd_id == rc::kCmdTMinus) {
+        station_on_tminus_ack(ack);
+    }
+#else
+    (void)ack; (void)cmd_id; (void)params;
+#endif
+}
+
+// Vehicle execution ACK SDU (4.1.3.3 c). Matches either the active pending
+// command or the post-PLCW ExecAckLatch (R-68).
+static bool apply_cmd_ack_payload(const rc::ccsds::CommandAckPayload& ack) {
 #ifdef ROCKETCHIP_JOB_STATION
     // Inject ACK suppression (runtime-gated; 0 on production boots).
     if (g_fault_station_ack_suppress_remaining > 0) {
@@ -1126,57 +1133,45 @@ static bool apply_cmd_ack_payload(const rc::ccsds::CommandAckPayload& ack,
         return true;
     }
 #endif
-    if (!g_pendingCmd.pending ||
-        ack.cmd_seq != g_pendingCmd.seq ||
-        ack.cmd_id != g_pendingCmd.cmd_id) {
+    const bool match_pending = g_pendingCmd.pending &&
+        ack.cmd_seq == g_pendingCmd.seq && ack.cmd_id == g_pendingCmd.cmd_id;
+    const bool match_delivered = !match_pending &&
+        g_awaitingExecAck.match_and_consume(ack.cmd_seq, ack.cmd_id);
+    if (!match_pending && !match_delivered) {
         rc::rc_log("[CMD] ack ignore seq=%u id=%u pend=%u\n",
                    static_cast<unsigned>(ack.cmd_seq),
                    static_cast<unsigned>(ack.cmd_id),
                    g_pendingCmd.pending ? 1u : 0u);
         return true;
     }
-    // Capture details before clearing — needed below for SET switch.
-    const uint16_t matched_cmd = g_pendingCmd.cmd_id;
-    const float matched_p1 = g_pendingCmd.p1;
-    const float matched_p2 = g_pendingCmd.p2;
-    const float matched_p3 = g_pendingCmd.p3;
-    const float matched_p4 = g_pendingCmd.p4;
-    const float matched_p5 = g_pendingCmd.p5;
-    cmd_latch_sync_resends();
-    const uint8_t resends_at_ack = g_pendingCmd.resends;
-    const uint32_t rtt_ms =
-        static_cast<uint32_t>(now_ms() - g_pendingCmd.sent_ms);
-    g_pendingCmd.pending = false;
-    g_cmdLatch.active = false;
-
-    const bool accepted = (ack.result ==
-        static_cast<uint8_t>(rc::ccsds::CmdAckResult::kAccepted));
-    if (link_only) {
-        rc::rc_log("[CMD] delivered (link, PLCW) seq=%u; the vehicle ACK says if it ran\n",
-                   static_cast<unsigned>(ack.cmd_seq));
+    const uint16_t matched_cmd = match_pending ? g_pendingCmd.cmd_id : g_awaitingExecAck.cmd_id;
+    const uint32_t sent_ms = match_pending ? g_pendingCmd.sent_ms : g_awaitingExecAck.sent_ms;
+    const MavCmdParams params = match_pending
+        ? MavCmdParams{g_pendingCmd.p1, g_pendingCmd.p2, g_pendingCmd.p3, g_pendingCmd.p4, g_pendingCmd.p5}
+        : MavCmdParams{g_awaitingExecAck.p[0], g_awaitingExecAck.p[1], g_awaitingExecAck.p[2],
+                       g_awaitingExecAck.p[3], g_awaitingExecAck.p[4]};
+    const uint32_t now = now_ms();
+    const uint32_t rtt_ms = static_cast<uint32_t>(now - sent_ms);
+    const bool accepted = (ack.result == static_cast<uint8_t>(rc::ccsds::CmdAckResult::kAccepted));
+    if (match_pending) {
+        cmd_latch_sync_resends();
+        const uint8_t resends_at_ack = g_pendingCmd.resends;
+        g_pendingCmd.pending = false;
+        g_cmdLatch.active = false;
+        g_awaitingExecAck.clear();
+        record_ack_outcome(matched_cmd, params.p1, resends_at_ack, rtt_ms, accepted, false);
     } else {
-        log_cmd_ack_result(ack.cmd_seq, accepted, ack.reserved);
+        g_lastCmdResult.valid = true;
+        g_lastCmdResult.ok = accepted;
+        g_lastCmdResult.link_only = false;
+        g_lastCmdResult.cmd_id = matched_cmd;
+        g_lastCmdResult.rtt_ms = (rtt_ms > 0xFFFFU) ? 0xFFFFU : static_cast<uint16_t>(rtt_ms);
+        g_lastCmdResult.at_ms = now;
     }
-
-    record_ack_outcome(matched_cmd, matched_p1, resends_at_ack,
-                       rtt_ms, accepted, link_only);
-
-#ifdef ROCKETCHIP_JOB_STATION
-    if (accepted && matched_cmd == 31011 /* MAV_CMD_USER_2 */) {
-        station_on_set_radio_ack(matched_p1, matched_p2, matched_p3,
-                                  matched_p4, matched_p5);
+    log_cmd_ack_result(ack.cmd_seq, accepted, ack.reserved);
+    if (accepted) {
+        dispatch_station_ack_side_effects(ack, matched_cmd, params);
     }
-    if (accepted && matched_cmd == 31012 /* MAV_CMD_USER_3 */) {
-        station_on_query_ack(ack);
-    }
-    if (accepted && matched_cmd == rc::kCmdTMinus) {
-        station_on_tminus_ack(ack);
-    }
-#else
-    (void)matched_cmd;
-    (void)matched_p1; (void)matched_p2; (void)matched_p3;
-    (void)matched_p4; (void)matched_p5;
-#endif
     return true;
 }
 
@@ -1306,6 +1301,7 @@ static void note_seq_delivered(uint32_t now) {
         g_retryStats[classify_tracked_cmd(g_pendingCmd.cmd_id, g_pendingCmd.p1)].fail_count++;
         g_pendingCmd.pending = false;
         g_pendingCmd.awaiting_confirmation = false;
+        g_awaitingExecAck.clear();
         return;
     }
     if (step.event == rc::CmdLatchEvent::kNone) {
@@ -1315,15 +1311,18 @@ static void note_seq_delivered(uint32_t now) {
         rc::rc_log("[CMD] seq=%u delivered late (link, PLCW)\n",
                    static_cast<unsigned>(g_pendingCmd.seq));
     }
-    rc::ccsds::CommandAckPayload ack{};
-    ack.cmd_seq = g_pendingCmd.seq;
-    ack.cmd_id = g_pendingCmd.cmd_id;
-    ack.result = static_cast<uint8_t>(rc::ccsds::CmdAckResult::kAccepted);
-    (void)apply_cmd_ack_payload(ack, true);
+    const uint32_t rtt_ms = static_cast<uint32_t>(now - g_pendingCmd.sent_ms);
+    rc::rc_log("[CMD] delivered (link, PLCW) seq=%u; the vehicle ACK says if it ran\n",
+               static_cast<unsigned>(g_pendingCmd.seq));
+    record_ack_outcome(g_pendingCmd.cmd_id, g_pendingCmd.p1,
+                       g_pendingCmd.resends, rtt_ms, true, true);
+    const float params[5] = {g_pendingCmd.p1, g_pendingCmd.p2, g_pendingCmd.p3,
+                           g_pendingCmd.p4, g_pendingCmd.p5};
+    g_awaitingExecAck.arm(g_pendingCmd.seq, g_pendingCmd.cmd_id,
+                          g_pendingCmd.sent_ms, params);
+    g_pendingCmd.pending = false;
     g_pendingCmd.awaiting_confirmation = false;
-    // Fault injection can swallow the ACK and leave the command pending. Keep
-    // the latch on, so the next frame delivers it again.
-    g_cmdLatch.active = g_pendingCmd.pending;
+    g_cmdLatch.active = false;
 }
 #endif
 
@@ -1597,6 +1596,10 @@ bool AO_Telemetry_drain_after_tx() {
     return starcom_drain_to_radio();
 }
 
+void AO_Telemetry_tx_event_taken() {
+    g_scTxRing.note_taken();
+}
+
 void AO_Telemetry_send_command(uint16_t command, const MavCmdParams& params) {
     AO_Telemetry_send_tracked_command(command, params.p1, params.p2,
                                       params.p3, params.p4, params.p5);
@@ -1621,6 +1624,7 @@ static void populate_pending(uint16_t command, uint8_t seq,
     // (211.0-B-6 7.2.3.1.8 f, 4.4.3.3 a). One command is one frame, so the frame
     // with the last octet is this one.
     rc::cmd_latch_arm(g_cmdLatch, cmd_latch_fop_view(), g_pendingCmd.sent_ms);
+    g_awaitingExecAck.clear();
     g_pendingCmd.p1 = params.p1;
     g_pendingCmd.p2 = params.p2;
     g_pendingCmd.p3 = params.p3;

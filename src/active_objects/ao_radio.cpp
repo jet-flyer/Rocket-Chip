@@ -12,6 +12,7 @@
 //============================================================================
 
 #include "ao_radio.h"
+#include "ao_radio_tx_hold.h"
 #include "ao_telemetry.h"         // set_rate / drain_after_tx
 #include "ao_rf_manager.h"        // nav period for station LQ / Lost
 #include "ao_flight_director.h"  // AO_FlightDirector_is_ground_state (T5.5)
@@ -157,8 +158,7 @@ static inline void stage_t_log_tx_start(uint8_t) {}
 static inline void stage_t_log_tx_done(TxPollResult) {}
 #endif
 
-static uint8_t g_heldTx[sizeof(rc::RadioTxEvt::buf)];
-static uint8_t g_heldTxLen = 0;
+static rc::RadioTxHold g_txHold;
 // Modem payload length of the TX that is on the air. 0 means none.
 static uint8_t g_onairLen = 0;
 // Receiver status evidence since the last AO_Radio_take_modem_sample (3.1).
@@ -229,15 +229,59 @@ static bool radio_start_tx(RadioAoState& s, const uint8_t* buf, uint8_t len) {
     return false;
 }
 
+static bool try_start_held_tx(RadioAoState& s) {
+    if (!g_txHold.has_frame() || s.tx_active || !ao_radio_tx_allowed(s)) {
+        return false;
+    }
+    if (radio_start_tx(s, g_txHold.buf, g_txHold.len)) {
+        g_txHold.commit_started();
+        return true;
+    }
+    radio_rate_inc_tx_start_fail();
+    if (g_txHold.note_start_failed()) {
+        radio_rate_inc_tx_busy_drop();
+        DBG_PRINT("RADIO: held TX start failed %u times, dropping packet",
+                  static_cast<unsigned>(rc::kHeldTxMaxStartFails));
+    }
+    return false;
+}
+
+static bool handle_tx_idle_start(RadioAo* me, const rc::RadioTxEvt* tx_evt) {
+    RadioAoState& s = me->state;
+    if (!s.initialized || tx_evt->len == 0) {
+        return false;
+    }
+    // Shared FIFO: read RxDone before send_start or station ARM is lost.
+    handle_rx_poll(me);
+    // R-70 path (ii): preserve FIFO order if a held frame survived a TX timeout.
+    if (g_txHold.has_frame()) {
+        if (try_start_held_tx(s)) {
+            (void)g_txHold.store(tx_evt->buf, tx_evt->len);
+            return true;
+        }
+        if (g_txHold.has_frame()) {
+            radio_rate_inc_tx_busy_drop();
+            DBG_PRINT("RADIO: TX busy, dropping packet (%u bytes)", tx_evt->len);
+            return false;
+        }
+    }
+    if (!radio_start_tx(s, tx_evt->buf, tx_evt->len)) {
+        radio_rate_inc_tx_start_fail();
+        if (!g_txHold.store(tx_evt->buf, tx_evt->len, 1U)) {
+            radio_rate_inc_tx_busy_drop();
+        }
+        return false;
+    }
+    return true;
+}
+
 static void handle_tx_event(RadioAo* me, const rc::RadioTxEvt* tx_evt) {
+    AO_Telemetry_tx_event_taken();
     RadioAoState& s = me->state;
 
     // 211.0 E43 / 211.1 T3-2: receive contact — do not start a send.
     if (!ao_radio_tx_allowed(s)) {
-        if (g_heldTxLen == 0 && tx_evt->len > 0) {
-            memcpy(g_heldTx, tx_evt->buf, tx_evt->len);
-            g_heldTxLen = tx_evt->len;
-        } else if (tx_evt->len > 0) {
+        if (tx_evt->len > 0 && !g_txHold.store(tx_evt->buf, tx_evt->len)) {
             radio_rate_inc_tx_busy_drop();
         }
         return;
@@ -245,23 +289,14 @@ static void handle_tx_event(RadioAo* me, const rc::RadioTxEvt* tx_evt) {
 
     // One-deep hold while TX is in flight. Drop only if already holding.
     if (s.tx_active) {
-        if (g_heldTxLen == 0 && tx_evt->len > 0) {
-            memcpy(g_heldTx, tx_evt->buf, tx_evt->len);
-            g_heldTxLen = tx_evt->len;
-        } else {
+        if (tx_evt->len > 0 && !g_txHold.store(tx_evt->buf, tx_evt->len)) {
             radio_rate_inc_tx_busy_drop();
             DBG_PRINT("RADIO: TX busy, dropping packet (%u bytes)", tx_evt->len);
         }
         return;
     }
 
-    if (!s.initialized || tx_evt->len == 0) {
-        return;
-    }
-
-    // Shared FIFO: read RxDone before send_start or station ARM is lost.
-    handle_rx_poll(me);
-    (void)radio_start_tx(s, tx_evt->buf, tx_evt->len);
+    (void)handle_tx_idle_start(me, tx_evt);
 }
 
 static void handle_tx_done(RadioAo* me) {
@@ -278,12 +313,11 @@ static void handle_tx_done(RadioAo* me) {
     ao_radio_commit_pending_config(s);
     // Shared FIFO: poll RxDone before the next send_start.
     handle_rx_poll(me);
-    if (g_heldTxLen > 0) {
-        const uint8_t n = g_heldTxLen;
-        g_heldTxLen = 0;
-        if (radio_start_tx(s, g_heldTx, n)) {
-            return;
-        }
+    if (try_start_held_tx(s)) {
+        return;
+    }
+    if (g_txHold.has_frame() && ao_radio_tx_allowed(s)) {
+        return;
     }
     // 211.0 6.5.1 / 211.1 T3-3: TRANSMIT on until E43. Do not open RX
     // in the send contact; table 6-14 fills the FIFO on empty.
@@ -302,6 +336,10 @@ static void handle_tx_timeout(RadioAoState& s) {
     if (!radio_tx_timeout_counts(g_txForce, s.tx_consec_fail)) {
         rc::rc_log("RADIO: TX timeout fired\n");
         s.tx_active = false;
+        if (try_start_held_tx(s) ||
+            (g_txHold.has_frame() && ao_radio_tx_allowed(s))) {
+            return;
+        }
         (void)AO_Telemetry_drain_after_tx();  // W3: close the send contact
         return;
     }
@@ -323,6 +361,10 @@ static void handle_tx_timeout(RadioAoState& s) {
                   static_cast<unsigned>(s.tx_consec_fail));
     }
     s.tx_active = false;
+    if (try_start_held_tx(s) ||
+        (g_txHold.has_frame() && ao_radio_tx_allowed(s))) {
+        return;
+    }
     if (AO_Telemetry_drain_after_tx()) {
         return;
     }
@@ -751,11 +793,7 @@ static void handle_radio_tick(RadioAo* me) {
         handle_rx_poll(me);
     }
 
-    if (g_heldTxLen > 0 && !s.tx_active && ao_radio_tx_allowed(s)) {
-        const uint8_t n = g_heldTxLen;
-        g_heldTxLen = 0;
-        (void)radio_start_tx(s, g_heldTx, n);
-    }
+    (void)try_start_held_tx(s);
 
     tick_apply_backstop(s);
 
@@ -910,7 +948,7 @@ bool AO_Radio_restore_lora_rx() {
 #endif
 
 bool AO_Radio_tx_active() {
-    return g_radioAo.state.tx_active;
+    return g_radioAo.state.tx_active || g_txHold.has_frame();
 }
 
 #if defined(ROCKETCHIP_DEV_MODE)

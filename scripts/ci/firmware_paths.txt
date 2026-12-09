@@ -234,6 +234,7 @@ src/starcom_adapt/cmd_sdu.cpp
 src/starcom_adapt/cmd_sdu.h
 src/active_objects/ao_rcos.cpp
 src/active_objects/ao_rcos.h
+src/active_objects/ao_telemetry_tx.h
 src/active_objects/ao_telemetry.h
 include/rocketchip/ao_signals.h
 src/safety/health_monitor.cpp
@@ -406,6 +407,7 @@ src/active_objects/ao_rf_manager.h
 src/active_objects/ao_radio.h
 # ao_radio_qstate.h: AO_Radio QEP state enum and follow table, included by ao_radio.h.
 src/active_objects/ao_radio_qstate.h
+src/active_objects/ao_radio_tx_hold.h
 include/rocketchip/radio_config.h
 include/rocketchip/radio_config_table.h
 

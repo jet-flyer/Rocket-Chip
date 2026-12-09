@@ -551,3 +551,38 @@ TEST(CmdLatchFop, EncodeFailureAfterNsAssignedDoesNotStickTheLatch) {
     EXPECT_EQ(step.event, rc::CmdLatchEvent::kDeliveredLink);
     EXPECT_FALSE(latch.active);
 }
+
+TEST(ExecAckLatchTest, MatchesVehicleAckAfterPlcwDelivery) {
+    rc::ExecAckLatch latch{};
+    const float params[5] = {250.0F, 10.0F, 7.0F, 5.0F, 2.0F};
+    latch.arm(3U, 400U, 1234U, params);
+    EXPECT_TRUE(latch.valid);
+    EXPECT_TRUE(latch.match_and_consume(3U, 400U));
+    EXPECT_FALSE(latch.valid);
+    EXPECT_EQ(latch.sent_ms, 1234U);
+    EXPECT_FLOAT_EQ(latch.p[0], 250.0F);
+    EXPECT_FLOAT_EQ(latch.p[4], 2.0F);
+    // Duplicate ACK SDU is ignored after consumption.
+    EXPECT_FALSE(latch.match_and_consume(3U, 400U));
+}
+
+TEST(ExecAckLatchTest, RejectsWrongSeqOrIdWithoutConsuming) {
+    rc::ExecAckLatch latch{};
+    const float params[5] = {1.0F, 0.0F, 0.0F, 0.0F, 0.0F};
+    latch.arm(7U, 400U, 500U, params);
+    EXPECT_FALSE(latch.match_and_consume(6U, 400U));
+    EXPECT_TRUE(latch.valid);
+    EXPECT_FALSE(latch.match_and_consume(7U, 401U));
+    EXPECT_TRUE(latch.valid);
+    EXPECT_TRUE(latch.match_and_consume(7U, 400U));
+    EXPECT_FALSE(latch.valid);
+}
+
+TEST(ExecAckLatchTest, ClearedByNewCommand) {
+    rc::ExecAckLatch latch{};
+    const float params[5] = {};
+    latch.arm(1U, 400U, 100U, params);
+    latch.clear();
+    EXPECT_FALSE(latch.valid);
+    EXPECT_FALSE(latch.match_and_consume(1U, 400U));
+}

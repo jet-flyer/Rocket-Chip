@@ -135,9 +135,10 @@ void radio_rate_counters_dump() {
     rc::rc_log("  tx_start=%lu  tx_done=%lu\n",
                (unsigned long)c.tx_start_n,
                (unsigned long)c.tx_done_n);
-    rc::rc_log("  tx_busy_drop=%lu  tx_hold_replace=%lu\n",
+    rc::rc_log("  tx_busy_drop=%lu  tx_hold_replace=%lu  tx_start_fail=%lu\n",
                (unsigned long)c.tx_busy_drop_n,
-               (unsigned long)c.tx_hold_replace_n);
+               (unsigned long)c.tx_hold_replace_n,
+               (unsigned long)c.tx_start_fail_n);
     rc::rc_log("  rx_crc_ok=%lu  rx_crc_fail=%lu  station_tx=%lu\n",
                (unsigned long)c.rx_crc_ok_n,
                (unsigned long)c.rx_crc_fail_n,

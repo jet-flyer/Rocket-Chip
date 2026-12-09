@@ -96,6 +96,10 @@ StarcomLinkStatus AO_Telemetry_get_starcom_link();
 // (or station PLCW) into SIG_RADIO_TX. True if a PLTU was posted.
 bool AO_Telemetry_drain_after_tx();
 
+// AO_Radio calls this when it takes a SIG_RADIO_TX event, so AO_Telemetry
+// can reuse the slot in ScTxRing.
+void AO_Telemetry_tx_event_taken();
+
 // IVP-62a: notify GCS heartbeat received (transitions to full telemetry output)
 void AO_Telemetry_notify_gcs_heartbeat();
 

@@ -87,6 +87,38 @@ void cmd_latch_note_new_seq(CmdLatch& latch, uint8_t reported_ns);
 CmdLatchStep cmd_latch_step(CmdLatch& latch, const CmdLatchFopView& fop,
                             uint32_t now_ms, uint32_t display_timeout_ms);
 
+// R-68: carries delivered command identity after PLCW link delivery
+// (211.0-B-6 4.4.3.3 c) so the vehicle's Expedited execution ACK SDU
+// (4.1.3.3 c) still matches without blocking new commands if the ACK is lost.
+struct ExecAckLatch {
+    bool     valid = false;
+    uint8_t  seq = 0U;
+    uint16_t cmd_id = 0U;
+    uint32_t sent_ms = 0U;
+    float    p[5] = {};
+
+    void clear() noexcept { valid = false; }
+
+    void arm(uint8_t s, uint16_t id, uint32_t t_ms,
+             const float (&params)[5]) noexcept {
+        valid = true;
+        seq = s;
+        cmd_id = id;
+        sent_ms = t_ms;
+        for (int i = 0; i < 5; ++i) {
+            p[i] = params[i];
+        }
+    }
+
+    bool match_and_consume(uint8_t s, uint16_t id) noexcept {
+        if (!valid || seq != s || cmd_id != id) {
+            return false;
+        }
+        valid = false;
+        return true;
+    }
+};
+
 }  // namespace rc
 
 #endif  // ROCKETCHIP_STATION_CMD_LATCH_H
