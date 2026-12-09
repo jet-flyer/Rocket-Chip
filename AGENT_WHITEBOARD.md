@@ -25,6 +25,22 @@
 4. **Hardware decisions pending** - Flag items needing user input before code changes
 5. **Deferred items** - Active intent kept visible until acted on (and then erased - see header rule)
 
+## Active Workstreams
+
+Short index of live parallel work that `git worktree list` alone may not explain (unpushed work, cross-host work, or claimed `R-NN` fixes).
+
+> **Owner-only delete rule:** Only the owning agent or Nathan may remove a row from this table. Do **not** erase another agent's row during a cleanup or wrap pass.
+
+| Owner | Branch / Worktree | Scope / PRs | Status | Updated |
+|---|---|---|---|---|
+| Grok | `grok/r63-uslp-reset` (`..\rc-r63-fix`) | R-63 item 8 (`2fb29f15`, already on `main`) | Backfilled 2026-12-09 (not original; verify teardown with owner) | 2026-12-08 |
+| Grok | `grok/gate-irl-workflow` (`..\Rocket-Chip-gate-irl`) | `q`-menu `k`/`u` DEV_MODE + gate workflow (`5c83a8e6`) | Backfilled 2026-12-09 (not original; verify with owner) | 2026-12-02 |
+| Grok | `grok/link-sim-wip` (`..\Rocket-Chip-link-sim-wip`) | WIP host link simulator (`tools/scratch/link_sim_wip`, `60f5fe10`) | Backfilled 2026-12-09 (not original; verify with owner) | 2026-12-03 |
+| Grok | `grok/p9-cpcheck` (`..\Rocket-Chip-p9-cpcheck`) | Item 3 hail vs COMM_CHANGE state check (`baf73545`) | Backfilled 2026-12-09 (not original; verify with owner) | 2026-12-04 |
+| Grok | `grok/tiny2350-bringup-rebased` (`..\Rocket-Chip-tiny-rebase`) | Parked Tiny2350 bring-up notes (`bddfb7fc`, not for `main`) | Backfilled 2026-12-09 (not original; verify with owner) | 2026-11-28 |
+| Grok | `grok/wb-usb-hub` (`..\Rocket-Chip-wb`) | Whiteboard gate follow-up rows (`ac9cba4c`) | Backfilled 2026-12-09 (not original; verify with owner) | 2026-12-01 |
+| Grok | `grok/sc-dev` (`..\starcom_dev`) | Starcom PICS / `CONFORMANCE.md` notes (`cb854deb`) | Backfilled 2026-12-09 (not original; verify with owner) | 2026-12-03 |
+
 ## Open
 
 Active work before FSK and before first flight. The AO / QEP row sets the run order.
@@ -158,7 +174,23 @@ Checks that do not need the DIO wires (station): SWD (OpenOCD chip ID, plus a me
 
 Lock freshness: Open, COP-P open checks item 4.
 
-### Opening-shock detector parked on `wip/opening-shock-rebased` (2026-10-19; rebased 2026-11-28)
+### Active Workstreams
+
+Short index of live parallel work that `git worktree list` alone may not explain (unpushed work, cross-host work, or claimed `R-NN` fixes).
+
+> **Owner-only delete rule:** Only the owning agent or Nathan may remove a row from this table. Do **not** erase another agent's row during a cleanup or wrap pass.
+
+| Owner | Branch / Worktree | Scope / PRs | Status | Updated |
+|---|---|---|---|---|
+| Grok | `grok/r63-uslp-reset` (`..\rc-r63-fix`) | R-63 item 8 (`2fb29f15`, already on `main`) | Backfilled 2026-12-09 (not original; verify teardown with owner) | 2026-12-08 |
+| Grok | `grok/gate-irl-workflow` (`..\Rocket-Chip-gate-irl`) | `q`-menu `k`/`u` DEV_MODE + gate workflow (`5c83a8e6`) | Backfilled 2026-12-09 (not original; verify with owner) | 2026-12-02 |
+| Grok | `grok/link-sim-wip` (`..\Rocket-Chip-link-sim-wip`) | WIP host link simulator (`tools/scratch/link_sim_wip`, `60f5fe10`) | Backfilled 2026-12-09 (not original; verify with owner) | 2026-12-03 |
+| Grok | `grok/p9-cpcheck` (`..\Rocket-Chip-p9-cpcheck`) | Item 3 hail vs COMM_CHANGE state check (`baf73545`) | Backfilled 2026-12-09 (not original; verify with owner) | 2026-12-04 |
+| Grok | `grok/tiny2350-bringup-rebased` (`..\Rocket-Chip-tiny-rebase`) | Parked Tiny2350 bring-up notes (`bddfb7fc`, not for `main`) | Backfilled 2026-12-09 (not original; verify with owner) | 2026-11-28 |
+| Grok | `grok/wb-usb-hub` (`..\Rocket-Chip-wb`) | Whiteboard gate follow-up rows (`ac9cba4c`) | Backfilled 2026-12-09 (not original; verify with owner) | 2026-12-01 |
+| Grok | `grok/sc-dev` (`..\starcom_dev`) | Starcom PICS / `CONFORMANCE.md` notes (`cb854deb`) | Backfilled 2026-12-09 (not original; verify with owner) | 2026-12-03 |
+
+## Opening-shock detector parked on `wip/opening-shock-rebased` (2026-10-19; rebased 2026-11-28)
 
 Rebased onto current main as `wip/opening-shock-rebased` (`5e8f6e86`). Host ctest 1252/1252 PASS in the `rc-wip-os` worktree. Not flashed or benched, not on origin. Nathan on 2026-10-19 chose to keep this work local because the pre-push gate requires a bench for any firmware push (off-machine copy is a git bundle). That choice still holds until Buzz benches it. The original tip `3cd5dbd3` remains on local `wip/opening-shock`. Held up by: never flashed or benched, thresholds are a first cut (not from a flight), and open time is USB-only (needs a `LogEventId`). Room-test procedure: subsection below.
 
@@ -251,10 +283,6 @@ The References list in `standards/CODING_STANDARDS.md` does not list every sourc
 ### HIGH PRIORITY: Evaluate spatial and temporal partitioning on the RP2350 (Nathan, 2026-12-02)
 
 Before first flight (tie into the AO/QEP refactor planning pass). RocketChip runs one flat RP2350 address space and one cooperative QV scheduler on Core 0, with MPU stack guards only. Under NASA-STD-8739.8B, NASA-GB-8719.13, DO-178C §2.4, and FAA AC 450.141-1A, all software on one processor inherits the highest safety criticality unless both spatial (memory) and temporal (CPU and bus) partitioning are proven. Evaluate realistic RP2350 options (MPU region partitioning, Core 0/Core 1 isolation, per-handler time budgets, or accepting one unpartitioned flight-critical domain with uniform rigor across all compiled translation units). Detail: `standards/SAFETY_CRITICAL_FILES_EVAL.md`, 2026-12-02 entry, G2.
-
-### Clean as you go, not only at the end (Nathan, 2026-12-05)
-
-Use a "clean as you go" method, as cooks do. When a worktree, branch, diag patch, or temporary build is no longer necessary, remove it at that time. Save any work that is not committed as a patch file before you remove it. Keep the final wrap-up check, but use it only to find items that were missed. Do not use it as the main cleanup. Cause: after the item 3 hop fault fix (2026-12-05), many worktrees and branches were left for the wrap pass. Some had uncommitted work or a merge that was not complete. Later: move this rule into the agent guidance documents (Nathan, 2026-12-05).
 
 ### Note to finalize: lock unvetted / WIP features behind ROCKETCHIP_DEV_MODE (Nathan, 2026-12-05)
 

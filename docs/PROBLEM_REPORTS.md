@@ -29,7 +29,7 @@ Every row carries one of the following states. The state column is the most impo
 |---|---|---|
 | `open` | Discovered and recorded. No analysis yet. | Run impact analysis (what files / mechanisms does the fix touch? what other PRs share those? what audit gates does it interact with?). Record edges in the dependency-graph column. |
 | `analyzed` | Impact analysis complete. Disposition recorded (REMEDIATE / ACCEPT / DEFER). Ready for sequencing. | Schedule into a remediation cycle per `standards/AUDIT_GUIDANCE.md` Appendix C category ordering. |
-| `in-progress` | Code change in flight in a focused commit (or set of commits). | Land the commit(s). Per-commit verification observes its own positive-control signal per `standards/HW_GATE_DISCIPLINE.md` Rule 3. |
+| `in-progress` | Used only when a fix is paused or handed off before verification. Normal fixes skip `in-progress` doc edits and advance straight to `verified` after verification passes (`SESSION_CHECKLIST.md` item 5). | Finish and verify the fix, then advance to `verified`. |
 | `verified` | Local commit verification passed. The fix does what it claims. | Run the audit-suite regression (or, for non-audit PRs, the project's normal scripted-check suite) at the next category transition. Independent verification (a re-audit or a next-cycle review) is the strongest form. |
 | `closed` | Audit-suite regression passed end-to-end. The row signed and locked. | Nothing — row stays in this file for historical reference, or is archived per `## Archived (Closed) Problem Reports` below. |
 | `accepted` | Migrated to `standards/ACCEPTED_STANDARDS_DEVIATIONS.md` as a permanent user-signed deviation. | Nothing — row stays here as a stub pointer to the deviation entry. |
@@ -55,7 +55,7 @@ The whiteboard rule still applies: if it's a short-lived irregular flag (a one-p
 
 A PR is `closed` when:
 
-1. The fix landed in a focused commit (state was `in-progress`, advanced to `verified`).
+1. The fix landed and passed verification (advanced from `open`, `analyzed`, or paused `in-progress` to `verified`, with any new `R-NN` ID checked against `origin/main` right before merge).
 2. The audit-suite regression (or equivalent scripted-check pass) ran cleanly post-fix (state was `verified`, advanced to `closed`).
 3. The row is signed in the dated audit report's `## Remediation` section if the PR was audit-originated, OR in a focused commit if the PR was non-audit-originated.
 

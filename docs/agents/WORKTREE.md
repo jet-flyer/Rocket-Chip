@@ -30,6 +30,7 @@ One file, every sitting writes it, sequential or append-only. A worktree that al
 | File | Why it is hot |
 |---|---|
 | `CHANGELOG.md` | Sequential `YYYY-MM-DD-NNN`. Two sittings on the same day both want `…-001`. |
+| `starcom/CHANGELOG.md` | Sequential `YYYY-MM-DD-NNN` for Starcom sub-repo. Same collision class. |
 | `docs/agents/LESSONS_LEARNED.md` | Append-only journal. Same merge-drop class. |
 
 **Never** stage, commit, or `git add -A` these paths in the worktree. Not "with the feature so history is atomic." Not "I'll copy it to main at wrap."
@@ -39,6 +40,10 @@ One file, every sitting writes it, sequential or append-only. A worktree that al
 The next CHANGELOG ID is **whatever `origin/main`'s `CHANGELOG.md` already shows, plus one**. Other agents do not need a reservation board, a claimed-ID whiteboard row, or changelog fragments. They read `main`, take the next NNN, commit to `main`. That is the coordination tool.
 
 If two people write `CHANGELOG.md` on `main` at the same moment, Git conflicts. That is the correct conflict. Keep both bodies; give the later one the next free NNN.
+
+**Sequential PR IDs (`docs/PROBLEM_REPORTS.md`):** PR IDs (`R-NN`) are sequential across concurrent branches. Do not freeze a new `R-NN` ID on a long-lived feature branch; allocate or re-check the next free `R-NN` against `origin/main` right before merge or push (after verification passes per `docs/agents/SESSION_CHECKLIST.md` item 5).
+
+**Governance docs (`standards/`, `docs/agents/`, `AGENTS.md`, `COUNCIL_PROCESS.md`):** Land standalone policy or process edits directly on `main` (or a short docs-only branch merged immediately) so other agents see live rules. Code-triggered updates (such as `standards/SAFETY_CRITICAL_FILES.md`) still ride with their verified trigger commit.
 
 ### 2. Unique-path records — the worktree is fine
 
@@ -168,6 +173,8 @@ If it *does* conflict on a hot log, the standing rule was broken. Keep both bodi
 
 ## Teardown (workstream done)
 
+Clean as you go: remove a worktree, branch, diag patch, or temporary build as soon as the workstream lands on `origin/main` or is no longer needed. Do not defer teardown to a later wrap pass. Save any uncommitted work as a patch file before discarding anything.
+
 Only after the log-sync check is clean:
 
 ```powershell
@@ -228,7 +235,9 @@ git worktree prune
 
 ## Checklist hooks
 
-Landed on `SESSION_CHECKLIST.md` (items 7–8, wrap intro, 11, 12). Standing rules in this file remain the detail; the checklist is the reminder. **No Session-Start prompt.**
+Landed on `SESSION_CHECKLIST.md` (Session Start item 6, items 7–8, wrap intro, 11, 12). Standing rules in this file remain the detail; the checklist is the reminder.
+
+**Session Start** — Run `git fetch origin`, check `git worktree list`, and check `## Active Workstreams` in `AGENT_WHITEBOARD.md` before starting new work.
 
 **During Session** — If this sitting is not on `main`: follow `docs/agents/WORKTREE.md` standing rules. Do not stage `CHANGELOG.md` / `LESSONS_LEARNED.md` in the worktree. Merge `origin/main` into the feature when you need the mirror updated.
 

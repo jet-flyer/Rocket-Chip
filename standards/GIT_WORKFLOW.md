@@ -1,64 +1,68 @@
 # Git Workflow Standards
 
+## Three Rules Before You Code
+
+1. Run `git fetch origin`, check `git worktree list`, and read `## Active Workstreams` in `AGENT_WHITEBOARD.md`.
+2. Work on a feature branch (or linked worktree), never commit `CHANGELOG.md`, `starcom/CHANGELOG.md`, or `docs/agents/LESSONS_LEARNED.md` on a branch, and allocate `R-NN` IDs in `docs/PROBLEM_REPORTS.md` against `origin/main` right before merge.
+3. Wait until verification passes before editing state-of-system docs or PR states, then remove the worktree and branch (`git branch -d`) right after push.
+
 ## Branch Management
 
 ### Branch Naming
-- Feature branches: `claude/<description>-<session-id>`
-- Main branch: `main` (or default branch)
 
-### Branch Lifecycle
+- Feature / fix branches: `<agent>/<short-topic>` or `fix/<short-topic>` (for example `grok/r63-uslp-reset`, `fix/r39-pio-backup-timer-wip`).
+- Main branch: `main` (stays checked out in the primary tree; see `docs/agents/WORKTREE.md`).
 
-**IMPORTANT: Always clean up branches after merging PRs**
+### Branch Lifecycle (Clean as You Go)
 
-1. **Create branch** for new work
-2. **Develop and commit** changes
-3. **Create PR** when ready
-4. **Merge PR** to main
-5. **Delete branch immediately** after merge - both local and remote
+1. **Sync `main`** (`git fetch origin; git pull --ff-only origin main`) and check `git worktree list` plus `AGENT_WHITEBOARD.md` (`## Active Workstreams`).
+2. **Create a branch / linked worktree** for one logical chunk (`docs/agents/WORKTREE.md`).
+3. **Develop and commit** verified working states (`One commit = one working state`). Keep state-of-system doc and PR updates out of commits until verification passes (`docs/agents/SESSION_CHECKLIST.md` item 5).
+4. **Verify and land on `main`**: rebase onto `origin/main` if needed, run `python scripts/ci/pre_push_gate.py --bench` for firmware or gate changes, fast-forward merge into `main` in the primary tree (`git merge --ff-only <branch>`), and `git push origin main`.
+5. **Clean as you go**: remove a worktree, branch, diag patch, or temporary build as soon as it is no longer needed; save uncommitted work as a patch file first. Do not leave finished worktrees for a later wrap pass.
 
-### Cleanup After Merge
+### Cleanup After Push
 
-When a PR is merged, **immediately delete the associated branch**:
+When a workstream lands on `origin/main`, remove its worktree and branch right away:
 
-```bash
-# Delete remote branch
+```powershell
+# Verify no uncommitted work remains
+git -C <worktree-path> status --short
+
+# Remove linked worktree and safe-delete local branch (-d refuses unmerged commits)
+git worktree remove <worktree-path>
+git branch -d <branch-name>
+
+# Delete remote branch if it was pushed
 git push origin --delete <branch-name>
-
-# Delete local branch
-git checkout main
-git branch -D <branch-name>
 ```
 
-### Why Clean Up Branches?
+Never use `git branch -D` unless the user explicitly approves discarding unmerged commits (save a patch file first).
 
-- Prevents accumulation of stale branches
-- Keeps repository navigable
-- Reduces confusion about active work
-- Feature files that **survived the merge** are preserved in main branch history — this is **not** automatic for every path the branch touched
+Delete-after-push applies when the **workstream** is done. A long-running worktree may stay across a wrap or handoff. Do not treat wrap as teardown (`docs/agents/WORKTREE.md`).
 
-Delete-after-merge applies when the **workstream** is done. A long-running worktree (L2-P5 shape) may stay after a wrap or even after a checkpoint merge of some files. Do not treat wrap as teardown.
+### Duplicate or Superseded Work
 
-### Project log lives on `main` (LL Entry 45)
+If `origin/main` already landed a similar or overlapping fix before your branch merges:
+
+- Compare both diffs and keep the stronger fix (or combine the best parts of both).
+- If your unpushed commit is dropped, note the dropped commit SHA and the `main` SHA in the next related commit message (no `CHANGELOG.md` entry is needed for an unpushed drop).
+- If an already-pushed commit from another agent is replaced, record that change in `CHANGELOG.md` when authorized.
+
+### Project Log and Governance Docs on `main`
 
 Standing procedure: `docs/agents/WORKTREE.md` — **during the sitting**, not only at wrap.
 
-`CHANGELOG.md` and `docs/agents/LESSONS_LEARNED.md` are written on `main` in the primary tree. Do not stage them on a feature branch, not even "to copy at wrap." Wrap/handoff only check that this held. They do not merge the feature. A successful merge of findings/docs is not evidence the log landed.
+- **Strictly `main`-only:** `CHANGELOG.md`, `starcom/CHANGELOG.md`, `docs/agents/LESSONS_LEARNED.md`, and `docs/PROJECT_STATUS.md` (milestone close only). Do not stage them on a feature branch.
+- **Sequential PR IDs:** Allocate or re-check new `R-NN` IDs in `docs/PROBLEM_REPORTS.md` against `origin/main` right before merge so parallel branches do not collide.
+- **Governance docs (`standards/`, `docs/agents/`, `AGENTS.md`, `COUNCIL_PROCESS.md`):** Land standalone policy or process changes directly on `main` (or a short docs-only branch merged immediately) so other agents see live rules. Code-triggered updates (such as `standards/SAFETY_CRITICAL_FILES.md` or a rule tied to verified code) still ride in their trigger commit per `docs/agents/SESSION_CHECKLIST.md` item 5.
 
-Teardown (`git worktree remove` / branch delete) still runs the log-sync check in WORKTREE.md as a safety net — including Recovery if a sitting broke the rule.
+### Checking for Stale Worktrees and Branches
 
-### Checking for Stale Branches
-
-Periodically audit branches:
-
-```bash
-# List all branches
-git branch -a
-
-# Check which remote branches are merged
-git branch -r --merged origin/main | grep 'claude/'
-
-# Clean up merged branches
-git push origin --delete <branch-name>
+```powershell
+git worktree list
+git branch -vv
+git branch --merged origin/main
 ```
 
 ## Commit Messages
@@ -74,16 +78,13 @@ git push origin --delete <branch-name>
   Can span multiple lines.
   ```
 
-## Pull Requests
+## Landing Changes
 
-- Title should clearly describe the change
-- Include "Summary" section with bullet points
-- Include "Test plan" section with verification steps
-- Link to related issues if applicable
+Standard integration is local fast-forward merge into `main` in the primary tree followed by `pre_push_gate.py --bench` and `git push origin main`. GitHub pull requests are optional for external collaboration (include a summary, test plan, and issue links if used).
 
 ## Local history
 
-- Commit at milestones. Push only at the end of the sitting.
+- Push one logical chunk at a time (`docs/agents/SESSION_CHECKLIST.md` item 6b). Isolate safety-critical commits in their own push.
 - Before the push, fix unpushed commits in place:
   - the last commit: `git commit --amend`;
   - an older unpushed commit: `git commit --fixup=<sha>`, then
@@ -97,6 +98,6 @@ git push origin --delete <branch-name>
 
 ## Pushing Changes
 
-- Always use `git push -u origin <branch-name>` for first push
+- Always use `git push -u origin <branch-name>` for first push of a remote branch
 - Retry on network errors (up to 4 times with exponential backoff)
 - Never force-push.
