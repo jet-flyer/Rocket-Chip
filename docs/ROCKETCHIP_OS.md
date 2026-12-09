@@ -37,16 +37,17 @@ RC_OS follows patterns proven in the old APM CLI (ArduPilot ~2012-2014) adapted 
 
 ## Menu Structure
 
-### Main Menu (`[main]`)
+### Main Menu (`[main]`) — Vehicle
 
-Displayed on terminal connect and on `h` keypress. Commands grouped by function. **Source of truth: `src/cli/rc_os.cpp:94-98` (`print_help_menu()`) + `src/cli/rc_os.cpp:143-191` (`handle_main_menu()`).**
+Displayed on terminal connect and on `h` keypress. Commands grouped by function. **Source of truth: `src/cli/cli_menus.h` (`kVehicleItems[]`).**
 
 | Group | Keys | Description |
 |-------|------|-------------|
-| **Status** | `h` `p` | Help (reprint menu), Preflight Go/No-Go |
-| **Menus** | `c` `f` `q` | Calibration sub-menu, Flight Director sub-menu, **Debug sub-menu (sensor status, HW status, ESKF live, etc. — bench-tier only)** |
+| **Status** | `h` `?` `p` | Help (reprint menu), Preflight Go/No-Go |
+| **Menus** | `c` `f` `q` `s` | Calibration sub-menu, Flight Director sub-menu, Debug sub-menu, Settings sub-menu (`l` catalog, `n` next preset) |
 | **Data** | `g` `d` `l` `x` | List flights, download, flush to flash, erase all |
-| **Radio** | `t` `r` `m` `b` | Telemetry status, cycle TX rate, MAVLink toggle, **Beacon (manual find-me, Stage L)** |
+| **Radio** | `t` `b` | Telemetry status, **Beacon (manual find-me, Stage L)** |
+| **Dev** | `v` | Toggle runtime `DEV MODE` (`ROCKETCHIP_DEV_MODE` builds only; gates cal-reset, flight-event inject, and `o` TX timeout force) |
 
 Main-menu `b` turns the find-me beacon on; a second `b` does not turn it off (stays on until the next state change). Seen on the board 2026-10-21.
 
@@ -54,21 +55,26 @@ Main-menu `b` turns the find-me beacon on; a second `b` does not turn it off (st
 
 ### Debug Sub-Menu (`[debug]`) — press `q` from main
 
-| Key | Command | Test-mode gated? | Description |
-|-----|---------|------------------|-------------|
-| `s` | Sensors | No (read) | Print sensor status + IMU/baro read counters (`Reads: I=NNN M=NNN B=NNN G=NNN`) |
-| `i` | I2C scan | No (read) | Rescan I2C bus (disabled if Core 1 owns bus) |
-| `b` | Boot/HW | No (read) | Reprint boot banner + Hardware Status (`Hardware: N/N OK` + per-device PASS/FAIL) |
-| `e` | ESKF live | No (read) | 1Hz ESKF state dump until any key |
-| `y` | Pyro log | No (read) | Dump pyro edge logger CLI |
-| `r` | Replay inject | retired | R-25-exec steps 5+6 deleted both vehicle and station on-MCU replay; see `scripts/replay_harness_host.py` (host-side, placeholder) |
-| `d` | Diag stats | No (read) | Diagnostic counters dump (rate counters, MSP, etc.) |
-| `l` | LED test | Yes | LED test pattern — requires `rc::test_mode_active()` |
-| `0..5` | Radio cfg | Yes | Local radio configuration index — requires `rc::test_mode_active()` |
-| `h` `H` `?` | Help | No | Reprint debug submenu |
-| `z` `Z` ESC | Back | No | Return to main menu |
+| Key | Command | Availability / Gate | Description |
+|-----|---------|---------------------|-------------|
+| `s` | Sensors / RX status | Always | Vehicle: print sensor status + read counters. Station: print RX status |
+| `r` | RF rates | Always | Radio TX/RX rate counters (replaced retired on-MCU replay) |
+| `i` | I2C scan | Always | Rescan I2C bus (disabled if Core 1 owns bus) |
+| `k` | I2C quiesce+reboot | `ROCKETCHIP_DEV_MODE` | Quiesce I2C bus and reboot MCU (omitted from field builds) |
+| `u` | I2C park | `ROCKETCHIP_DEV_MODE` | Park I2C bus for probe flash (omitted from field builds) |
+| `b` | Boot/HW | Always | Reprint boot banner + Hardware Status (`Hardware: N/N OK` + per-device PASS/FAIL) |
+| `e` | ESKF live | Always (vehicle only) | 1 Hz ESKF state dump until any key |
+| `y` | Pyro log | Always (vehicle only) | Dump pyro edge logger CLI |
+| `d` | Diag stats | Always | Diagnostic counters dump (rate counters, MSP, etc.) |
+| `w` | Flash stall | Always | Flash erase/program stall histograms, queue `min_free`, tick skips |
+| `f` | Scratch loop | `ROCKETCHIP_FLASH_STALL_SCRATCH` | Run flash-stall scratch loop (compiled only when scratch flag is enabled) |
+| `j` | DIO1/DIO2 jumper | `ROCKETCHIP_DEV_MODE` | Check / arm DIO1/DIO2 jumper test (omitted from field builds) |
+| `n` | Q31 FIFO depth | `ROCKETCHIP_DEV_MODE` | Print Q31 FIFO depth test (omitted from field builds) |
+| `o` | Force 1 TX timeout | `ROCKETCHIP_DEV_MODE` (runtime `v` gate) | Arm one forced TX timeout on next radio TX |
+| `h` `?` | Help | Always | Reprint debug submenu |
+| `z` ESC | Back | Always | Return to main menu |
 
-**R-25-exec (2026-05-13):** Debug submenu is always available in the flight binary. Read commands (s/i/b/e/y/d) always work; state-mutating commands (l, 0..5, retired r) check `rc::test_mode_active()` at entry and refuse if test mode is not armed. Test mode arms via debug probe (write `rc::kTestModeMagic` to `rc::g_test_mode_arm_magic` + reset; see `safety/test_mode.h`). Three-condition AND gate (magic AND state==IDLE AND boot-time-window) prevents accidental in-flight activation. See `docs/decisions/BENCH_TIER_DEPRECATION_2026-05-13.md`.
+**Notes (`src/cli/cli_menus.h`):** Debug submenu is always available in the flight binary. Always-present commands are read/diag paths; `k`, `u`, `j`, `n`, and `o` compile only under `ROCKETCHIP_DEV_MODE` (omitted in `*_field` images). Runtime `v` gates `Gate::kDevRuntime` items (`c`->`r` reset cal, `f`->`l/b/p/m/n` flight inject, and `[debug]` `o`), while probe-armed `rc::test_mode_active()` (`safety/test_mode.h`, three-condition AND gate) gates probe fault injection. LED test (`l`) and local radio-config digit keys (`0..5`) are omitted per `src/cli/cli_menus.h`. See `docs/decisions/BENCH_TIER_DEPRECATION_2026-05-13.md`.
 
 ### Calibration Menu (`[cal]`) — press `c` from main
 
@@ -133,31 +139,30 @@ Mode cycle (`m`) is kMenu-only as of 2026-04-22.
 
 ### Keys accepted in `kMenu`
 
-Full single-key CLI (see `enter_cli_menu()` in `ao_rcos.cpp`). Subset reachable only from kMenu:
+Full single-key CLI (see `src/cli/cli_menus.h` `kStationItems[]`):
 
-Behaviors marked **(vehicle)** vs **(station)** below differ by build flavor (`kRadioModeRx`): vehicle and station share the same CLI source but dispatch some keys differently.
+Behaviors marked **(vehicle)** vs **(station)** below differ by build flavor (`kRadioModeRx`): vehicle and station share the same CLI engine (`cli_engine.h`, `cli_actions.cpp`) with role-specific tables in `src/cli/cli_menus.h`.
 
 | Group | Keys | Description |
 |-------|------|-------------|
-| **Status** | `h` `s` `b` `p` | Help, sensor status, boot summary, preflight |
-| **Radio** | `t` `r` `m` | Telemetry status; `r` = cycle TX rate **(vehicle)** / cycle CCSDS SET_RADIO_CONFIG to next entry in `kRadioConfigTable` **(station)**; cycle output mode (`m`) |
-| **Station** | `g` `d` `p` | GPS status, distance-to-vehicle, GPS push |
-| **Commands** | `a` `X` | ARM (with confirm), DISARM |
-| **Flight logs** | `l` `x` | Flush to flash, erase |
-| **Debug submenu** | `q` → `<digit>z` / other | Enter debug submenu, local radio config change, exit back to `[main]`. |
+| **Status** | `h` `?` `p` | Help, Preflight Go/No-Go |
+| **Clock & GPS** | `c` `g` | Clock (`n` T- in N min, `t` Zulu `HHMMSS`, `c` clear, `z` back), GPS (`s` station GPS, `d` distance, `z` back) |
+| **Radio** | `t` `b` `m` | Radio status, Find-me beacon (sent to vehicle), cycle output mode (`kAnsi` → `kCsv` → `kMavlink`) |
+| **Commands** | `a` `X` `z` | ARM confirm, DISARM, return to pad (`kAnsi`) |
+| **Debug & Settings** | `q` `s` | Enter debug submenu (`s`/`r`/`i`/`b`/`d`/`w` + `k`/`u`/`j`/`n`/`o` in `DEV_MODE`), enter settings (`l` list catalog, `n` next radio preset) |
 
-### Reaching the debug submenu from dashboard
+### Reaching the debug submenu and settings from dashboard
 
 Scripted example:
 
 1. Assume station is in `kAnsi` (default boot state).
 2. Send `x` → station switches to `kMenu`, prints banner + `[main] ` prompt.
-3. Send `q<idx>z\r` → debug submenu applies local radio config index, exits back to `[main]`.
-4. Send `m` → cycles back to `kAnsi` (dashboard resumes).
+3. Send `q`, then `b`, then `z` → enters `[debug]`, prints `boot/HW` status, returns to `[main]`. (To cycle the radio preset, send `s`, then `n`, then `z`.)
+4. Send `m` (or `z` in `[main]`) → returns to `kAnsi` (dashboard resumes).
 
 ### Gotcha
 
-If you send `q<idx>z` while station is still in `kAnsi`, **nothing happens** — the `q` is silently dropped. Sweep scripts and test harnesses must explicitly transition to `kMenu` first (`x`) before issuing debug-menu keys, and restore with `m` afterward if the test expects dashboard output.
+If you send `q` or `s` while the station is still in `kAnsi`, **nothing happens** — the key is silently dropped. Sweep scripts and test harnesses must transition to `kMenu` first (`x`) before issuing menu keys, and return to `kAnsi` (`m` or `z`) afterward if the test expects dashboard output.
 
 ---
 

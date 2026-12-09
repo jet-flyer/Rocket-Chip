@@ -280,7 +280,7 @@ Live help is SSOT (`src/cli/cli_menus.h`). Main:
 | `p` | Preflight Go/No-Go |
 | `c` | Calibration menu |
 | `f` | Flight director (ARM / LAUNCH) — **not** list flights |
-| `q` | Debug (`s` sensors, `e` ESKF live, `b` boot/HW) |
+| `q` | Debug (`s` sensors, `r` RF rates, `i` I2C scan, `b` boot/HW, `e` ESKF live, `y` pyro log, `d` diag, `w` flash stall; DEV_MODE builds also add `k` I2C quiesce+reboot, `u` I2C park, `j` DIO1/DIO2 jumper, `n` Q31 FIFO depth, `o` force 1 TX timeout) |
 | `s` | Settings (`l` catalog, `n` next radio preset) |
 | `b` | Find-me beacon (on only; a second `b` does not turn it off; stays on until the next state change) |
 | `t` | Radio status |
@@ -288,6 +288,7 @@ Live help is SSOT (`src/cli/cli_menus.h`). Main:
 | `d` | Download flight |
 | `l` | Flush log to flash |
 | `x` | Erase all flights |
+| `v` | DEV MODE toggle (DEV_MODE builds only; enables runtime cal-reset, flight-event inject, and `o` TX timeout force) |
 
 ## Serial Commands — Station
 
@@ -302,11 +303,12 @@ Live help is SSOT (`src/cli/cli_menus.h`). Main:
 | `c` | Clock (`n` T- in N minutes, `t` T- at Zulu `HHMMSS`, `c` clear, `z` back). A Zulu mark that is already past is the next UTC day. Minutes are 1–1440. |
 | `g` | GPS (`s` station fix, `d` distance, `z` back) |
 | `t` | Radio status (CFG, RSSI, COP-P, RATE dump) |
+| `b` | Find-me beacon (sent to vehicle) |
 | `a` | ARM confirm |
 | `X` | DISARM |
 | `m` | Cycle output: ANSI → CSV → MAVLink (QGC / Mission Planner) |
-| `q` | Debug (`r` RF rates) |
-| `s` | Settings (`n` next radio preset) |
+| `q` | Debug (`s` RX status, `r` RF rates, `i` I2C scan, `b` boot/HW, `d` diag, `w` flash stall; DEV_MODE builds also add `k` I2C quiesce+reboot, `u` I2C park, `j` DIO1/DIO2 jumper, `n` Q31 FIFO depth, `o` force 1 TX timeout) |
+| `s` | Settings (`l` list catalog, `n` next radio preset) |
 | `z` | Back to pad |
 
 **QGC / Mission Planner:** connect the GCS to the **station** USB COM port (MAVLink v2 serial, 115200). Do not point those programs at LoRa or FSK. Starcom stays on the air; the station re-encodes USB MAVLink. First MAVLink byte (`0xFD`/`0xFE`) takes USB exclusively — pad/CLI off. Open QGC on that COM; `m` is only needed from the station menu if auto-switch missed. HUD follows heard nav (~7–10 Hz). ARM from the pad, not from QGC yet. Disconnect QGC (or unplug USB) to return to the pad — do not type in that COM while QGC owns it.

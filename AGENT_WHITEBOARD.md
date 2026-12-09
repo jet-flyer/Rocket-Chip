@@ -256,6 +256,10 @@ Before first flight (tie into the AO/QEP refactor planning pass). RocketChip run
 
 Use a "clean as you go" method, as cooks do. When a worktree, branch, diag patch, or temporary build is no longer necessary, remove it at that time. Save any work that is not committed as a patch file before you remove it. Keep the final wrap-up check, but use it only to find items that were missed. Do not use it as the main cleanup. Cause: after the item 3 hop fault fix (2026-12-05), many worktrees and branches were left for the wrap pass. Some had uncommitted work or a merge that was not complete. Later: move this rule into the agent guidance documents (Nathan, 2026-12-05).
 
+### Note to finalize: lock unvetted / WIP features behind ROCKETCHIP_DEV_MODE (Nathan, 2026-12-05)
+
+Note to finalize in a proper standards or agent guidance document later (not a finalized rule yet): gate unvetted or WIP features behind `ROCKETCHIP_DEV_MODE` (and an opt-in CMake flag where appropriate) so field builds (`ROCKETCHIP_DEV_MODE=OFF`) do not link or execute unfinished code. Tie into "Audit stand-in code that became live code", "Add a distinct house-rules section to standards/", and "First-flight prod strip of test/inject". Prototype pattern applied to the PIO backup deploy timer (`R-39`: `ROCKETCHIP_ENABLE_PIO_BACKUP_TIMER` + `ROCKETCHIP_DEV_MODE` + `OptionalParam<float>` `DROGUE_TIMER_EN DISABLED` / `MAIN_TIMER_EN DISABLED`).
+
 ### Agent tool output folder outside the repo: `C:\Users\pow-w\agent-tools` (Nathan, 2026-12-06)
 
 Some agent tools write their output to `C:\Users\pow-w\agent-tools`. This folder is outside the Rocket Chip repo, so git status, the wrap-up check, and worktree cleanup do not see it. On 2026-12-06 it held 469 files (about 408 MB) and 3 folders, dated 2026-08-21 to 2026-12-06. Most of the files are probably tool output from bot reads; this is not yet checked. Do not clear the folder now (Nathan, 2026-12-06). If a tool you ran writes a file there by accident, delete that file yourself and tell Nathan. Do not delete files that other bots made. Later: decide how to clean this folder, and add it to the wrap-up check.
