@@ -47,6 +47,17 @@ A note on reliability: brand and model are almost always in your context, but th
 
 <!-- ADD NEW ENTRIES BELOW THIS LINE - newest first, directly under this marker. -->
 
+### 2026-12-08-003 | Gemini (Antigravity) | bugfix, architecture, documentation
+
+**Work dates: 2026-12-05 through 2026-12-08 (America/Chicago).** Landed four commits (`9d2da5c9`..`369744e1`) on `origin/main` covering the station `AO_Telemetry` queue fix, `R-39` WIP gating and no-zero-sentinel remediation, and Problem Report / CLI documentation cleanup.
+
+- `9d2da5c9`: Fixed station `AO_Telemetry` queue overflow during idle GPS retry (`src/active_objects/ao_telemetry.cpp`). Hardware bench passed (`key 5b7cfa24ea43`, `fwtree 96589c5815a9`, `vehicle 3/3 PASS`, `station 4/4 PASS`, `radio-link 12/12 PASS`).
+- `d28bc09f` (`R-39`): Gated the WIP PIO backup deploy timer behind opt-in `ROCKETCHIP_ENABLE_PIO_BACKUP_TIMER=OFF` and `ROCKETCHIP_DEV_MODE` so field and default flight builds omit it. Hardware bench passed (`key fdc1a84987f9`, `fwtree 1383c2802502`, `vehicle 3/3 PASS`, `station 4/4 PASS`).
+- `9026e75a` (`R-39`): Replaced `0 = disabled` sentinels on `drogue_timer_s` and `main_timer_s` with `OptionalParam<float>` (`DROGUE_TIMER_EN DISABLED`, `MAIN_TIMER_EN DISABLED`). Added the no-zero-sentinel `House Rule` to `standards/CODING_STANDARDS.md`, the template evaluation checklist in `standards/JSF_AV_C++_202_206_TEMPLATE_EVAL.md`, and the template review in `docs/audits/TEMPLATE_REVIEW_OptionalParam_2026-12-08.md`. Host `ctest` passed `1493/1493`, `test_taxonomy.py` passed `26/26`, and hardware bench passed (`key 863a6ab85f6e`, `fwtree e38cdd170da9`, `vehicle 3/3 PASS`, `station 4/4 PASS`).
+- `369744e1` (docs only): Archived 24 closed rows (`R-5`..`R-32`) in `docs/PROBLEM_REPORTS.md`, advanced `R-39` to `verified`, added `R-40` (`a27273fd`), split open items from `R-44` (`R-73`) and `R-37` (`R-74`), added the `ROCKETCHIP_DEV_MODE` WIP gating note to `AGENT_WHITEBOARD.md`, and synced `docs/ROCKETCHIP_OS.md`, `docs/USER_GUIDE.md`, and `starcom/docs/PRIOR_ART.md` with `src/cli/cli_menus.h` and `main`. Host `ctest` passed `1493/1493`. (Unpushed duplicate `17d6d896` for `handle_tx_timeout()` drain was dropped because `67eb393c` landed the identical fix on `main`.)
+
+See `docs/PROBLEM_REPORTS.md` (`R-39`, `R-40`, `R-73`, `R-74`) and `docs/audits/TEMPLATE_REVIEW_OptionalParam_2026-12-08.md` for details.
+
 ### 2026-12-08-002 | Gemini (Antigravity) | bugfix, tooling, documentation
 
 **Work date: 2026-12-08 to 2026-12-09 (America/Chicago).** This entry closes the R-63 clean-break push series (`08ff2f45`..`05a0019d`) on `origin/main`. It clears the R-70 block from `2026-12-08-001` so other-chat bug fixes can push onto a clean `main`. Item 3 steps W7–W13 stay deferred.
