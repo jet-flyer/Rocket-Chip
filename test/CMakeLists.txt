@@ -921,6 +921,11 @@ if(Python3_Interpreter_FOUND)
     set_tests_properties(scripts_check_mission_profile_vs_or PROPERTIES
         LABELS "audit-cycle"
     )
+    add_test(
+        NAME ccsds_navigator_tests
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/starcom/standards/ccsds/navigator/test_navigator.py
+        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+    )
     set_tests_properties(
         scripts_rc_test_common
         scripts_python_compileall
@@ -930,6 +935,7 @@ if(Python3_Interpreter_FOUND)
         scripts_decode_flight_log
         scripts_warm_reboot_audit
         scripts_list_citations
+        ccsds_navigator_tests
         PROPERTIES LABELS "python"
     )
 else()

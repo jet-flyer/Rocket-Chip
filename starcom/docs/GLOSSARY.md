@@ -51,3 +51,7 @@ Key concepts for a first read also sit in [`../README.md`](../README.md). Agent 
 | **DFC ID** | Data Field Construction Identifier. `11` = user-defined data (opaque octets; not Annex F). | 211.0 Table 3-1 |
 | **Repeater** | Regenerative forward of a valid PLTU (same octets out). Starcom/RC capability; not a Blue Book product name. | 211.2 C&S check; 133.0 §2.4 (subnetwork store-and-forward) |
 | **T / A / R / I** | Verification methods: Test, Analysis, Review-of-design, Inspection. | ECSS-E-ST-10-02; this IVP |
+| **Normative** | Binding requirements (`shall` clauses and normative annexes) that a conforming system obeys. | CCSDS Blue / Magenta / Orange Books; `starcom/standards/ccsds/README.md` |
+| **Non-normative (Informative)** | Background rationale, examples, and explanatory text. Cannot override normative text, but informs design before custom code. | CCSDS Green / Yellow Books; `NOTE` blocks |
+| **Pre-normative (Draft)** | Agency-review draft or proposed revision not yet adopted as a standard. Always mark `[draft]` when cited. | CCSDS Red / Pink / White Books |
+| **CCSDS Book Colors** | Nine official categories: Blue (Recommended Standard), Magenta (Recommended Practice), Orange (Experimental), Green (Informational), Yellow (Administrative), Red (Draft), Pink (Draft revision), White (Working draft), Silver (Obsolete). | `ccsds.org/publications/ccsdsallpubs/`; `ccsds/README.md` |

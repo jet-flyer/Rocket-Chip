@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""CCSDS Prox-1 navigator generator (docs tooling only).
+"""CCSDS multi-color shelf navigator generator (docs tooling only).
 
-Reads the four CCSDS PDFs stored in starcom/standards/ccsds/ with PyMuPDF and writes
+Reads the CCSDS PDFs listed in ../shelf.json with PyMuPDF and writes
   data/standard.json        (text of the standards only: clauses, shall sentences, PICS, cross-refs)
   data/implementation.json  (explicit clause citations found in this repository's code)
   data/evidence.json        (hand maintained; created EMPTY if missing, never overwritten)
@@ -25,21 +25,39 @@ except ImportError:  # older PyMuPDF
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
-BOOKS = [
-    # id, pdf file name (order = stack order in the UI: top layer first)
-    ("133.0-B-2", "CCSDS-133.0-B-2-EC2.pdf"),
-    ("211.0-B-6", "CCSDS-211.0-B-6-EC1.pdf"),
-    ("211.2-B-3", "CCSDS-211.2-B-3.pdf"),
-    ("211.1-B-4", "CCSDS-211.1-B-4-EC1.pdf"),
+DEFAULT_BOOKS = [
+    # fallback if shelf.json is absent (order = core stack top layer first)
+    {"id": "133.0-B-2", "path": "CCSDS-133.0-B-2-EC2.pdf", "color": "blue", "category": "Recommended Standard", "normative": True, "draft": False, "obsolete": False, "citation_tag": "", "core_stack": True},
+    {"id": "211.0-B-6", "path": "CCSDS-211.0-B-6-EC1.pdf", "color": "blue", "category": "Recommended Standard", "normative": True, "draft": False, "obsolete": False, "citation_tag": "", "core_stack": True},
+    {"id": "211.2-B-3", "path": "CCSDS-211.2-B-3.pdf", "color": "blue", "category": "Recommended Standard", "normative": True, "draft": False, "obsolete": False, "citation_tag": "", "core_stack": True},
+    {"id": "211.1-B-4", "path": "CCSDS-211.1-B-4-EC1.pdf", "color": "blue", "category": "Recommended Standard", "normative": True, "draft": False, "obsolete": False, "citation_tag": "", "core_stack": True},
 ]
 DUKE_RAW = {"211.0-B-6": 312, "211.1-B-4": 40, "211.2-B-3": 94, "133.0-B-2": 123}
 
+
+def load_shelf_books(pdf_dir):
+    """Load ordered book metadata entries from <pdf_dir>/shelf.json (falling back to DEFAULT_BOOKS)."""
+    shelf_path = os.path.join(pdf_dir, "shelf.json")
+    if os.path.isfile(shelf_path):
+        with open(shelf_path, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+        books = data.get("books", [])
+        if books:
+            return books
+    return list(DEFAULT_BOOKS)
+
 MONTHS = ("January|February|March|April|May|June|July|August|September|October|"
           "November|December")
-RE_FOOT_DOC = re.compile(r"^CCSDS \d{3}\.\d-B-\d+\s*$")
+RE_FOOT_DOC = re.compile(r"^CCSDS \d{3}\.\d-[BMGOPSWR]-\d+(?:\.\d+)?(?:\s+Cor\.\s*\d+)?(?:-S)?\s*$")
 RE_FOOT_PAGE = re.compile(r"^Page ([ivxlcdm]+|[A-Z]-\d+|\d+-\d+)\s*$")
 RE_FOOT_DATE = re.compile(r"^(%s) \d{4}\s*$" % MONTHS)
-RE_HEAD = re.compile(r"^CCSDS RECOMMENDED STANDARD FOR")
+RE_HEAD = re.compile(
+    r"^(?:PROPOSED\s+)?(?:DRAFT\s+)?(?:CCSDS\s+)?"
+    r"(?:RECOMMENDED\s+STANDARD|RECOMMENDED\s+PRACTICE|RECOMMENDATION|"
+    r"INFORMATIONAL\s+REPORT|EXPERIMENTAL\s+SPECIFICATION|"
+    r"ADMINISTRATIVE\s+RECORD|PROPOSED\s+RECOMMENDED|REPORT)(?:\s+FOR|\s+CONCERNING|:)",
+    re.I,
+)
 RE_NUM_BODY = re.compile(r"^\d+(?:\.\d+)*$")
 RE_NUM_ANNEX = re.compile(r"^[A-Z]\d+(?:\.\d+)*$")
 RE_ANNEX_HEAD = re.compile(r"^ANNEX ([A-Z])$")
@@ -266,7 +284,7 @@ def prepare_pages(doc):
             t = ln.text
             if RE_HEAD.match(t):
                 ln.hf = True
-                if t.rstrip().endswith("\u2014") and i + 1 < len(pl):
+                if (t.rstrip().endswith("\u2014") or t.rstrip().endswith(" AND")) and i + 1 < len(pl):
                     pl[i + 1].hf = True
             elif RE_FOOT_DOC.match(t) or RE_FOOT_DATE.match(t) or RE_FOOT_PAGE.match(t):
                 ln.hf = True
@@ -430,9 +448,14 @@ def parse_book(book_id, path):
     bp.pages = pages
     bp.labels = labels
     bp.npages = len(doc)
-    # first body page = first page whose printed label is 1-1
-    body0 = next(i for i, pl in enumerate(pages) for ln in pl
-                 if ln.bold_first and re.match(r"^1\s+INTRODUCTION\s*$", ln.text))
+    # first body page = bold section 1 heading, or fallback to first printed 1-1 after front matter
+    body0 = next((i for i, pl in enumerate(pages) for ln in pl
+                  if ln.bold_first and re.match(r"^1\s+INTRODUCTION\s*$", ln.text)), None)
+    if body0 is None:
+        body0 = next((i for i, pl in enumerate(pages) for ln in pl
+                      if ln.bold_first and re.match(r"^1\s+(?:INTRODUCTION|OVERVIEW|PURPOSE|GENERAL)\b", ln.text, re.I)), None)
+    if body0 is None:
+        body0 = next((i for i, lb in enumerate(labels) if lb == "1-1"), 0)
     bp.body0 = body0
     items = build_items(pages, regions, body0)
     bp.items = items
@@ -922,18 +945,24 @@ def extract_xrefs(bp, refs, figtab):
 def parse_cover(bp):
     ls = sorted(bp.pages[0], key=lambda l: (l.y0, l.x0))
     lines = [l.text for l in ls]
-    try:
-        top = next(l for l in ls if l.text.startswith("Recommendation for Space Data System"))
-        bot = next(l for l in ls if l.text.startswith("RECOMMENDED STANDARD"))
-    except StopIteration:
-        return {}
-    title_lines = [l.text for l in ls if top.y0 < l.y0 < bot.y0 and l.text != "BLUE BOOK"]
-    doc = next((t for t in lines if re.match(r"^CCSDS \d{3}\.\d-B-\d+$", t)), None)
+    top = next((l for l in ls if re.match(r"^(?:Draft )?(?:Recommendation|Report) (?:for|Concerning) Space Data System", l.text, re.I)), None)
+    bot = next((l for l in ls if re.match(r"^(?:PROPOSED\s+)?(?:DRAFT\s+)?(?:RECOMMENDED STANDARD|RECOMMENDED PRACTICE|INFORMATIONAL REPORT|EXPERIMENTAL SPECIFICATION)", l.text, re.I)), None)
+    doc = next((t for t in lines if re.match(r"^CCSDS \d{3}\.\d-[BMGOPSWR]-\d+(?:\.\d+)?$", t)), None)
     date = next((t for t in lines if RE_FOOT_DATE.match(t)), None)
     colour = next((t for t in lines if t.endswith("BOOK")), None)
+    title = None
+    if top is not None and bot is not None:
+        title_lines = [l.text for l in ls if top.y0 < l.y0 < bot.y0 and not l.text.endswith("BOOK")]
+        title = join_text(title_lines) or None
     auth = " ".join(ln.text for pl in bp.pages[:6] for ln in pl)
-    m = re.search(r"Issue:\s*(Recommended Standard, Issue \d+)\s*Date:\s*(\w+ \d{4})", auth)
-    return {"title": join_text(title_lines), "series_line": top.text, "status_line": bot.text,
+    m = re.search(
+        r"Issue:\s*((?:Proposed Pink Book|Red Book|Pink Book|Green Book|Yellow Book|Magenta Book|Orange Book|"
+        r"(?:Draft\s+)?Recommended\s+(?:Standard|Practice)|Informational\s+Report|Experimental\s+Specification|"
+        r"Administrative\s+Record),?\s*Issue\s*\d+(?:\.\d+)?)\s*Date:\s*(\w+\s+\d{4})",
+        auth,
+        re.I,
+    )
+    return {"title": title, "series_line": top.text if top else None, "status_line": bot.text if bot else None,
             "designation": doc, "colour": colour, "date": date,
             "issue": m.group(1) if m else None, "authority_date": m.group(2) if m else None}
 
@@ -952,7 +981,8 @@ def document_control(bp):
 
 
 # --------------------------------------------------------------------------- assemble standard.json
-def assemble_book(bid, pdf_path):
+def assemble_book(bid, pdf_path, meta=None):
+    meta = meta or {}
     bp = parse_book(bid, pdf_path)
     sents = extract_sentences(bp)
     pics, pics_notes = extract_pics(bp)
@@ -1049,10 +1079,21 @@ def assemble_book(bid, pdf_path):
                    "scope": x["scope"], "external_ref": x["external_ref"], "resolved": x["resolved"]})
     for k in refs.values():
         pass
+    rel_pdf = meta.get("path") or os.path.basename(pdf_path)
     book = {
-        "id": bid, "pdf": os.path.basename(pdf_path), "pdf_pages": bp.npages,
-        "title": cover.get("title"), "designation": cover.get("designation"),
-        "colour": cover.get("colour"), "date": cover.get("date"), "issue": cover.get("issue"),
+        "id": bid, "pdf": rel_pdf.replace("\\", "/"), "pdf_pages": bp.npages,
+        "color": meta.get("color", "blue"),
+        "category": meta.get("category", "Recommended Standard"),
+        "normative": bool(meta.get("normative", True)),
+        "draft": bool(meta.get("draft", False)),
+        "obsolete": bool(meta.get("obsolete", False)),
+        "citation_tag": meta.get("citation_tag", ""),
+        "core_stack": bool(meta.get("core_stack", False)),
+        "title": cover.get("title") or meta.get("title"),
+        "designation": cover.get("designation") or ("CCSDS " + bid),
+        "colour": cover.get("colour"),
+        "date": cover.get("date") or meta.get("cover_date"),
+        "issue": cover.get("issue") or meta.get("issue"),
         "cover": cover, "document_control": document_control(bp),
         "clauses": clauses, "sentences": out_sents, "pics": pics, "pics_notes": pics_notes,
         "crossrefs": xr, "references": list(refs.values()),
@@ -1069,9 +1110,11 @@ DOC_EXT = {".md", ".txt", ".rst"}
 SCAN_ROOTS = ["src", "starcom", "test", "tests", "include"]
 SKIP_DIRS = {"graphify-out", "standards", "third_party", ".git", "build", "build_host", "node_modules",
              "__pycache__", "docs"}
-RE_BOOK = re.compile(r"(?:CCSDS\s*)?\b(133\.0|211\.0|211\.1|211\.2)(?:-B-(\d+))?")
-RE_OTHERDOC = re.compile(r"\b(?:131\.0|132\.0|231\.0|232\.0|232\.1|732\.1|301\.0|133\.1|355\.0|727\.0|"
-                         r"[0-9]{3}\.[0-9])(?:-[A-Z]-\d+)?\b")
+RE_BOOK = re.compile(
+    r"(?:CCSDS\s*)?\b(131\.0|133\.0|130\.0|210\.0|211\.0|211\.1|211\.2|231\.0|232\.0|232\.1|235\.1|301\.0|732\.1|870\.0|876\.0)"
+    r"(?:-([BMGOPSWR])-(\d+(?:\.\d+)?))?"
+)
+RE_OTHERDOC = re.compile(r"\b(?:132\.0|133\.1|355\.0|727\.0|[0-9]{3}\.[0-9])(?:-[A-Z]-\d+(?:\.\d+)?)?\b")
 RE_CITE_CLAUSE = re.compile(r"(?:§\s*|\b(?:[Ss]ection|[Ss]ubsection|[Cc]lause)s?\s+)?"
                             r"(?<![\w.])(\d{1,2}(?:\.\d{1,3})+|(?<=§)\d{1,2}|(?<=§ )\d{1,2}|"
                             r"(?<=[Ss]ection )\d{1,2}|(?<=[Ss]ubsection )\d{1,2})(?![\w]|\.\d)")
@@ -1093,6 +1136,12 @@ def iter_code_files(repo):
 
 
 def scan_implementation(repo, nodes_by_book, include_docs=False):
+    book_ids = list(nodes_by_book.keys())
+    default_by_series = {}
+    for bid in book_ids:
+        ser = bid.split("-", 1)[0]
+        if ser not in default_by_series:
+            default_by_series[ser] = bid
     cites = []
     no_target = []
     stats = {"files_scanned": 0, "files_with_citations": 0}
@@ -1123,14 +1172,18 @@ def scan_implementation(repo, nodes_by_book, include_docs=False):
             for bi, m in enumerate(bks):
                 seg_end = bks[bi + 1].start() if bi + 1 < len(bks) else len(line)
                 other = RE_OTHERDOC.search(line, m.end(), seg_end)
-                # another standard (e.g. 131.0, 232.1) ends this citation segment
-                while other and other.group(0)[:5] in ("133.0", "211.0", "211.1", "211.2"):
+                # another standard (e.g. 132.0, 355.0) ends this citation segment
+                while other and other.group(0)[:5] in default_by_series:
                     other = RE_OTHERDOC.search(line, other.end(), seg_end)
                 if other:
                     seg_end = other.start()
                 seg = line[m.end():seg_end]
-                book = {"133.0": "133.0-B-2", "211.0": "211.0-B-6", "211.1": "211.1-B-4",
-                        "211.2": "211.2-B-3"}[m.group(1)]
+                ser = m.group(1)
+                if m.group(2) and m.group(3):
+                    explicit = "%s-%s-%s" % (ser, m.group(2), m.group(3))
+                    book = explicit if explicit in nodes_by_book else default_by_series.get(ser, explicit)
+                else:
+                    book = default_by_series.get(ser, ser)
                 targets = []
                 for c in RE_CITE_CLAUSE.finditer(seg):
                     targets.append(("clause", c.group(1), c.group(0).strip()))
@@ -1170,17 +1223,40 @@ def md_cell(t):
     return t.replace("\\", "\\\\").replace("|", "\\|").replace("*", "\\*").replace("_", "\\_").replace("\n", " ")
 
 
+def read_existing_matrix_status(path):
+    """Preserve human-maintained Status, Does not apply when, and Option tag columns by row ID."""
+    preserved = {}
+    if not os.path.isfile(path):
+        return preserved
+    with open(path, "r", encoding="utf-8") as fh:
+        for line in fh:
+            if not line.startswith("| "):
+                continue
+            parts = [p.strip() for p in line.split("|")]
+            if len(parts) < 9:
+                continue
+            row_id = parts[1]
+            if "/" not in row_id or row_id == "ID":
+                continue
+            status, does_not, opt = parts[6], parts[7], parts[8]
+            if status != "Unchecked" or does_not or opt:
+                preserved[row_id] = (status, does_not, opt)
+    return preserved
+
+
 def write_matrix(path, standard):
+    preserved = read_existing_matrix_status(path)
+    core_books = [b for b in standard["books"] if b.get("core_stack", True)]
     L = []
     L.append("# SHALL matrix: CCSDS Proximity-1 / Space Packet books\n")
     L.append("Generated by `starcom/standards/ccsds/navigator/build_navigator.py` from "
              "`starcom/standards/ccsds/navigator/data/standard.json` (the stored CCSDS PDFs). Do not edit by hand; "
              "re-run the generator. Quotes are the sentence text as printed in the book, with the page where the "
-             "sentence starts. The Status column is `Unchecked` for every row; it is not decided by the generator. "
-             "`Does not apply when` and `Option tag` are empty and are filled in by people.\n")
+             "sentence starts. The Status column defaults to `Unchecked` for new rows and preserves existing review entries across runs. "
+             "`Does not apply when` and `Option tag` are empty unless filled in by people.\n")
     L.append("| Book | Title as printed on cover | Issue (authority page) / date (cover) | Rows |")
     L.append("|---|---|---|---|")
-    for b in standard["books"]:
+    for b in core_books:
         n = sum(1 for s in b["sentences"] if "shall" in s["counts"])
         L.append("| CCSDS %s | %s | %s / %s | %d |" % (b["id"], md_cell(b["title"] or ""), md_cell(b["issue"] or "none printed"),
                                                       md_cell(b["date"] or "none printed"), n))
@@ -1192,7 +1268,7 @@ def write_matrix(path, standard):
              "formatting the quote.\n")
     L.append("| ID | Book | Clause | Verbatim quote | Page | Status | Does not apply when | Option tag |")
     L.append("|---|---|---|---|---|---|---|---|")
-    for b in standard["books"]:
+    for b in core_books:
         for s in b["sentences"]:
             if "shall" not in s["counts"]:
                 continue
@@ -1207,8 +1283,9 @@ def write_matrix(path, standard):
             pg = "p. %s (PDF p.%d)" % (s["page"] or "no printed label", s["pdf_page"])
             if s["page_end"] or s["pdf_page_end"]:
                 pg += ", continues to PDF p.%d" % s["pdf_page_end"]
-            L.append("| %s | %s | %s | \"%s\" | %s | Unchecked |  |  |" % (
-                s["id"], b["id"], clause, md_cell(q), pg))
+            status, does_not, opt = preserved.get(s["id"], ("Unchecked", "", ""))
+            L.append("| %s | %s | %s | \"%s\" | %s | %s | %s | %s |" % (
+                s["id"], b["id"], clause, md_cell(q), pg, status, does_not, opt))
     L.append("")
     with open(path, "w", encoding="utf-8", newline="\n") as fh:
         fh.write("\n".join(L))
@@ -1258,9 +1335,13 @@ def main():
         write_page(a.out_dir)
         return
 
+    shelf_books = load_shelf_books(a.pdf_dir)
     books, parses = [], {}
-    for bid, fname in BOOKS:
-        book, bp = assemble_book(bid, os.path.join(a.pdf_dir, fname))
+    for entry in shelf_books:
+        bid = entry["id"]
+        rel_path = entry["path"]
+        full_path = os.path.join(a.pdf_dir, *rel_path.replace("\\", "/").split("/"))
+        book, bp = assemble_book(bid, full_path, entry)
         books.append(book)
         parses[bid] = bp
     standard = {"generator": "build_navigator.py", "books": books,
@@ -1288,8 +1369,10 @@ def main():
     for b in books:
         sh = [s for s in b["sentences"] if "shall" in s["counts"]]
         occ = sum(s["counts"]["shall"] for s in sh)
-        print("%s: clauses=%d shall-sentences=%d shall-words=%d (Duke raw %d) pics=%d xrefs=%d refs=%d" % (
-            b["id"], len(b["clauses"]), len(sh), occ, DUKE_RAW[b["id"]], len(b["pics"]), len(b["crossrefs"]),
+        duke = DUKE_RAW.get(b["id"])
+        duke_txt = (" (Duke raw %d)" % duke) if duke is not None else ""
+        print("%s [%s]: clauses=%d shall-sentences=%d shall-words=%d%s pics=%d xrefs=%d refs=%d" % (
+            b["id"], b["color"], len(b["clauses"]), len(sh), occ, duke_txt, len(b["pics"]), len(b["crossrefs"]),
             len(b["references"])))
 
 

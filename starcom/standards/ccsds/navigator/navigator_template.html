@@ -70,6 +70,7 @@ main{flex:1;min-height:0;display:grid;grid-template-columns:270px minmax(280px,1
 .chip.lvl-read-in-code{background:#56667c;color:#fff}.chip.lvl-host-test{background:#2f7d5b;color:#fff}.chip.lvl-board-confirmed{background:#1f5fbf;color:#fff}
 .chip.unchecked{background:transparent;border:1px dashed var(--mute);color:var(--mute)}
 .chip.cite{background:var(--accent);color:var(--onaccent)}
+.chip.clr-blue{background:#1f5fbf;color:#fff}.chip.clr-green{background:#2f7d5b;color:#fff}.chip.clr-pink{background:#b84b86;color:#fff}.chip.clr-red{background:#b8332a;color:#fff}.chip.clr-magenta{background:#7d3c98;color:#fff}.chip.clr-orange{background:#b85a00;color:#fff}.chip.clr-yellow{background:#8a6d00;color:#fff}.chip.clr-white{background:var(--chip);color:var(--ink)}
 .tree{list-style:none;margin:0;padding:0}
 .tree ul{list-style:none;margin:0;padding-left:16px;border-left:1px solid var(--line)}
 .node{display:flex;gap:4px;align-items:baseline;padding:3px 4px;border-radius:5px;cursor:pointer}
@@ -200,10 +201,11 @@ function go(b,k){S.book=b;S.clause=k;S.pics=null; if(k)expandTo(b,k); render(); 
 function setMode(m){S.mode=m; document.body.classList.toggle('mode-std',m==='std'); document.body.classList.toggle('mode-impl',m==='impl');
  $('b-std').classList.toggle('on',m==='std'); $('b-impl').classList.toggle('on',m==='impl'); render(); writeHash();}
 /* ---------- stack */
+function colorBadge(b){if(!b||!b.color)return ''; const tag=b.citation_tag?' '+b.citation_tag:''; return ' <span class="chip clr-'+esc(b.color)+'">'+esc(b.color.toUpperCase()+tag)+'</span>';}
 function renderStack(){let h='';
  books.forEach((b,i)=>{const nsh=b.sentences.filter(s=>s.counts.shall).length; let extra='<span class="chip">'+b.clauses.length+' clauses</span><span class="chip shall">'+nsh+' shall</span>';
   if(S.mode==='impl'){const n=Object.keys(CITES[b.id]).reduce((a,k)=>a+(k==='__nokey'?0:CITES[b.id][k].length),0); extra='<span class="chip cite">'+n+' code citations</span>';}
-  h+=(i?'<div class="joint"></div>':'')+'<button class="layer'+(b.id===S.book?' sel':'')+'" data-b="'+esc(b.id)+'"><b>CCSDS '+esc(b.id)+'</b><span class="t">'+esc(b.title)+'</span><span class="t">'+esc(b.issue||'')+' &middot; '+esc(b.date||'')+'</span><span class="c">'+extra+'</span></button>';});
+  h+=(i?'<div class="joint"></div>':'')+'<button class="layer'+(b.id===S.book?' sel':'')+'" data-b="'+esc(b.id)+'"><b>CCSDS '+esc(b.id)+'</b>'+colorBadge(b)+'<span class="t">'+esc(b.title)+'</span><span class="t">'+esc(b.issue||'')+' &middot; '+esc(b.date||'')+'</span><span class="c">'+extra+'</span></button>';});
  $('stack').innerHTML=h;
  $('stack').querySelectorAll('.layer').forEach(el=>el.onclick=()=>{S.book=el.dataset.b;S.clause=null;S.pics=null;S.q='';$('q').value='';render();setTab('map');writeHash();});}
 /* ---------- tree */
@@ -352,7 +354,7 @@ function relHtml(b,k,hitKeys){ if(k==='__front'||!C[b][k])return ''; const r=rel
  return '<div class="rel">related clauses (recorded cross-references): '+(r.out.length?'refers to '+r.out.slice(0,6).map(lk).join('')+(r.out.length>6?' +'+(r.out.length-6)+' more ':''):'')+(r.inn.length?'referred to by '+r.inn.slice(0,6).map(lk).join('')+(r.inn.length>6?' +'+(r.inn.length-6)+' more':''):'')+'</div>';}
 let SHOWN=60;
 function renderSearch(){const res=searchRows(), rows=res.rows, info=res.info, hs=res.hset;
- const scopeTxt=S.scope==='book'?'in CCSDS '+S.book:'in all four books';
+ const scopeTxt=S.scope==='book'?'in CCSDS '+S.book:'in all '+books.length+' books';
  let h='<div class="xrefbar"><b>'+rows.length+' result'+(rows.length===1?'':'s')+'</b> for &ldquo;'+esc(info.q)+'&rdquo; '+scopeTxt+(S.shall?' (shall sentences only)':'')+(S.mode==='impl'?' (standard text and code citations)':' (CCSDS text only)')+' <button class="small" id="clr" type="button">clear</button>'
   +(info.partial?'<div class="pg">No clause contains all of the words; showing those that contain at least half of them.</div>':'')+'</div>';
  if(!rows.length)h+='<p class="none">No results. Check the spelling, remove a word, or search a clause number such as 3.4.5.</p>';
@@ -424,7 +426,7 @@ function renderDetail(){const b=S.book, bk=B[b], el=$('detail');
  const k=S.clause; if(!k){el.innerHTML='<p class="none">Select a clause in the map.</p>'; return;}
  if(k==='__front'){const l=(SBYCL[b]['__front']||[]).filter(s=>!S.shall||s.counts.shall); el.innerHTML='<h3>CCSDS '+esc(b)+' front matter</h3><div class="sub">Sentences before clause 1; clause: unattributed.</div>'+sentHtml(l); return;}
  const c=C[b][k]; if(!c){el.innerHTML='<p class="none">none recorded</p>';return;}
- let h='<h3>CCSDS '+esc(b)+' &sect;'+esc(c.key)+(c.title?' &mdash; '+esc(c.title):'')+'</h3><div class="sub">'+pg(c)+(c.parent?' &middot; inside <a class="lnk" data-go="'+esc(c.parent)+'">'+esc(c.parent)+'</a>':'')+'</div>';
+ let h='<h3>CCSDS '+esc(b)+' &sect;'+esc(c.key)+(c.title?' &mdash; '+esc(c.title):'')+colorBadge(bk)+'</h3><div class="sub">'+pg(c)+(c.parent?' &middot; inside <a class="lnk" data-go="'+esc(c.parent)+'">'+esc(c.parent)+'</a>':'')+'</div>';
  h+='<div class="sec">Text as printed (verbatim, page numbers)</div>'+contentHtml(c);
  if(c.graphic_text_omitted)h+='<div class="note-sup">Not extracted: text inside figures or drawn tables on '+c.graphic_text_omitted.map(o=>'p. '+esc(o.page)+' (PDF p.'+o.pdf_page+')').join('; ')+'. Check the PDF page.</div>';
  if(!c.content.length&&(KIDS[b][k]||[]).length){const ds=[]; (function walk(x){(KIDS[b][x]||[]).forEach(ch=>{ds.push(ch); walk(ch);});})(k);

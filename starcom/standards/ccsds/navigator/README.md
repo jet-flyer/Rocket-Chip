@@ -1,8 +1,14 @@
 # CCSDS Proximity-1 navigator
 
-A static, self-contained HTML page (`index.html`, works from `file://`, no network) for reading the four CCSDS books Starcom cites, and for seeing where our code cites them. Docs tooling only: nothing here is firmware or source.
+A static, self-contained HTML page (`index.html`, works from `file://`, no network) and Python CLI (`query_ccsds.py`) for reading the 18 CCSDS books stored in [`../shelf.json`](../shelf.json) and seeing where our code cites them. Docs tooling only: nothing here is firmware or source.
 
-Open `index.html` in a browser.
+Open `index.html` in a browser, or query from the command line:
+
+```
+python starcom/standards/ccsds/navigator/query_ccsds.py --books
+python starcom/standards/ccsds/navigator/query_ccsds.py --topic comm-change
+python starcom/standards/ccsds/navigator/query_ccsds.py --book 211.0-B-6 --clause 6.2.4.8
+```
 
 ## The two-mode rule
 
@@ -37,24 +43,25 @@ STANDARD mode searches CCSDS text only. IMPLEMENTATION mode also searches code-c
 
 ## Books
 
-| Id | PDF (under `starcom/standards/ccsds/`) |
-|---|---|
-| 133.0-B-2 | `CCSDS-133.0-B-2-EC2.pdf` (Space Packet Protocol) |
-| 211.0-B-6 | `CCSDS-211.0-B-6-EC1.pdf` (Data Link Layer) |
-| 211.2-B-3 | `CCSDS-211.2-B-3.pdf` (Coding and Synchronization Sublayer) |
-| 211.1-B-4 | `CCSDS-211.1-B-4-EC1.pdf` (Physical Layer) |
+`build_navigator.py` reads the ordered manifest [`../shelf.json`](../shelf.json) (all 18 stored Blue, Green `[informative]`, and Red/Pink `[draft]` PDFs, 0 Silver books). Each book carries `color`, `normative`, `draft`, and `citation_tag` metadata. The 4 `core_stack` Proximity-1 / Space Packet Blue Books (`133.0-B-2`, `211.0-B-6`, `211.2-B-3`, `211.1-B-4`) populate `starcom/docs/SHALL_MATRIX.md`.
 
-Titles and issue/date are taken from each book's cover and Authority page.
+## Regenerate and test
 
-## Regenerate
-
-Needs Python 3 and PyMuPDF (`pip install pymupdf`). Nothing else (stdlib only).
+Needs Python 3 and PyMuPDF (`pip install pymupdf`).
 
 ```
+python starcom/standards/ccsds/verify_shelf.py
 python starcom/standards/ccsds/navigator/build_navigator.py
+python starcom/standards/ccsds/navigator/test_navigator.py
 ```
 
-This rewrites `data/standard.json`, `data/implementation.json`, `index.html` and `starcom/docs/SHALL_MATRIX.md`. It never writes `data/evidence.json` if that file already exists.
+`build_navigator.py` rewrites `data/standard.json`, `data/implementation.json`, `index.html`, and the `Unchecked` default rows of `starcom/docs/SHALL_MATRIX.md` while preserving human-filled `Status`, `Does not apply when`, and `Option tag` entries by row ID. It never writes `data/evidence.json` if that file already exists.
+
+Supporting navigator files:
+
+- `topics.json` — curated cross-book engineering topic map (`comm-change`, `half-duplex-turn-taking`, `link-loss-reconnect`, etc.).
+- `query_ccsds.py` — offline CLI for `--books`, `--topic`, `--clause`, `--pics`, `--search`, and `--citations`.
+- `test_navigator.py` — CTest-registered (`ccsds_navigator_tests`) fidelity, determinism, shelf, and CLI test suite.
 
 Options: `--repo-root`, `--pdf-dir`, `--out-dir`, `--matrix`, `--skip-impl` (keep existing implementation.json), `--include-docs` (also scan `.md` files), `--no-html`, `--html-only` (re-embed the JSON into `index.html`; run this after editing `evidence.json`).
 
