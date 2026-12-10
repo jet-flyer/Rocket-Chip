@@ -319,6 +319,43 @@ PA_BAD_RE = re.compile(r"\bPA:\s+(unread|unverified)\b", re.I)
 PROMPT_RE = re.compile(r"\[(main|cal|flight|debug|settings|clock|gps)\]")
 TX_ARMED_LINE = "RADIO: TX timeout armed"
 TX_FIRED_LINE = "RADIO: TX timeout fired"
+RELAY_COUNT_RE = re.compile(r"\brelayed=(\d+)")
+
+
+def parse_relay_status(text: str) -> dict[str, int] | None:
+    """Extract the latest RX, TX, fail, and relayed counts from relay CLI t."""
+    relayed_matches = RELAY_COUNT_RE.findall(text or "")
+    if not relayed_matches:
+        return None
+    rx_matches = RX_PKTS_RE.findall(text or "")
+    tx_matches = TX_SENT_RE.findall(text or "")
+    fail_matches = TX_FAIL_RE.findall(text or "")
+    return {
+        "rx": int(rx_matches[-1]) if rx_matches else 0,
+        "tx": int(tx_matches[-1]) if tx_matches else 0,
+        "tx_fail": int(fail_matches[-1]) if fail_matches else 0,
+        "relayed": int(relayed_matches[-1]),
+    }
+
+
+def relay_forward_verdict(status: dict[str, int] | None,
+                          text: str) -> tuple[bool, str]:
+    """Judge whether a relay board forwarded at least one PLTU without fault."""
+    if "Q_ASSERT" in text or "HardFault" in text:
+        return False, "firmware fault or assertion in relay serial log"
+    if status is None:
+        return False, "no relayed= line in relay t output (check relay image)"
+    if status["tx_fail"] != 0:
+        return False, f"relay tx_fail={status['tx_fail']}"
+    if status["rx"] >= 1 and status["relayed"] >= 1 and status["tx"] >= 1:
+        return True, (
+            f"rx={status['rx']} relayed={status['relayed']} "
+            f"tx={status['tx']} fail={status['tx_fail']}"
+        )
+    return False, (
+        f"waiting for relay forward (rx={status['rx']} "
+        f"relayed={status['relayed']} tx={status['tx']})"
+    )
 
 # --- W2b opt-in checks (--checks) --------------------------------------
 # CLI COP-P line (vehicle t, and station debug s / cli_print_station_status).
@@ -2975,6 +3012,32 @@ def run_r63_self_check(check) -> None:
     check(rc == 1 and "RESULT: 11/12 FAIL" in out and "check:" not in out,
           "R-63 T13: a counted step failure still runs finish() as before")
 
+    # Step 2c relay-forward bench helpers
+    a_relay = parse_args(["--relay-bench"])
+    check(a_relay.relay_bench and a_relay.relay_timeout == 35.0,
+          "relay-bench: CLI flag and default timeout")
+    sample_relay_t = (
+        "RX: 3 pkts\n"
+        "TX: 2 sent  0 fail  tx=idle\n"
+        "    relayed=2\n"
+    )
+    st_ok = parse_relay_status(sample_relay_t)
+    check(st_ok == {"rx": 3, "tx": 2, "tx_fail": 0, "relayed": 2},
+          "relay-bench: parse_relay_status extracts rx/tx/fail/relayed")
+    check(parse_relay_status("RX: 3 pkts\nTX: 2 sent  0 fail\n") is None,
+          "relay-bench: parse_relay_status returns None without relayed=")
+    ok_r, d_r = relay_forward_verdict(st_ok, sample_relay_t)
+    check(ok_r and "relayed=2" in d_r,
+          "relay-bench: verdict passes when rx>=1, relayed>=1, tx>=1, fail=0")
+    check(not relay_forward_verdict({"rx": 2, "tx": 0, "tx_fail": 0, "relayed": 0}, "")[0],
+          "relay-bench: verdict fails when relayed=0")
+    check(not relay_forward_verdict({"rx": 2, "tx": 1, "tx_fail": 1, "relayed": 1}, "")[0],
+          "relay-bench: verdict fails when tx_fail!=0")
+    check(not relay_forward_verdict(None, "")[0],
+          "relay-bench: verdict fails when status is None")
+    check(not relay_forward_verdict(st_ok, "Q_ASSERT failed")[0],
+          "relay-bench: verdict fails on Q_ASSERT")
+
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
     ap = argparse.ArgumentParser(
@@ -3051,6 +3114,12 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
                          "station, or both). The pre-push gate passes this "
                          "after it has flashed and banner-verified the "
                          "boards. Standalone runs do the check by default.")
+    ap.add_argument("--relay-bench", action="store_true",
+                    help="standalone 2-board relay-forward check (relay image "
+                         "on vehicle port, station-flight on station port); "
+                         "never writes the 12/12 rc-bench note")
+    ap.add_argument("--relay-timeout", type=float, default=35.0,
+                    help="relay-bench: seconds to wait for forwarded PLTU (default 35)")
     args = ap.parse_args(argv)
     names = parse_checks(args.checks)
     if isinstance(names, str):
@@ -3213,7 +3282,10 @@ def main(argv: list[str] | None = None) -> int:
                       picks=picks, picotool=args.picotool)
         bench.record("open-ports", True, f"vehicle {veh_port}, station {stn_port}")
 
-        rc = run_bench(bench, args)
+        if args.relay_bench:
+            rc = run_relay_bench(bench, args)
+        else:
+            rc = run_bench(bench, args)
     finally:
         time.sleep(0.3)
         if bench is not None:
@@ -3234,6 +3306,8 @@ def main(argv: list[str] | None = None) -> int:
 
     elapsed = time.monotonic() - t_start
     print(f"elapsed: {elapsed:.1f}s (budget {args.max_runtime:.0f}s)", flush=True)
+    if args.relay_bench:
+        return rc
     extra: list[str] | None = None
     image_err: str | None = None
     if bench is not None:
@@ -3273,6 +3347,44 @@ def main(argv: list[str] | None = None) -> int:
             print(f"record: NOT written: {exc}", flush=True)
             return 1
     return rc
+
+def run_relay_bench(bench: Bench, args: argparse.Namespace) -> int:
+    """Two-board relay check: station transmits hail PLTUs; relay forwards."""
+    time.sleep(1.0)
+    v_init = bench.veh.snapshot_text()
+    if "'x' menu" in v_init or "=== RocketChip Ground Station ===" in v_init:
+        mark = bench.veh.mark()
+        bench.send_veh("x")
+        bench.wait(
+            4.0,
+            lambda: "[main]" in bench.veh.snapshot_from(mark),
+            "relay [main] after x",
+        )
+    t0 = time.monotonic()
+    last_detail = "timed out waiting for relay status"
+    while time.monotonic() - t0 < args.relay_timeout:
+        mark = bench.veh.mark()
+        bench.send_veh("t")
+        bench.wait(
+            1.5,
+            lambda: "relayed=" in bench.veh.snapshot_from(mark)
+            or "TX:" in bench.veh.snapshot_from(mark),
+            "relay t output",
+        )
+        full_v = bench.veh.snapshot_text()
+        st = parse_relay_status(bench.veh.snapshot_from(mark))
+        ok, detail = relay_forward_verdict(st, full_v)
+        last_detail = detail
+        if ok:
+            bench.record("relay-forward", True, detail)
+            return finish(bench, 0)
+        if "firmware fault" in detail:
+            bench.record("relay-forward", False, detail)
+            return finish(bench, 1)
+        time.sleep(1.5)
+    bench.record("relay-forward", False, last_detail)
+    return finish(bench, 1)
+
 
 def run_bench(bench: Bench, args: argparse.Namespace) -> int:
     # ------------------------------------------------------------------
