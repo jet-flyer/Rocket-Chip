@@ -320,6 +320,8 @@ PROMPT_RE = re.compile(r"\[(main|cal|flight|debug|settings|clock|gps)\]")
 TX_ARMED_LINE = "RADIO: TX timeout armed"
 TX_FIRED_LINE = "RADIO: TX timeout fired"
 RELAY_COUNT_RE = re.compile(r"\brelayed=(\d+)")
+RELAY_TX_DONE_RE = re.compile(r"\btx_done=(\d+)(?!\.)")
+RELAY_TX_FAIL_RE = re.compile(r"\btx_start_fail=(\d+)")
 
 
 def parse_relay_status(text: str) -> dict[str, int] | None:
@@ -328,8 +330,10 @@ def parse_relay_status(text: str) -> dict[str, int] | None:
     if not relayed_matches:
         return None
     rx_matches = RX_PKTS_RE.findall(text or "")
-    tx_matches = TX_SENT_RE.findall(text or "")
-    fail_matches = TX_FAIL_RE.findall(text or "")
+    tx_done_matches = RELAY_TX_DONE_RE.findall(text or "")
+    tx_matches = tx_done_matches or TX_SENT_RE.findall(text or "")
+    fail_done_matches = RELAY_TX_FAIL_RE.findall(text or "")
+    fail_matches = fail_done_matches or TX_FAIL_RE.findall(text or "")
     return {
         "rx": int(rx_matches[-1]) if rx_matches else 0,
         "tx": int(tx_matches[-1]) if tx_matches else 0,
@@ -3017,13 +3021,20 @@ def run_r63_self_check(check) -> None:
     check(a_relay.relay_bench and a_relay.relay_timeout == 35.0,
           "relay-bench: CLI flag and default timeout")
     sample_relay_t = (
-        "RX: 3 pkts\n"
-        "TX: 2 sent  0 fail  tx=idle\n"
+        "RX: 3 pkts  seq=0  -61dBm  6dB SNR  0 CRC err\n"
+        "    last=0.5s ago  tx=idle\n"
         "    relayed=2\n"
+        "  tx_start=2  tx_done=2\n"
+        "  tx_busy_drop=0  tx_hold_replace=0  tx_start_fail=0\n"
+        "RATE_HZ window_s=48 (Hz = n / window_s)\n"
+        "  tx_start=0.3 tx_done=0.3\n"
     )
     st_ok = parse_relay_status(sample_relay_t)
     check(st_ok == {"rx": 3, "tx": 2, "tx_fail": 0, "relayed": 2},
-          "relay-bench: parse_relay_status extracts rx/tx/fail/relayed")
+          "relay-bench: parse_relay_status extracts rx/tx_done/tx_start_fail/relayed")
+    sample_relay_legacy = "RX: 3 pkts\nTX: 2 sent  0 fail\n    relayed=2\n"
+    check(parse_relay_status(sample_relay_legacy) == {"rx": 3, "tx": 2, "tx_fail": 0, "relayed": 2},
+          "relay-bench: parse_relay_status supports TX: sent fallback")
     check(parse_relay_status("RX: 3 pkts\nTX: 2 sent  0 fail\n") is None,
           "relay-bench: parse_relay_status returns None without relayed=")
     ok_r, d_r = relay_forward_verdict(st_ok, sample_relay_t)
@@ -3368,7 +3379,7 @@ def run_relay_bench(bench: Bench, args: argparse.Namespace) -> int:
         bench.wait(
             1.5,
             lambda: "relayed=" in bench.veh.snapshot_from(mark)
-            or "TX:" in bench.veh.snapshot_from(mark),
+            and "LINK " in bench.veh.snapshot_from(mark),
             "relay t output",
         )
         full_v = bench.veh.snapshot_text()
