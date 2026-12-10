@@ -61,6 +61,7 @@ struct MissionProfile {
     uint32_t armed_timeout_ms;          // Auto-disarm if no launch
     uint32_t abort_timeout_ms;          // Pad (launch_ms==0) → IDLE; else LED beacon
     uint32_t coast_timeout_ms;          // Missed apogee fallback
+    float los_timeout_s;                // Link loss-of-signal timeout in seconds (project decision; derives Prox-1 Maximum_Failed_Token_Passes)
 
     // --- Guard thresholds ---
     // Thresholds from ArduPilot patterns / estimates. Validate on flight

@@ -261,45 +261,6 @@ static rc::ExecAckLatch g_awaitingExecAck = {};
 static constexpr uint8_t kStarcomDrainCap = 2;
 // One slot per posted frame; QP posts the pointer (R-70 / 6f.1).
 static rc::ScTxRing g_scTxRing;
-// R-32 R3: station PLCW/ACK air, not mute. Named cell "B5r (PLCW every 4th)"
-// in RADIO_SOAK_PASS_AB_2026-09-03.md (unrun). T1 B4 station-TX-on ~7.7 Hz
-// vs T3 mute ~9.9 Hz; busy_drop=0 (H3). Skip drain keeps sys.need_plcw.
-static constexpr uint8_t kStationPlcwEveryNthNav = 4;
-static uint32_t g_stationLastAirMs = 0;
-static uint8_t g_stationNavRxSincePlcw = 0;
-
-static bool station_plcw_cadence_allows() {
-    if constexpr (!job::kRadioModeRx) {
-        return true;
-    }
-    const uint32_t now = now_ms();
-    if (g_stationLastAirMs == 0) {
-        return true;
-    }
-    uint32_t nav_ms = g_telemAo.interval_ms;
-    if (nav_ms == 0) {
-        const uint8_t hz = rc::kDefaultRocketRadioConfig.nav_rate_hz;
-        nav_ms = (hz == 0) ? 200U : (1000U / hz);
-    }
-    const uint32_t min_ms =
-        static_cast<uint32_t>(kStationPlcwEveryNthNav) * nav_ms;
-    return (now - g_stationLastAirMs) >= min_ms;
-}
-
-// Expedited FARM-P RE3 does not set need_plcw (Blue Book). Product still
-// wants sparse status PLCWs. Arm every Nth CRC-ok station RX; drain
-// cadence keeps air at ~nav_hz/N (B5r). Do not change starcom RE3.
-static void station_arm_sparse_plcw() {
-    if constexpr (!job::kRadioModeRx) {
-        return;
-    }
-    g_stationNavRxSincePlcw++;
-    if (g_stationNavRxSincePlcw < kStationPlcwEveryNthNav) {
-        return;
-    }
-    g_stationNavRxSincePlcw = 0;
-    g_pump.copp.sys.need_plcw = true;
-}
 
 #ifndef ROCKETCHIP_HOST_TEST
 static rc::RadioConfig radio_from_catalog(uint8_t idx) {
@@ -566,9 +527,6 @@ static void starcom_on_frame_selected() {
 static void starcom_post_tx_evt(rc::RadioTxEvt* evt) {
     QACTIVE_POST(AO_Radio, &evt->super, AO_Telemetry);
     radio_rate_inc_pltu_post();
-    if constexpr (job::kRadioModeRx) {
-        g_stationLastAirMs = now_ms();
-    }
 }
 
 static bool starcom_drain_to_radio() {
@@ -583,29 +541,6 @@ static bool starcom_drain_to_radio() {
         const auto phy = rc::starcom_adapt::pump_mac_phy(g_pump);
         if (g_pump.mac.mode == starcom::ccsds::MacMode::active &&
             !phy.transmit) {
-            return false;
-        }
-    }
-    // R-32: spare status PLCWs ~nav/4. Seq cmd/ACK must not wait on that
-    // timer. Table 6-10 E39 is one owed PLCW then the pass token in the
-    // same contact; the cadence must not park that token in S56.
-    if constexpr (job::kRadioModeRx) {
-        const bool new_seq = g_pump.copp.seq_n != 0;
-        const bool must_air_now = g_pendingCmd.pending || g_pendingAckValid;
-        // No write to NEED_PLCW here. It is one variable (211.0-B-6 6.2.3.6.2): it goes false only when a PLCW is
-        // selected for output. The MAC picks (4.1.3.3): an owed PLCW goes first under case b when the last frame sent
-        // was a U-frame. When the last frame sent was a PLCW and a U-frame is waiting, that U-frame goes first (c or
-        // d) and sets the flag true, so the owed PLCW goes out next under case b. Case e applies only when no U-frame
-        // is waiting. Inside the U-frame request
-        // coppBytesToSend gives the expedited ACK before the Sequence Controlled command, so the drain
-        // (kStarcomDrainCap 2) airs the PLCW and the next frame.
-        const auto src = rc::starcom_adapt::pump_fifo_source(g_pump);
-        const bool contact_close =
-            src == starcom::ccsds::MacFifoSource::spdu ||
-            (g_pump.mac.persistence &&
-             src == starcom::ccsds::MacFifoSource::plcw);
-        if (!new_seq && !must_air_now && !contact_close &&
-            !station_plcw_cadence_allows()) {
             return false;
         }
     }
@@ -1401,7 +1336,7 @@ static void starcom_handle_rx(TelemAo* me, const rc::RadioRxEvt* rx_evt) {
     for (uint8_t i = 0; i < n; ++i) {
         in[i] = std::byte{rx_evt->buf[i]};
     }
-    const bool crc_ok = note_starcom_pltu_crc(std::span<const std::byte>(in, n));
+    (void)note_starcom_pltu_crc(std::span<const std::byte>(in, n));
 #ifndef ROCKETCHIP_HOST_TEST
     starcom_take_modem_sample();  // carrier and lock evidence come before the frame
 #endif
@@ -1413,9 +1348,6 @@ static void starcom_handle_rx(TelemAo* me, const rc::RadioRxEvt* rx_evt) {
 #ifndef ROCKETCHIP_HOST_TEST
     starcom_poll_mac_radio();
 #endif
-    if (crc_ok) {
-        station_arm_sparse_plcw();
-    }
     starcom_drain_to_radio();
     // RX must empty the FARM queue, not stop at one SDU.
     for (uint8_t i = 0; i < starcom::ccsds::kCoppSeqSlots; ++i) {
@@ -1557,9 +1489,9 @@ uint8_t AO_Telemetry_cycle_rate() {
 }
 
 // SET_RADIO_CONFIG → vehicle TX interval. Rate policy is radio_config_table.
-// Power-on: the station (caller) stays off the air for the post-boot wait before its first hail (ruling PA6,
-// pump_post_boot_wait_ms). pump_init already loads the boot-default hail value (ruling HC1). A PHY change
-// (AO_Telemetry_on_radio_phy_applied) does not start a session (W6).
+// Power-on: the station (caller) holds TX off in S80 for Reconnect_Wait_Duration before E84 hails
+// (211.0-B-6 Table 6-2 S80, pump_reconnect_wait_ms). pump_init already loads the boot-default hail value (ruling HC1).
+// A PHY change (AO_Telemetry_on_radio_phy_applied) does not start a session (W6).
 static void power_on_starcom_session() {
     rc::starcom_adapt::pump_init_for_this_job(g_pump);
     constexpr bool kCaller = job::kRadioModeRx;

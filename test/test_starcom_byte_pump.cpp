@@ -26,7 +26,7 @@
 
 static_assert(rc::starcom_adapt::kMacIdleTickMs == 10U);
 static_assert(rc::starcom_adapt::kHailWaitSlackMs == 20U);
-static_assert(rc::starcom_adapt::kDropCarrierMs == 20U);
+static_assert(rc::starcom_adapt::kMaxFailedTokenPasses == 3U);
 static_assert(rc::starcom_adapt::kReportPltuBytes == 14U);
 static_assert(rc::kCmdSduP2Offset == 12U);
 static_assert(rc::kCmdSduP4Offset == 20U);
@@ -2707,4 +2707,51 @@ TEST(StarcomBytePump, R57RemoteCommChangeRunsE69EvenWithLocalPress) {
     EXPECT_TRUE(v.remote_apply_now);
     EXPECT_EQ(v.pending_catalog_idx, 4U);
     EXPECT_FALSE(v.cc_drop_new);
+}
+
+// Step 3c: Time-first LOS derivation scales Maximum_Failed_Token_Passes with
+// the active token cycle (including future FSK cycles) and holds S80 ignore-RX.
+TEST(StarcomBytePump, DeriveMaxFailedTokenPassesAndS80IgnoresAirFrames) {
+    using rc::starcom_adapt::BytePump;
+    // Default LoRa cycle: 2614 ms -> ceil(7000 / 2614) = 3 turns.
+    EXPECT_EQ(rc::starcom_adapt::derive_max_failed_token_passes(7000U, 2614U), 3U);
+    // Faster FSK cycle: 500 ms -> ceil(7000 / 500) = 14 turns.
+    EXPECT_EQ(rc::starcom_adapt::derive_max_failed_token_passes(7000U, 500U), 14U);
+    // Slow cycle floor clamp: at least 2 turns so Comm_Change_Lifetime=0 fits.
+    EXPECT_EQ(rc::starcom_adapt::derive_max_failed_token_passes(1000U, 5000U), 2U);
+
+    static BytePump stn{};
+    rc::starcom_adapt::pump_init(stn, starcom::ccsds::Scid{2},
+                                 starcom::ccsds::Scid{1});
+    rc::starcom_adapt::pump_power_on_session(stn, true, 100);
+    ASSERT_EQ(stn.mac.state, starcom::ccsds::MacState::s80);
+    EXPECT_EQ(stn.mac.mib.maximum_failed_token_passes, 3U);
+    EXPECT_EQ(stn.mac.mib.drop_carrier_duration,
+              stn.mac.mib.reconnect_wait_duration);
+    EXPECT_EQ(stn.mac.mib.reconnect_wait_duration,
+              rc::starcom_adapt::pump_reconnect_wait_ms());
+
+    std::array<std::byte, 2> plcw_raw{};
+    starcom::ccsds::Plcw16 plcw{};
+    plcw.report_value = 3;
+    ASSERT_TRUE(starcom::ccsds::encodePlcw(plcw_raw, plcw).has_value());
+    starcom::ccsds::V3Fields hdr{};
+    hdr.p_frame = true;
+    hdr.qos_expedited = true;
+    hdr.pcid = rc::starcom_adapt::kSoakPcid;
+    hdr.scid = stn.local_scid;
+    hdr.destination = true;
+    std::array<std::byte, 32> frame{};
+    const auto vn = starcom::ccsds::encodeV3(frame, hdr, plcw_raw);
+    ASSERT_TRUE(vn.has_value());
+    std::array<std::byte, 64> wire{};
+    const auto pn = starcom::ccsds::encodePltu(
+        wire, std::span<const std::byte>(frame.data(), *vn));
+    ASSERT_TRUE(pn.has_value());
+
+    rc::starcom_adapt::pump_handle_air(
+        stn, std::span<const std::byte>(wire.data(), *pn));
+    EXPECT_FALSE(stn.copp.fop.plcw_heard);
+    EXPECT_FALSE(stn.air_heard);
+    EXPECT_EQ(stn.mac.state, starcom::ccsds::MacState::s80);
 }

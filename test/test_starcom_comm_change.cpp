@@ -326,6 +326,8 @@ struct Sim {
   }
 };
 
+sc::Tick relock_ms(Sim& sim, sc::Tick t0, sc::Tick limit_ms);
+
 // Station COMM_CHANGE P-frame, the same SPDU order as queueFromCv.
 std::size_t station_request(std::uint8_t idx, std::span<std::byte> wire) {
   const auto cv = sa::pump_comm_value_for_catalog(idx);
@@ -845,9 +847,10 @@ TEST(StarcomCommChange, LostRequestRevertsToHailAndRecovers) {
   EXPECT_EQ(sim.stn.rx_phy, kIdx250);
   EXPECT_EQ(sim.veh.phy, kIdx250);
   EXPECT_EQ(sa::pump_catalog_from_pl(sim.stn.p.mac.hail_cv.pl_tx), kIdx250);
-  // Before Step 3c sizes Reconnect_Wait_Duration, E84 re-hails on kIdx250 after
-  // 20 ms while the vehicle is still active and sees E69 on kIdx250.
-  EXPECT_LE(sim.veh.remote_armed, 1);
+  // Step 3c: S80 Reconnect holds caller silent for Reconnect_Wait_Duration until
+  // the responder reaches S2, so E84 re-hail does not trigger E69 on kIdx250.
+  EXPECT_EQ(sim.veh.remote_armed, 0);
+  ASSERT_NE(relock_ms(sim, sim.t, 20000), 0U);
   ASSERT_TRUE(sim.hop(kIdx500, sc::MacState::s60));
   EXPECT_EQ(sim.stn.phy, kIdx500);
   EXPECT_EQ(sim.veh.phy, kIdx500);
@@ -1282,8 +1285,8 @@ void reboot(Side& s, bool station, sc::Tick t) {
   boot(s, t);
 }
 
-// One end powers on as the firmware does (power_on_starcom_session): the station (caller) stays off the air for the
-// post-boot wait (ruling PA6), then hails. reboot() above starts at once (no wait): a station that re-hails at once.
+// One end powers on as the firmware does (power_on_starcom_session): the station (caller) holds TX off in S80 for
+// Reconnect_Wait_Duration (Table 6-2 S80 / E84), then hails. reboot() above starts at once via pump_start_session.
 void power_on(Side& s, bool station, sc::Tick t) {
   s = Side{};
   s.station = station;
@@ -1297,12 +1300,14 @@ void power_on(Side& s, bool station, sc::Tick t) {
   sa::pump_power_on_session(s.p, station, t);
 }
 
-// Steps until both ends are active on the same preset. The ms from t0, or 0 if not within limit_ms.
+// Steps until both ends are active (not in S80 Reconnect wait) on the same preset. The ms from t0, or 0 if not within limit_ms.
 sc::Tick relock_ms(Sim& sim, sc::Tick t0, sc::Tick limit_ms) {
   while (sim.t < t0 + limit_ms) {
     sim.step();
     if (sim.veh.phy == sim.stn.phy && sim.stn.p.mac.mode == sc::MacMode::active &&
-        sim.veh.p.mac.mode == sc::MacMode::active) {
+        sim.veh.p.mac.mode == sc::MacMode::active &&
+        sim.stn.p.mac.state != sc::MacState::s80 &&
+        sim.veh.p.mac.state != sc::MacState::s80) {
       return sim.t - t0;
     }
   }
@@ -1402,7 +1407,7 @@ PowerOnResult station_power_on(Sim& sim) {
   PowerOnResult r{};
   const sc::Tick t0 = sim.t;
   power_on(sim.stn, true, sim.t);
-  while (sim.stn.p.boot_wait && sim.t < t0 + 30000) {
+  while (sim.stn.p.mac.state == sc::MacState::s80 && sim.t < t0 + 30000) {
     sim.step();
   }
   r.veh_at_first_hail = sim.veh.p.mac.state;
@@ -1447,7 +1452,7 @@ TEST(StarcomCommChange, StationRebootOn500Relocks) {
 
 // The mirror case: the vehicle reboots onto the hail preset and waits for a hail (S2). The station on 500 loses
 // it, the failed token passes reach the limit, and Table 6-10 E83 takes the caller to S80 with the transceiver back
-// to the initial Hail settings. The station then hails on 250 (E84, or the adapter re-init after the PHY change).
+// to the initial Hail settings. The station then holds S80 for Reconnect_Wait_Duration before E84 hails on 250.
 TEST(StarcomCommChange, VehicleRebootOn500Relocks) {
   static Sim sim{};
   sim = Sim{};
@@ -1456,7 +1461,7 @@ TEST(StarcomCommChange, VehicleRebootOn500Relocks) {
   reboot(sim.veh, false, sim.t);
   const sc::Tick ms = relock_ms(sim, sim.t, 30000);
   EXPECT_NE(ms, 0U);
-  EXPECT_LT(ms, 15000U);
+  EXPECT_LT(ms, 25000U);
   EXPECT_EQ(sim.stn.token_limit, 1);  // E83 on the station
   EXPECT_EQ(sim.veh.token_limit, 0);
   EXPECT_EQ(sim.stn.phy, kIdx250);
@@ -1526,7 +1531,7 @@ TEST(StarcomCommChange, VehicleRebootOn250CommandDelivered) {
   reboot(sim.veh, false, sim.t);
   const sc::Tick ms = relock_ms(sim, sim.t, 30000);
   EXPECT_NE(ms, 0U);
-  EXPECT_LT(ms, 15000U);
+  EXPECT_LT(ms, 25000U);
   EXPECT_EQ(sim.veh.token_limit, 0);
   EXPECT_EQ(sim.stn.phy, kIdx250);
   EXPECT_EQ(sim.veh.phy, kIdx250);
@@ -1563,11 +1568,11 @@ TEST(StarcomCommChange, StationRebootOn250AfterHopBackMatchesCounters) {
     EXPECT_EQ(sim.veh.p.copp.farm.v_r, 3U);
     EXPECT_EQ(sim.stn.p.copp.fop.v_s, 3U);
     power_on(sim.stn, true, sim.t);
-    // The station powers on as the firmware does (ruling PA6 post-boot wait), then hails.
-    const sc::Tick bound = sa::pump_post_boot_wait_ms() + 3000U;
+    // The station powers on into S80 Reconnect for Reconnect_Wait_Duration, then E84 hails.
+    const sc::Tick bound = sa::pump_reconnect_wait_ms() + 3000U;
     const sc::Tick ms = relock_ms(sim, sim.t, 30000);
     ASSERT_NE(ms, 0U);
-    EXPECT_GE(ms, sa::pump_post_boot_wait_ms());
+    EXPECT_GE(ms, sa::pump_reconnect_wait_ms());
     EXPECT_LT(ms, bound);
     expect_link_carries(sim);
     expect_command_delivered(sim);
@@ -1586,10 +1591,10 @@ TEST(StarcomCommChange, StationPowerOnOn250AfterCommandsRelocks) {
   static Sim sim{};
   sim = Sim{};
   session_on_250_with_commands(sim, 3);
-  const sc::Tick wait = sa::pump_post_boot_wait_ms();
+  const sc::Tick wait = sa::pump_reconnect_wait_ms();
   const PowerOnResult r = station_power_on(sim);
   ::testing::Test::RecordProperty("relock_ms", static_cast<int>(r.relock_ms));
-  ::testing::Test::RecordProperty("post_boot_wait_ms", static_cast<int>(wait));
+  ::testing::Test::RecordProperty("reconnect_wait_ms", static_cast<int>(wait));
   EXPECT_EQ(r.veh_at_first_hail, sc::MacState::s2);
   EXPECT_NE(r.relock_ms, 0U);
   EXPECT_GE(r.relock_ms, wait);
@@ -1627,7 +1632,7 @@ TEST(StarcomCommChange, StationDiesWhileVehicleInS60E85ThenCommandDelivered) {
   power_on(sim.stn, true, sim.t);
   bool e85 = false;
   sc::MacState prev = sim.veh.p.mac.state;
-  while (sim.stn.p.boot_wait && sim.t < t0 + 30000) {
+  while (sim.stn.p.mac.state == sc::MacState::s80 && sim.t < t0 + 30000) {
     sim.step();
     const sc::MacState now = sim.veh.p.mac.state;
     if (prev == sc::MacState::s60 && now == sc::MacState::s2) {
@@ -1655,7 +1660,7 @@ TEST(StarcomCommChange, StationDiesWhileVehicleInS60E85ThenCommandDelivered) {
 // V(R), whether it reached S2 by PA4 or by E85; 211.0-B-6 7.2.3.2).
 TEST(StarcomCommChange, StationPowerOnOn250EveryPhaseRelocks) {
   static Sim sim{};
-  const sc::Tick wait = sa::pump_post_boot_wait_ms();
+  const sc::Tick wait = sa::pump_reconnect_wait_ms();
   for (std::uint8_t k = 0; k <= 3; ++k) {
     for (sc::Tick off = 0; off < 5000U; off += 150U) {
       SCOPED_TRACE(::testing::Message() << "commands " << static_cast<int>(k) << " phase " << off << " ms");
@@ -1838,4 +1843,20 @@ TEST(StarcomCommChange, ResyncLifetimeExpiryLeavesS2ThenResyncSucceeds) {
   EXPECT_EQ(sim.veh.p.copp.farm.v_r, 0U);
   EXPECT_EQ(sim.stn.p.copp.fop.v_s, 0U);
   expect_command_delivered(sim);  // a new command: V(S) 0 -> 1, delivered and acknowledged
+}
+
+// Step 3c: Verify flight_mac_mib() time-first LOS derivation and project invariant
+// comm_change_lifetime + 1 < maximum_failed_token_passes, plus Drop_Carrier_Duration /
+// Reconnect_Wait_Duration separation.
+TEST(StarcomCommChange, FlightMibTimeFirstLosAndReconnectWait) {
+  static sa::BytePump stn{};
+  sa::pump_init(stn, sc::Scid{2}, sc::Scid{1});
+  const sc::Tick cycle = sa::kDefaultTokenCycleMs;
+  EXPECT_EQ(stn.mac.mib.maximum_failed_token_passes, 3U);
+  EXPECT_EQ(stn.mac.mib.comm_change_lifetime, 1U);
+  EXPECT_LT(static_cast<unsigned>(stn.mac.mib.comm_change_lifetime) + 1U,
+            static_cast<unsigned>(stn.mac.mib.maximum_failed_token_passes));
+  EXPECT_EQ(stn.mac.mib.drop_carrier_duration, 4U * cycle);
+  EXPECT_EQ(stn.mac.mib.reconnect_wait_duration, 4U * cycle);
+  EXPECT_EQ(sa::pump_reconnect_wait_ms(), 4U * cycle);
 }

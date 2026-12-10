@@ -34,6 +34,7 @@ FIELDS = [
     ('ARMED_TIMEOUT_MS',    'armed_timeout_ms',          'uint32', (1000, 3600000)),
     ('ABORT_TIMEOUT_MS',    'abort_timeout_ms',           'uint32', (1000, 3600000)),
     ('COAST_TIMEOUT_MS',    'coast_timeout_ms',           'uint32', (1000, 600000)),
+    ('LOS_TIMEOUT_S',       'los_timeout_s',              'float',  (1.0, 300.0)),
     # Guard thresholds
     ('LAUNCH_ACCEL',        'launch_accel_threshold',     'float',  (0.5, 500.0)),
     ('LAUNCH_HOLD_MS',      'launch_sustain_ms',          'uint32', (10, 5000)),

@@ -67,6 +67,7 @@ TEST(MissionProfileRocket, TimeoutsMatchCfg) {
     EXPECT_EQ(rc::kDefaultRocketProfile.armed_timeout_ms, 300000u);
     EXPECT_EQ(rc::kDefaultRocketProfile.abort_timeout_ms, 300000u);
     EXPECT_EQ(rc::kDefaultRocketProfile.coast_timeout_ms, 15000u);
+    EXPECT_FLOAT_EQ(rc::kDefaultRocketProfile.los_timeout_s, 7.0f);
 }
 
 TEST(MissionProfileRocket, SafetyLockoutsMatchCfg) {
@@ -141,7 +142,8 @@ TEST(MissionProfileStruct, NoPointers) {
     // IVP-120: +12 bytes (baro landing + backstop fields)
     // Opening-shock fields: 2 floats + uint32.
     // OptionalParam<float> (R-39 knock-on): +8 bytes for two enabled flags + padding.
-    EXPECT_LE(sizeof(rc::MissionProfile), 424u);
+    // Step 3c: +4 bytes for los_timeout_s.
+    EXPECT_LE(sizeof(rc::MissionProfile), 428u);
 }
 
 TEST(MissionProfileStruct, AllTimeoutsPositive) {
@@ -149,12 +151,14 @@ TEST(MissionProfileStruct, AllTimeoutsPositive) {
     EXPECT_GT(rc::kDefaultRocketProfile.armed_timeout_ms, 0u);
     EXPECT_GT(rc::kDefaultRocketProfile.abort_timeout_ms, 0u);
     EXPECT_GT(rc::kDefaultRocketProfile.coast_timeout_ms, 0u);
+    EXPECT_GT(rc::kDefaultRocketProfile.los_timeout_s, 0.0f);
     EXPECT_GT(rc::kDefaultRocketProfile.burnout_backup_ms, 0u);
     EXPECT_GT(rc::kDefaultRocketProfile.main_backup_ms, 0u);
 
     EXPECT_GT(rc::kHabProfile.armed_timeout_ms, 0u);
     EXPECT_GT(rc::kHabProfile.abort_timeout_ms, 0u);
     EXPECT_GT(rc::kHabProfile.coast_timeout_ms, 0u);
+    EXPECT_GT(rc::kHabProfile.los_timeout_s, 0.0f);
     EXPECT_GT(rc::kHabProfile.burnout_backup_ms, 0u);
     EXPECT_GT(rc::kHabProfile.main_backup_ms, 0u);
 }

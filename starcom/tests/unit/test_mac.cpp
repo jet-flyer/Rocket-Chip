@@ -2957,6 +2957,50 @@ void test_first_tick_does_not_consume_uptime()
   CHECK(s.state == MacState::s11);
 }
 
+void test_reconnect_wait_duration_separate_and_boot_s80()
+{
+  // Reconnect_Wait_Duration takes precedence over Drop_Carrier_Duration for S80 WT;
+  // zero falls back to Drop_Carrier_Duration.
+  {
+    MacMib mb = test_mib();
+    mb.drop_carrier_duration = 5;
+    mb.reconnect_wait_duration = 12;
+    mb.hail_lifetime = 40;
+    MacSession s{};
+    macInit(s, mb, MacDuplex::half, nullptr, &noEndpointSys(0));
+    macStartReconnect(s, 100);
+    CHECK(s.role == starcom::ccsds::MacRole::caller);
+    CHECK(s.mode == MacMode::active);
+    CHECK(s.state == MacState::s80);
+    CHECK(!s.transmit_on);
+    CHECK(s.wait_armed);
+    CHECK(s.wait_left == 12);
+    macTick(s, 111);
+    CHECK(s.state == MacState::s80);
+    macTick(s, 112);  // E84: S80 -> S11 after Reconnect_Wait_Duration
+    CHECK(s.state == MacState::s11);
+    CHECK(s.mode == MacMode::connecting_t);
+    CHECK(s.transmit_on);
+    CHECK(s.persistence);
+    CHECK(s.hail_life_left == 40);
+  }
+  {
+    // E83 uses reconnect_wait_duration when set, separate from drop_carrier_duration.
+    MacMib mb = test_mib();
+    mb.maximum_failed_token_passes = 2;
+    mb.drop_carrier_duration = 5;
+    mb.reconnect_wait_duration = 15;
+    MacSession s{};
+    macInit(s, mb, MacDuplex::half, nullptr, &noEndpointSys(0));
+    Tick now = half_caller_to_s50(s);
+    s.token_fail_n = 2;
+    now += s.mib.send_duration;
+    macTick(s, now);
+    CHECK(s.state == MacState::s80);
+    CHECK(s.wait_left == 15);
+  }
+}
+
 }  // namespace
 
 int run_mac_tests()
@@ -3039,6 +3083,7 @@ int run_mac_tests()
   test_r58_carrier_loss_loads_on_state_conditions();
   test_pa1_responder_has_no_pa1_s2();
   test_first_tick_does_not_consume_uptime();
+  test_reconnect_wait_duration_separate_and_boot_s80();
   test_heap();
   return g_fails;
 }

@@ -33,6 +33,12 @@ void clearWait(MacSession& m) noexcept
   m.wait_armed = false;
 }
 
+Tick reconnectWaitDuration(MacSession const& m) noexcept
+{
+  return (m.mib.reconnect_wait_duration != 0) ? m.mib.reconnect_wait_duration
+                                              : m.mib.drop_carrier_duration;
+}
+
 bool isRadioRequest(MacNotify n) noexcept
 {
   return n == MacNotify::comm_change_apply_rx || n == MacNotify::comm_change_ok ||
@@ -479,7 +485,7 @@ bool macTickCarrierLoss(MacSession& m, Tick dt) noexcept
     if (m.role == MacRole::caller)
     {  // E80
       applyState(m, MacState::s80);
-      loadWait(m, m.mib.drop_carrier_duration);
+      loadWait(m, reconnectWaitDuration(m));
     }
     else
     {  // E82
@@ -663,7 +669,7 @@ void applyChartEffects(MacSession& m, std::uint32_t effects) noexcept
   }
   if ((effects & MacChartEffects::kLoadWtReconnectWait) != 0U)
   {
-    loadWait(m, m.mib.drop_carrier_duration);
+    loadWait(m, reconnectWaitDuration(m));
   }
   if ((effects & MacChartEffects::kStartHailLife) != 0U)
   {
@@ -729,7 +735,7 @@ bool dispatchCommChangeLifetimeExpiry(MacSession& m) noexcept
   m.comm_change_sends = 0;
   m.transmit_on = false;
   applyState(m, MacState::s80);
-  loadWait(m, m.mib.drop_carrier_duration);
+  loadWait(m, reconnectWaitDuration(m));
   notify(m, MacNotify::comm_change_failed);
   notify(m, MacNotify::comm_change_revert);
   return true;
@@ -759,7 +765,7 @@ void dispatchTokenPassLimit(MacSession& m) noexcept
   if (m.role == MacRole::caller)
   {  // E83
     applyState(m, MacState::s80);
-    loadWait(m, m.mib.drop_carrier_duration);
+    loadWait(m, reconnectWaitDuration(m));
   }
   else
   {  // PA4
@@ -1095,6 +1101,15 @@ void macSetMode(MacSession& m, MacMode mode, Tick now) noexcept
       /* no action: duplex is full or half, so active mode does not enter S71 or S72 */
     }
   }
+}
+
+void macStartReconnect(MacSession& m, Tick now) noexcept
+{
+  startIntervalClock(m, now);
+  enterS1(m, now, false);
+  m.role = MacRole::caller;
+  applyState(m, MacState::s80);
+  loadWait(m, reconnectWaitDuration(m));
 }
 
 void macOnHailReceived(MacSession& m, Tick now) noexcept

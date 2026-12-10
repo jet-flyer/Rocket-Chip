@@ -128,21 +128,31 @@ starcom::ccsds::MacMib flight_mac_mib(starcom::ccsds::Scid local) noexcept {
   }
   m.hail_wait_duration = kHailWaitMs;  // byte_pump.h, one value for all presets
   m.hail_lifetime = kHailLifetimeMs;  // project choice, finite duration (W5 / J20)
-  m.drop_carrier_duration = kDropCarrierMs;
-  m.maximum_failed_token_passes = kMaxFailedTokenPasses;  // Annex C, project value (byte_pump.h)
+  // 211.0-B-6 6.2.1 Table 6-2 S80, Annex C Drop_Carrier_Duration (DLL-172, M), and
+  // Tables 6-7/6-10 Reconnect_Wait_Duration (E80/E81, E83/E84): keep
+  // Drop_Carrier_Duration <= Reconnect_Wait_Duration and hold caller TX off for
+  // (Maximum_Failed_Token_Passes + 1) token cycles so responder enters S2 before E84.
+  // Rocket Chip project decision (not a CCSDS 211.0-B-6 mandate): derive
+  // Maximum_Failed_Token_Passes = ceil(los_timeout_ms / token_cycle_ms).
+  const starcom::ccsds::Tick token_cycle = w.carrier_loss + w.veh_recv;
+  const std::uint8_t max_failed_tokens =
+      derive_max_failed_token_passes(kLosTimeoutMs, token_cycle);
+  const starcom::ccsds::Tick reconnect_wait =
+      (static_cast<starcom::ccsds::Tick>(max_failed_tokens) + 1U) * token_cycle;
+  m.drop_carrier_duration = reconnect_wait;
+  m.reconnect_wait_duration = reconnect_wait;
+  m.maximum_failed_token_passes = max_failed_tokens;
   m.comm_change_lifetime = kCommChangeLifetime;
   m.carrier_loss_timer_duration = w.carrier_loss;
   m.plcw_repeat_interval = w.veh_send;
   // 211.0-B-6 SET V(R) persistent activity (7.2.3.2.1 b and e; Annex C, DLL-179 and DLL-176). Both values are
   // implementation specific; the book gives none. The vehicle answers a SET V(R) with a PLCW in its next contact
   // (RE2 sets NEED_PLCW), so the Resync_Response comes within one token cycle (the vehicle CARRIER_LOSS_TIMER
-  // duration plus its Receive_Duration, the PA6 cycle in pump_post_boot_wait_ms): Resync_Waiting_Period is one
-  // cycle. Resync_Lifetime is Maximum_Failed_Token_Passes + 1 cycles, the PA6 window; a peer silent that long has
+  // duration plus its Receive_Duration): Resync_Waiting_Period is one cycle. Resync_Lifetime is
+  // (Maximum_Failed_Token_Passes + 1) cycles, matching S80 Reconnect_Wait_Duration; a peer silent that long has
   // also reached the token-pass limit (project choice).
-  const starcom::ccsds::Tick token_cycle = w.carrier_loss + w.veh_recv;
   m.resync_waiting_period = token_cycle;
-  m.resync_lifetime =
-      (static_cast<starcom::ccsds::Tick>(kMaxFailedTokenPasses) + 1U) * token_cycle;
+  m.resync_lifetime = reconnect_wait;
   m.local_scid = local;
   m.local_pcid = kSoakPcid;
   return m;
@@ -575,7 +585,6 @@ bool dispatch_p_frame_spdu(BytePump& p, std::span<const std::byte> data,
 
 void pump_init(BytePump& p, starcom::ccsds::Scid local,
                starcom::ccsds::Scid remote) noexcept {
-  p.boot_wait = false;
   p.local_scid = local;
   p.remote_scid = remote;
   p.pending_catalog_valid = false;
@@ -794,6 +803,13 @@ void pump_receive_bytes(BytePump& p, std::span<const std::byte> octets) noexcept
 namespace {
 
 void handle_air_frame(BytePump& p, std::span<const std::byte> octets) noexcept {
+  if (p.mac.state == starcom::ccsds::MacState::s80) {
+    // 211.0-B-6 Table 6-2 S80 Reconnect: caller holds transmitter off to force
+    // the responder into S2; Table 6-10 has no receive events in S80. Ignore
+    // dying-session frames so they do not falsely set fop.plcw_heard or trigger
+    // SE3/SE4 before E84 hails.
+    return;
+  }
   const auto pltu = starcom::ccsds::decodePltu(octets);
   if (!pltu) {
     starcom::ccsds::coppReceiveBytes(p.copp, octets);
@@ -928,10 +944,6 @@ void pump_check_no_frames_pending(BytePump& p, starcom::ccsds::Tick now,
 }
 
 void pump_tick(BytePump& p, starcom::ccsds::Tick now, bool tx_busy) noexcept {
-  // Ruling PA6: the post-boot wait is over, so the caller hails (Table 6-10 E31).
-  if (p.boot_wait && (now - p.boot_wait_start) >= p.boot_wait_ms) {
-    pump_start_session(p, true, now);
-  }
   // 211.0 6.5.2: CARRIER_ACQUIRED follows the PHY (211.1-B-4 §3.2, rows C2 to C4).
   tick_phy_signals(p, now);
   const auto before = p.mac.state;
@@ -955,32 +967,22 @@ void pump_tick(BytePump& p, starcom::ccsds::Tick now, bool tx_busy) noexcept {
   note_state(p);
 }
 
-// Ruling PA6 (Duke, 2026-11-28, option b): the Post-boot wait. A station (caller) that reboots with no PHY change
-// finds the vehicle (responder) still in its data-services session; the vehicle reads each new hail in S60/S61 as a
-// COMM_CHANGE (Table 6-11 E69) and drops it in S50-S52, so no new session starts. Kept off the air for longer than
-// the responder takes to give up on it, the caller's first hail meets a responder in S2 (Table 6-10 E30), and a new
-// session starts at both ends (7.3.1 RE0). The responder gives up after Maximum_Failed_Token_Passes failed token
-// cycles (Annex C: S50-S56-S58-S62-E50-S51-S52-S50; then PA4 to S2) or a carrier loss in S60 (E85 to S2),
-// whichever comes first. One failed cycle is its Send_Duration, the contact tail and its Receive_Duration, which
-// is its CARRIER_LOSS_TIMER duration (Send_Duration and the contact tail, session_windows) plus its Receive_Duration.
-// One cycle more than the limit is the margin: the cycle in progress when the caller went off the air may end
-// without a counted miss. Like Reconnect_Wait_Duration (Annex C), a value the project sets.
-starcom::ccsds::Tick pump_post_boot_wait_ms() noexcept {
-  const starcom::ccsds::MacMib v = flight_mac_mib(starcom::ccsds::Scid{1});
-  const starcom::ccsds::Tick cycle =
-      v.carrier_loss_timer_duration + v.receive_duration;
-  return (static_cast<starcom::ccsds::Tick>(v.maximum_failed_token_passes) + 1U) *
-         cycle;
+// 211.0-B-6 Table 6-2 S80 / E83-E84 (rulings J12, J13, replacing PA6): when a caller boots or
+// loses the link, holding TX off for Reconnect_Wait_Duration (= Drop_Carrier_Duration) lets the
+// responder reach S2 before E84 hails (E30). Sized to (Maximum_Failed_Token_Passes + 1) vehicle
+// token cycles so one cycle already in progress cannot starve a counted miss.
+starcom::ccsds::Tick pump_reconnect_wait_ms() noexcept {
+  return flight_mac_mib(starcom::ccsds::Scid{2}).reconnect_wait_duration;
 }
 
 // 211.0-B-6 Synch_Timeout (7.2.2 i, Annex C, DLL-182): after an invalid PLCW (SE3) FOP-P waits this long for a
 // valid one, then SE4 notifies the controller (Annex D #8) and, with Resync_Local true, starts the SET V(R)
 // activity (7.2.3.2), which sets the far V(R) to this end's NN(R). The book gives no value. The vehicle sends a
 // PLCW at least once per token cycle (PLCW_Repeat_Interval is its Send_Duration, flight_mac_mib), so in a
-// synchronized session the next valid PLCW comes within one cycle (the PA6 cycle above). One more cycle rides out
-// one lost contact (project choice, same margin as the PA6 wait). After a one-end reboot every PLCW is invalid, so
-// SE4 comes after this time. The timer starts only at an invalid PLCW (SE3): with no PLCW at all (a dead link) it
-// does not run, and the carrier-loss path (E85, the token-pass limit) handles the loss.
+// synchronized session the next valid PLCW comes within one cycle. One more cycle rides out one lost contact
+// (project choice). After a one-end reboot every PLCW is invalid, so SE4 comes after this time. The timer starts
+// only at an invalid PLCW (SE3): with no PLCW at all (a dead link) it does not run, and the carrier-loss path
+// (E85, the token-pass limit) handles the loss.
 starcom::ccsds::Tick pump_synch_timeout_ms() noexcept {
   const starcom::ccsds::MacMib v = flight_mac_mib(starcom::ccsds::Scid{1});
   const starcom::ccsds::Tick cycle =
@@ -994,11 +996,12 @@ void pump_power_on_session(BytePump& p, bool caller,
     pump_start_session(p, false, now);
     return;
   }
-  // MODE inactive always runs enterS1 (macSetMode), which is the COP-P session startup: RE0, then Initialize.
-  starcom::ccsds::macSetMode(p.mac, starcom::ccsds::MacMode::inactive, now);
-  p.boot_wait = true;
-  p.boot_wait_start = now;
-  p.boot_wait_ms = pump_post_boot_wait_ms();
+  p.local_comm_change = false;
+  p.cc_held = false;
+  p.remote_apply_now = false;
+  // 211.0-B-6 Table 6-2 S80 / E84: initialize COP-P in S1, then hold caller TX off in S80 for
+  // Reconnect_Wait_Duration before E84 enters S11 to hail (replaces separate PA6 wait).
+  starcom::ccsds::macStartReconnect(p.mac, now);
   note_state(p);
 }
 
@@ -1022,7 +1025,6 @@ void pump_on_phy_applied(BytePump& p) noexcept {
 
 void pump_start_session(BytePump& p, bool caller,
                         starcom::ccsds::Tick now) noexcept {
-  p.boot_wait = false;
   // A new session ends any hop in flight (R-37).
   p.local_comm_change = false;
   p.cc_held = false;
@@ -1153,9 +1155,6 @@ static starcom::ccsds::Result<std::size_t> air_to_send(
 
 starcom::ccsds::Result<std::size_t> pump_air_to_send(
     BytePump& p, std::span<std::byte> out) noexcept {
-  if (p.boot_wait) {
-    return std::size_t{0};  // ruling PA6: off the air until the post-boot wait ends
-  }
   const auto n = air_to_send(p, out);
   note_state(p);
   return n;

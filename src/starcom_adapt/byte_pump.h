@@ -26,6 +26,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include "flight_director/mission_profile.h"
 #include "starcom_adapt/prox/prox_config.h"
 #include "rocketchip/radio_top_edge.h"
 
@@ -123,23 +124,57 @@ constexpr starcom::ccsds::Tick worst_hail_wait_ms() noexcept {
 inline constexpr starcom::ccsds::Tick kHailWaitMs = worst_hail_wait_ms();
 static_assert(kHailWaitMs == 918U,
               "Hail_Wait_Duration drifted from 918 ms (push 1 option B')");
-// Drop_Carrier_Duration: CCSDS 211.0-B-6 names it only in the S80 Reconnect
-// row of Table 6-3. The book has no 6.2.4 entry for it. The value is a project
-// choice.
-inline constexpr starcom::ccsds::Tick kDropCarrierMs = 20;
+// Drop_Carrier_Duration (CCSDS 211.0-B-6 6.2.1 Table 6-2 S80; Annex C DLL-172,
+// Mandatory, session static) and Reconnect_Wait_Duration (Tables 6-7 E80/E81,
+// 6-10 E83/E84) are computed in flight_mac_mib() from the active token cycle
+// as (Maximum_Failed_Token_Passes + 1) * token_cycle (rulings J12, J13).
 // Comm_Change_Lifetime as a repeat count. The value and its reasoning live in prox/prox_config.h with the other open
 // half-duplex comm-change values.
 inline constexpr std::uint8_t kCommChangeLifetime = prox::kCommChangeLifetime;
 
-// Hail_Lifetime as a duration (project choice, W5). About 20 s: twice the time a
-// lost responder takes to reach S2 (the PA6 window, about 8.9 s). 0 would mean
-// no abort; that is a project convention, not book text (211.0 6.2.4.14.2).
+// Hail_Lifetime as a duration (project choice, W5). About 20 s: almost twice the
+// S80 Reconnect_Wait_Duration (10.456 s). 0 would mean no abort; that is a project
+// convention, not book text (211.0 6.2.4.14.2).
 inline constexpr starcom::ccsds::Tick kHailLifetimeMs = 20000;
-// 211.0-B-6 Annex C Maximum_Failed_Token_Passes: Optional, no book default; project value 4 (CONFORMANCE). At the
-// limit: Table 6-10 E83 (caller) or PA4 (responder), and MacNotify::token_pass_limit back to the hail row.
-inline constexpr std::uint8_t kMaxFailedTokenPasses = 4;
-static_assert(kCommChangeLifetime < kMaxFailedTokenPasses,
-              "Comm_Change_Lifetime (repeat count) stays below Maximum_Failed_Token_Passes");
+// Rocket Chip project decision (not a CCSDS 211.0-B-6 mandate):
+// User-facing link loss-of-signal timeout lives in MissionProfile (seconds).
+inline constexpr starcom::ccsds::Tick kLosTimeoutMs =
+    static_cast<starcom::ccsds::Tick>(
+        (rc::kDefaultRocketProfile.los_timeout_s * 1000.0F) + 0.5F);
+static_assert(kLosTimeoutMs == 7000U,
+              "Default rocket profile LOS_TIMEOUT_S drifted from 7.0 s");
+// Rocket Chip project decision (not a CCSDS 211.0-B-6 mandate):
+// Derive 211.0-B-6 Annex C Maximum_Failed_Token_Passes (Optional, no book default)
+// from active LOS timeout and token cycle = ceil(los_timeout_ms / token_cycle_ms),
+// clamped to [2, 255] so Comm_Change_Lifetime + 1 < Maximum_Failed_Token_Passes remains valid.
+constexpr std::uint8_t derive_max_failed_token_passes(
+    starcom::ccsds::Tick los_timeout_ms,
+    starcom::ccsds::Tick token_cycle_ms) noexcept {
+  if (token_cycle_ms == 0U || los_timeout_ms == 0U) {
+    return 2U;
+  }
+  const starcom::ccsds::Tick turns =
+      (los_timeout_ms + token_cycle_ms - 1U) / token_cycle_ms;
+  if (turns < 2U) {
+    return 2U;
+  }
+  if (turns > 255U) {
+    return 255U;
+  }
+  return static_cast<std::uint8_t>(turns);
+}
+// Default LoRa token cycle in ms: carrier_loss (1983) + veh_recv (631) = 2614 ms.
+inline constexpr starcom::ccsds::Tick kDefaultTokenCycleMs = 2614;
+inline constexpr std::uint8_t kMaxFailedTokenPasses =
+    derive_max_failed_token_passes(kLosTimeoutMs, kDefaultTokenCycleMs);
+static_assert(kMaxFailedTokenPasses == 3U,
+              "Derived Maximum_Failed_Token_Passes drifted from 3 turns at default cycle");
+// Rocket Chip project decision (not a CCSDS 211.0-B-6 mandate):
+// Comm_Change_Lifetime (repeats) + 1 (initial send) < Maximum_Failed_Token_Passes
+// so COMM_CHANGE abort (PA1_S80 + Annex D #1) completes strictly before token-pass disconnect.
+static_assert(static_cast<unsigned>(kCommChangeLifetime) + 1U <
+                  static_cast<unsigned>(kMaxFailedTokenPasses),
+              "Comm_Change_Lifetime + 1 must stay strictly below Maximum_Failed_Token_Passes");
 // ASM 3 + Version-3 header 5 + 2-octet SPDU + CRC-32 4.
 // CCSDS 211.2-B-3 3.2.3 and 3.2.5, and 211.0-B-6 3.2.1.
 inline constexpr std::uint8_t kReportPltuBytes = 14;
@@ -245,11 +280,6 @@ struct BytePump {
   // 211.0 6.3.2.3: FIFO empty after PHY TxDone. Host tests empty at post.
   bool defer_spdu_fifo_empty = false;
   bool spdu_on_air = false;
-  // Ruling PA6: after power-on the caller stays inactive (S1, off the air) for boot_wait_ms from boot_wait_start,
-  // then pump_tick starts the session (Table 6-10 E31). See pump_post_boot_wait_ms.
-  bool boot_wait = false;
-  starcom::ccsds::Tick boot_wait_start = 0;
-  starcom::ccsds::Tick boot_wait_ms = 0;
   // APID 0x001 nav. APID 0x003 is this end only (vehicle ACK or station command).
   SpaceSeqLane seq_nav{};
   SpaceSeqLane seq_cmd{};
@@ -317,16 +347,17 @@ void pump_check_no_frames_pending(BytePump& p, starcom::ccsds::Tick now,
                                   bool tx_busy = false) noexcept;
 void pump_start_session(BytePump& p, bool caller,
                         starcom::ccsds::Tick now) noexcept;
-// Power-on (ruling PA6). The responder starts at once (S2). The caller stays off the air for
-// pump_post_boot_wait_ms(), then hails.
+// Power-on (211.0-B-6 Table 6-2 S80 / E84, rulings J12, J13). The responder starts in S2.
+// The caller starts in S80 (transmitter off) for pump_reconnect_wait_ms(), then E84 hails.
 void pump_power_on_session(BytePump& p, bool caller,
                            starcom::ccsds::Tick now) noexcept;
 // W6. The radio now runs new settings (AO_Telemetry_on_radio_phy_applied). The session goes on: the MAC state,
 // its MIB and the COP-P values (FARM-P and FOP-P) are kept. Ends the adapter's hop flags (as
 // pump_cancel_comm_change) and the receive counts of the old settings (phy.last_contact).
 void pump_on_phy_applied(BytePump& p) noexcept;
-// Ruling PA6 Post-boot wait, in ms: (Maximum_Failed_Token_Passes + 1) failed token cycles of the responder.
-starcom::ccsds::Tick pump_post_boot_wait_ms() noexcept;
+// Reconnect_Wait_Duration / Drop_Carrier_Duration, in ms: (Maximum_Failed_Token_Passes + 1)
+// token cycles of the active windows (211.0-B-6 Table 6-2 S80, DLL-172, E83/E84).
+starcom::ccsds::Tick pump_reconnect_wait_ms() noexcept;
 // COP-P Synch_Timeout (211.0-B-6 7.2.2 i): two token cycles. See byte_pump.cpp.
 starcom::ccsds::Tick pump_synch_timeout_ms() noexcept;
 starcom::ccsds::Result<std::size_t> pump_air_to_send(

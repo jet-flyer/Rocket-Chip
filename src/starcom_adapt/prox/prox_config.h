@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2025-2026 Rocket Chip Project
 //
-// The configured values of the half-duplex comm-change work, in one place. kCommChangeLifetime is still an OPEN VALUE
-// FOR NATHAN: the book (211.0-B-6) leaves it to the mission, and no mission value has been chosen. The hailing row is
-// decided (below).
+// The configured values of the half-duplex comm-change work, in one place. Both
+// Comm_Change_Lifetime and the hailing row are Rocket Chip project decisions
+// (211.0-B-6 leaves Comm_Change_Lifetime to the mission).
 #ifndef PROX_CONFIG_H_
 #define PROX_CONFIG_H_
 
@@ -14,17 +14,14 @@
 
 namespace rc::starcom_adapt::prox {
 
-// OPEN (Nathan): Comm_Change_Lifetime, 211.0-B-6 6.2.4.10, as a repeat count. How many times a COMM_CHANGE is sent
-// again after the first send before the activity is aborted (4.2.2.5.4, PA1). Today: 2 repeats, 3 sends. Why 2 (R-37):
-// A lost request leaves the vehicle without a token, so it takes its next turn by the E48/E50 timer. The station Receive_Duration holds
-// that whole vehicle timer contact (flight_mac_mib, R-37 hop 12), so each
-// repeat follows the vehicle token (E49) and meets a listening vehicle.
-// The vehicle does not receive in its send contact (ao_radio.cpp, E43), so
-// a repeat sent by the station E50 timer in that contact is lost. Each
-// repeat can recover one lost request. 2 repeats recover 2 lost requests
-// in a row. Each repeat adds one contact cycle (about 1.8 s) to the abort
-// time.
-inline constexpr std::uint8_t kCommChangeLifetime = 2;
+// Rocket Chip project decision (not a CCSDS 211.0-B-6 mandate): Comm_Change_Lifetime
+// (211.0-B-6 6.2.4.10) as a repeat count. Today: 1 repeat, 2 sends. Why 1:
+// A lost request leaves the vehicle without a token, so it takes its next turn by the E48/E50 timer. The station
+// Receive_Duration holds that whole vehicle timer contact (flight_mac_mib, R-37 hop 12), so each repeat follows the
+// vehicle token (E49) and meets a listening vehicle. Sized so Comm_Change_Lifetime + 1 < Maximum_Failed_Token_Passes
+// (derived as 3 turns from MissionProfile::los_timeout_s = 7.0 s): abort + Annex D #1 finishes strictly before
+// token-pass disconnect. Each repeat adds one contact cycle to abort time.
+inline constexpr std::uint8_t kCommChangeLifetime = 1;
 
 // DECIDED (Nathan + Duke, 2026-11-28; project ruling HC1 in
 // docs/plans/prox_half_duplex/project_rulings_2026-11-28_hailing_default.md): the hailing channel and rate are the

@@ -124,7 +124,8 @@ struct MacMib
   Tick tail_idle_duration = 0;
   Tick hail_wait_duration = 0;
   Tick hail_lifetime = 0;  // 0 = no abort is a project convention, not book text (6.2.4.14.2)
-  Tick drop_carrier_duration = 0;  // S80; tables also say Reconnect_Wait_Duration
+  Tick drop_carrier_duration = 0;    // 211.0-B-6 Table 6-2 S80, Annex C DLL-172 (M)
+  Tick reconnect_wait_duration = 0;  // 211.0-B-6 Tables 6-7 (E80/E81) and 6-10 (E83/E84) WT load in S80
   Tick carrier_loss_timer_duration = 0;
   Tick persistence_wait_time = 0;  // table 6-8 E18
   Tick send_duration = 0;
@@ -392,6 +393,10 @@ void macSetInitializeMode(MacSession& m, Tick now) noexcept;
 
 // 6.3.3.1.1
 void macSetMode(MacSession& m, MacMode mode, Tick now) noexcept;
+
+// 211.0-B-6 Table 6-2 S80 / E83-E84: initialize session (enterS1 -> COP-P startup)
+// and hold caller transmitter off in S80 for Reconnect_Wait_Duration before E84 hails.
+void macStartReconnect(MacSession& m, Tick now) noexcept;
 
 // 6.3.3.1.6 - local; S1 only (session changes use SET CONTROL PARAMETERS)
 void macSetDuplex(MacSession& m, MacDuplex duplex) noexcept;
