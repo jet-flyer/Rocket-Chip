@@ -702,11 +702,15 @@ void pump_note_rx_seq(BytePump& p, starcom::ccsds::Apid apid,
   if (lane == nullptr) {
     return;
   }
+  constexpr std::uint16_t kSpaceSeqHalf =
+      static_cast<std::uint16_t>((kSpaceSeqMask + 1U) / 2U);
   const std::uint16_t got =
       static_cast<std::uint16_t>(seq_count & kSpaceSeqMask);
   const std::uint16_t gap = static_cast<std::uint16_t>(
       (static_cast<unsigned>(got) - lane->rx_expect) & kSpaceSeqMask);
-  if (gap != 0U) {
+  // CCSDS 133.0-B-2 §4.1.3.4.3.4: modulo-16384 gaps >= half range indicate a
+  // peer reboot sequence reset (or stale duplicate); resync without wrap loss.
+  if (gap != 0U && gap < kSpaceSeqHalf) {
     lane->rx_lost += gap;
   }
   lane->rx_expect = static_cast<std::uint16_t>(

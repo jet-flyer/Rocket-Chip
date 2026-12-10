@@ -2325,6 +2325,35 @@ TEST(StarcomBytePump, SpaceSeqRxLostOnGap) {
     EXPECT_EQ(rx.seq_nav.rx_expect, 3u);
 }
 
+// Backward modulo-16384 jump (>= half range, e.g. peer reboot resetting seq to 0)
+// resyncs rx_expect without counting ~16384 false missing packets.
+TEST(StarcomBytePump, RxSeqPeerRebootResyncsWithoutWrapLoss) {
+    static BytePump rx{};
+    rx.seq_cmd = {};
+    pump_note_rx_seq(rx, kCmdApid, 0);
+    pump_note_rx_seq(rx, kCmdApid, 1);
+    pump_note_rx_seq(rx, kCmdApid, 3);
+    EXPECT_EQ(rx.seq_cmd.rx_lost, 1u);
+    EXPECT_EQ(rx.seq_cmd.rx_expect, 4u);
+
+    // Peer reboots and starts again at seq 0, 1, 2:
+    pump_note_rx_seq(rx, kCmdApid, 0);
+    EXPECT_EQ(rx.seq_cmd.rx_lost, 1u);
+    EXPECT_EQ(rx.seq_cmd.rx_expect, 1u);
+    pump_note_rx_seq(rx, kCmdApid, 1);
+    pump_note_rx_seq(rx, kCmdApid, 2);
+    EXPECT_EQ(rx.seq_cmd.rx_lost, 1u);
+    EXPECT_EQ(rx.seq_cmd.rx_expect, 3u);
+
+    // Normal forward modulo-16384 wrap still counts missed packets:
+    rx.seq_cmd = {};
+    rx.seq_cmd.rx_expect = 16383u;
+    pump_note_rx_seq(rx, kCmdApid, 16383u);
+    pump_note_rx_seq(rx, kCmdApid, 2u);
+    EXPECT_EQ(rx.seq_cmd.rx_lost, 2u);
+    EXPECT_EQ(rx.seq_cmd.rx_expect, 3u);
+}
+
 // 133.0-B-2 §4.1.3.3.3.4: APID 0x7FF forces the secondary header flag off.
 TEST(StarcomBytePump, IdleApidSecondaryHeaderFlagClear) {
     starcom::ccsds::SpacePacketFields idle{};

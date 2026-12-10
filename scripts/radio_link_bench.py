@@ -1110,8 +1110,13 @@ class PortLogger:
         self.raw = bytearray()
         self._stop = threading.Event()
         self._lock = threading.Lock()
+        self._closed = False
         self._fh = open(path, "wb")
         self._thr = threading.Thread(target=self._run, name=f"log-{name}", daemon=True)
+
+    @property
+    def is_open(self) -> bool:
+        return not self._closed
 
     def start(self) -> None:
         self._thr.start()
@@ -1142,6 +1147,8 @@ class PortLogger:
                     f"refusing to send CLI key {data!r} on {self.name}: "
                     f"b/B is the find-me beacon, k/K is I2C quiesce+reboot"
                 )
+        if self._closed:
+            raise RuntimeError(f"{self.name} port logger is closed")
         note = f"[{ts()}] >>> {data!r}\n".encode()
         with self._lock:
             self._fh.write(note)
@@ -1163,6 +1170,7 @@ class PortLogger:
         return len(self.snapshot_text())
 
     def stop(self) -> None:
+        self._closed = True
         self._stop.set()
         self._thr.join(timeout=2.0)
         try:
@@ -1178,6 +1186,29 @@ class Step:
     detail: str = ""
     # Station RSSI and SNR seen during this check ('-62 dBm / 10 dB'), or None.
     rf: str | None = None
+
+
+def _reopen_cdc_with_retry(
+    pick: BoardPick,
+    attempts: int = 6,
+    delay_s: float = 0.35,
+    open_fn=None,
+    ports_fn=None,
+    sleep_fn=time.sleep,
+) -> tuple[str, serial.Serial]:
+    open_cb = open_cdc if open_fn is None else open_fn
+    ports_cb = attached_ports if ports_fn is None else ports_fn
+    last_exc: Exception | None = None
+    for idx in range(attempts):
+        port = ports_cb().get(pick.serial.upper(), pick.port)
+        try:
+            return port, open_cb(port)
+        except (serial.SerialException, OSError, PermissionError) as exc:
+            last_exc = exc
+            if idx + 1 < attempts:
+                sleep_fn(delay_s)
+    assert last_exc is not None
+    raise last_exc
 
 
 @dataclass
@@ -1418,11 +1449,10 @@ class Bench:
         why = None
         if not reboot(role, pick.serial, pick.port):
             why = f"{role} board {pick.serial}: reset not verified (see above)"
-        port = attached_ports().get(pick.serial.upper(), pick.port)
         try:
-            ser = open_cdc(port)
+            port, ser = _reopen_cdc_with_retry(pick)
         except (serial.SerialException, OSError, PermissionError) as exc:
-            return f"{role}: could not reopen {port} after the reset: {exc}"
+            return f"{role}: could not reopen {pick.port} after the reset: {exc}"
         pick.port = port
         self.reboots += 1
         base = old.path[:-4] if old.path.endswith(".txt") else old.path
@@ -3049,6 +3079,42 @@ def run_r63_self_check(check) -> None:
     check(not relay_forward_verdict(st_ok, "Q_ASSERT failed")[0],
           "relay-bench: verdict fails on Q_ASSERT")
 
+    reopen_attempts = {"n": 0}
+    def fake_open(p: str):
+        reopen_attempts["n"] += 1
+        if reopen_attempts["n"] < 3:
+            raise FileNotFoundError(2, "transient", p)
+        return f"ser:{p}"
+    re_port, re_ser = _reopen_cdc_with_retry(
+        BoardPick("COM7", "BEC71B8EDC6AEBD1", "test"),
+        attempts=4,
+        delay_s=0.0,
+        open_fn=fake_open,
+        ports_fn=lambda: {"BEC71B8EDC6AEBD1": "COM8"},
+        sleep_fn=lambda _s: None,
+    )
+    check(re_port == "COM8" and re_ser == "ser:COM8" and reopen_attempts["n"] == 3,
+          "reopen retry: recovers after transient FileNotFoundError on re-enumerated port")
+
+    raised = False
+    try:
+        _reopen_cdc_with_retry(
+            BoardPick("COM7", "BEC71B8EDC6AEBD1", "test"),
+            attempts=2,
+            delay_s=0.0,
+            open_fn=lambda p: (_ for _ in ()).throw(PermissionError("busy")),
+            ports_fn=lambda: {},
+            sleep_fn=lambda _s: None,
+        )
+    except PermissionError:
+        raised = True
+    check(raised, "reopen retry: raises last error after exhausting attempts")
+
+    class ClosedStub:
+        is_open = False
+    check(link_is_active(type("ClosedBench", (), {"veh": ClosedStub(), "stn": ClosedStub()})()) == (False, {}),
+          "link_is_active: returns (False, {}) when logger is closed")
+
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
     ap = argparse.ArgumentParser(
@@ -3930,6 +3996,8 @@ def end_is_ready(state: dict, role: str) -> bool:
 def link_is_active(bench: "Bench") -> tuple[bool, dict]:
     """Link up now on both ends: peer PLCW heard, MAC mode active, and a
     last-RX age under RX_FRESH_S. Fail if any of the three is missing."""
+    if not getattr(bench.veh, "is_open", True) or not getattr(bench.stn, "is_open", True):
+        return False, {}
     state = copp_both(bench)
     return end_is_ready(state, "vehicle") and end_is_ready(state, "station"), state
 
