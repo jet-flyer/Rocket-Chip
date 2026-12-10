@@ -166,19 +166,18 @@ static PostTxLockStats g_postTxLock = {};
 // Hail: always-on. Active: 211.0 Table 6-10 send then receive; 211.1 T3-3
 // RX off while TX.
 
-// 211.1-B-4 Table 3-3 from the MAC's control variables (item 3 phase 3.1),
-// applied while MODE is active. Outside MODE active (no Prox-1 session yet,
-// relay role, bench tools) the receiver stays on, as before 3.1.
+// 211.1-B-4 Tables 3-2 & 3-3 gates across every MODE (inactive, connecting_l,
+// connecting_t, active), per 211.0-B-6 §6.2.2.1(b) and Table 6-4. Non-Prox-1
+// Relay role keeps RX/TX allowed because AO_Telemetry is not started (R-45).
 static bool ao_radio_rx_allowed(const RadioAoState& s) {
-    return (s.radio.top.mode != rc::radio_top::Mode::active) ||
-           rfm95w_receiver_on(&s.radio);
+    constexpr bool kRelay = (job::kRole == job::DeviceRole::kRelay);
+    return radio_ao_gate_rx_allowed(s.radio.top, kRelay);
 }
 
-// 211.1-B-4 Table 3-2, on the same terms as ao_radio_rx_allowed. The
-// carrier-only state counts as on with no frame (row C6).
+// 211.1-B-4 Table 3-2 across every MODE; carrier-only counts as on (C6).
 static bool ao_radio_tx_allowed(const RadioAoState& s) {
-    return (s.radio.top.mode != rc::radio_top::Mode::active) ||
-           rfm95w_transmitter_on(&s.radio);
+    constexpr bool kRelay = (job::kRole == job::DeviceRole::kRelay);
+    return radio_ao_gate_tx_allowed(s.radio.top, kRelay);
 }
 
 // SX1276 Rev 7 §4.1.1.6 via rfm95w_airtime_us (CR and LDRO included).
@@ -514,7 +513,8 @@ static void handle_relay_forward(RadioAo* me, const uint8_t* buf, uint8_t len) {
     memcpy(g_lastRelayPltu, out_u8, out_len);
     g_lastRelayLen = out_len;
 
-    if (!s.tx_active && radio_start_tx(s, out_u8, out_len)) {
+    if (!s.tx_active && ao_radio_tx_allowed(s) &&
+        radio_start_tx(s, out_u8, out_len)) {
         s.relay_count++;
     }
 }
@@ -639,7 +639,7 @@ static QState radio_ao_initial(RadioAo * const me, QEvt const * const e) {
     // 100Hz tick (every 1 tick at 100Hz base) [C3-R1]
     QTimeEvt_armX(&me->tick_timer, 1U, 1U);
 
-    if (s.initialized) {
+    if (s.initialized && ao_radio_rx_allowed(s)) {
         return Q_TRAN(&radio_ao_rx);
     }
     return Q_TRAN(&radio_ao_idle);
@@ -911,17 +911,20 @@ const RadioAoState* AO_Radio_get_state() {
 bool AO_Radio_restore_lora_rx() {
     RadioAoState& s = g_radioAo.state;
     s.tx_active = false;
+    const rc::radio_top::Controls saved_top = s.radio.top;
     const bool ok = rfm95w_init(&s.radio,
                                  s.radio.cs_pin,
                                  s.radio.rst_pin,
                                  s.radio.irq_pin);
+    s.radio.top = saved_top;
     if (!ok) {
         s.initialized = false;
         return false;
     }
     s.initialized = true;
     ao_radio_apply_runtime_config(s);
-    rfm95w_start_rx(&s.radio);
+    enter_receive(s);
+    QACTIVE_POST(&g_radioAo.super, &g_controlsEvt, nullptr);
     return true;
 }
 #endif

@@ -7,6 +7,7 @@
 #define ROCKETCHIP_AO_RADIO_QSTATE_H
 
 #include <stdint.h>
+#include "rocketchip/radio_top_edge.h"
 
 enum class RadioAoQState : uint8_t {
     idle = 0,
@@ -32,6 +33,20 @@ inline RadioAoQState radio_ao_next_qstate(bool initialized, bool tx_active,
         return RadioAoQState::rx;
     }
     return RadioAoQState::idle;
+}
+
+// 211.1-B-4 Tables 3-2 & 3-3 receiver/transmitter gates across all MODEs
+// (211.0-B-6 §6.2.2.1(b), Table 6-4). Non-Prox-1 Relay role bypasses MAC
+// controls and stays RX-active / relay-TX-enabled (R-45).
+inline constexpr bool radio_ao_gate_rx_allowed(
+    const rc::radio_top::Controls& c, bool relay_role) noexcept {
+    return relay_role || rc::radio_top::receiver_on(c);
+}
+
+inline constexpr bool radio_ao_gate_tx_allowed(
+    const rc::radio_top::Controls& c, bool relay_role) noexcept {
+    return relay_role ||
+           (rc::radio_top::transmitter_state(c) != rc::radio_top::TxState::off);
 }
 
 #endif  // ROCKETCHIP_AO_RADIO_QSTATE_H

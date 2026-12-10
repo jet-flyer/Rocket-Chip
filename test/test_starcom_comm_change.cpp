@@ -223,11 +223,9 @@ struct Sim {
     }
   }
 
-  // ao_radio.cpp handle_tx_done: in an active session with TRANSMIT on
-  // (211.0 6.5.1, until E43) the radio does not open RX.
+  // 211.1-B-4 Table 3-3 receiver gate across every MODE (R-45).
   static bool rx_closed(Side const& s) {
-    return s.p.mac.mode == sc::MacMode::active &&
-           sa::pump_mac_phy(s.p).transmit;
+    return !rc::radio_top::receiver_on(sa::pump_radio_controls(s.p));
   }
 
   // A new frame from tx, if its radio is free. Half duplex: if the peer is
@@ -1670,6 +1668,9 @@ TEST(StarcomCommChange, StationPowerOnOn250EveryPhaseRelocks) {
       EXPECT_EQ(r.veh_at_first_hail, sc::MacState::s2);
       EXPECT_NE(r.relock_ms, 0U);
       EXPECT_LT(r.relock_ms, wait + 3000U);
+      // Table 3-3 RX-off during inactive/connecting_t stops boot-wait PLCW eavesdropping,
+      // so the active link exchanges an initial PLCW cycle before submitting a command.
+      expect_link_carries(sim);
       expect_command_delivered(sim);
       if (k > 0U) {
         expect_station_resynced(sim);

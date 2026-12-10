@@ -1907,6 +1907,9 @@ void AO_Telemetry_start(uint8_t prio) {
     memset(&g_telemAo.rx_snapshot, 0, sizeof(g_telemAo.rx_snapshot));
     g_telemAo.starcom_nav_sdu = false;
     power_on_starcom_session();
+#ifndef ROCKETCHIP_HOST_TEST
+    AO_Radio_set_controls(rc::starcom_adapt::pump_radio_controls(g_pump));
+#endif
 
     QActive_start(&g_telemAo.super,
                   Q_PRIO(prio, 0U),

@@ -73,8 +73,7 @@ struct Side {
   bool rx_pending = false;
   std::size_t rx_n = 0;
   std::array<std::byte, 255> rx_buf{};
-  bool mac_tx = false;       // g_macTransmit (set by starcom_poll_mac_radio)
-  bool mac_session = false;  // g_macSessionActive
+  rc::radio_top::Controls controls{};  // pump_radio_controls (AO_Radio_set_controls)
   // Adapter state (ao_telemetry.cpp).
   bool armed = false;
   std::uint8_t pend = 0;
@@ -94,10 +93,10 @@ void boot(Side& s, sc::Tick t) {
   sc::macLoadHailCommValue(s.p.mac, sa::pump_comm_value_for_catalog(s.phy));
   s.p.defer_spdu_fifo_empty = true;
   sa::pump_start_session(s.p, s.station, t);
+  s.controls = sa::pump_radio_controls(s.p);
 }
 
-// AO_Radio_apply_config_now, then AO_Telemetry_on_radio_phy_applied: PHY change, session kept (W6),
-// RX started now. Unused: t, kept for the callers.
+// AO_Radio_request_config, then AO_Telemetry_on_radio_phy_applied: PHY change, session kept (W6).
 void apply(Side& s, std::uint8_t idx, sc::Tick t) {
   if (idx == s.phy && idx == s.rx_phy) {
     return;
@@ -106,14 +105,14 @@ void apply(Side& s, std::uint8_t idx, sc::Tick t) {
   s.rx_phy = idx;
   s.armed = false;
   sa::pump_on_phy_applied(s.p);
-  if (!(s.mac_session && s.mac_tx)) {
+  if (rc::radio_top::receiver_on(s.controls)) {
     s.rx_on = true;
     s.rx_arm = t;
     s.rx_pending = false;
   }
 }
 
-// starcom_poll_mac_radio, including AO_Radio_set_mac_dir.
+// starcom_poll_mac_radio, including AO_Radio_set_controls.
 void poll(Side& s, sc::Tick t) {
   for (;;) {
     const auto n = sa::pump_poll_mac_notify(s.p);
@@ -147,8 +146,10 @@ void poll(Side& s, sc::Tick t) {
   if (s.armed && !s.p.local_comm_change) {
     s.armed = false;
   }
-  s.mac_tx = sa::pump_mac_phy(s.p).transmit;
-  s.mac_session = (s.p.mac.mode == sc::MacMode::active);
+  s.controls = sa::pump_radio_controls(s.p);
+  if (!rc::radio_top::receiver_on(s.controls)) {
+    s.rx_on = false;
+  }
   if (s.p.remote_apply_now && s.p.pending_catalog_valid) {
     s.p.remote_apply_now = false;
     s.pend = s.p.pending_catalog_idx;
@@ -232,7 +233,8 @@ struct Sim {
         poll(s, now);
         return;
       }
-      if (s.mac_session && s.mac_tx) {
+      if (!rc::radio_top::receiver_on(s.controls)) {
+        s.rx_on = false;
         return;
       }
       if (!s.rx_on) {
@@ -241,7 +243,7 @@ struct Sim {
       }
       return;
     }
-    if (!(s.mac_session && s.mac_tx)) {
+    if (rc::radio_top::receiver_on(s.controls)) {
       if (!s.rx_on) {
         s.rx_on = true;
         s.rx_arm = now;

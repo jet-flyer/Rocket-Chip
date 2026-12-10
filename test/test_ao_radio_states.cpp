@@ -333,3 +333,55 @@ TEST(AoRadioStates, Errata23AutomaticIfFollowsBandwidth) {
     EXPECT_EQ(g_regs[rfm95w::reg::kErrataIfFreq1], 0x40U);
     EXPECT_EQ(g_regs[rfm95w::reg::kErrataIfFreq2Spur], 0x00U);
 }
+
+// R-45 / W11: 211.1-B-4 Tables 3-2 & 3-3 hold across EVERY MODE (inactive,
+// connecting_l, connecting_t, active) for Prox-1 endpoints.
+TEST(AoRadioStates, GateEnforcesTable32And33AcrossEveryMode) {
+    using namespace rc::radio_top;
+    const Mode modes[] = {
+        Mode::inactive, Mode::connecting_l, Mode::connecting_t, Mode::active};
+    const Duplex duplexes[] = {
+        Duplex::full, Duplex::half,
+        Duplex::simplex_transmit, Duplex::simplex_receive};
+    for (Mode m : modes) {
+        for (Duplex d : duplexes) {
+            for (bool tx : {false, true}) {
+                for (bool mod : {false, true}) {
+                    const Controls c{m, d, tx, mod};
+                    EXPECT_EQ(radio_ao_gate_rx_allowed(c, false),
+                              receiver_on(c));
+                    EXPECT_EQ(radio_ao_gate_tx_allowed(c, false),
+                              transmitter_state(c) != TxState::off);
+                }
+            }
+        }
+    }
+    // Explicit 211.0-B-6 §6.2.2.1(b) / Table 6-4 / Table 6-10 connecting checks:
+    EXPECT_FALSE(radio_ao_gate_rx_allowed(
+        Controls{Mode::inactive, Duplex::half, false, false}, false));
+    EXPECT_FALSE(radio_ao_gate_tx_allowed(
+        Controls{Mode::inactive, Duplex::half, true, true}, false));
+    // S2 (connecting_l, half, !tx): RX on, TX off.
+    EXPECT_TRUE(radio_ao_gate_rx_allowed(
+        Controls{Mode::connecting_l, Duplex::half, false, false}, false));
+    EXPECT_FALSE(radio_ao_gate_tx_allowed(
+        Controls{Mode::connecting_l, Duplex::half, false, false}, false));
+    // S11-S14 (connecting_t, half, tx): RX off, TX on.
+    EXPECT_FALSE(radio_ao_gate_rx_allowed(
+        Controls{Mode::connecting_t, Duplex::half, true, true}, false));
+    EXPECT_TRUE(radio_ao_gate_tx_allowed(
+        Controls{Mode::connecting_t, Duplex::half, true, true}, false));
+    // S36 (connecting_t, half, !tx): RX on, TX off.
+    EXPECT_TRUE(radio_ao_gate_rx_allowed(
+        Controls{Mode::connecting_t, Duplex::half, false, false}, false));
+    EXPECT_FALSE(radio_ao_gate_tx_allowed(
+        Controls{Mode::connecting_t, Duplex::half, false, false}, false));
+}
+
+// Explicit non-Prox-1 Relay role policy: keeps RX/TX enabled in Mode::inactive.
+TEST(AoRadioStates, RelayRoleAllowsRxAndTxOutsideProx1) {
+    using namespace rc::radio_top;
+    const Controls inactive{Mode::inactive, Duplex::half, false, false};
+    EXPECT_TRUE(radio_ao_gate_rx_allowed(inactive, true));
+    EXPECT_TRUE(radio_ao_gate_tx_allowed(inactive, true));
+}
