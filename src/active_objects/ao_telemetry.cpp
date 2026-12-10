@@ -11,6 +11,7 @@
 #include "ao_telemetry.h"
 #include "ao_telemetry_tx.h"
 #include "ao_radio.h"
+#include "ao_rf_manager.h"
 #include "ao_flight_director.h"
 #include "flight_director/flight_director.h"
 #include "rocketchip/station_output_mode.h"
@@ -448,6 +449,47 @@ static void starcom_back_to_hail(bool limit) {
                      : "[SC] COMM_CHANGE revert hail\n");
 }
 
+static void starcom_handle_mac_notify(starcom::ccsds::MacNotify n) {
+    if (n == starcom::ccsds::MacNotify::comm_change_apply_rx &&
+        g_pump.pending_catalog_valid) {
+        g_commChangePending = radio_from_catalog(g_pump.pending_catalog_idx);
+        g_commChangeArmed = true;
+        AO_Radio_load_rx_config(g_commChangePending);
+        rc::rc_log("[SC] COMM_CHANGE RX armed idx=%u BW=%u nav=%u\n",
+                   static_cast<unsigned>(g_pump.pending_catalog_idx),
+                   static_cast<unsigned>(g_commChangePending.bandwidth_khz),
+                   static_cast<unsigned>(g_commChangePending.nav_rate_hz));
+    } else if (n == starcom::ccsds::MacNotify::comm_change_ok) {
+        g_pump.local_comm_change = false;
+        g_commChangeArmed = false;
+        AO_Radio_request_config(g_commChangePending);
+        rc::rc_log("[SC] COMM_CHANGE ok\n");
+    } else if (n == starcom::ccsds::MacNotify::comm_change_revert ||
+               n == starcom::ccsds::MacNotify::token_pass_limit) {
+        const bool limit = (n == starcom::ccsds::MacNotify::token_pass_limit);
+        starcom_back_to_hail(limit);
+        if (limit) {
+            rc::AO_RfManager_on_mac_link_loss(
+                rc::RfMacLossReason::kTokenPassLimit);
+        }
+    } else if (n == starcom::ccsds::MacNotify::carrier_loss_timer) {
+        rc::rc_log("[SC] carrier loss timer (E85)\n");
+        rc::AO_RfManager_on_mac_link_loss(
+            rc::RfMacLossReason::kCarrierLossTimer);
+    } else if (n == starcom::ccsds::MacNotify::end_session) {
+        rc::AO_RfManager_on_mac_link_loss(
+            rc::RfMacLossReason::kSessionLeft);
+    } else if (n == starcom::ccsds::MacNotify::hail_ok) {
+        rc::rc_log("[SC] hail ok\n");
+    } else if (n == starcom::ccsds::MacNotify::hail_fail) {
+        // c10: 211.0 4.2.2.5.4-5 is abort + notify only. Do not restart
+        // the session on the current preset. The local controller hails
+        // again after the failure notice.
+        rc::rc_log("[SC] hail fail\n");
+    }
+    starcom_end_hop(n);
+}
+
 static void starcom_poll_mac_radio() {
     rc::flash_gate_note_mac_poll();  // Measurement only (FSK item 2)
     starcom_log_comm_change_air();
@@ -458,32 +500,7 @@ static void starcom_poll_mac_radio() {
         if (n == starcom::ccsds::MacNotify::none) {
             break;
         }
-        if (n == starcom::ccsds::MacNotify::comm_change_apply_rx &&
-            g_pump.pending_catalog_valid) {
-            g_commChangePending = radio_from_catalog(g_pump.pending_catalog_idx);
-            g_commChangeArmed = true;
-            AO_Radio_load_rx_config(g_commChangePending);
-            rc::rc_log("[SC] COMM_CHANGE RX armed idx=%u BW=%u nav=%u\n",
-                       static_cast<unsigned>(g_pump.pending_catalog_idx),
-                       static_cast<unsigned>(g_commChangePending.bandwidth_khz),
-                       static_cast<unsigned>(g_commChangePending.nav_rate_hz));
-        } else if (n == starcom::ccsds::MacNotify::comm_change_ok) {
-            g_pump.local_comm_change = false;
-            g_commChangeArmed = false;
-            AO_Radio_request_config(g_commChangePending);
-            rc::rc_log("[SC] COMM_CHANGE ok\n");
-        } else if (n == starcom::ccsds::MacNotify::comm_change_revert ||
-                   n == starcom::ccsds::MacNotify::token_pass_limit) {
-            starcom_back_to_hail(n == starcom::ccsds::MacNotify::token_pass_limit);
-        } else if (n == starcom::ccsds::MacNotify::hail_ok) {
-            rc::rc_log("[SC] hail ok\n");
-        } else if (n == starcom::ccsds::MacNotify::hail_fail) {
-            // c10: 211.0 4.2.2.5.4-5 is abort + notify only. Do not restart
-            // the session on the current preset. The local controller hails
-            // again after the failure notice.
-            rc::rc_log("[SC] hail fail\n");
-        }
-        starcom_end_hop(n);
+        starcom_handle_mac_notify(n);
     }
     // E69 (ruling J4): responder applies TX and RX immediately upon COMM_CHANGE receipt.
     if (g_pump.remote_apply_now && g_pump.pending_catalog_valid) {
@@ -500,6 +517,10 @@ static void starcom_poll_mac_radio() {
     // Read the MAC again, not phy: the controls must follow the MAC as it is
     // after any apply above (AO_Telemetry_on_radio_phy_applied).
     AO_Radio_set_controls(rc::starcom_adapt::pump_radio_controls(g_pump));
+    rc::AO_RfManager_sync_mac_link(
+        static_cast<uint8_t>(g_pump.mac.mode),
+        static_cast<uint8_t>(g_pump.mac.state),
+        g_pump.copp.fop.plcw_heard);
 }
 
 // 3.1 rows C2, C3: the radio's receiver status evidence into the MAC signals.

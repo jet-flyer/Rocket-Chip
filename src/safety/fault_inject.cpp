@@ -147,15 +147,13 @@ void fault_force_hardfault() {
     rc::rc_log("[FAULT] force_hardfault: write returned (MPU not active?)\n");
 }
 
-// R-9b: age out AO_RfManager's last_rx_ms so the next 10 Hz tick fires the
-// deadman / forced-ACQ branches. enhanced_fault_injection.py radio-dropout
-// scenario regex matches the [FAULT] line we emit here directly (mirrors
-// the fault_force_pio_sm_halt() pattern); the underlying link-state demotion
-// to kAcq + AO_Notify_post_vehicle_lost() runs on the next tick but is not
-// required for the regex hit.
+// R-9b (W13 / J23): inject Prox-1 MAC/PHY link loss into AO_RfManager so the
+// station UX path exercises kAcq + AO_Notify_post_vehicle_lost().
+// enhanced_fault_injection.py radio-dropout scenario regex matches the [FAULT]
+// line emitted here directly.
 extern "C" __attribute__((used))
 void fault_force_radio_dropout() {
     if (!fi_test_mode_gate("fault_force_radio_dropout")) { return; }
-    rc::AO_RfManager_force_last_rx_ms_for_test(0U);
-    rc::rc_log("[FAULT] link lost — RfManager last_rx_ms forced to 0\n");
+    rc::AO_RfManager_on_mac_link_loss(rc::RfMacLossReason::kFaultInject);
+    rc::rc_log("[FAULT] link lost — MAC/PHY link-loss injected into AO_RfManager\n");
 }

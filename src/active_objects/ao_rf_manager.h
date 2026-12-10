@@ -73,10 +73,10 @@ const RfManagerState* AO_RfManager_get_state();
 // Called when a radio apply (SET_RADIO_CONFIG or COMM_CHANGE) changes nav rate.
 void AO_RfManager_set_nav_period_ms(uint32_t nav_period_ms);
 
-// Test-only: override last_rx_ms so the next 10 Hz tick sees a stale
-// anchor and forced-ACQ fires. fault_force_radio_dropout() (R-9b);
-// test_mode_active() at entry (SWE-133).
-void AO_RfManager_force_last_rx_ms_for_test(uint32_t last_rx_ms);
+// W13 / J23: Prox-1 MAC session and Annex D link-loss UX hooks (Core 0 cooperative).
+void AO_RfManager_on_mac_link_loss(RfMacLossReason reason);
+void AO_RfManager_sync_mac_link(uint8_t mac_mode, uint8_t mac_state,
+                                bool peer_plcw);
 
 } // namespace rc
 

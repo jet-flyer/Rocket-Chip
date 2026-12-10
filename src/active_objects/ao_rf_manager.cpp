@@ -13,12 +13,14 @@
 //============================================================================
 
 #include "ao_rf_manager.h"
-#include "safety/rf_link_health.h"  // pure state-machine helpers (host-testable)
-#include "rocketchip/ao_signals.h"  // rc::RadioRxEvt, rc::SIG_RADIO_RX
-#include "rocketchip/job.h"         // job::kRole
+#include "ao_telemetry.h"            // AO_Telemetry_get_starcom_link
+#include "safety/rf_link_health.h"   // pure state-machine helpers (host-testable)
+#include "rocketchip/ao_signals.h"   // rc::RadioRxEvt, rc::SIG_RADIO_RX
+#include "rocketchip/job.h"          // job::kRole
 #include "rocketchip/rc_log.h"
-#include "ao_notify.h"              // IVP-T14 #10: vehicle-lost/found posts
+#include "ao_notify.h"               // IVP-T14 #10: vehicle-lost/found posts
 #include "diag/radio_rate_counters.h"
+#include "starcom/ccsds/mac.h"       // MacMode, MacState
 #include <string.h>
 
 #ifndef ROCKETCHIP_HOST_TEST
@@ -76,8 +78,15 @@ static QState rf_running(RfManager * const me, QEvt const * const e);
 
 static void handle_valid_rx(RfManager * const me, const RadioRxEvt * const rx);
 static void handle_tick(RfManager * const me);
-static void transition_to_acq(RfManager * const me, const char * reason);
-static void check_transitions(RfManager * const me);
+static void apply_mac_step(RfManager * const me, bool mac_data_active,
+                           bool peer_plcw, RfMacLossReason loss_event,
+                           uint8_t mac_state);
+static void sync_from_telemetry(RfManager * const me);
+
+static_assert(kMacModeActive == static_cast<uint8_t>(starcom::ccsds::MacMode::active),
+              "kMacModeActive drifted from starcom::ccsds::MacMode::active");
+static_assert(kMacStateS80 == static_cast<uint8_t>(starcom::ccsds::MacState::s80),
+              "kMacStateS80 drifted from starcom::ccsds::MacState::s80");
 
 // ============================================================================
 // Utility
@@ -108,57 +117,50 @@ static void lq_window_push(RfManager * me, uint8_t good_bit) {
 }
 
 // ============================================================================
-// Transition handlers
+// Transition handlers (W13 / J23: Prox-1 MAC session + Annex D link-loss UX)
 // ============================================================================
 
-// Force-drop to kAcq. Called on prolonged RX absence, on tx_consec_fail
-// in TRACK, or on idle-drift tripwire. Does NOT clear per-RX metadata like
-// RSSI (dashboard still shows last-known).
-// Stage T Batch B IVP-T14 Round 2 #10: on the transition edge from a
-// tracking state (kTrack or kTrackDegraded) to kAcq, post the
-// "VEHICLE NOT HEARD" notification. Not posted on startup drops from
-// kTentative (we never had a learned link — no lost verdict yet).
-static void transition_to_acq(RfManager * const me, const char * /*reason*/) {
-    const LinkState prev = me->state.state;
-    me->state.state = LinkState::kAcq;
-    me->state.anchor_valid = false;
-    me->state.consec_good_rx = 0;
-    // Leave consec_missed_rx alone — it tracks missed since last good RX,
-    // independent of state.
-    if (prev == LinkState::kTrack || prev == LinkState::kTrackDegraded) {
-        AO_Notify_post_vehicle_lost();
-    }
-}
-
-// Compute next state per design §2 predicates — delegates to shared pure
-// helper in safety/rf_link_health.h (host-testable).
-// IVP-T14 Round 2 #10: also detects the re-acquisition edge into kTrack
-// and posts SIG_NOTIFY_VEHICLE_FOUND to clear the station's lost-latch.
-static void check_transitions(RfManager * const me) {
+static void apply_mac_step(RfManager * const me, bool mac_data_active,
+                           bool peer_plcw, RfMacLossReason loss_event,
+                           uint8_t mac_state) {
     RfManagerState& s = me->state;
     s.lq_pct = rf_lq_compute_pct(me->lq_window, me->lq_window_count);
 
-    RfTransitionInput in;
-    in.current            = s.state;
-    in.consec_good_rx     = s.consec_good_rx;
-    in.lq_pct             = s.lq_pct;
-    in.lq_window_count    = me->lq_window_count;
-    in.consec_missed_rx   = s.consec_missed_rx;
-    // Note: forced-ACQ time check is handled in handle_tick (which has
-    // direct access to now_ms). rf_next_state sees 0 here so the wallclock
-    // branch is inactive — only the consec-missed-frames branch can fire
-    // from the per-RX path, which is correct (no drops during valid RX).
-    in.time_since_last_rx_ms = 0;
+    RfMacLinkInput in{};
+    in.current         = s.state;
+    in.mac_data_active = mac_data_active;
+    in.peer_plcw       = peer_plcw;
+    in.loss_event      = loss_event;
+    in.lq_pct          = s.lq_pct;
+    in.lq_window_count = me->lq_window_count;
 
-    const LinkState prev = s.state;
-    s.state = rf_next_state(in);
-    if (s.state == LinkState::kTrack && prev != LinkState::kTrack) {
+    const RfMacStepResult res = rf_mac_link_step(in);
+    s.state = res.next;
+    if (res.next == LinkState::kAcq) {
+        s.anchor_valid = false;
+        s.consec_good_rx = 0;
+    }
+    if (res.post_vehicle_lost) {
+        AO_Notify_post_vehicle_lost();
+        rc::rc_log("[RF] vehicle_lost (reason=%s mac=s%u)\n",
+                   rf_mac_loss_reason_name(loss_event),
+                   static_cast<unsigned>(mac_state));
+    }
+    if (res.post_vehicle_found) {
         AO_Notify_post_vehicle_found();
+        rc::rc_log("[RF] vehicle_found (mac=A/s%u)\n",
+                   static_cast<unsigned>(mac_state));
     }
 }
 
+static void sync_from_telemetry(RfManager * const me) {
+    const StarcomLinkStatus sc = AO_Telemetry_get_starcom_link();
+    apply_mac_step(me, rf_mac_data_active(sc.mac_mode, sc.mac_state),
+                   sc.peer_plcw, RfMacLossReason::kNone, sc.mac_state);
+}
+
 // ============================================================================
-// RX event handler — runs on every SIG_RADIO_RX from AO_Radio
+// RX event handler — display/telemetry metrics only; link state follows MAC
 // ============================================================================
 static void handle_valid_rx(RfManager * const me, const RadioRxEvt * const rx) {
     RfManagerState& s = me->state;
@@ -166,11 +168,6 @@ static void handle_valid_rx(RfManager * const me, const RadioRxEvt * const rx) {
     uint32_t now_us = now_us_impl();
     uint32_t now_ms = now_ms_impl();
 
-    // CRC check: AO_Radio already validated for CCSDS packets. Non-CCSDS
-    // (MAVLink) is passed through with CRC unchecked at this layer — treat
-    // as good here; telemetry-layer parser will drop if malformed.
-    // RadioRxEvt does not expose a crc_ok field; we rely on AO_Radio's
-    // pre-publish validation (see validate_rx_packet in ao_radio.cpp).
     const bool good = (rx->len > 0);
 
     if (good) {
@@ -197,63 +194,38 @@ static void handle_valid_rx(RfManager * const me, const RadioRxEvt * const rx) {
         s.last_rx_snr_db = rx->snr;
         s.consec_good_rx++;
         s.consec_missed_rx = 0;
-
-        // State promotion on first RX: ACQ → TENTATIVE.
-        if (s.state == LinkState::kAcq) {
-            s.state = LinkState::kTentative;
-        }
     } else {
         s.packets_crc_err++;
         lq_window_push(me, 0U);
         s.consec_good_rx = 0;
     }
 
-    check_transitions(me);
+    sync_from_telemetry(me);
 }
 
 // ============================================================================
-// 10 Hz tick handler — deadman + forced-ACQ + missed-frame accounting
+// 10 Hz tick handler — display LQ accounting; link-loss owned by Prox-1 MAC
 // ============================================================================
 static void handle_tick(RfManager * const me) {
     RfManagerState& s = me->state;
     uint32_t now_ms = now_ms_impl();
 
-    // Missed nav slot: 2 × period grace, then one charge per period.
-    // Only accumulate when state != kAcq (kAcq has no expected cadence).
+    // Pure display LQ accounting while tracking an active anchor.
     if (s.state != LinkState::kAcq && s.anchor_valid) {
-        uint32_t since_rx_ms = now_ms - s.last_rx_ms;
         uint32_t nav_period_ms = me->nav_period_ms;
         if (nav_period_ms == 0) { nav_period_ms = 200U; }  // sanity
 
         if (rf_charge_miss_slot(now_ms, s.last_rx_ms, nav_period_ms,
                                 &me->next_miss_due_ms)) {
-            // One missed nav slot. 10 Hz tick must not charge 10 Hz air
-            // against a 2 Hz COMM_CHANGE catalog.
             lq_window_push(me, 0U);
             s.consec_missed_rx++;
             s.consec_good_rx = 0;
             s.packets_missed++;
-
-            // §2 Forced-ACQ cap: delegated to shared rf_next_state helper
-            // (wallclock branch active via time_since_last_rx_ms input).
-            RfTransitionInput in;
-            in.current               = s.state;
-            in.consec_good_rx        = s.consec_good_rx;
-            in.lq_pct                = rf_lq_compute_pct(me->lq_window,
-                                                         me->lq_window_count);
-            in.lq_window_count       = me->lq_window_count;
-            in.consec_missed_rx      = s.consec_missed_rx;
-            in.time_since_last_rx_ms = since_rx_ms;
-            s.lq_pct = in.lq_pct;
-
-            LinkState next = rf_next_state(in);
-            if (next == LinkState::kAcq && s.state != LinkState::kAcq) {
-                transition_to_acq(me, "forced");
-            } else {
-                s.state = next;
-            }
+            s.lq_pct = rf_lq_compute_pct(me->lq_window, me->lq_window_count);
         }
     }
+
+    sync_from_telemetry(me);
 }
 
 // ============================================================================
@@ -358,10 +330,15 @@ const char* link_state_name(LinkState s) {
     return "?";
 }
 
-// R-25-exec step 3 (2026-05-13): no longer dev-tier gated. Accessed only
-// via fault_force_radio_dropout() which checks test_mode_active() at entry.
-void AO_RfManager_force_last_rx_ms_for_test(uint32_t last_rx_ms) {
-    g_rf.state.last_rx_ms = last_rx_ms;
+void AO_RfManager_on_mac_link_loss(RfMacLossReason reason) {
+    const StarcomLinkStatus sc = AO_Telemetry_get_starcom_link();
+    apply_mac_step(&g_rf, false, sc.peer_plcw, reason, sc.mac_state);
+}
+
+void AO_RfManager_sync_mac_link(uint8_t mac_mode, uint8_t mac_state,
+                                bool peer_plcw) {
+    apply_mac_step(&g_rf, rf_mac_data_active(mac_mode, mac_state), peer_plcw,
+                   RfMacLossReason::kNone, mac_state);
 }
 
 } // namespace rc

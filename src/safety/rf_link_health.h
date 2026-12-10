@@ -226,6 +226,103 @@ inline int32_t rf_anchor_correction_us(int32_t error_us, uint16_t alpha_scaled) 
     return static_cast<int32_t>(correction);
 }
 
+// ============================================================================
+// Pure Prox-1 MAC link-loss UX helpers (W13 / J23).
+//
+// Display metrics above (lq_pct, last-RX age, RSSI/SNR) stay UX telemetry
+// only and are kept separate from future FSK live-RSSI CARRIER_ACQUIRED
+// (FSK_PIVOT_PLAN §9.5). Session loss verdicts come from Prox-1 MAC state
+// (active outside S80) and Annex D notices (#1/#5/#6/#7/#9/#10, E83/PA4/E85).
+// ============================================================================
+constexpr uint8_t kMacModeActive = 3U;
+constexpr uint8_t kMacStateS80   = 80U;
+
+inline bool rf_mac_data_active(uint8_t mac_mode, uint8_t mac_state) {
+    return (mac_mode == kMacModeActive) && (mac_state != kMacStateS80);
+}
+
+enum class RfMacLossReason : uint8_t {
+    kNone             = 0,
+    kTokenPassLimit   = 1,  // E83 (caller) / PA4 (responder)
+    kCarrierLossTimer = 2,  // E85 (responder), Annex D #9 (DLL-194)
+    kSessionLeft      = 3,  // Annex D #10 (DLL-195) / exit active
+    kFaultInject      = 4,  // R-9b fault_force_radio_dropout()
+};
+
+inline const char* rf_mac_loss_reason_name(RfMacLossReason reason) {
+    switch (reason) {
+    case RfMacLossReason::kNone:             return "none";
+    case RfMacLossReason::kTokenPassLimit:   return "token_pass_limit";
+    case RfMacLossReason::kCarrierLossTimer: return "carrier_loss_timer";
+    case RfMacLossReason::kSessionLeft:      return "session_left";
+    case RfMacLossReason::kFaultInject:      return "fault_inject";
+    }
+    return "unknown";
+}
+
+struct RfMacLinkInput {
+    LinkState       current;
+    bool            mac_data_active;
+    bool            peer_plcw;
+    RfMacLossReason loss_event;
+    uint8_t         lq_pct;
+    uint8_t         lq_window_count;
+};
+
+struct RfMacStepResult {
+    LinkState next;
+    bool      post_vehicle_lost;
+    bool      post_vehicle_found;
+};
+
+inline RfMacStepResult rf_mac_link_step(const RfMacLinkInput& in) {
+    RfMacStepResult out{in.current, false, false};
+    if (in.loss_event != RfMacLossReason::kNone || !in.mac_data_active) {
+        out.next = LinkState::kAcq;
+        out.post_vehicle_lost =
+            (in.current == LinkState::kTrack ||
+             in.current == LinkState::kTrackDegraded);
+        return out;
+    }
+    if (!in.peer_plcw) {
+        out.next = LinkState::kTentative;
+        return out;
+    }
+    if (in.current == LinkState::kAcq || in.current == LinkState::kTentative) {
+        out.next = LinkState::kTrack;
+        out.post_vehicle_found = true;
+        return out;
+    }
+    if (in.current == LinkState::kTrack &&
+        in.lq_window_count >= kRfLqWindowSize &&
+        in.lq_pct < kRfTrackToDegradedLqPct) {
+        out.next = LinkState::kTrackDegraded;
+        return out;
+    }
+    if (in.current == LinkState::kTrackDegraded &&
+        in.lq_window_count >= kRfLqWindowSize &&
+        in.lq_pct >= kRfDegradedToTrackLqPct) {
+        out.next = LinkState::kTrack;
+        return out;
+    }
+    return out;
+}
+
+inline uint8_t rf_radio_status_lq(bool mac_data_active, LinkState rf_state,
+                                    uint32_t rx_count, uint32_t rx_age_ms,
+                                    uint32_t gap_ms) {
+    if (rx_count == 0U && !mac_data_active) {
+        return 0U;  // RadioIntent::kNone
+    }
+    if (!mac_data_active || rf_state == LinkState::kAcq) {
+        return 1U;  // RadioIntent::kLost
+    }
+    if (rf_state == LinkState::kTrackDegraded || rx_age_ms >= gap_ms) {
+        return 2U;  // RadioIntent::kGap
+    }
+    return 3U;      // RadioIntent::kReceiving
+}
+
 } // namespace rc
 
 #endif // ROCKETCHIP_RF_LINK_HEALTH_H

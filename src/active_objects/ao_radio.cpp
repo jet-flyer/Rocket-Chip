@@ -645,22 +645,38 @@ static QState radio_ao_initial(RadioAo * const me, QEvt const * const e) {
     return Q_TRAN(&radio_ao_idle);
 }
 
+// Rotating static pool for published SIG_RADIO_STATUS events (R-70 sibling).
+static constexpr uint8_t kStatusEvtPoolDepth = 4U;
+static rc::RadioStatusEvt g_statusEvtPool[kStatusEvtPoolDepth];
+static uint8_t g_statusEvtIdx = 0U;
+
 static void handle_link_quality(RadioAo* me) {
     RadioAoState& s = me->state;
-    static constexpr uint32_t kLinkLostMs  = 5000;  // 5s = lost
-    static constexpr uint32_t kLinkGapMs   = 2000;  // 2s = gap
+    static constexpr uint32_t kLinkGapMs = 2000;  // 2 s = gap display threshold
     uint32_t age = now_ms() - s.last_rx_ms;
     uint8_t lq;
-    if (s.rx_count == 0)         { lq = 0; }
-    else if (age >= kLinkLostMs) { lq = 1; }
-    else if (age >= kLinkGapMs)  { lq = 2; }
-    else                         { lq = 3; }
+    if constexpr (job::kRole == job::DeviceRole::kRelay) {
+        if (s.rx_count == 0)     { lq = 0; }
+        else if (age >= kLinkGapMs) { lq = 2; }
+        else                     { lq = 3; }
+    } else {
+        const StarcomLinkStatus sc = AO_Telemetry_get_starcom_link();
+        const rc::RfManagerState* rf = rc::AO_RfManager_get_state();
+        const rc::LinkState rf_state =
+            (rf != nullptr) ? rf->state : rc::LinkState::kAcq;
+        lq = rc::rf_radio_status_lq(
+            rc::rf_mac_data_active(sc.mac_mode, sc.mac_state),
+            rf_state, s.rx_count, age, kLinkGapMs);
+    }
     if (lq != s.link_quality) {
         s.link_quality = lq;
-        static rc::RadioStatusEvt g_statusEvt;
-        g_statusEvt.super.sig = rc::SIG_RADIO_STATUS;
-        g_statusEvt.link_quality = lq;
-        QActive_publish_(&g_statusEvt.super, &me->super, me->super.prio);
+        rc::RadioStatusEvt& evt = g_statusEvtPool[g_statusEvtIdx];
+        g_statusEvtIdx =
+            static_cast<uint8_t>((g_statusEvtIdx + 1U) % kStatusEvtPoolDepth);
+        evt.super.sig = rc::SIG_RADIO_STATUS;
+        evt.super.refCtr_ = 0;
+        evt.link_quality = lq;
+        QActive_publish_(&evt.super, &me->super, me->super.prio);
     }
 }
 

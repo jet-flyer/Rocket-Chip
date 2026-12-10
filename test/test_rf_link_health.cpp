@@ -411,3 +411,94 @@ TEST(RfSchmittTrigger, AscendingLqFollowsOneTransitionPath) {
     EXPECT_EQ(transitions, 1);
     EXPECT_EQ(s, LinkState::kTrack);
 }
+
+// ============================================================================
+// Step 4 (W13 / J23): Prox-1 MAC-driven link-loss UX & RadioStatus LQ
+// ============================================================================
+
+TEST(RfMacLink, DataActiveExcludesConnectingAndS80) {
+    EXPECT_FALSE(rf_mac_data_active(0U, 1U));   // inactive / S1
+    EXPECT_FALSE(rf_mac_data_active(1U, 2U));   // connecting-L / S2
+    EXPECT_FALSE(rf_mac_data_active(2U, 11U));  // connecting-T / S11
+    EXPECT_FALSE(rf_mac_data_active(3U, 80U));  // active / S80 Reconnect
+    EXPECT_TRUE(rf_mac_data_active(3U, 50U));   // active / S50
+    EXPECT_TRUE(rf_mac_data_active(3U, 60U));   // active / S60
+}
+
+TEST(RfMacLink, BootHailFirstPlcwAndQualityDegradation) {
+    // Boot: inactive -> stay kAcq without vehicle_lost or vehicle_found.
+    auto boot = rf_mac_link_step({LinkState::kAcq, false, false,
+                                  RfMacLossReason::kNone, 0, 0});
+    EXPECT_EQ(boot.next, LinkState::kAcq);
+    EXPECT_FALSE(boot.post_vehicle_lost);
+    EXPECT_FALSE(boot.post_vehicle_found);
+
+    // Hail done, no peer PLCW yet -> kTentative.
+    auto hail = rf_mac_link_step({LinkState::kAcq, true, false,
+                                  RfMacLossReason::kNone, 0, 0});
+    EXPECT_EQ(hail.next, LinkState::kTentative);
+    EXPECT_FALSE(hail.post_vehicle_lost);
+    EXPECT_FALSE(hail.post_vehicle_found);
+
+    // Leaving active before peer PLCW -> back to kAcq without vehicle_lost.
+    auto early_drop = rf_mac_link_step({LinkState::kTentative, false, false,
+                                        RfMacLossReason::kTokenPassLimit, 0, 0});
+    EXPECT_EQ(early_drop.next, LinkState::kAcq);
+    EXPECT_FALSE(early_drop.post_vehicle_lost);
+    EXPECT_FALSE(early_drop.post_vehicle_found);
+
+    // First peer PLCW while active -> kTrack + post_vehicle_found.
+    auto found = rf_mac_link_step({LinkState::kTentative, true, true,
+                                   RfMacLossReason::kNone, 100, 10});
+    EXPECT_EQ(found.next, LinkState::kTrack);
+    EXPECT_FALSE(found.post_vehicle_lost);
+    EXPECT_TRUE(found.post_vehicle_found);
+
+    // Low display LQ while MAC stays active -> kTrackDegraded (no vehicle_lost).
+    auto deg = rf_mac_link_step({LinkState::kTrack, true, true,
+                                 RfMacLossReason::kNone, 40, 10});
+    EXPECT_EQ(deg.next, LinkState::kTrackDegraded);
+    EXPECT_FALSE(deg.post_vehicle_lost);
+    EXPECT_FALSE(deg.post_vehicle_found);
+}
+
+TEST(RfMacLink, LossEventsPostVehicleLostAndReconnectPostsFound) {
+    // E83 / PA4 token pass limit from kTrack -> kAcq + post_vehicle_lost.
+    auto tpl = rf_mac_link_step({LinkState::kTrack, false, true,
+                                 RfMacLossReason::kTokenPassLimit, 100, 10});
+    EXPECT_EQ(tpl.next, LinkState::kAcq);
+    EXPECT_TRUE(tpl.post_vehicle_lost);
+    EXPECT_FALSE(tpl.post_vehicle_found);
+
+    // E85 carrier loss timer (DLL-194) from kTrackDegraded -> kAcq + lost.
+    auto clt = rf_mac_link_step({LinkState::kTrackDegraded, false, true,
+                                 RfMacLossReason::kCarrierLossTimer, 40, 10});
+    EXPECT_EQ(clt.next, LinkState::kAcq);
+    EXPECT_TRUE(clt.post_vehicle_lost);
+    EXPECT_FALSE(clt.post_vehicle_found);
+
+    // R-9b fault inject -> kAcq + lost even if MAC snapshot has not flipped.
+    auto fi = rf_mac_link_step({LinkState::kTrack, true, true,
+                                RfMacLossReason::kFaultInject, 100, 10});
+    EXPECT_EQ(fi.next, LinkState::kAcq);
+    EXPECT_TRUE(fi.post_vehicle_lost);
+    EXPECT_FALSE(fi.post_vehicle_found);
+
+    // Reconnect (E30/E37) with carried-over peer_plcw: kAcq -> kTrack + found.
+    auto rec = rf_mac_link_step({LinkState::kAcq, true, true,
+                                 RfMacLossReason::kNone, 100, 10});
+    EXPECT_EQ(rec.next, LinkState::kTrack);
+    EXPECT_FALSE(rec.post_vehicle_lost);
+    EXPECT_TRUE(rec.post_vehicle_found);
+}
+
+TEST(RfMacLink, RadioStatusLqFollowsMacNotRxAge) {
+    // Never heard RF and not in active session -> kNone (0).
+    EXPECT_EQ(rf_radio_status_lq(false, LinkState::kAcq, 0, 0, 2000), 0U);
+    // MAC active + tracking despite 6 s RX gap -> kGap (2), not kLost (1).
+    EXPECT_EQ(rf_radio_status_lq(true, LinkState::kTrack, 10, 6000, 2000), 2U);
+    // MAC left active -> kLost (1) immediately even if rx_age < 2 s.
+    EXPECT_EQ(rf_radio_status_lq(false, LinkState::kAcq, 10, 100, 2000), 1U);
+    // Active + tracking + fresh RX -> kReceiving (3).
+    EXPECT_EQ(rf_radio_status_lq(true, LinkState::kTrack, 10, 100, 2000), 3U);
+}
