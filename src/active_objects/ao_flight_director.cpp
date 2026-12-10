@@ -58,8 +58,7 @@ struct FdAo {
 
 static FdAo g_fdAo;
 
-// Queue depth 32: tick events accumulate while rfm95w_send polls DIO0
-// (50-150ms LoRa airtime). At 100Hz, 150ms = 15 events; 32 is 2x margin.
+// Queue depth 32: 2x headroom at 100 Hz against worst-case LoRa airtime ticks.
 static QEvtPtr g_fdAoQueue[32];
 
 // ============================================================================
@@ -188,9 +187,8 @@ namespace rc {
 void fd_effect_set_led(uint8_t led_value) {
     // Phase LED routing lives in AO_Notify; this path is beacon-only.
     if (led_value == kLedPhaseBeacon) {
-        static QEvt g_beaconEvt;
-        g_beaconEvt.sig = SIG_BEACON_ACTIVE;
-        QActive_publish_(&g_beaconEvt, &g_fdAo.super, g_fdAo.super.prio);
+        static QEvt const kBeaconEvt = QEVT_INITIALIZER(SIG_BEACON_ACTIVE);
+        QActive_publish_(&kBeaconEvt, &g_fdAo.super, g_fdAo.super.prio);
     }
 }
 
@@ -230,9 +228,8 @@ void fd_effect_phase_change(FlightPhase phase, uint32_t ts_ms) {
 }
 
 void fd_effect_beacon() {
-    static QEvt g_beaconEvt;
-    g_beaconEvt.sig = SIG_BEACON_ACTIVE;
-    QActive_publish_(&g_beaconEvt, &g_fdAo.super, g_fdAo.super.prio);
+    static QEvt const kBeaconEvt = QEVT_INITIALIZER(SIG_BEACON_ACTIVE);
+    QActive_publish_(&kBeaconEvt, &g_fdAo.super, g_fdAo.super.prio);
     rc_log("[FD] Distress beacon published (SIG_BEACON_ACTIVE)\n");
 }
 

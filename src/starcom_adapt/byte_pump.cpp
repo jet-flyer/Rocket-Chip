@@ -177,14 +177,16 @@ starcom::ccsds::Result<std::size_t> wrap_mac_p_frame(
 }
 
 std::uint8_t catalog_from_pl(starcom::ccsds::MacPlExt const& pl) noexcept {
-  return static_cast<std::uint8_t>((pl.mode_select & 0x03U) |
-                                   ((pl.scrambler & 0x03U) << 2));
+  return static_cast<std::uint8_t>(
+      (static_cast<unsigned>(pl.mode_select) & 0x03U) |
+      ((static_cast<unsigned>(pl.scrambler) & 0x03U) << 2U));
 }
 
 starcom::ccsds::MacPlExt pl_from_catalog(std::uint8_t idx) noexcept {
   starcom::ccsds::MacPlExt pl{};
-  pl.mode_select = static_cast<std::uint8_t>(idx & 0x03U);
-  pl.scrambler = static_cast<std::uint8_t>((idx >> 2) & 0x03U);
+  pl.mode_select = static_cast<std::uint8_t>(static_cast<unsigned>(idx) & 0x03U);
+  pl.scrambler =
+      static_cast<std::uint8_t>((static_cast<unsigned>(idx) >> 2U) & 0x03U);
   return pl;
 }
 
@@ -676,7 +678,7 @@ SpaceSeqLane* seq_lane(BytePump& p, starcom::ccsds::Apid apid) noexcept {
 }
 
 std::uint16_t peek_tx_seq(BytePump& p, starcom::ccsds::Apid apid) noexcept {
-  SpaceSeqLane* lane = seq_lane(p, apid);
+  const SpaceSeqLane* lane = seq_lane(p, apid);
   if (lane == nullptr) {
     return 0;
   }
@@ -1007,9 +1009,9 @@ void pump_power_on_session(BytePump& p, bool caller,
 
 // W6 (G1): a radio settings change keeps the session. Three paths reach it:
 // - a COMM_CHANGE hop: 211.0-B-6 Table 6-11 (Half Duplex Communication Change, E62 to E69). The change runs
-//   inside the session and no row of that table resets COP-P or the MAC. Project deviation: the responder's E69
-//   also sets Y=2, so it echoes the COMM_CHANGE, and on the caller only that echo runs E68 (CONFORMANCE,
-//   "COMM_CHANGE echo"; W7).
+//   inside the session and no row of that table resets COP-P or the MAC. E64 applies RX on the caller,
+//   E69 applies TX and RX on the responder, and E68 applies TX on the caller when a valid frame arrives on the
+//   new preset.
 // - the E83 retune to the hail preset and a COMM_CHANGE revert: the reconnect. Table 6-2 S80 ("The FARM-P and
 //   FOP-P variables of the caller and responder are not reset") and the E83 and E85 actions "Utilize (do not
 //   reset)". §1.5.1.2 defines reconnect.
@@ -1056,13 +1058,10 @@ static bool pump_copp_blocked(BytePump& p,
     return false;
   }
   const bool active = p.mac.mode == starcom::ccsds::MacMode::active;
-  if (active && (p.mac.persistence ||
-                 src == starcom::ccsds::MacFifoSource::none ||
-                 src == starcom::ccsds::MacFifoSource::idle ||
-                 src == starcom::ccsds::MacFifoSource::carrier_only)) {
-    return true;
-  }
-  return false;
+  return active && (p.mac.persistence ||
+                    src == starcom::ccsds::MacFifoSource::none ||
+                    src == starcom::ccsds::MacFifoSource::idle ||
+                    src == starcom::ccsds::MacFifoSource::carrier_only);
 }
 
 static void finish_copp_air_send(

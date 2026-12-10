@@ -1744,9 +1744,8 @@ void cmd_findme_beacon() {
         rc::rc_log("[CMD] find-me beacon command sent, waiting for ACK...\n");
     } else {
         // Vehicle — publish directly to local AO_Notify.
-        static QEvt g_findmeEvt;
-        g_findmeEvt.sig = rc::SIG_BEACON_MANUAL;
-        QActive_publish_(&g_findmeEvt, AO_RCOS, AO_RCOS->prio);
+        static QEvt const kFindmeEvt = QEVT_INITIALIZER(rc::SIG_BEACON_MANUAL);
+        QActive_publish_(&kFindmeEvt, AO_RCOS, AO_RCOS->prio);
         rc::rc_log("[CMD] find-me beacon ON (manual) — white 2Hz until state change\n");
     }
 }

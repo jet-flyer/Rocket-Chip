@@ -495,7 +495,8 @@ static void starcom_poll_mac_radio() {
     starcom_log_comm_change_air();
     // Drain the Annex D queue and the PHY request (W5: a 4-entry ring plus
     // one extra poll, so a second notification in the same tick is not lost).
-    for (;;) {
+    constexpr std::size_t kMaxNotifyDrain = starcom::ccsds::kMacNotifyQueueCap + 2U;
+    for (std::size_t i = 0U; i < kMaxNotifyDrain; ++i) {
         const auto n = rc::starcom_adapt::pump_poll_mac_notify(g_pump);
         if (n == starcom::ccsds::MacNotify::none) {
             break;
@@ -847,10 +848,9 @@ static uint8_t dispatch_command(TelemAo* me, const mavlink_command_long_t& cmd) 
         AO_FlightDirector_dispatch_signal(static_cast<uint16_t>(rc::SIG_ABORT));
         break;
     case MAV_CMD_USER_1: {
-        // GCS-initiated manual beacon. Static event (QP publish must outlive call).
-        static QEvt g_beaconCmdEvt;
-        g_beaconCmdEvt.sig = rc::SIG_BEACON_MANUAL;
-        QActive_publish_(&g_beaconCmdEvt, &me->super, me->super.prio);
+        // GCS-initiated manual beacon. Static const event (QP publish must outlive call).
+        static QEvt const kBeaconCmdEvt = QEVT_INITIALIZER(rc::SIG_BEACON_MANUAL);
+        QActive_publish_(&kBeaconCmdEvt, &me->super, me->super.prio);
         break;
     }
     case MAV_CMD_USER_2:

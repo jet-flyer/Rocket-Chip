@@ -371,9 +371,8 @@ void AO_Notify_post_prearm_fail() {
     // Static QEvt per LL 35. No dedup: rewrite refreshes the window.
     // Safe under cooperative QV on Core 0; overlapping posts coalesce
     // to the last write of this same static object (pointer, not a copy).
-    static QEvt g_evt;
-    g_evt = QEVT_INITIALIZER(SIG_NOTIFY_PREARM_FAIL);
-    QACTIVE_POST(&g_notifyAo.super, &g_evt, nullptr);
+    static QEvt const kEvt = QEVT_INITIALIZER(SIG_NOTIFY_PREARM_FAIL);
+    QACTIVE_POST(&g_notifyAo.super, &kEvt, nullptr);
 }
 
 // ============================================================================
@@ -386,16 +385,14 @@ void AO_Notify_post_prearm_fail() {
 void AO_Notify_post_vehicle_lost() {
     if (!g_notifyStarted) { return; }
     // Same static-QEvt rule as pre-arm: QV stores the pointer.
-    static QEvt g_evt;
-    g_evt = QEVT_INITIALIZER(SIG_NOTIFY_VEHICLE_LOST);
-    QACTIVE_POST(&g_notifyAo.super, &g_evt, nullptr);
+    static QEvt const kEvt = QEVT_INITIALIZER(SIG_NOTIFY_VEHICLE_LOST);
+    QACTIVE_POST(&g_notifyAo.super, &kEvt, nullptr);
 }
 
 void AO_Notify_post_vehicle_found() {
     if (!g_notifyStarted) { return; }
-    static QEvt g_evt;
-    g_evt = QEVT_INITIALIZER(SIG_NOTIFY_VEHICLE_FOUND);
-    QACTIVE_POST(&g_notifyAo.super, &g_evt, nullptr);
+    static QEvt const kEvt = QEVT_INITIALIZER(SIG_NOTIFY_VEHICLE_FOUND);
+    QACTIVE_POST(&g_notifyAo.super, &kEvt, nullptr);
 }
 
 static uint8_t station_rssi_step(int16_t rssi) {

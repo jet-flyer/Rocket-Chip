@@ -1643,6 +1643,38 @@ void macApplyPlcwTimerReload(MacSession& m) noexcept
   }
 }
 
+static MacFifoSource macFifoSourceDataState(MacSession const& m) noexcept
+{
+  // 4.1.3.3 a: a frame from the MAC queue.
+  if (m.mac_frame_pending)
+  {
+    return MacFifoSource::spdu;
+  }
+  const bool owed = macNeedPlcw(m) || macNeedStatusReport(m);
+  // 4.1.3.3 b: PLCW/status when U-frame_last_sent is true. Under PERSISTENCE only NEED_PLCW lets a PLCW out:
+  // project choice for the E38/E39 hole (DLL-28 exception X108), since E39 needs NEED_PLCW false.
+  if (m.persistence ? macNeedPlcw(m) : (owed && macUFrameLastSent(m)))
+  {
+    return MacFifoSource::plcw;
+  }
+  // 4.2.2.5.2: while PERSISTENCE is true, no user data.
+  if (m.persistence)
+  {
+    return MacFifoSource::idle;
+  }
+  // 4.1.3.3 c, d: a U-frame (COP-P orders expedited before sequence-controlled).
+  if (m.sdu_pending)
+  {
+    return MacFifoSource::sdu;
+  }
+  // 4.1.3.3 e: PLCW/status when U-frame_last_sent is false.
+  if (owed)
+  {
+    return MacFifoSource::plcw;
+  }
+  return MacFifoSource::idle;
+}
+
 MacFifoSource macFifoSource(MacSession const& m) noexcept
 {
   if (!m.transmit_on || !m.modulation)
@@ -1659,34 +1691,7 @@ MacFifoSource macFifoSource(MacSession const& m) noexcept
   }
   if (m.ss == kMacSs0 || m.ss == kMacSs3 || m.ss == kMacSs6)
   {
-    // 4.1.3.3 a: a frame from the MAC queue.
-    if (m.mac_frame_pending)
-    {
-      return MacFifoSource::spdu;
-    }
-    const bool owed = macNeedPlcw(m) || macNeedStatusReport(m);
-    // 4.1.3.3 b: PLCW/status when U-frame_last_sent is true. Under PERSISTENCE only NEED_PLCW lets a PLCW out:
-    // project choice for the E38/E39 hole (DLL-28 exception X108), since E39 needs NEED_PLCW false.
-    if (m.persistence ? macNeedPlcw(m) : (owed && macUFrameLastSent(m)))
-    {
-      return MacFifoSource::plcw;
-    }
-    // 4.2.2.5.2: while PERSISTENCE is true, no user data.
-    if (m.persistence)
-    {
-      return MacFifoSource::idle;
-    }
-    // 4.1.3.3 c, d: a U-frame (COP-P orders expedited before sequence-controlled).
-    if (m.sdu_pending)
-    {
-      return MacFifoSource::sdu;
-    }
-    // 4.1.3.3 e: PLCW/status when U-frame_last_sent is false.
-    if (owed)
-    {
-      return MacFifoSource::plcw;
-    }
-    return MacFifoSource::idle;
+    return macFifoSourceDataState(m);
   }
   if (m.ss == kMacSs1)
   {
@@ -1831,7 +1836,8 @@ void macLoadPendingCommValue(MacSession& m, MacCommValue const& cv) noexcept
       return tl::unexpected(Error::buffer_too_small);
     }
     // Header: bit 0 Format ID '0', bits 1-3 '000' (Type 1), bits 4-7 length.
-    out[at] = static_cast<std::byte>((kSpduType1 << kSpduVarTypeShift) | len);
+    out[at] = static_cast<std::byte>(
+        (static_cast<unsigned>(kSpduType1) << kSpduVarTypeShift) | static_cast<unsigned>(len));
     for (std::size_t i = 0; i < len; ++i)
     {
       out[at + 1U + i] = directives[in + i];
@@ -1869,7 +1875,8 @@ void macLoadPendingCommValue(MacSession& m, MacCommValue const& cv) noexcept
     return tl::unexpected(Error::truncated);
   }
   pos += 1U + len;
-  const auto type = static_cast<std::uint8_t>((head >> kSpduVarTypeShift) & kSpduVarTypeMask);
+  const auto type = static_cast<std::uint8_t>(
+      (static_cast<unsigned>(head) >> kSpduVarTypeShift) & static_cast<unsigned>(kSpduVarTypeMask));
   return SpduView{type == kSpduType1 ? SpduKind::type1 : SpduKind::variable_other,
                   rest.subspan(1, len)};
 }

@@ -294,15 +294,11 @@ uint8_t rfm95w_read_version(uint8_t cs);
 // 0xFF — caller should skip the comparison when radio is not initialized.
 void rfm95w_read_audit(rfm95w_t* dev, rfm95w_audit_t* audit);
 
-// Writes the FIFO and sets TX mode. Polls RegIrqFlags for TxDone.
-// The default timeout is 150 ms (kTxTimeoutUs). This is not GPIO DIO0.
-bool rfm95w_send(rfm95w_t* dev, const uint8_t* data, uint8_t len);
-
 // ============================================================================
 // Non-Blocking TX API
 //
-// Split rfm95w_send() into start + poll for use inside AO handlers where
-// blocking for 50-150ms causes QP/C queue overflow (LL Entry 32).
+// Split start + poll for use inside AO handlers where blocking for 50-150ms
+// causes QP/C queue overflow (LL Entry 32).
 //
 // Usage:
 //   if (rfm95w_send_start(dev, data, len)) {

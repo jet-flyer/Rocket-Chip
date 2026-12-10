@@ -526,27 +526,6 @@ TxPollResult rfm95w_send_poll(rfm95w_t* dev) {
     return TxPollResult::kBusy;
 }
 
-// ============================================================================
-// Blocking TX (convenience wrapper — calls send_start + busy-waits send_poll)
-// ============================================================================
-
-bool rfm95w_send(rfm95w_t* dev, const uint8_t* data, uint8_t len) {
-    if (!rfm95w_send_start(dev, data, len)) {
-        return false;
-    }
-
-    for (;;) {
-        TxPollResult result = rfm95w_send_poll(dev);
-        if (result == TxPollResult::kDone) {
-            return true;
-        }
-        if (result == TxPollResult::kTimeout) {
-            return false;
-        }
-        // kBusy — continue polling
-    }
-}
-
 uint8_t rfm95w_recv(rfm95w_t* dev, uint8_t* buf, uint8_t max_len) {
     if (!dev->initialized) {
         return 0;
