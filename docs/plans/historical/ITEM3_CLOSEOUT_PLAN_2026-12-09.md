@@ -1,6 +1,6 @@
 # Pre-FSK Item 3 close-out plan (2026-12-09)
 
-- **Status:** Active (approved 2026-12-09).
+- **Status:** Closed 2026-12-09 (Steps 0–5 complete at `d5366356`; archived to `docs/plans/historical/`).
 - **Baseline:** `main` = `origin/main` = `54e7dcdd`.
 - **Supersedes:** `docs/plans/ITEMS_3_4_RADIO_STATES_AND_BYTE_PUMP_PLAN_2026-11-28.md` (now frozen as a historical record; do not edit it).
 

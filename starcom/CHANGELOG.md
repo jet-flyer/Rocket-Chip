@@ -6,6 +6,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/) + SemVer. See [`VERSIONI
 
 ## Unreleased
 
+### 2026-12-09-002 | Orchestrator (Antigravity) | behavior, API, docs
+
+**Work date: 2026-12-09 (America/Chicago).** Closed out Pre-FSK Item 3 Starcom core and conformance work across `9d8db0f0`, `e7c49ed7`, `c8ed6437`, `2b1e8b44`, `c7bdb8e8`, `389dbdbc`, and this documentation close-out. Added the `MacChartEffects` contract and split RX/TX `COMM_CHANGE` with `S50 No_Frames_Pending`, wired reconnect and `PA1_S80` into the STARS chart, fixed `R-58` `CARRIER_LOSS_TIMER` (`211.0-B-6 §6.3.1.3.2`), removed `J26` and `J10 Dev 3`, extracted `macFifoSourceDataState` for `clang-tidy`/`lizard` compliance, and updated `starcom/docs/CONFORMANCE.md`, `starcom/docs/COVERAGE.md`, and navigator data (`Supported 131, Not supported 6, Gap 59; Mandatory not Supported 56`). See root `CHANGELOG.md` `2026-12-09-002` for integration and bench results.
+
+No version bump. No tag.
+
 ### 2026-12-08-002 | Gemini (Antigravity) | behavior, docs
 
 **Work date: 2026-12-08 to 2026-12-09 (America/Chicago).** The held C3 commit from `2026-12-08-001` landed on `origin/main` as `2fb29f15` (`CoppEndpoint::plcw_tx_n` PLCW transmit count and unit test `test_copp_plcw_tx_count`), and `05a0019d` updated `starcom/docs/CONFORMANCE.md` (`DLL-26`, `DLL-109`, `DLL-28` exception `X108`, `DLL-74`, `DLL-82`, `DLL-170`), `starcom/docs/COVERAGE.md`, and `starcom/docs/SHALL_MATRIX.md`. See root `CHANGELOG.md` `2026-12-08-002` for integration and bench results.

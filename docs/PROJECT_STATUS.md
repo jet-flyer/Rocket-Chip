@@ -1,6 +1,19 @@
 # RocketChip Project Status
 
-**Last Updated:** 2026-11-28 (wrap cleanup). The 11-25 through 11-27 range is on origin/main (12 split pushes; see CHANGELOG 2026-11-27-002).
+**Last Updated:** 2026-12-09 (Pre-FSK Item 3 close-out). Earlier 11-25 through 11-27 range: see CHANGELOG 2026-11-27-002.
+
+## Pre-FSK Item 3 CLOSED (2026-12-09)
+
+Pre-FSK Item 3 close-out plan (`docs/plans/historical/ITEM3_CLOSEOUT_PLAN_2026-12-09.md`, commits `88aec133`..`d5366356`) is complete and verified on hardware:
+
+- **CCSDS tooling & process (Step 0):** Local 18-PDF CCSDS shelf (`verified 18/18, 0 silver`), `query_ccsds.py` / `build_navigator.py` (`test_navigator.py 6/6`), `ccsds-review` skill, `docs/plans/{active,deferred,historical}/`, `tools/stars_prox/spec/`, and `R-46`/`R-72` bench script fixes.
+- **Prox-1 chart & split RX/TX `COMM_CHANGE` (Step 1):** Typed `MacChartEffects` (`9d8db0f0`), real `No_Frames_Pending`, and split RX/TX `COMM_CHANGE` removing `COMM_CHANGE echo` (`e7c49ed7`, closing `X30`/`R-37`/`R-55`/`R-56`/`R-57`/`R-71`/`R-74`).
+- **`AO_Radio` HSM & full-MODE gates (Step 2):** 4-state `AO_Radio` QEP HSM (`8006d055`, SX1276 Errata 2.3), `SET_RADIO_CONFIG` via `COMM_CHANGE` (`b8c6eea3`, `J27`/`R-68`), and `211.1-B-4` Tables 3-2/3-3 gates across every `MODE` with Relay bench (`eb6d5b7e`, `R-45`).
+- **Reconnect, `CARRIER_LOSS_TIMER`, & time-first LOS (Step 3):** Chart-wired `E83`/`PA4`/`E85`/`PA1_S80`, `updateCarrierLossTimer` 4-condition load + reset (`R-58`), `J26` and `J10 Dev 3` removed (`c8ed6437`, `2b1e8b44`), `MissionProfile::los_timeout_s = 7.0 s`, `S80` boot reconnect replacing `PA6`, and `station_arm_sparse_plcw` removed (`c7bdb8e8`).
+- **Link-loss UX & close-out cleanups (Step 4–Step 5b):** MAC/Annex D driven `AO_RfManager` / `AO_Radio` UX (`4b3d964c`, `W13`/`J23`), Step 5a mini coding-standards fixes (`389dbdbc`), and post-reboot CDC reopen + `133.0-B-2 §4.1.3.4.3.4` seq resync (`d5366356`).
+- **Rule 6 Level-2 Regression:** Starcom MinGW `3/3 PASS`, Host `ctest 1513/1513 PASS`, `radio_link_bench.py --self-check 231/231 PASS`, extended 2-board bench `37/37 PASS` (`flight-389dbdbc`), push-gate `12/12 PASS` (`flight-d5366356`, key `fb0d163698a2`); `26` PRs closed/archived in `docs/PROBLEM_REPORTS.md`.
+
+**Next:** **Item 4** (`docs/CCSDS_REWORK_REGISTER.md` — `byte_pump.cpp`, `ao_telemetry.cpp`, and `WORKING_HERE.md` monolith splits plus SEDS `876.0-B-1` / `301.0-B-4` evaluation), followed by a full AI semantic `/graphify` rebuild before FSK (`T1-A` / `T1-B`) begins.
 
 ## Tiny 2350 Phase 1 CLOSED (2026-11-24)
 
