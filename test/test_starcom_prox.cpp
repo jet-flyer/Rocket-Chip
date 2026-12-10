@@ -693,3 +693,104 @@ TEST(StarcomProxRows, E63UsesPreloadedCvbWithoutHookOverwrite) {
     EXPECT_EQ(idxOf(m), kIdxA);
   }
 }
+
+// Step 3b: bound STARS chart executes E83/E84, PA4, E85 (with R-58 state-condition
+// load), and PA1_S80 through macTick without falling back to deleted legacy paths.
+TEST(StarcomProxEffects, CoreExecutesReconnectAndPa1ThroughBoundChart) {
+  auto make_mib = []() {
+    sc::MacMib mb{};
+    mb.carrier_only_duration = 10;
+    mb.acquisition_idle_duration = 10;
+    mb.tail_idle_duration = 10;
+    mb.send_duration = 100;
+    mb.receive_duration = 100;
+    mb.drop_carrier_duration = 50;
+    mb.hail_wait_duration = 50;
+    mb.hail_lifetime = 200;
+    mb.carrier_loss_timer_duration = 40;
+    mb.maximum_failed_token_passes = 2;
+    mb.comm_change_lifetime = 0;
+    return mb;
+  };
+  static sc::CoppSysVars sys{};
+  const auto reset_session = [&](sc::MacSession& m, sc::MacRole role, sc::MacState st) {
+    sys = sc::CoppSysVars{};
+    sc::macInit(m, make_mib(), sc::MacDuplex::half, nullptr, &sys);
+    sa::proxBindMacChart(m);
+    m.role = role;
+    m.state = st;
+    m.mode = sc::MacMode::active;
+    m.transmit_on = (st == sc::MacState::s50);
+    m.carrier_acquired = false;
+  };
+
+  {  // E83 -> S80 -> E84 -> S11 (caller)
+    sc::MacSession m{};
+    reset_session(m, sc::MacRole::caller, sc::MacState::s50);
+    m.y = 2;
+    m.persistence = true;
+    sc::macLoadPendingCommValue(m, cvFor(kIdxA));
+    m.token_fail_n = 2;
+    sc::macTick(m, 10);
+    EXPECT_EQ(m.state, sc::MacState::s80);
+    EXPECT_EQ(m.y, 0);
+    EXPECT_FALSE(m.persistence);
+    EXPECT_TRUE(m.pending_cv_valid);
+    EXPECT_EQ(m.wait_left, 50U);
+    EXPECT_EQ(sc::macPollNotify(m), sc::MacNotify::comm_change_failed);
+    EXPECT_EQ(sc::macPollNotify(m), sc::MacNotify::token_pass_limit);
+    sc::macTick(m, 60);
+    EXPECT_EQ(m.state, sc::MacState::s11);  // E84
+    EXPECT_EQ(m.mode, sc::MacMode::connecting_t);
+    EXPECT_TRUE(m.transmit_on);
+    EXPECT_TRUE(m.persistence);
+    EXPECT_EQ(m.hail_life_left, 200U);
+    EXPECT_EQ(m.token_fail_n, 0U);
+  }
+  {  // PA4 -> S2 (responder)
+    sc::MacSession m{};
+    reset_session(m, sc::MacRole::responder, sc::MacState::s50);
+    m.token_fail_n = 2;
+    sc::macSetNeedPlcw(m, false);
+    sc::macTick(m, 10);
+    EXPECT_EQ(m.state, sc::MacState::s2);
+    EXPECT_EQ(m.mode, sc::MacMode::connecting_l);
+    EXPECT_FALSE(m.transmit_on);
+    EXPECT_TRUE(sc::macNeedPlcw(m));
+    EXPECT_EQ(m.token_fail_n, 0U);
+    EXPECT_EQ(sc::macPollNotify(m), sc::MacNotify::token_pass_limit);
+  }
+  {  // R-58 + E85 -> S2 (responder enters S60 with no falling edge, expires at 40 ms)
+    sc::MacSession m{};
+    reset_session(m, sc::MacRole::responder, sc::MacState::s36);
+    m.mode = sc::MacMode::connecting_t;
+    sc::macTick(m, 10);
+    EXPECT_EQ(m.carrier_loss_left, 0U);
+    sc::macOnValidFrame(m, 10);  // E37 -> S60
+    ASSERT_EQ(m.state, sc::MacState::s60);
+    EXPECT_EQ(m.carrier_loss_left, 40U);
+    (void)sc::macPollNotify(m);  // hail_ok
+    sc::macTick(m, 50);
+    EXPECT_EQ(m.state, sc::MacState::s2);  // E85
+    EXPECT_EQ(sc::macPollNotify(m), sc::MacNotify::carrier_loss_timer);
+  }
+  {  // PA1_S80 -> S80 (caller, S62 timeout after comm_change_lifetime=0)
+    sc::MacSession m{};
+    reset_session(m, sc::MacRole::caller, sc::MacState::s62);
+    m.y = 3;
+    m.comm_change_sends = 1;
+    m.persistence = true;
+    sc::macLoadPendingCommValue(m, cvFor(kIdxA));
+    m.wait_left = 100;
+    m.wait_armed = true;
+    sc::macTick(m, 10);
+    sc::macTick(m, 110);
+    EXPECT_EQ(m.state, sc::MacState::s80);
+    EXPECT_EQ(m.y, 0);
+    EXPECT_FALSE(m.persistence);
+    EXPECT_TRUE(m.pending_cv_valid);  // J5: CVB kept
+    EXPECT_EQ(m.wait_left, 50U);
+    EXPECT_EQ(sc::macPollNotify(m), sc::MacNotify::comm_change_failed);
+    EXPECT_EQ(sc::macPollNotify(m), sc::MacNotify::comm_change_revert);
+  }
+}

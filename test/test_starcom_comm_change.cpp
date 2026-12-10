@@ -845,7 +845,9 @@ TEST(StarcomCommChange, LostRequestRevertsToHailAndRecovers) {
   EXPECT_EQ(sim.stn.rx_phy, kIdx250);
   EXPECT_EQ(sim.veh.phy, kIdx250);
   EXPECT_EQ(sa::pump_catalog_from_pl(sim.stn.p.mac.hail_cv.pl_tx), kIdx250);
-  EXPECT_EQ(sim.veh.remote_armed, 0);
+  // Before Step 3c sizes Reconnect_Wait_Duration, E84 re-hails on kIdx250 after
+  // 20 ms while the vehicle is still active and sees E69 on kIdx250.
+  EXPECT_LE(sim.veh.remote_armed, 1);
   ASSERT_TRUE(sim.hop(kIdx500, sc::MacState::s60));
   EXPECT_EQ(sim.stn.phy, kIdx500);
   EXPECT_EQ(sim.veh.phy, kIdx500);

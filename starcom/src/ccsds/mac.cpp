@@ -128,6 +128,8 @@ constexpr StateFx kStateFx[] = {
     {MacState::s62, MacMode::active, false, kMacSs2},
 };
 
+void updateCarrierLossTimer(MacSession& m) noexcept;
+
 void applyState(MacSession& m, MacState s) noexcept
 {
   m.state = s;
@@ -137,25 +139,46 @@ void applyState(MacSession& m, MacState s) noexcept
     m.mode = MacMode::active;
     m.transmit_on = true;
     m.ss = 0;
-    return;
   }
-  if (s == MacState::s72)
+  else if (s == MacState::s72)
   {
     m.duplex = MacDuplex::simplex_receive;
     m.mode = MacMode::active;
     m.transmit_on = false;
     m.ss = 0;
+  }
+  else
+  {
+    for (StateFx const& row : kStateFx)
+    {
+      if (row.state == s)
+      {
+        m.mode = row.mode;
+        m.transmit_on = row.tx;
+        m.ss = row.ss;
+        break;
+      }
+    }
+  }
+  updateCarrierLossTimer(m);
+}
+
+// 211.0-B-6 §6.3.1.3.2 and §6.3.1.3.3 (R-58):
+// Reset to 0 while CARRIER_ACQUIRED is true; otherwise load when all four
+// state conditions hold simultaneously.
+void updateCarrierLossTimer(MacSession& m) noexcept
+{
+  if (m.carrier_acquired)
+  {
+    m.carrier_loss_left = 0;
     return;
   }
-  for (StateFx const& row : kStateFx)
+  const bool rx_phase =
+      (m.duplex == MacDuplex::full) ||
+      (m.duplex == MacDuplex::half && !m.transmit_on);
+  if (m.carrier_loss_left == 0 && m.mode == MacMode::active && rx_phase)
   {
-    if (row.state == s)
-    {
-      m.mode = row.mode;
-      m.transmit_on = row.tx;
-      m.ss = row.ss;
-      return;
-    }
+    m.carrier_loss_left = m.mib.carrier_loss_timer_duration;
   }
 }
 
@@ -442,8 +465,11 @@ void macTickResync(MacSession& m, Tick dt) noexcept
   }
 }
 
+bool runChart(MacSession& m, MacChartEvent ev) noexcept;
+
 bool macTickCarrierLoss(MacSession& m, Tick dt) noexcept
 {
+  updateCarrierLossTimer(m);
   if (m.carrier_loss_left == 0 || !tickDec(m.carrier_loss_left, dt))
   {
     return false;
@@ -468,6 +494,10 @@ bool macTickCarrierLoss(MacSession& m, Tick dt) noexcept
   if (m.duplex == MacDuplex::half && m.state == MacState::s60 &&
       m.role == MacRole::responder)
   {  // E85
+    if (runChart(m, MacChartEvent::carrier_loss_timer_expires))
+    {
+      return true;
+    }
     applyState(m, MacState::s2);
     m.transmit_on = false;
     notify(m, MacNotify::carrier_loss_timer);  // Annex D #9, DLL-194
@@ -546,6 +576,11 @@ void macWaitExpiredFull(MacSession& m, Tick now) noexcept
       applyState(m, MacState::s40);
       break;
     case MacState::s80:
+      if (m.duplex == MacDuplex::half &&
+          runChart(m, MacChartEvent::wt_timeout_reconnect_wait))
+      {
+        break;
+      }
       if (m.duplex == MacDuplex::full)
       {  // E81
         applyState(m, MacState::s31);
@@ -630,6 +665,28 @@ void applyChartEffects(MacSession& m, std::uint32_t effects) noexcept
   {
     loadWait(m, m.mib.drop_carrier_duration);
   }
+  if ((effects & MacChartEffects::kStartHailLife) != 0U)
+  {
+    m.token_fail_n = 0;
+    startHailLife(m);
+  }
+  if ((effects & MacChartEffects::kNotifyTokenPassLimit) != 0U)
+  {
+    if (m.role != MacRole::caller)
+    {
+      m.token_fail_n = 0;
+      macSetNeedPlcw(m, true);
+    }
+    notify(m, MacNotify::token_pass_limit);
+  }
+  if ((effects & MacChartEffects::kNotifyCommChangeRevert) != 0U)
+  {
+    notify(m, MacNotify::comm_change_revert);
+  }
+  if ((effects & MacChartEffects::kNotifyCarrierLoss) != 0U)
+  {
+    notify(m, MacNotify::carrier_loss_timer);
+  }
 }
 
 // Run one event through the registered STARS dispatcher, seeded from m.state.
@@ -655,37 +712,31 @@ bool runChart(MacSession& m, MacChartEvent ev) noexcept
   return true;
 }
 
-// 211.0 4.2.2.5.4: no Comm_Change_Response within Comm_Change_Lifetime, so
-// the activity is aborted. 4.2.2.5.5: notify, then PERSISTENCE false.
-void abortCommChange(MacSession& m, MacNotify failure) noexcept
+// 211.0-B-6 4.2.2.5.4 / 4.2.2.5.5 + PA1_S80 (ruling J5): caller abort to S80;
+// responder has no PA1 row and recovers via E85 or PA4.
+bool dispatchCommChangeLifetimeExpiry(MacSession& m) noexcept
 {
+  if (runChart(m, MacChartEvent::comm_change_lifetime_expires))
+  {
+    return true;
+  }
+  if (m.role != MacRole::caller || (m.y != 2 && m.y != 3))
+  {
+    return false;
+  }
   m.y = 0;
-  m.pending_cv_valid = false;
   m.persistence = false;
   m.comm_change_sends = 0;
-  notify(m, failure);
-}
-
-// S61 and S62 share this miss. The Y!=3 notify is the only difference.
-void halfExpiredMiss(MacSession& m, MacNotify miss_notify) noexcept
-{
-  applyState(m, MacState::s51);
-  loadWait(m, m.mib.carrier_only_duration);
-  ++m.token_fail_n;
-  if (m.y == 3 && !commChangeLifetimeLeft(m))
-  {
-    abortCommChange(m, MacNotify::comm_change_revert);
-  }
-  else
-  {
-    // Y=3 with lifetime left: E50, then E64 in S52 sends the COMM_CHANGE
-    // again (211.0 table 6-11, 6.2.4.10.1).
-    notify(m, miss_notify);
-  }
+  m.transmit_on = false;
+  applyState(m, MacState::s80);
+  loadWait(m, m.mib.drop_carrier_duration);
+  notify(m, MacNotify::comm_change_failed);
+  notify(m, MacNotify::comm_change_revert);
+  return true;
 }
 
 // 211.0-B-6 Annex C: Maximum_Failed_Token_Passes counts the S50-S56-S58-S62-E50-S51-S52-S50 cycles (++token_fail_n
-// in halfExpiredMiss) "before E83 is triggered". 0 = no limit (the parameter is Optional, no book default).
+// in halfExpiredS62) "before E83 is triggered". 0 = no limit (the parameter is Optional, no book default).
 bool tokenPassLimitReached(MacSession const& m) noexcept
 {
   return m.mib.maximum_failed_token_passes != 0 &&
@@ -693,23 +744,18 @@ bool tokenPassLimitReached(MacSession const& m) noexcept
 }
 
 // Token Pass attempts exceeded (Maximum_Failed_Token_Passes), from S50.
-// Caller: Table 6-10 E83: WT = Reconnect_Wait_Duration (drop_carrier_duration), TRANSMIT off, reconfigure the
-// transceiver back to the initial Hail settings, keep the FARM-P and FOP-P values; E84 re-hails from S80.
-// Responder: project addition PA4 (Duke, 2026-11-28): E83's event, to S2 (as PA1_S2 and E85, not S80); reconfigure
-// the transceiver back to the hailing channel and rate (E83), TRANSMIT off and FARM-P/FOP-P kept (E85). The book has
-// no responder row: E85 needs a CARRIER_LOSS_TIMER expiry in S60, which a lost partner never gives.
-// Both roles: Y := 0 and the Comm Value Buffer cleared (project ruling N9, Duke 2026-11-28, as N2 for PA1): a
-// COMM_CHANGE in flight at the limit ends, so the next hail does not start with a stale Y or buffer; its repeat count
-// goes with it.
-// The PHY change is the adapter's: MacNotify::token_pass_limit asks it to apply hail_cv.
-void onTokenPassLimit(MacSession& m) noexcept
+// Dispatches E83 (caller -> S80) or PA4 (responder -> S2) through the chart
+// seam first, keeping CVB untouched (ruling J10 N9).
+void dispatchTokenPassLimit(MacSession& m) noexcept
 {
-  const bool comm_change_in_flight = (m.y != 0) || m.pending_cv_valid;
+  if (runChart(m, MacChartEvent::token_pass_attempts_exceeded))
+  {
+    return;
+  }
+  const bool comm_change_in_flight = (m.y != 0);
   m.transmit_on = false;
   m.y = 0;
   m.comm_change_sends = 0;
-  m.pending_cv_valid = false;
-  m.pending_cv = MacCommValue{};
   if (m.role == MacRole::caller)
   {  // E83
     applyState(m, MacState::s80);
@@ -724,6 +770,7 @@ void onTokenPassLimit(MacSession& m) noexcept
   }
   if (comm_change_in_flight)
   {
+    m.persistence = false;
     notify(m, MacNotify::comm_change_failed);  // Annex D #1, DLL-186
   }
   notify(m, MacNotify::token_pass_limit);
@@ -733,7 +780,7 @@ void halfExpiredS50(MacSession& m) noexcept
 {
   if (tokenPassLimitReached(m))
   {  // E83 (caller) or PA4 (responder)
-    onTokenPassLimit(m);
+    dispatchTokenPassLimit(m);
     return;
   }
   // Table 6-10 E38 sets PERSISTENCE and does not reload Send_Duration.
@@ -807,19 +854,37 @@ void halfExpiredS61(MacSession& m) noexcept
   {  // E45
     loadWait(m, m.mib.receive_duration);
     notify(m, MacNotify::no_data_this_contact);
+    return;
   }
-  else
-  {  // E50 (S62/S61). Annex C counts the S62->E50 cycle toward E83.
-    halfExpiredMiss(m, MacNotify::no_data_this_contact);
+  // J10 Dev 3 removed: S61 -> E50 does not increment token_fail_n.
+  if (m.y == 3 && !commChangeLifetimeLeft(m) &&
+      dispatchCommChangeLifetimeExpiry(m))
+  {
+    return;
   }
+  // E50 (S61 -> S51)
+  applyState(m, MacState::s51);
+  loadWait(m, m.mib.carrier_only_duration);
+  notify(m, MacNotify::no_data_this_contact);
 }
 
 void halfExpiredS62(MacSession& m) noexcept
 {
-  if (!m.carrier_acquired)
-  {  // E50
-    halfExpiredMiss(m, MacNotify::no_carrier_this_contact);
+  if (m.carrier_acquired)
+  {
+    return;
   }
+  // 211.0-B-6 Annex C counts the S50-S56-S58-S62-E50-S51-S52-S50 cycle.
+  ++m.token_fail_n;
+  if (m.y == 3 && !commChangeLifetimeLeft(m) &&
+      dispatchCommChangeLifetimeExpiry(m))
+  {
+    return;
+  }
+  // E50 (S62 -> S51)
+  applyState(m, MacState::s51);
+  loadWait(m, m.mib.carrier_only_duration);
+  notify(m, MacNotify::no_carrier_this_contact);
 }
 
 void macWaitExpiredHalf(MacSession& m, Tick now) noexcept
@@ -1035,21 +1100,6 @@ void macSetMode(MacSession& m, MacMode mode, Tick now) noexcept
 void macOnHailReceived(MacSession& m, Tick now) noexcept
 {
   (void)now;
-  // Project step, not E85 (table 6-10) or E82 (table 6-7): those need a
-  // CARRIER_LOSS_TIMER expiry. A hail heard by an active half-duplex
-  // responder outside S2 moves it to S2. Then E30 (table 6-10) accepts the
-  // hail. Station reboot re-hails with the same catalog while the vehicle
-  // is still S50-S62; that is a new hail, not E69 COMM_CHANGE (same SET
-  // TX/RX as the first hail).
-  if (m.duplex == MacDuplex::half && m.role == MacRole::responder &&
-      m.mode == MacMode::active && m.state != MacState::s2)
-  {
-    applyState(m, MacState::s2);
-    m.transmit_on = false;
-    m.persistence = false;
-    m.token_fail_n = 0;
-    macSetNeedPlcw(m, true);
-  }
   if (m.state == MacState::s2 && m.duplex == MacDuplex::full)
   {
     applyState(m, MacState::s41);  // E3
@@ -1124,6 +1174,8 @@ void macOnValidFrame(MacSession& m, Tick now) noexcept
   if (m.state == MacState::s62)
   {  // E47 followed by E46 (211.0 table 6-10): carrier lock S62 to S61,
      // then a valid frame with Y!=3 S61 to S60.
+    m.carrier_acquired = true;
+    m.carrier_loss_left = 0;
     applyState(m, MacState::s60);
   }
 }
@@ -1398,7 +1450,7 @@ void macOnToken(MacSession& m, Tick now) noexcept
 
 void macSetCarrierAcquired(MacSession& m, bool acquired, Tick now) noexcept
 {
-  const bool was = m.carrier_acquired;
+  (void)now;
   m.carrier_acquired = acquired;
   if (acquired)
   {
@@ -1411,15 +1463,8 @@ void macSetCarrierAcquired(MacSession& m, bool acquired, Tick now) noexcept
     {  // E47
       applyState(m, MacState::s61);
     }
-    return;
   }
-  if (was && !acquired && m.mode == MacMode::active &&
-      (m.duplex == MacDuplex::full ||
-       (m.duplex == MacDuplex::half && !m.transmit_on)))
-  {
-    m.carrier_loss_left = m.mib.carrier_loss_timer_duration;
-    (void)now;
-  }
+  updateCarrierLossTimer(m);
 }
 
 void macSetSymbolInlock(MacSession& m, bool inlock, Tick now) noexcept
@@ -1470,16 +1515,19 @@ void macTick(MacSession& m, Tick now) noexcept
   {
     if (tokenPassLimitReached(m) && m.state == MacState::s50)
     {  // E83 (caller) or PA4 (responder)
-      onTokenPassLimit(m);
+      dispatchTokenPassLimit(m);
     }
+    updateCarrierLossTimer(m);
     return;
   }
   if (!tickDec(m.wait_left, dt))
   {
+    updateCarrierLossTimer(m);
     return;
   }
   m.wait_armed = false;
   macOnWaitExpired(m, now);
+  updateCarrierLossTimer(m);
 }
 
 void macPostNotify(MacSession& m, MacNotify n) noexcept

@@ -990,9 +990,9 @@ void test_half_e83_responder_listens()
 
 void test_half_rehail_while_active()
 {
-  // Station reboot hails again while the responder is still S50.
-  // Project step to S2 (not E85/E82: no timer expiry), then E30 -> S51
-  // (not ignore / E69).
+  // J26 removed (Step 3b): an active half-duplex responder in S50 stays in
+  // S50 when macOnHailReceived is called; it only enters S51 via E30 in S2
+  // (after PA4 or E85).
   MacSession s{};
   macInit(s, test_mib(), MacDuplex::half, nullptr, &noEndpointSys(0));
   macSetMode(s, MacMode::connecting_l, 0);
@@ -1005,9 +1005,9 @@ void test_half_rehail_while_active()
   CHECK(s.mode == MacMode::active);
   (void)macPollNotify(s);
   macOnHailReceived(s, 6);
-  CHECK(s.state == MacState::s51);
+  CHECK(s.state == MacState::s50);
   CHECK(s.mode == MacMode::active);
-  CHECK(macPollNotify(s) == MacNotify::hail_ok);
+  CHECK(macPollNotify(s) == MacNotify::none);
 }
 
 // COP-P values of an old session: the far end has sent 3 sequence-controlled
@@ -1265,15 +1265,13 @@ void test_half_s50_e53_e55_before_e39()
   CHECK(!starved_e39_x4);
 }
 
+Tick half_caller_to_s50(MacSession& s);
+
 void test_half_comm_change_and_revert()
 {
   MacSession s{};
   macInit(s, test_mib(), MacDuplex::half, nullptr, &noEndpointSys(0));
-  macSetMode(s, MacMode::connecting_l, 0);
-  macOnHailReceived(s, 1);
-  macTick(s, 3);
-  macTick(s, 5);
-  CHECK(s.state == MacState::s50);
+  Tick now = half_caller_to_s50(s);
   MacCommValue cv{};
   cv.tx.encoding = kPhyEncodingBypass;
   cv.rx.encoding = kPhyEncodingBypass;
@@ -1281,11 +1279,11 @@ void test_half_comm_change_and_revert()
   cv.rx.frequency = 1;
   macLoadPendingCommValue(s, cv);
   drainNotifies(s);
-  macLocalCommChange(s, 5);
+  macLocalCommChange(s, now);
   CHECK(s.y == 2);
   CHECK(macPollNotify(s) == MacNotify::comm_change_apply_rx);
   macSetNeedPlcw(s, false);
-  macOnNoFramesPending(s, 6);
+  macOnNoFramesPending(s, now + 1);
   CHECK(s.state == MacState::s56);
   CHECK(s.mac_queue_len == 4);
   bool is_tx = false;
@@ -1293,15 +1291,22 @@ void test_half_comm_change_and_revert()
   CHECK(phy.has_value());
   CHECK(is_tx);
   CHECK(phy->frequency == 1);
-  macOnNoFramesPending(s, 7);
+  macOnNoFramesPending(s, now + 2);
   CHECK(s.state == MacState::s58);
-  macTick(s, 9);
+  now += s.mib.tail_idle_duration + 2;
+  macTick(s, now);
   CHECK(s.state == MacState::s62);
   CHECK(s.y == 3);
-  macTick(s, 14);
-  CHECK(s.state == MacState::s51);
+  now += s.mib.receive_duration;
+  macTick(s, now);
+  CHECK(s.state == MacState::s80);  // PA1_S80 (caller)
+  CHECK(!s.transmit_on);
+  CHECK(!s.persistence);
+  CHECK(s.y == 0);
+  CHECK(s.pending_cv_valid);  // J5: CVB kept
+  CHECK(s.wait_left == s.mib.drop_carrier_duration);
+  CHECK(macPollNotify(s) == MacNotify::comm_change_failed);
   CHECK(macPollNotify(s) == MacNotify::comm_change_revert);
-  CHECK(!s.pending_cv_valid);
 }
 
 void test_half_comm_change_ok()
@@ -1337,21 +1342,19 @@ void test_half_comm_change_ok()
 Tick half_comm_change_to_s62(MacSession& s, MacMib const& mib)
 {
   macInit(s, mib, MacDuplex::half, nullptr, &noEndpointSys(0));
-  macSetMode(s, MacMode::connecting_l, 0);
-  macOnHailReceived(s, 1);
-  macTick(s, 3);
-  macTick(s, 5);
+  Tick now = half_caller_to_s50(s);
   MacCommValue cv{};
   cv.tx.encoding = kPhyEncodingBypass;
   cv.rx.encoding = kPhyEncodingBypass;
   macLoadPendingCommValue(s, cv);
-  macLocalCommChange(s, 5);
+  macLocalCommChange(s, now);
   (void)macPollNotify(s);
   macSetNeedPlcw(s, false);
-  macOnNoFramesPending(s, 6);
-  macOnNoFramesPending(s, 7);
-  macTick(s, 9);
-  return 9;
+  macOnNoFramesPending(s, now + 1);
+  macOnNoFramesPending(s, now + 2);
+  now += s.mib.tail_idle_duration + 2;
+  macTick(s, now);
+  return now;
 }
 
 // Step the clock until the state is not `from` (bounded).
@@ -1397,10 +1400,13 @@ void test_half_comm_change_lifetime_repeats()
   CHECK(s.y == 3);
   CHECK(s.comm_change_sends == 2);
   (void)half_tick_out_of(s, MacState::s62, now);
-  CHECK(s.state == MacState::s51);
+  CHECK(s.state == MacState::s80);  // PA1_S80 (caller)
   CHECK(s.y == 0);
   CHECK(!s.persistence);
-  CHECK(!s.pending_cv_valid);
+  CHECK(!s.transmit_on);
+  CHECK(s.pending_cv_valid);  // J5: CVB kept
+  CHECK(s.wait_left == s.mib.drop_carrier_duration);
+  CHECK(macPollNotify(s) == MacNotify::comm_change_failed);
   CHECK(macPollNotify(s) == MacNotify::comm_change_revert);
 }
 
@@ -1838,7 +1844,7 @@ void test_half_s61_e45_and_e50()
     check_half_expiry(s, MacState::s61, 0, false, false, false, false, 0, false, true,
                       s.mib.receive_duration, MacNotify::no_data_this_contact);
   }
-  // E50 from S61, Y!=3.
+  // E50 from S61, Y!=3. J10 Dev 3 removed: S61 -> E50 does not count token_fail_n.
   {
     MacSession s{};
     macInit(s, test_mib(), MacDuplex::half, nullptr, &noEndpointSys(0));
@@ -1853,15 +1859,16 @@ void test_half_s61_e45_and_e50()
     (void)macPollNotify(s);
     now += s.mib.receive_duration;
     macTick(s, now);
-    check_half_expiry(s, MacState::s51, 0, false, false, false, true, 1, false, true,
+    check_half_expiry(s, MacState::s51, 0, false, false, false, true, 0, false, true,
                       s.mib.carrier_only_duration, MacNotify::no_data_this_contact);
   }
-  // E50 from S61, Y=3, Comm_Change_Lifetime 0 (no repeat) used up: abort
-  // (211.0 4.2.2.5.4), clear the pending COMM value, PERSISTENCE false (4.2.2.5.5).
+  // E50 from S61, Y=3, Comm_Change_Lifetime 0 (no repeat) used up: caller PA1_S80
+  // aborts (211.0 4.2.2.5.4-5) to S80, keeping CVB (J5).
   {
     MacSession s{};
     macInit(s, test_mib(), MacDuplex::half, nullptr, &noEndpointSys(0));
     Tick now = half_responder_comm_to_s58(s);
+    s.role = starcom::ccsds::MacRole::caller;
     (void)macPollNotify(s);
     now += s.mib.tail_idle_duration;
     macTick(s, now);
@@ -1874,8 +1881,9 @@ void test_half_s61_e45_and_e50()
     (void)macPollNotify(s);
     now += s.mib.receive_duration;
     macTick(s, now);
-    check_half_expiry(s, MacState::s51, 0, false, true, false, true, 1, false, true,
-                      s.mib.carrier_only_duration, MacNotify::comm_change_revert);
+    check_half_expiry(s, MacState::s80, 0, false, true, false, false, 0, true, true,
+                      s.mib.drop_carrier_duration, MacNotify::comm_change_failed);
+    CHECK(macPollNotify(s) == MacNotify::comm_change_revert);
   }
 }
 
@@ -2101,7 +2109,7 @@ void test_half_s50_token_limit_resets_y_and_cvb()
       CHECK(s.state == (caller ? MacState::s80 : MacState::s2));
       CHECK(s.y == 0);
       CHECK(s.comm_change_sends == 0);
-      CHECK(!s.pending_cv_valid);
+      CHECK(s.pending_cv_valid);  // J10 N9: CVB clear dropped
       CHECK(!s.transmit_on);
       CHECK(macPollNotify(s) == MacNotify::comm_change_failed);  // Annex D #1, in flight
       CHECK(macPollNotify(s) == MacNotify::token_pass_limit);
@@ -2237,14 +2245,15 @@ void test_half_s60_full()
   }
 }
 
-// E50 at S62 with Y=3 and Comm_Change_Lifetime 0 (no repeat) used up: abort
-// (211.0 4.2.2.5.4) and PERSISTENCE false (4.2.2.5.5). The revert notify is the
-// failure notification.
+// E50 at S62 with Y=3 and Comm_Change_Lifetime 0 (no repeat) used up: caller
+// PA1_S80 aborts (211.0 4.2.2.5.4) and PERSISTENCE false (4.2.2.5.5) to S80,
+// keeping CVB (J5).
 void test_half_s62_e50_y3_full()
 {
   MacSession s{};
   macInit(s, test_mib(), MacDuplex::half, nullptr, &noEndpointSys(0));
   Tick now = half_responder_comm_to_s58(s);
+  s.role = starcom::ccsds::MacRole::caller;
   (void)macPollNotify(s);
   now += s.mib.tail_idle_duration;
   macTick(s, now);
@@ -2253,8 +2262,9 @@ void test_half_s62_e50_y3_full()
   (void)macPollNotify(s);
   now += s.mib.receive_duration;
   macTick(s, now);
-  check_half_expiry(s, MacState::s51, 0, false, true, false, true, 1, false, true,
-                    s.mib.carrier_only_duration, MacNotify::comm_change_revert);
+  check_half_expiry(s, MacState::s80, 0, false, true, false, false, 1, true, true,
+                    s.mib.drop_carrier_duration, MacNotify::comm_change_failed);
+  CHECK(macPollNotify(s) == MacNotify::comm_change_revert);
 }
 
 void test_half_s62_e50_y0_full()
@@ -2857,6 +2867,75 @@ void test_token_pass_limit_notifies_comm_change_failed()
 }
 
 
+void test_r58_carrier_loss_loads_on_state_conditions()
+{
+  // R-58 (211.0-B-6 §6.3.1.3.2 & §6.3.1.3.3): timer loads whenever
+  // CARRIER_ACQUIRED=false, timer==0, MODE==active, and half-duplex TRANSMIT=off,
+  // even without a carrier falling edge.
+  {
+    MacMib mb = test_mib();
+    mb.carrier_loss_timer_duration = 3;
+    mb.receive_duration = 20;
+    MacSession s{};
+    macInit(s, mb, MacDuplex::half, nullptr, &noEndpointSys(0));
+    macSetMode(s, MacMode::connecting_t, 0);
+    macTick(s, 2);
+    macTick(s, 4);
+    macOnFifoEmpty(s, 4);
+    macTick(s, 6);
+    CHECK(s.carrier_loss_left == 0);  // MODE connecting_t: not active (§6.3.1.3.2 c)
+    macOnValidFrame(s, 6);
+    CHECK(s.state == MacState::s60);
+    CHECK(s.mode == MacMode::active);
+    CHECK(!s.transmit_on);
+    CHECK(s.carrier_loss_left == 3);  // §6.3.1.3.2 without falling edge
+    s.role = starcom::ccsds::MacRole::responder;
+    drainNotifies(s);
+    macSetCarrierAcquired(s, true, 7);
+    CHECK(s.carrier_loss_left == 0);  // §6.3.1.3.3 reset on CARRIER_ACQUIRED true
+    macSetCarrierAcquired(s, false, 7);
+    CHECK(s.carrier_loss_left == 3);
+    macTick(s, 9);
+    CHECK(s.state == MacState::s2);  // E85
+    CHECK(macPollNotify(s) == MacNotify::carrier_loss_timer);
+  }
+  {
+    // Enter S62 from S58 (E43) with no falling edge: loads on TRANSMIT off.
+    MacMib mb = test_mib();
+    mb.carrier_loss_timer_duration = 7;
+    MacSession s{};
+    macInit(s, mb, MacDuplex::half, nullptr, &noEndpointSys(0));
+    Tick now = half_responder_to_s58(s);
+    CHECK(s.transmit_on);
+    CHECK(s.carrier_loss_left == 0);  // TRANSMIT on in S58 (§6.3.1.3.2 d)
+    now += s.mib.tail_idle_duration;
+    macTick(s, now);
+    CHECK(s.state == MacState::s62);
+    CHECK(!s.transmit_on);
+    CHECK(s.carrier_loss_left == 7);
+  }
+}
+
+void test_pa1_responder_has_no_pa1_s2()
+{
+  // Ruling J5: Comm_Change_Lifetime is a caller activity only; responder in S62
+  // with Y=3 does not execute PA1_S2 and instead continues via E50 to S51.
+  MacSession s{};
+  macInit(s, test_mib(), MacDuplex::half, nullptr, &noEndpointSys(0));
+  Tick now = half_responder_comm_to_s58(s);
+  CHECK(s.role == starcom::ccsds::MacRole::responder);
+  (void)macPollNotify(s);
+  now += s.mib.tail_idle_duration;
+  macTick(s, now);
+  CHECK(s.state == MacState::s62);
+  CHECK(s.y == 3);
+  now += s.mib.receive_duration;
+  macTick(s, now);
+  CHECK(s.state == MacState::s51);
+  CHECK(s.token_fail_n == 1);
+  CHECK(macPollNotify(s) == MacNotify::no_carrier_this_contact);
+}
+
 void test_first_tick_does_not_consume_uptime()
 {
   // c12: a timer loaded before the first macTick must not expire just because
@@ -2957,6 +3036,8 @@ int run_mac_tests()
   test_e36_carrier_only_notice();
   test_e85_notifies_carrier_loss_timer();
   test_token_pass_limit_notifies_comm_change_failed();
+  test_r58_carrier_loss_loads_on_state_conditions();
+  test_pa1_responder_has_no_pa1_s2();
   test_first_tick_does_not_consume_uptime();
   test_heap();
   return g_fails;

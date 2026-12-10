@@ -932,11 +932,6 @@ TEST(StarcomBytePump, S50DwellEventOnEachS50Exit) {
                          q.mac.wait_armed = false;
                      }),
                      MacState::s2, 0, "row 7 PA4");
-    // Row 8: a hail heard by an active half-duplex responder (project step).
-    expect_one_dwell(run_s50_exit(p, [](BytePump& q, starcom::ccsds::Tick t) {
-                         starcom::ccsds::macOnHailReceived(q.mac, t);
-                     }),
-                     MacState::s51, 0, "row 8 hail");  // the MAC step is S2; the same call goes on to S51
     // Row 9: E28, SET MODE inactive / a new session.
     expect_one_dwell(run_s50_exit(p, [](BytePump& q, starcom::ccsds::Tick t) {
                          pump_start_session(q, false, t);
@@ -944,7 +939,8 @@ TEST(StarcomBytePump, S50DwellEventOnEachS50Exit) {
                      MacState::s2, 0, "row 9 E28");  // the MAC step is S1; the session start goes on to S2
 }
 
-// No dwell event while the board stays in S50: E53 (RNMD queued, X := 2) and E38 (PERSISTENCE set).
+// No dwell event while the board stays in S50: E53 (RNMD queued, X := 2),
+// E38 (PERSISTENCE set), and active-session macOnHailReceived (J26 removed).
 TEST(StarcomBytePump, S50DwellNotLoggedWhileStayingInS50) {
     using starcom::ccsds::MacState;
     static BytePump p{};
@@ -953,6 +949,15 @@ TEST(StarcomBytePump, S50DwellNotLoggedWhileStayingInS50) {
         const auto r = run_s50_exit(p, [](BytePump& q, starcom::ccsds::Tick t) {
             q.mac.x = 1;
             starcom::ccsds::macOnNoFramesPending(q.mac, t);
+        });
+        EXPECT_EQ(r.final_state, MacState::s50);
+        EXPECT_EQ(count_turn(r.ev, TurnEvent::s50_dwell), 0u);
+        EXPECT_TRUE(p.s50_open);
+    }
+    // J26 removed: macOnHailReceived while active in S50 stays in S50 (no dwell).
+    {
+        const auto r = run_s50_exit(p, [](BytePump& q, starcom::ccsds::Tick t) {
+            starcom::ccsds::macOnHailReceived(q.mac, t);
         });
         EXPECT_EQ(r.final_state, MacState::s50);
         EXPECT_EQ(count_turn(r.ev, TurnEvent::s50_dwell), 0u);
@@ -2510,6 +2515,9 @@ TEST(StarcomBytePump, CarrierLossKeepsWallLengthAcrossTickSkip) {
 
     sc::MacSession dense{};
     const sc::Tick t0 = mac_to_s60(dense, mib);
+    // 211.0-B-6 Table 6-10 E85 transitions responder out of S60/active so
+    // §6.3.1.3.2 does not immediately reload carrier_loss_left on expiry.
+    dense.role = sc::MacRole::responder;
     sc::macSetCarrierAcquired(dense, true, t0);
     sc::macSetCarrierAcquired(dense, false, t0);
     ASSERT_EQ(dense.carrier_loss_left, mib.carrier_loss_timer_duration);
@@ -2522,6 +2530,7 @@ TEST(StarcomBytePump, CarrierLossKeepsWallLengthAcrossTickSkip) {
     for (const sc::Tick gap_at : gaps) {
         sc::MacSession s{};
         ASSERT_EQ(mac_to_s60(s, mib), t0);
+        s.role = sc::MacRole::responder;
         sc::macSetCarrierAcquired(s, true, t0);
         sc::macSetCarrierAcquired(s, false, t0);
         const sc::Tick end = run_until(s, t0, gap_at, 70U, expired);
