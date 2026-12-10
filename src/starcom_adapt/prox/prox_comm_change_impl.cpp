@@ -72,9 +72,8 @@ void ProxImpl_E63_PERSISTENCE_set_true(ProxImpl* self) {
 }
 
 // E63: SET RECEIVER PARAMETERS from Comm Value Buffer
-// event's value, so it goes into the CVB here, then the receiver change is posted to the adapter (comm_change_apply_rx).
+// 211.0-B-6 §6.3.3.1.4 (DLL-89): LOAD COMMUNICATIONS VALUE BUFFER stages CVB before LOCAL COMM_CHANGE (closes J27).
 void ProxImpl_E63_SET_RECEIVER_PARAMETERS_FROM_CVB(ProxImpl* self) {
-  loadCvbFromRequest(self);
   request(self, "E63_SET_RECEIVER_PARAMETERS_FROM_CVB");
   sc::macPostNotify(mac(self), sc::MacNotify::comm_change_apply_rx);
 }

@@ -253,9 +253,6 @@ static rc::CmdLatch g_cmdLatch = {};
 // R-68: matches the vehicle's Expedited execution ACK SDU after PLCW delivery.
 static rc::ExecAckLatch g_awaitingExecAck = {};
 
-// Radio reconfigure lives in AO_Radio. After SET_RADIO_CONFIG validates,
-// AO_Radio_set_pending_config() applies on the next TxDone (outgoing ACK).
-
 // Send pending command ACK before nav frame
 // One PLTU per call. COP-P resends unacked seq if no peer PLCW; draining
 // a window of frames every 10 Hz tick floods the half-duplex radio.
@@ -306,7 +303,8 @@ static void station_arm_sparse_plcw() {
 
 #ifndef ROCKETCHIP_HOST_TEST
 static rc::RadioConfig radio_from_catalog(uint8_t idx) {
-    rc::RadioConfig cfg = rc::kDefaultRocketRadioConfig;
+    const rc::RadioConfig* cur = AO_Radio_get_runtime_config();
+    rc::RadioConfig cfg = (cur != nullptr) ? *cur : rc::kDefaultRocketRadioConfig;
     if (idx >= rc::kRadioConfigTableSize) {
         return cfg;
     }
@@ -315,7 +313,6 @@ static rc::RadioConfig radio_from_catalog(uint8_t idx) {
     cfg.nav_rate_hz = e.nav_rate_hz;
     cfg.spreading_factor = e.sf;
     cfg.coding_rate = e.cr;
-    cfg.power_dbm = e.power_dbm;
     return cfg;
 }
 static bool g_commChangeArmed = false;
@@ -766,55 +763,69 @@ static bool set_radio_power_ok(uint8_t new_pwr) {
     return false;
 }
 
-// SET_RADIO_CONFIG dispatcher. Returns ACK result.
-// Gates: flight-state, power, SX1276-legal, nav ToA fits Hz.
-static uint8_t dispatch_set_radio_config(const mavlink_command_long_t& cmd) {
-    g_cmdRejectReason = 0;
-    uint16_t new_bw  = static_cast<uint16_t>(lroundf(cmd.param1));
-    uint8_t  new_nav = static_cast<uint8_t> (lroundf(cmd.param2));
-    uint8_t  new_sf  = static_cast<uint8_t> (lroundf(cmd.param3));
-    uint8_t  new_cr  = static_cast<uint8_t> (lroundf(cmd.param4));
-    uint8_t  new_pwr = static_cast<uint8_t> (lroundf(cmd.param5));
-
+static bool validate_set_radio_config(const rc::RadioConfig& cur,
+                                      uint16_t new_bw, uint8_t new_nav,
+                                      uint8_t new_sf, uint8_t new_cr,
+                                      uint8_t new_pwr) {
     if (!AO_FlightDirector_is_ground_state()) {
         rc::rc_log("[CMD] SET denied — not ground state\n");
-        return static_cast<uint8_t>(rc::ccsds::CmdAckResult::kDenied);
+        return false;
     }
     if (!set_radio_power_ok(new_pwr)) {
-        return static_cast<uint8_t>(rc::ccsds::CmdAckResult::kDenied);
+        return false;
     }
-    // Presets are debug-menu defaults; advanced path accepts SX1276-legal
-    // tuples whose nav PLTU still fits commanded Hz (125/10 SF7 does not).
     if (!rc::radio_config_sx1276_legal(new_bw, new_nav, new_sf, new_cr, new_pwr)) {
         rc::rc_log("[CMD] SET denied — illegal BW=%u nav=%u SF=%u CR=%u pwr=%u\n",
-                   static_cast<unsigned>(new_bw),
-                   static_cast<unsigned>(new_nav),
-                   static_cast<unsigned>(new_sf),
-                   static_cast<unsigned>(new_cr),
+                   static_cast<unsigned>(new_bw), static_cast<unsigned>(new_nav),
+                   static_cast<unsigned>(new_sf), static_cast<unsigned>(new_cr),
                    static_cast<unsigned>(new_pwr));
-        return static_cast<uint8_t>(rc::ccsds::CmdAckResult::kDenied);
+        return false;
     }
     if (!rc::radio_config_nav_fits_hz(new_bw, new_nav, new_sf,
                                       rc::kRadioConfigNavPltuBytes)) {
         rc::rc_log("[CMD] SET denied — nav ToA does not fit %u Hz (BW=%u SF=%u)\n",
-                   static_cast<unsigned>(new_nav),
-                   static_cast<unsigned>(new_bw),
+                   static_cast<unsigned>(new_nav), static_cast<unsigned>(new_bw),
                    static_cast<unsigned>(new_sf));
+        return false;
+    }
+    const bool phy_changed =
+        (new_bw != cur.bandwidth_khz) || (new_nav != cur.nav_rate_hz) ||
+        (new_sf != cur.spreading_factor) || (new_cr != cur.coding_rate);
+    if (phy_changed &&
+        (rc::radio_config_phy_catalog_index(new_bw, new_nav, new_sf, new_cr) ==
+         rc::kRadioConfigNoIndex)) {
+        rc::rc_log("[CMD] SET denied — PHY tuple not in COMM_CHANGE catalog "
+                   "BW=%u nav=%u SF=%u CR=%u\n",
+                   static_cast<unsigned>(new_bw), static_cast<unsigned>(new_nav),
+                   static_cast<unsigned>(new_sf), static_cast<unsigned>(new_cr));
+        return false;
+    }
+    return true;
+}
+
+// SET_RADIO_CONFIG dispatcher. Returns ACK result.
+static uint8_t dispatch_set_radio_config(const mavlink_command_long_t& cmd) {
+    g_cmdRejectReason = 0;
+    const uint16_t new_bw  = static_cast<uint16_t>(lroundf(cmd.param1));
+    const uint8_t  new_nav = static_cast<uint8_t> (lroundf(cmd.param2));
+    const uint8_t  new_sf  = static_cast<uint8_t> (lroundf(cmd.param3));
+    const uint8_t  new_cr  = static_cast<uint8_t> (lroundf(cmd.param4));
+    const uint8_t  new_pwr = static_cast<uint8_t> (lroundf(cmd.param5));
+    const rc::RadioConfig* cur = AO_Radio_get_runtime_config();
+    if ((cur == nullptr) ||
+        !validate_set_radio_config(*cur, new_bw, new_nav, new_sf, new_cr, new_pwr)) {
         return static_cast<uint8_t>(rc::ccsds::CmdAckResult::kDenied);
     }
-    const rc::RadioConfig* cur = AO_Radio_get_runtime_config();
-    rc::RadioConfig new_cfg = *cur;  // inherit mode/protocol
-    new_cfg.nav_rate_hz      = new_nav;
-    new_cfg.power_dbm        = new_pwr;
-    new_cfg.spreading_factor = new_sf;
-    new_cfg.bandwidth_khz    = new_bw;
-    new_cfg.coding_rate      = new_cr;
-    AO_Radio_request_config(new_cfg);
+    // 211.0-B-6 §6.3.3.1.3: station initiates COMM_CHANGE after receiving kAccepted;
+    // TX power-only updates apply locally without altering link PHY state.
+    if (new_pwr != cur->power_dbm) {
+        rc::RadioConfig pwr_cfg = *cur;
+        pwr_cfg.power_dbm = new_pwr;
+        AO_Radio_request_config(pwr_cfg);
+    }
     rc::rc_log("[CMD] SET accepted BW=%u nav=%u SF=%u CR=%u pwr=%u\n",
-               static_cast<unsigned>(new_bw),
-               static_cast<unsigned>(new_nav),
-               static_cast<unsigned>(new_sf),
-               static_cast<unsigned>(new_cr),
+               static_cast<unsigned>(new_bw), static_cast<unsigned>(new_nav),
+               static_cast<unsigned>(new_sf), static_cast<unsigned>(new_cr),
                static_cast<unsigned>(new_pwr));
     return static_cast<uint8_t>(rc::ccsds::CmdAckResult::kAccepted);
 }
@@ -993,20 +1004,50 @@ static const char* cmd_class_name(CmdClass c) {
 // Handle received packet from AO_Radio
 // Match a CCSDS command ACK against the station pending command.
 #ifdef ROCKETCHIP_JOB_STATION
-// ACK for SET_RADIO_CONFIG — station switches its own radio too.
+// ACK for SET_RADIO_CONFIG — apply TX power locally, route link PHY change via COMM_CHANGE.
 static void station_on_set_radio_ack(float p1, float p2, float p3,
-                                      float p4, float p5) {
-    rc::RadioConfig new_cfg = *AO_Radio_get_runtime_config();
-    new_cfg.bandwidth_khz    = static_cast<uint16_t>(lroundf(p1));
-    new_cfg.nav_rate_hz      = static_cast<uint8_t> (lroundf(p2));
-    new_cfg.spreading_factor = static_cast<uint8_t> (lroundf(p3));
-    new_cfg.coding_rate      = static_cast<uint8_t> (lroundf(p4));
-    new_cfg.power_dbm        = static_cast<uint8_t> (lroundf(p5));
-    AO_Radio_request_config(new_cfg);
-    rc::rc_log("[CMD] station switching radio to BW=%u nav=%u SF=%u\n",
-               static_cast<unsigned>(new_cfg.bandwidth_khz),
-               static_cast<unsigned>(new_cfg.nav_rate_hz),
-               static_cast<unsigned>(new_cfg.spreading_factor));
+                                     float p4, float p5) {
+    const rc::RadioConfig* cur = AO_Radio_get_runtime_config();
+    if (cur == nullptr) { return; }
+    const uint16_t new_bw  = static_cast<uint16_t>(lroundf(p1));
+    const uint8_t  new_nav = static_cast<uint8_t> (lroundf(p2));
+    const uint8_t  new_sf  = static_cast<uint8_t> (lroundf(p3));
+    const uint8_t  new_cr  = static_cast<uint8_t> (lroundf(p4));
+    const uint8_t  new_pwr = static_cast<uint8_t> (lroundf(p5));
+    if (new_pwr != cur->power_dbm) {
+        rc::RadioConfig pwr_cfg = *cur;
+        pwr_cfg.power_dbm = new_pwr;
+        AO_Radio_request_config(pwr_cfg);
+        rc::rc_log("[CMD] station TX power -> %u dBm\n",
+                   static_cast<unsigned>(new_pwr));
+    }
+    const bool phy_changed =
+        (new_bw != cur->bandwidth_khz) || (new_nav != cur->nav_rate_hz) ||
+        (new_sf != cur->spreading_factor) || (new_cr != cur->coding_rate);
+    if (!phy_changed) { return; }
+    const uint8_t idx =
+        rc::radio_config_phy_catalog_index(new_bw, new_nav, new_sf, new_cr);
+    if (idx == rc::kRadioConfigNoIndex) {
+        rc::rc_log("[CMD] SET_RADIO_CONFIG COMM_CHANGE refused "
+                   "BW=%u nav=%u SF=%u CR=%u\n",
+                   static_cast<unsigned>(new_bw),
+                   static_cast<unsigned>(new_nav),
+                   static_cast<unsigned>(new_sf),
+                   static_cast<unsigned>(new_cr));
+        return;
+    }
+    if (!AO_Telemetry_request_comm_change(idx)) {
+        rc::rc_log("[CMD] SET_RADIO_CONFIG COMM_CHANGE refused idx=%u\n",
+                   static_cast<unsigned>(idx));
+        return;
+    }
+    rc::rc_log("[CMD] SET_RADIO_CONFIG COMM_CHANGE queued idx=%u "
+               "BW=%u nav=%u SF=%u CR=%u\n",
+               static_cast<unsigned>(idx),
+               static_cast<unsigned>(new_bw),
+               static_cast<unsigned>(new_nav),
+               static_cast<unsigned>(new_sf),
+               static_cast<unsigned>(new_cr));
 }
 
 // ACK for QUERY_RADIO_CONFIG — print echoed vehicle config.

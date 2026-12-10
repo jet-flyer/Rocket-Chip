@@ -285,3 +285,21 @@ TEST(CliEngine, HelpIsNotAPush) {
     EXPECT_EQ(r.ev, Event::kHelp);
     EXPECT_EQ(top(e), MenuId::kMain);
 }
+
+TEST(CliEngine, StationSettingsHasQueryAndSetRadioKeys) {
+    Engine s{};
+    init(s);
+    EXPECT_EQ(on_key(s, kStationItems, kStationItemCount, 's').ev, Event::kPushed);
+    EXPECT_EQ(top(s), MenuId::kSettings);
+    EXPECT_EQ(on_key(s, kStationItems, kStationItemCount, 'q').act,
+              ActionId::kQueryVehicleRadio);
+    EXPECT_EQ(on_key(s, kStationItems, kStationItemCount, 'r').act,
+              ActionId::kSetVehicleRadio);
+
+    Engine v{};
+    init(v);
+    EXPECT_EQ(on_key(v, kVehicleItems, kVehicleItemCount, 's').ev, Event::kPushed);
+    EXPECT_EQ(top(v), MenuId::kSettings);
+    EXPECT_EQ(on_key(v, kVehicleItems, kVehicleItemCount, 'q').ev, Event::kUnknown);
+    EXPECT_EQ(on_key(v, kVehicleItems, kVehicleItemCount, 'r').ev, Event::kUnknown);
+}

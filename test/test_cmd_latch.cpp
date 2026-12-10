@@ -586,3 +586,28 @@ TEST(ExecAckLatchTest, ClearedByNewCommand) {
     EXPECT_FALSE(latch.valid);
     EXPECT_FALSE(latch.match_and_consume(1U, 400U));
 }
+
+TEST(ExecAckLatchTest, HandlesSetQueryAndTMinusCommands) {
+    rc::ExecAckLatch latch{};
+    const float set_params[5] = {500.0F, 10.0F, 7.0F, 5.0F, 14.0F};
+    latch.arm(11U, 31011U, 2000U, set_params);
+    EXPECT_FALSE(latch.match_and_consume(11U, 31012U));
+    EXPECT_TRUE(latch.match_and_consume(11U, 31011U));
+    EXPECT_FLOAT_EQ(latch.p[0], 500.0F);
+    EXPECT_FLOAT_EQ(latch.p[1], 10.0F);
+    EXPECT_FLOAT_EQ(latch.p[2], 7.0F);
+    EXPECT_FLOAT_EQ(latch.p[3], 5.0F);
+    EXPECT_FLOAT_EQ(latch.p[4], 14.0F);
+    EXPECT_FALSE(latch.match_and_consume(11U, 31011U));
+
+    const float qry_params[5] = {};
+    latch.arm(12U, 31012U, 3000U, qry_params);
+    EXPECT_TRUE(latch.match_and_consume(12U, 31012U));
+    EXPECT_FALSE(latch.valid);
+
+    const float tminus_params[5] = {0.0F, 15.0F, 0.0F, 0.0F, 0.0F};
+    latch.arm(13U, 31013U, 4000U, tminus_params);
+    EXPECT_TRUE(latch.match_and_consume(13U, 31013U));
+    EXPECT_FLOAT_EQ(latch.p[1], 15.0F);
+    EXPECT_FALSE(latch.valid);
+}

@@ -37,7 +37,8 @@ struct ProxResult {
 [[nodiscard]] ProxResult proxDispatch(starcom::ccsds::MacSession& m, ProxEvent ev,
                                       starcom::ccsds::MacCommValue const* request) noexcept;
 
-// A local COMM_CHANGE (E62, E63, PA2). Same as proxDispatch(m, PROX_EV_LOCAL_COMM_CHANGE, &cv).
+// Local COMM_CHANGE (211.0-B-6 §6.3.3.1.3): runs LOAD COMMUNICATIONS VALUE BUFFER
+// (§6.3.3.1.4, DLL-89) when Y == 0 in half-duplex before dispatching E62/E63/PA2.
 [[nodiscard]] ProxResult proxLocalCommChange(starcom::ccsds::MacSession& m,
                                              starcom::ccsds::MacCommValue const& cv) noexcept;
 

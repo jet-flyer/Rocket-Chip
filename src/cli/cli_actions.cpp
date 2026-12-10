@@ -43,6 +43,8 @@ namespace rc {
 namespace cli {
 
 static constexpr uint16_t kMavCmdArmDisarm = 400;
+static constexpr uint16_t kMavCmdSetRadioConfig = 31011;   // MAV_CMD_USER_2
+static constexpr uint16_t kMavCmdQueryRadioConfig = 31012; // MAV_CMD_USER_3
 
 void print_prompt(MenuId menu) {
     switch (menu) {
@@ -176,6 +178,47 @@ static void catalog_nav_next() {
                static_cast<unsigned>(e.sf),
                static_cast<unsigned>(next),
                static_cast<unsigned>(pct));
+}
+
+static void catalog_query_vehicle_radio() {
+    if constexpr (!job::kRadioModeRx) { return; }
+    AO_Telemetry_send_tracked_command(kMavCmdQueryRadioConfig);
+    rc::rc_log("[CMD] QUERY_RADIO_CONFIG sent\n");
+}
+
+static void catalog_set_vehicle_radio() {
+    if constexpr (!job::kRadioModeRx) { return; }
+    const rc::RadioConfig* cur = AO_Radio_get_runtime_config();
+    if (cur == nullptr) {
+        rc::rc_log("[CMD] SET_RADIO_CONFIG: no radio\n");
+        return;
+    }
+    const uint8_t cur_idx = radio_config_phy_catalog_index(
+        cur->bandwidth_khz, cur->nav_rate_hz,
+        cur->spreading_factor, cur->coding_rate);
+    const size_t start = (cur_idx == kRadioConfigNoIndex)
+                             ? kRadioConfigTableSize
+                             : static_cast<size_t>(cur_idx);
+    const uint8_t next = radio_config_next_fit(start);
+    if (next == kRadioConfigNoIndex) {
+        rc::rc_log("[CMD] SET_RADIO_CONFIG: no catalog row fits nav ToA\n");
+        return;
+    }
+    const auto& target = kRadioConfigTable[next];
+    rc::rc_log("[CMD] SET_RADIO_CONFIG BW=%u nav=%u SF=%u CR=%u pwr=%u (idx %u)\n",
+               static_cast<unsigned>(target.bw_khz),
+               static_cast<unsigned>(target.nav_rate_hz),
+               static_cast<unsigned>(target.sf),
+               static_cast<unsigned>(target.cr),
+               static_cast<unsigned>(cur->power_dbm),
+               static_cast<unsigned>(next));
+    AO_Telemetry_send_tracked_command(
+        kMavCmdSetRadioConfig,
+        static_cast<float>(target.bw_khz),
+        static_cast<float>(target.nav_rate_hz),
+        static_cast<float>(target.sf),
+        static_cast<float>(target.cr),
+        static_cast<float>(cur->power_dbm));
 }
 
 void run_action(ActionId act) {
@@ -403,6 +446,12 @@ void run_action(ActionId act) {
             break;
         case ActionId::kCatalogNavNext:
             catalog_nav_next();
+            break;
+        case ActionId::kQueryVehicleRadio:
+            catalog_query_vehicle_radio();
+            break;
+        case ActionId::kSetVehicleRadio:
+            catalog_set_vehicle_radio();
             break;
     }
 }

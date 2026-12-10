@@ -206,6 +206,31 @@ inline constexpr uint8_t radio_config_catalog_index(uint16_t bw_khz,
     return kRadioConfigNoIndex;
 }
 
+// Match link-layer PHY fields (BW, nav rate, SF, CR) for COMM_CHANGE
+// independent of local power_dbm.
+inline constexpr uint8_t radio_config_phy_catalog_index(uint16_t bw_khz,
+                                                        uint8_t nav_rate_hz,
+                                                        uint8_t sf,
+                                                        uint8_t cr) {
+    for (size_t i = 0; i < kRadioConfigTableSize; ++i) {
+        const auto& e = kRadioConfigTable[i];
+        if (e.bw_khz == bw_khz && e.nav_rate_hz == nav_rate_hz &&
+            e.sf == sf && e.cr == cr) {
+            return static_cast<uint8_t>(i);
+        }
+    }
+    return kRadioConfigNoIndex;
+}
+
+static_assert(radio_config_phy_catalog_index(125, 5, 7, 5) == 0U,
+              "PHY catalog lookup 125/5/7/5 -> idx 0");
+static_assert(radio_config_phy_catalog_index(250, 10, 7, 5) == 2U,
+              "PHY catalog lookup 250/10/7/5 -> idx 2");
+static_assert(radio_config_phy_catalog_index(500, 10, 7, 5) == 3U,
+              "PHY catalog lookup 500/10/7/5 -> idx 3");
+static_assert(radio_config_phy_catalog_index(250, 10, 8, 5) == kRadioConfigNoIndex,
+              "Non-catalog SF8 tuple returns kRadioConfigNoIndex");
+
 static_assert(!radio_config_nav_fits_hz(125, 10, 7, kRadioConfigNavPltuBytes),
               "125/10 SF7 nav PLTU must not fit a 100 ms slot");
 static_assert(radio_config_nav_fits_hz(250, 10, 7, kRadioConfigNavPltuBytes),

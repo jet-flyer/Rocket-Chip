@@ -119,6 +119,11 @@ ProxResult proxDispatch(starcom::ccsds::MacSession& m, ProxEvent ev,
 
 ProxResult proxLocalCommChange(starcom::ccsds::MacSession& m,
                                starcom::ccsds::MacCommValue const& cv) noexcept {
+  ProxLeaf from{};
+  if (m.duplex == starcom::ccsds::MacDuplex::half && proxLeafFromState(m.state, from) && m.y == 0) {
+    // 211.0-B-6 §6.3.3.1.4 (DLL-89): LOAD COMMUNICATIONS VALUE BUFFER before LOCAL COMM_CHANGE (§6.3.3.1.3).
+    starcom::ccsds::macLoadPendingCommValue(m, cv);
+  }
   return proxDispatch(m, PROX_EV_LOCAL_COMM_CHANGE, &cv);
 }
 

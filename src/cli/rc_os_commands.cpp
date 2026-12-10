@@ -47,7 +47,6 @@ static constexpr uint16_t kMavCmdArmDisarm = 400;        // MAV_CMD_COMPONENT_AR
 static constexpr uint16_t kMavCmdFlightTermination = 185; // MAV_CMD_DO_FLIGHTTERMINATION
 static constexpr uint16_t kMavCmdSetHome = 179;           // MAV_CMD_DO_SET_HOME
 static constexpr uint16_t kMavCmdBeacon = 31010;          // MAV_CMD_USER_1
-static constexpr uint16_t kMavCmdSetRadioConfig = 31011;  // MAV_CMD_USER_2
 
 // Optional station cheat: queue a command, fire on next vehicle nav RX
 // (vehicle then entering kRxWindow). -DROCKETCHIP_STAGE_T2_CHEAT=ON.
@@ -76,46 +75,6 @@ void stage_t2_fire_pending_if_any() {
     }
 }
 #endif  // ROCKETCHIP_STAGE_T2_CHEAT
-
-// Station `r`: step kRadioConfigTable, send MAV_CMD_USER_2. Vehicle ACKs
-// on the old config, applies on TxDone. Station radio switch is separate.
-[[maybe_unused]]
-static void cmd_radio_config_cycle() {
-    if constexpr (!job::kRadioModeRx) { return; }  // station-only
-
-    // Find the current station-side target by matching against the whitelist.
-    // On first press we don't know what the vehicle is on — start at index 0
-    // (the default config) and advance from there.
-    static size_t g_cycleIdx = 0;
-    const uint8_t next = rc::radio_config_next_fit(g_cycleIdx);
-    if (next == rc::kRadioConfigNoIndex) {
-        rc::rc_log("[CMD] SET_RADIO_CONFIG: no catalog row fits nav ToA\n");
-        return;
-    }
-    g_cycleIdx = next;
-    const auto& target = rc::kRadioConfigTable[g_cycleIdx];
-
-    rc::rc_log("[CMD] SET_RADIO_CONFIG BW=%u nav=%u SF=%u CR=%u pwr=%u (idx %u/%u)\n",
-               static_cast<unsigned>(target.bw_khz),
-               static_cast<unsigned>(target.nav_rate_hz),
-               static_cast<unsigned>(target.sf),
-               static_cast<unsigned>(target.cr),
-               static_cast<unsigned>(target.power_dbm),
-               static_cast<unsigned>(g_cycleIdx),
-               static_cast<unsigned>(rc::kRadioConfigTableSize - 1));
-    // Params packed as floats: lroundf() on vehicle side for robust cast.
-    AO_Telemetry_send_tracked_command(
-        kMavCmdSetRadioConfig,
-        static_cast<float>(target.bw_khz),
-        static_cast<float>(target.nav_rate_hz),
-        static_cast<float>(target.sf),
-        static_cast<float>(target.cr),
-        static_cast<float>(target.power_dbm));
-    // Station hops on ACK (station_on_set_radio_ack). Hop-on-send + COP-P
-    // reinit raced the SET still in FOP: desk 2026-09-03 station went
-    // 125/10, vehicle stayed 125/5, lock died.
-    rc::rc_log("[CMD] SET_RADIO_CONFIG sent, waiting for ACK...\n");
-}
 #include "active_objects/ao_rcos.h"
 #include "active_objects/ao_led_engine.h"
 #include "drivers/status_led.h"

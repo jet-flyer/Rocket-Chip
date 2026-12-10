@@ -167,6 +167,8 @@ inline constexpr Item kStationItems[] = {
 
     {MenuId::kSettings, 'l', true,  "list catalog", MenuId::kNone, ActionId::kCatalogList},
     {MenuId::kSettings, 'n', true,  "next radio preset", MenuId::kNone, ActionId::kCatalogNavNext},
+    {MenuId::kSettings, 'q', true,  "query vehicle radio", MenuId::kNone, ActionId::kQueryVehicleRadio},
+    {MenuId::kSettings, 'r', true,  "set vehicle radio",   MenuId::kNone, ActionId::kSetVehicleRadio},
     {MenuId::kSettings, 'h', true,  "help", MenuId::kNone, ActionId::kHelp},
     {MenuId::kSettings, '?', false, "help", MenuId::kNone, ActionId::kHelp},
     {MenuId::kSettings, 'z', true,  "back", MenuId::kNone, ActionId::kBack},

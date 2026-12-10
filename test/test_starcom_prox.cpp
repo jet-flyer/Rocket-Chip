@@ -604,3 +604,28 @@ TEST(StarcomProxEffects, CoreExecutesRnmdWithoutCommChangeWhenChartBound) {
     EXPECT_FALSE(ctl->pass);
   }
 }
+
+// J27 closeout (211.0-B-6 §6.3.3.1.4, DLL-89): E63 consumes the already-loaded
+// CVB instead of overwriting it from the request pointer; proxLocalCommChange
+// executes LOAD COMMUNICATIONS VALUE BUFFER when Y == 0 before LOCAL COMM_CHANGE.
+TEST(StarcomProxRows, E63UsesPreloadedCvbWithoutHookOverwrite) {
+  {
+    sc::MacSession m = makeSession(sc::MacState::s50, 0);
+    sc::macLoadPendingCommValue(m, cvFor(kIdxB));
+    const sc::MacCommValue reqA = cvFor(kIdxA);
+    const sa::ProxResult r = sa::proxDispatch(m, PROX_EV_LOCAL_COMM_CHANGE, &reqA);
+    ASSERT_TRUE(r.routed);
+    EXPECT_FALSE(r.refused);
+    EXPECT_EQ(m.y, 2);
+    EXPECT_EQ(idxOf(m), kIdxB);
+  }
+  {
+    sc::MacSession m = makeSession(sc::MacState::s50, 0);
+    sc::macLoadPendingCommValue(m, cvFor(kIdxB));
+    const sa::ProxResult r = sa::proxLocalCommChange(m, cvFor(kIdxA));
+    ASSERT_TRUE(r.routed);
+    EXPECT_FALSE(r.refused);
+    EXPECT_EQ(m.y, 2);
+    EXPECT_EQ(idxOf(m), kIdxA);
+  }
+}
