@@ -46,10 +46,10 @@ struct ProxResult {
 [[nodiscard]] std::uint32_t proxEffectsToMask(ProxResult const& r) noexcept;
 
 // Core event seam (item 3 phase 3.3): bind the STARS dispatcher to this
-// session. mac.cpp then routes E64-E68 and E69 through the generated
-// machine, seeded from m.state. A valid frame in S62 at Y=3 first
-// posts E47 (carrier lock) so E68 is taken only from S61. PA1 stays in
-// mac.cpp. Call after every macInit (macInit clears the hook).
+// session. mac.cpp then routes E64-E69, E83-E85, PA4, and PA1_S80
+// through the generated machine, seeded from m.state. A valid frame in
+// S62 at Y=3 first posts E47 (carrier lock) so E68 is taken only from
+// S61. Call after every macInit (macInit clears the hook).
 void proxBindMacChart(starcom::ccsds::MacSession& m) noexcept;
 
 }  // namespace rc::starcom_adapt

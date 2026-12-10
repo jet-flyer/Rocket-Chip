@@ -179,11 +179,6 @@ void ProxImpl_PA1_S80_Y_set_0(ProxImpl* self) {
   mac(self).y = 0;
   mac(self).comm_change_sends = 0;
 }
-// PA1_S80: Clear the Comm Value Buffer
-void ProxImpl_PA1_S80_CVB_set_clear(ProxImpl* self) {
-  mac(self).pending_cv_valid = false;
-  mac(self).pending_cv = sc::MacCommValue{};
-}
 // PA1_S80: Reconfigure the transceiver back to the hailing channel and rate [ruling HC1: the one Hailing_Channel and Hailing_Data_Rate setting, the row of kDefaultRocketRadioConfig, Nathan + Duke 2026-11-28]
 void ProxImpl_PA1_S80_SET_TX_RX_TO_HAILING_CHANNEL_AND_RATE(ProxImpl* self) {
   request(self, "PA1_SET_TX_RX_TO_HAILING_CHANNEL_AND_RATE");
@@ -196,32 +191,7 @@ void ProxImpl_PA1_S80_WT_set_Reconnect_Wait_Duration(ProxImpl* self) {
 void ProxImpl_PA1_S80_TRANSMIT_set_off(ProxImpl* self) { mac(self).transmit_on = false; }
 // PA1_S80: Utilize (do not reset) existing FARM-P and FOP-P variable values
 void ProxImpl_PA1_S80_KEEP_FARM_P_AND_FOP_P_VALUES(ProxImpl* self) {
-  (void)self;  // keep: nothing to do
-}
-
-// PA1_S2: Notify vehicle controller: Comm_Change failed
-void ProxImpl_PA1_S2_NOTIFY_comm_change_failed_vehicle_controller(ProxImpl* self) { paNotify(self); }
-// PA1_S2: Set PERSISTENCE = false
-void ProxImpl_PA1_S2_PERSISTENCE_set_false(ProxImpl* self) { mac(self).persistence = false; }
-// PA1_S2: Set Y = 0 [ruling N2: project addition: Y := 0 after the abort]
-void ProxImpl_PA1_S2_Y_set_0(ProxImpl* self) {
-  mac(self).y = 0;
-  mac(self).comm_change_sends = 0;
-}
-// PA1_S2: Clear the Comm Value Buffer
-void ProxImpl_PA1_S2_CVB_set_clear(ProxImpl* self) {
-  mac(self).pending_cv_valid = false;
-  mac(self).pending_cv = sc::MacCommValue{};
-}
-// PA1_S2: Reconfigure the transceiver back to the hailing channel and rate [ruling HC1: the one Hailing_Channel and Hailing_Data_Rate setting, the row of kDefaultRocketRadioConfig, Nathan + Duke 2026-11-28]
-void ProxImpl_PA1_S2_SET_TX_RX_TO_HAILING_CHANNEL_AND_RATE(ProxImpl* self) {
-  request(self, "PA1_SET_TX_RX_TO_HAILING_CHANNEL_AND_RATE");
-}
-// PA1_S2: Set TRANSMIT = off
-void ProxImpl_PA1_S2_TRANSMIT_set_off(ProxImpl* self) { mac(self).transmit_on = false; }
-// PA1_S2: Utilize (do not reset) existing FARM-P and FOP-P variable values
-void ProxImpl_PA1_S2_KEEP_FARM_P_AND_FOP_P_VALUES(ProxImpl* self) {
-  (void)self;  // keep: nothing to do
+  request(self, "PA1_S80_KEEP_FARM_P_AND_FOP_P_VALUES");
 }
 
 }  // extern "C"

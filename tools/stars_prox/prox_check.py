@@ -41,7 +41,7 @@ CHART = os.path.join(HERE, "ProxHalfDuplex.plantuml")
 CHART_REL = "tools/stars_prox/ProxHalfDuplex.plantuml"
 IMPL = os.path.join(REPO, "src", "starcom_adapt", "prox")
 ROOT = "HalfDuplex"
-KEY_RX = r"(E\d+|PA2|PA4|PA1_S80|PA1_S2)"
+KEY_RX = r"(E\d+|PA2|PA4|PA1_S80)"
 BLANK = "(blank in book)"
 
 

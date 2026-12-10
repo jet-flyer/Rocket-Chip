@@ -24,7 +24,8 @@ constexpr EffectBit kEffectBits[] = {
     {"E55_MAC_QUEUE_set_RNMD", MacChartEffects::kQueueRnmd},
     {"E31_CVB_set_HAIL_directives", MacChartEffects::kQueueHail},
     {"E36_CVB_set_HAIL_directives", MacChartEffects::kQueueHail},
-    {"E84_CVB_set_HAIL_directives", MacChartEffects::kQueueHail},
+    {"E84_CVB_set_HAIL_directives",
+     MacChartEffects::kQueueHail | MacChartEffects::kStartHailLife},
     {"E41_WT_set_Send_Duration", MacChartEffects::kLoadWtSendDuration},
     {"E34_WT_set_Tail_Idle_Duration", MacChartEffects::kLoadWtTailIdle},
     {"E42_WT_set_Tail_Idle_Duration", MacChartEffects::kLoadWtTailIdle},
@@ -55,9 +56,14 @@ constexpr EffectBit kEffectBits[] = {
     {"E64_SET_RECEIVER_PARAMETERS_FROM_CVB", MacChartEffects::kApplyCvbRx},
     {"E68_SET_TRANSMITTER_PARAMETERS_FROM_CVB", MacChartEffects::kApplyCvbTx},
     {"E69_SET_TRANSMITTER_AND_RECEIVER_PARAMETERS_FROM_CVB", MacChartEffects::kApplyCvbBoth},
-    {"E83_RECONFIGURE_TRANSCEIVER_TO_INITIAL_HAIL_SETTINGS", MacChartEffects::kRevertToHail},
-    {"PA1_SET_TX_RX_TO_HAILING_CHANNEL_AND_RATE", MacChartEffects::kRevertToHail},
-    {"PA4_SET_TX_RX_TO_HAILING_CHANNEL_AND_RATE", MacChartEffects::kRevertToHail},
+    {"E83_RECONFIGURE_TRANSCEIVER_TO_INITIAL_HAIL_SETTINGS",
+     MacChartEffects::kRevertToHail | MacChartEffects::kNotifyTokenPassLimit},
+    {"PA1_SET_TX_RX_TO_HAILING_CHANNEL_AND_RATE",
+     MacChartEffects::kRevertToHail | MacChartEffects::kNotifyCommChangeRevert},
+    {"PA4_SET_TX_RX_TO_HAILING_CHANNEL_AND_RATE",
+     MacChartEffects::kRevertToHail | MacChartEffects::kNotifyTokenPassLimit},
+    {"E85_KEEP_FARM_P_AND_FOP_P_VALUES",
+     MacChartEffects::kNotifyCarrierLoss},
 };
 
 struct Pair {
@@ -168,6 +174,18 @@ starcom::ccsds::MacChartOutcome macChartDispatch(starcom::ccsds::MacSession& m,
       break;
     case starcom::ccsds::MacChartEvent::carrier_lock_true:
       pe = PROX_EV_CARRIER_LOCK_TRUE;
+      break;
+    case starcom::ccsds::MacChartEvent::token_pass_attempts_exceeded:
+      pe = PROX_EV_TOKEN_PASS_ATTEMPTS_EXCEEDED;
+      break;
+    case starcom::ccsds::MacChartEvent::carrier_loss_timer_expires:
+      pe = PROX_EV_CARRIER_LOSS_TIMER_EXPIRES;
+      break;
+    case starcom::ccsds::MacChartEvent::wt_timeout_reconnect_wait:
+      pe = PROX_EV_WT_TIMEOUT_RECONNECT_WAIT;
+      break;
+    case starcom::ccsds::MacChartEvent::comm_change_lifetime_expires:
+      pe = PROX_EV_COMM_CHANGE_LIFETIME_EXPIRES;
       break;
     default:
       return {};

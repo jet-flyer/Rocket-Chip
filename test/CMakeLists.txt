@@ -961,6 +961,7 @@ if(Python3_FOUND)
                 ${PROX_TOOLS}/ProxHalfDuplex.plantuml ${PROX_PLAN}/book_tables.md ${PROX_PLAN}/project_rulings.md
                 ${PROX_PLAN}/project_rulings_2026-11-28_duke_addendum.md ${PROX_PLAN}/project_rulings_2026-11-28_hailing_default.md
                 ${PROX_PLAN}/project_rulings_2026-11-28_token_pass_limit.md
+                ${PROX_PLAN}/project_rulings_2026-12-09_step3_reconnect.md
                 ${PROX_HOOK_SOURCES}
         COMMENT "Prox table test: generating the hook doubles and the case table from the book oracle")
     # The mutant: the generated Prox.c with one transition target changed. The table test must fail on it.

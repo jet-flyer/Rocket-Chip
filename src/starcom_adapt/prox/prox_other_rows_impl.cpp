@@ -277,14 +277,14 @@ void ProxImpl_E83_TRANSMIT_set_off(ProxImpl* self) {
 
 // E83: Set Y = 0 [ruling N9: project addition: Y := 0 at the token pass limit, as N2 for PA1]
 void ProxImpl_E83_Y_set_0(ProxImpl* self) {
-  mac(self).y = 0;
-  mac(self).comm_change_sends = 0;
-}
-
-// E83: Clear the Comm Value Buffer [ruling N9: project addition: the buffer of the ended COMM_CHANGE, as N2 for PA1]
-void ProxImpl_E83_CVB_set_clear(ProxImpl* self) {
-  mac(self).pending_cv_valid = false;
-  mac(self).pending_cv = sc::MacCommValue{};
+  sc::MacSession& m = mac(self);
+  if (m.y != 0) {
+    // 211.0-B-6 §4.2.2.5.5, Annex D #1 (DLL-186): abort active COMM_CHANGE.
+    m.persistence = false;
+    sc::macPostNotify(m, sc::MacNotify::comm_change_failed);
+  }
+  m.y = 0;
+  m.comm_change_sends = 0;
 }
 
 // E83: Reconfigure caller’s Transceiver back to initial Hail settings as detailed in the SET TRANSMITTER and SET RECEIVER PARAMETERS directives [ruling HC1: the initial Hail settings are the one Hailing_Channel and Hailing_Data_Rate setting, the row of kDefaultRocketRadioConfig, Nathan + Duke 2026-11-28]
@@ -309,14 +309,14 @@ void ProxImpl_PA4_TRANSMIT_set_off(ProxImpl* self) {
 
 // PA4: Set Y = 0 [ruling N9: project addition: Y := 0 at the token pass limit, as N2 for PA1]
 void ProxImpl_PA4_Y_set_0(ProxImpl* self) {
-  mac(self).y = 0;
-  mac(self).comm_change_sends = 0;
-}
-
-// PA4: Clear the Comm Value Buffer [ruling N9: project addition: the buffer of the ended COMM_CHANGE, as N2 for PA1]
-void ProxImpl_PA4_CVB_set_clear(ProxImpl* self) {
-  mac(self).pending_cv_valid = false;
-  mac(self).pending_cv = sc::MacCommValue{};
+  sc::MacSession& m = mac(self);
+  if (m.y != 0) {
+    // 211.0-B-6 §4.2.2.5.5, Annex D #1 (DLL-186): abort active COMM_CHANGE.
+    sc::macPostNotify(m, sc::MacNotify::comm_change_failed);
+  }
+  m.persistence = false;
+  m.y = 0;
+  m.comm_change_sends = 0;
 }
 
 // PA4: Utilize (do not reset) existing FARM-P and FOP-P variable values [ruling PA5: kept until a PLCW with N(R) < NN(R) shows the far end started a new session; then COP-P starts one here, coppOnPlcw]

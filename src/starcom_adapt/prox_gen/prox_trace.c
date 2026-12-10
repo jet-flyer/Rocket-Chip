@@ -1,6 +1,6 @@
 /* GENERATED FILE. DO NOT EDIT BY HAND.
  * Made by tools/stars_prox/prox_check.py from tools/stars_prox/ProxHalfDuplex.plantuml, the book tables and the project rulings
- * input chart sha256 9a1f50509ffa0f7f2d8e9c105a6f37e262f7e59aaab31b52472a80c2487d9f84
+ * input chart sha256 a6c5744bef7438c1bc007c41ccbcd43dd27f08eacf7778e85b76947068501488
  * Regenerate: python tools/stars_prox/regenerate.py   Check: python tools/stars_prox/regenerate.py --check
  */
 #include "prox_trace.h"

@@ -28,7 +28,8 @@ RULINGS_MD = os.path.join(PLAN_DIR, "project_rulings.md")
 RULINGS_ADDENDUM_MD = os.path.join(PLAN_DIR, "project_rulings_2026-11-28_duke_addendum.md")
 RULINGS_HAILING_MD = os.path.join(PLAN_DIR, "project_rulings_2026-11-28_hailing_default.md")
 RULINGS_TOKEN_MD = os.path.join(PLAN_DIR, "project_rulings_2026-11-28_token_pass_limit.md")
-RULINGS_MDS = [RULINGS_MD, RULINGS_ADDENDUM_MD, RULINGS_HAILING_MD, RULINGS_TOKEN_MD]  # read in this order; the plans folder freezes on commit, so changes are new dated files
+RULINGS_STEP3_MD = os.path.join(PLAN_DIR, "project_rulings_2026-12-09_step3_reconnect.md")
+RULINGS_MDS = [RULINGS_MD, RULINGS_ADDENDUM_MD, RULINGS_HAILING_MD, RULINGS_TOKEN_MD, RULINGS_STEP3_MD]  # read in this order; the plans folder freezes on commit, so changes are new dated files
 
 # A ruling that is still listed in a dated rulings file but that the model no longer applies. Its row (rulings table) and
 # its pieces (added-actions table) are dropped as the files are loaded, so the oracle neither requires the piece nor
@@ -183,13 +184,14 @@ class Model:
 
     # ---- rulings
     def _load_rulings(self):
-        T, amendments = {}, []
+        T, amendments, removals = {}, [], []
         for i, path in enumerate(self.rulings_mds):
             part = md_tables(path)
             dup = [r[0] for r in part.get("Rulings", []) if i and r[0] in {x[0] for x in T.get("Rulings", [])}]
             if dup:
                 fail("%s: the ruling id %s already exists" % (os.path.basename(path), ", ".join(dup)))
             amendments += [(os.path.basename(path), a) for a in part.pop("Amendments", [])]
+            removals += [(os.path.basename(path), rm) for rm in part.pop("Removals", [])]
             for head, rows in part.items():
                 T.setdefault(head, []).extend(rows)
         self.rulings = {}
@@ -234,6 +236,30 @@ class Model:
         self.project_pieces = {}
         for r in T["Project row actions"]:
             self.project_pieces.setdefault(r[0], []).append((r[1], r[2]))
+        for fname, (kind, row, value, _reason) in removals:
+            if kind == "project_row":
+                if row not in self.project_rows:
+                    fail("%s: removal of unknown project_row %s" % (fname, row))
+                del self.project_rows[row]
+                self.project_pieces.pop(row, None)
+            elif kind == "project_action":
+                pieces = self.project_pieces.get(row, [])
+                kept = [x for x in pieces if x[0] != value]
+                if len(kept) == len(pieces):
+                    fail("%s: removal of unknown project_action %r on %s" % (fname, value, row))
+                self.project_pieces[row] = kept
+            elif kind == "added_action":
+                kept = [x for x in self.added_actions if not (x[0] == row and x[1] == value)]
+                if len(kept) == len(self.added_actions):
+                    fail("%s: removal of unknown added_action %r on %s" % (fname, value, row))
+                self.added_actions = kept
+            elif kind == "citation":
+                kept = [x for x in self.citations if not (x[1] == row and x[2] == value)]
+                if len(kept) == len(self.citations):
+                    fail("%s: removal of unknown citation %r on %s" % (fname, value, row))
+                self.citations = kept
+            else:
+                fail("%s: removal of unknown kind %r" % (fname, kind))
 
     def ruling_used(self, rid, row):
         """Every use of a ruling goes through here. The (ruling, row) pair must be listed in project_rulings.md."""

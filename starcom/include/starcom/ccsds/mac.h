@@ -248,10 +248,10 @@ struct MacCommValue
 };
 
 // Core event seam for the STARS-generated half-duplex machine
-// (item 3 phase 3.3). No RC or QP types. Events E64-E68 and E69
-// (not PA1) may be dispatched through this hook. A valid frame
-// heard in S62 at Y=3 first posts carrier_lock_true (Table 6-10
-// E47) so valid_frame (E68) is taken only from S61.
+// (item 3 phase 3.3). No RC or QP types. Events E64-E69, reconnect
+// rows E83/E84/E85/PA4, and lifetime abort PA1_S80 dispatch here. A
+// valid frame heard in S62 at Y=3 first posts carrier_lock_true
+// (Table 6-10 E47) so valid_frame (E68) is taken only from S61.
 enum class MacChartEvent : std::uint8_t
 {
   receive_comm_change = 0,           // E69
@@ -260,6 +260,10 @@ enum class MacChartEvent : std::uint8_t
   valid_frame,                       // E68
   wt_timeout_acquisition_idle,       // E41; E64 is the guarded entry of S50
   carrier_lock_true,                 // E47: S62 to S61
+  token_pass_attempts_exceeded,      // E83, PA4
+  carrier_loss_timer_expires,        // E85
+  wt_timeout_reconnect_wait,         // E84
+  comm_change_lifetime_expires,      // PA1_S80
 };
 
 struct MacSession;
@@ -269,21 +273,25 @@ struct MacSession;
 struct MacChartEffects
 {
   static constexpr std::uint32_t kNone = 0x0000U;
-  static constexpr std::uint32_t kQueueCommChange = 0x0001U;       // E65
-  static constexpr std::uint32_t kQueueToken = 0x0002U;            // E39
-  static constexpr std::uint32_t kQueueRnmd = 0x0004U;             // E53, E55
-  static constexpr std::uint32_t kQueueHail = 0x0008U;             // E31, E36, E84
-  static constexpr std::uint32_t kLoadWtSendDuration = 0x0010U;    // E41
-  static constexpr std::uint32_t kLoadWtTailIdle = 0x0020U;        // E34, E42, E56, E66
-  static constexpr std::uint32_t kLoadWtReceiveDuration = 0x0040U; // E37, E43, E44, E45, E67
-  static constexpr std::uint32_t kLoadWtCarrierOnly = 0x0080U;     // E30, E31, E36, E48-E50, E59-E60, E84
-  static constexpr std::uint32_t kLoadWtReconnectWait = 0x0100U;   // E83, PA1_S80
-  static constexpr std::uint32_t kSwitchTxToRx = 0x0200U;          // E43, E67
-  static constexpr std::uint32_t kSwitchRxToTx = 0x0400U;          // E48-E50
-  static constexpr std::uint32_t kApplyCvbRx = 0x0800U;            // E63, E64
-  static constexpr std::uint32_t kApplyCvbTx = 0x1000U;            // E68
-  static constexpr std::uint32_t kApplyCvbBoth = 0x2000U;          // E69 (ruling J4)
-  static constexpr std::uint32_t kRevertToHail = 0x4000U;          // E83, PA1, PA4
+  static constexpr std::uint32_t kQueueCommChange = 0x0001U;         // E65
+  static constexpr std::uint32_t kQueueToken = 0x0002U;              // E39
+  static constexpr std::uint32_t kQueueRnmd = 0x0004U;               // E53, E55
+  static constexpr std::uint32_t kQueueHail = 0x0008U;               // E31, E36, E84
+  static constexpr std::uint32_t kLoadWtSendDuration = 0x0010U;      // E41
+  static constexpr std::uint32_t kLoadWtTailIdle = 0x0020U;          // E34, E42, E56, E66
+  static constexpr std::uint32_t kLoadWtReceiveDuration = 0x0040U;   // E37, E43, E44, E45, E67
+  static constexpr std::uint32_t kLoadWtCarrierOnly = 0x0080U;       // E30, E31, E36, E48-E50, E59-E60, E84
+  static constexpr std::uint32_t kLoadWtReconnectWait = 0x0100U;     // E83, PA1_S80
+  static constexpr std::uint32_t kSwitchTxToRx = 0x0200U;            // E43, E67
+  static constexpr std::uint32_t kSwitchRxToTx = 0x0400U;            // E48-E50
+  static constexpr std::uint32_t kApplyCvbRx = 0x0800U;              // E63, E64
+  static constexpr std::uint32_t kApplyCvbTx = 0x1000U;              // E68
+  static constexpr std::uint32_t kApplyCvbBoth = 0x2000U;            // E69 (ruling J4)
+  static constexpr std::uint32_t kRevertToHail = 0x4000U;            // E83, PA1_S80, PA4
+  static constexpr std::uint32_t kNotifyTokenPassLimit = 0x8000U;    // E83, PA4
+  static constexpr std::uint32_t kNotifyCommChangeRevert = 0x10000U; // PA1_S80
+  static constexpr std::uint32_t kNotifyCarrierLoss = 0x20000U;      // E85
+  static constexpr std::uint32_t kStartHailLife = 0x40000U;          // E84
 };
 
 struct MacChartOutcome
@@ -361,7 +369,7 @@ struct MacSession
   // adapter may register a dispatcher that runs the STARS-generated
   // half-duplex machine, seeded from state on each call (one source of
   // truth). Null: the core runs the same rows itself (starcom.unit).
-  // PA1 is not sent through this seam (route plan, phase 3.5).
+  // Dispatches COMM_CHANGE (E64-E69), reconnect (E83/E84/E85/PA4), and PA1_S80.
   MacChartDispatch chart_dispatch = nullptr;
 };
 

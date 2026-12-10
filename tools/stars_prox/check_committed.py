@@ -29,7 +29,8 @@ def main():
     for f in ("tools/stars_prox/spec/book_tables.md", "tools/stars_prox/spec/project_rulings.md",
               "tools/stars_prox/spec/project_rulings_2026-11-28_duke_addendum.md",
               "tools/stars_prox/spec/project_rulings_2026-11-28_hailing_default.md",
-              "tools/stars_prox/spec/project_rulings_2026-11-28_token_pass_limit.md"):
+              "tools/stars_prox/spec/project_rulings_2026-11-28_token_pass_limit.md",
+              "tools/stars_prox/spec/project_rulings_2026-12-09_step3_reconnect.md"):
         if sha(f) != rec["inputs"][f]:
             bad.append("%s changed since the record" % os.path.basename(f))
     for f, h in rec["outputs"].items():

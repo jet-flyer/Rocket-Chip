@@ -68,7 +68,7 @@ bool hasEffect(sa::ProxResult const& r, const char* name) {
 // ---- Part 1: seeded run of the real hooks against the book oracle --------------------------------------------------
 
 TEST(StarcomProxTable, SeededRealHooksAgreeWithBookOracle) {
-  // The seven events that prox_comm.h can dispatch, by their chart trigger names.
+  // The 11 events that prox_run.h can dispatch, by their chart trigger names.
   struct Ev {
     ProxEvent ev;
     const char* sig;
@@ -81,6 +81,11 @@ TEST(StarcomProxTable, SeededRealHooksAgreeWithBookOracle) {
       {PROX_EV_VALID_FRAME, "VALID_FRAME"},
       {PROX_EV_COMM_CHANGE_LIFETIME_EXPIRES, "COMM_CHANGE_LIFETIME_EXPIRES"},
       {PROX_EV_WT_TIMEOUT_ACQUISITION_IDLE, "WT_TIMEOUT_Acquisition_Idle_Duration"},
+      {PROX_EV_CARRIER_LOCK_TRUE, "CARRIER_LOCK_TRUE"},
+      {PROX_EV_TOKEN_PASS_ATTEMPTS_EXCEEDED,
+       "TOKEN_PASS_ATTEMPTS_EXCEEDED_Maximum_Failed_Token_Passes"},
+      {PROX_EV_CARRIER_LOSS_TIMER_EXPIRES, "CARRIER_LOSS_TIMER_EXPIRES"},
+      {PROX_EV_WT_TIMEOUT_RECONNECT_WAIT, "WT_TIMEOUT_Reconnect_Wait_Duration"},
   };
   ASSERT_EQ(kNumLeaves, static_cast<int>(PROX_LEAF_COUNT));
   int run = 0;
@@ -120,7 +125,7 @@ TEST(StarcomProxTable, SeededRealHooksAgreeWithBookOracle) {
       }
     }
   }
-  EXPECT_EQ(run, 18 * 7 * 192);
+  EXPECT_EQ(run, 18 * 11 * 192);
   EXPECT_EQ(bad, 0);
 }
 
@@ -290,56 +295,76 @@ TEST(StarcomProxRows, E64EntryActionOfS50) {
   }
 }
 
-// PA1: the lifetime expiry. Caller to S80, responder to S2. Y is 2 or 3, otherwise no row.
+// PA1_S80 (J5): lifetime expiry aborts caller to S80 while leaving CVB
+// untouched; responder PA1_S2 is removed (recovers via E85 or PA4).
 TEST(StarcomProxRows, Pa1LifetimeExpiry) {
-  for (const bool caller : {true, false}) {
-    for (std::uint8_t y : {std::uint8_t{2}, std::uint8_t{3}}) {
-      sc::MacSession m = makeSession(sc::MacState::s62, y);
-      m.role = caller ? sc::MacRole::caller : sc::MacRole::responder;
-      m.persistence = true;
-      m.transmit_on = true;
-      sc::macLoadPendingCommValue(m, cvFor(kIdxA));
-      const sa::ProxResult r = sa::proxDispatch(m, PROX_EV_COMM_CHANGE_LIFETIME_EXPIRES, nullptr);
-      ASSERT_TRUE(r.state_changed);
-      EXPECT_EQ(r.state_after, caller ? sc::MacState::s80 : sc::MacState::s2);
-      EXPECT_EQ(m.notify, sc::MacNotify::comm_change_failed);
-      EXPECT_FALSE(m.persistence);
-      EXPECT_EQ(m.y, 0);
-      EXPECT_FALSE(m.pending_cv_valid);
-      EXPECT_FALSE(m.transmit_on);
-      EXPECT_TRUE(hasEffect(r, "PA1_SET_TX_RX_TO_HAILING_CHANNEL_AND_RATE"));
-      EXPECT_EQ(hasEffect(r, "PA1_S80_WT_set_Reconnect_Wait_Duration"), caller);
-    }
+  for (std::uint8_t y : {std::uint8_t{2}, std::uint8_t{3}}) {
+    sc::MacSession m = makeSession(sc::MacState::s62, y);
+    m.role = sc::MacRole::caller;
+    m.persistence = true;
+    m.transmit_on = true;
+    sc::macLoadPendingCommValue(m, cvFor(kIdxA));
+    const sa::ProxResult r = sa::proxDispatch(m, PROX_EV_COMM_CHANGE_LIFETIME_EXPIRES, nullptr);
+    ASSERT_TRUE(r.taken);
+    ASSERT_TRUE(r.state_changed);
+    EXPECT_EQ(r.state_after, sc::MacState::s80);
+    EXPECT_EQ(m.notify, sc::MacNotify::comm_change_failed);
+    EXPECT_FALSE(m.persistence);
+    EXPECT_EQ(m.y, 0);
+    EXPECT_TRUE(m.pending_cv_valid);
+    EXPECT_EQ(idxOf(m), kIdxA);
+    EXPECT_FALSE(m.transmit_on);
+    EXPECT_TRUE(hasEffect(r, "PA1_SET_TX_RX_TO_HAILING_CHANNEL_AND_RATE"));
+    EXPECT_TRUE(hasEffect(r, "PA1_S80_WT_set_Reconnect_Wait_Duration"));
+    EXPECT_TRUE(hasEffect(r, "PA1_S80_KEEP_FARM_P_AND_FOP_P_VALUES"));
+  }
+  {
+    sc::MacSession resp = makeSession(sc::MacState::s62, 3);
+    resp.role = sc::MacRole::responder;
+    resp.persistence = true;
+    sc::macLoadPendingCommValue(resp, cvFor(kIdxA));
+    const sa::ProxResult r = sa::proxDispatch(resp, PROX_EV_COMM_CHANGE_LIFETIME_EXPIRES, nullptr);
+    EXPECT_FALSE(r.taken);
+    EXPECT_FALSE(r.state_changed);
+    EXPECT_EQ(resp.y, 3);
+    EXPECT_TRUE(resp.persistence);
   }
   sc::MacSession m = makeSession(sc::MacState::s62, 0);
   EXPECT_FALSE(sa::proxDispatch(m, PROX_EV_COMM_CHANGE_LIFETIME_EXPIRES, nullptr).state_changed);
 }
 
-// N9 (Duke, 2026-11-28): the real E83 and PA4 hooks set Y := 0, clear the repeat count and clear the Comm Value
-// Buffer, here with a COMM_CHANGE in flight (Y = 3, buffer loaded). The adapter does not dispatch the token pass limit to the generated machine (mac.cpp owns it,
-// see onTokenPassLimit), so the hooks are called directly on a real MacSession.
-TEST(StarcomProxRows, N9TokenPassLimitHooksResetYAndCvb) {
+// N9 + J10 N9 (Step 3a): real E83 and PA4 dispatches clear Y, send counts, and
+// persistence, post comm_change_failed when Y != 0 (§4.2.2.5.5), and keep CVB.
+TEST(StarcomProxRows, N9TokenPassLimitHooksResetYAndKeepCvb) {
   for (const bool caller : {true, false}) {
-    sc::MacSession m = makeSession(sc::MacState::s50, 3);
-    m.role = caller ? sc::MacRole::caller : sc::MacRole::responder;
-    m.comm_change_sends = 1;
-    sc::macLoadPendingCommValue(m, cvFor(kIdxA));
-    ASSERT_TRUE(m.pending_cv_valid);
-    ProxImpl impl{};
-    impl.mac = &m;
-    EXPECT_EQ(ProxImpl_E83_guard(&impl), caller);
-    EXPECT_EQ(ProxImpl_PA4_guard(&impl), !caller);
-    if (caller) {
-      ProxImpl_E83_Y_set_0(&impl);
-      ProxImpl_E83_CVB_set_clear(&impl);
-    } else {
-      ProxImpl_PA4_Y_set_0(&impl);
-      ProxImpl_PA4_CVB_set_clear(&impl);
+    for (const std::uint8_t y0 : {std::uint8_t{0}, std::uint8_t{3}}) {
+      SCOPED_TRACE((caller ? 10 : 0) + y0);
+      sc::MacSession m = makeSession(sc::MacState::s50, y0);
+      m.role = caller ? sc::MacRole::caller : sc::MacRole::responder;
+      m.transmit_on = true;
+      m.persistence = true;
+      m.comm_change_sends = (y0 != 0) ? 1U : 0U;
+      sc::macLoadPendingCommValue(m, cvFor(kIdxA));
+      ASSERT_TRUE(m.pending_cv_valid);
+
+      sa::proxBindMacChart(m);
+      const sc::MacChartOutcome o =
+          m.chart_dispatch(m, sc::MacChartEvent::token_pass_attempts_exceeded);
+      ASSERT_TRUE(o.handled);
+      ASSERT_TRUE(o.state_changed);
+      EXPECT_EQ(o.state_after, caller ? sc::MacState::s80 : sc::MacState::s2);
+      EXPECT_EQ(m.y, 0);
+      EXPECT_EQ(m.comm_change_sends, 0);
+      EXPECT_EQ(m.persistence, caller && y0 == 0U);
+      EXPECT_FALSE(m.transmit_on);
+      EXPECT_TRUE(m.pending_cv_valid);
+      EXPECT_EQ(idxOf(m), kIdxA);
+      if (y0 != 0) {
+        EXPECT_EQ(sc::macPollNotify(m), sc::MacNotify::comm_change_failed);
+      } else {
+        EXPECT_EQ(sc::macPollNotify(m), sc::MacNotify::none);
+      }
     }
-    EXPECT_EQ(m.y, 0);
-    EXPECT_EQ(m.comm_change_sends, 0);
-    EXPECT_FALSE(m.pending_cv_valid);
-    EXPECT_EQ(idxOf(m), idxOf(makeSession(sc::MacState::s50)));  // the value is gone too
   }
 }
 
@@ -555,28 +580,67 @@ TEST(StarcomProxEffects, MasksCoverCommChangeAndControlRows) {
       EXPECT_EQ(o.effects, E::kApplyCvbBoth);
     }
   }
-  {  // PA1_S80 (caller) and PA1_S2 (responder)
+  {  // PA1_S80 (caller) vs responder (PA1_S2 removed under J5)
     sc::MacSession caller = makeSession(sc::MacState::s62, 3);
     caller.role = sc::MacRole::caller;
-    const sa::ProxResult r_caller = sa::proxDispatch(caller, PROX_EV_COMM_CHANGE_LIFETIME_EXPIRES, nullptr);
-    EXPECT_EQ(sa::proxEffectsToMask(r_caller), E::kRevertToHail | E::kLoadWtReconnectWait);
+    sa::proxBindMacChart(caller);
+    const sc::MacChartOutcome o_caller =
+        caller.chart_dispatch(caller, sc::MacChartEvent::comm_change_lifetime_expires);
+    ASSERT_TRUE(o_caller.handled);
+    EXPECT_EQ(o_caller.state_after, sc::MacState::s80);
+    EXPECT_EQ(o_caller.effects,
+              E::kRevertToHail | E::kNotifyCommChangeRevert | E::kLoadWtReconnectWait);
 
     sc::MacSession resp = makeSession(sc::MacState::s62, 3);
     resp.role = sc::MacRole::responder;
-    const sa::ProxResult r_resp = sa::proxDispatch(resp, PROX_EV_COMM_CHANGE_LIFETIME_EXPIRES, nullptr);
-    EXPECT_EQ(sa::proxEffectsToMask(r_resp), E::kRevertToHail);
+    sa::proxBindMacChart(resp);
+    const sc::MacChartOutcome o_resp =
+        resp.chart_dispatch(resp, sc::MacChartEvent::comm_change_lifetime_expires);
+    EXPECT_FALSE(o_resp.handled);
   }
-  {  // E83 and PA4 direct effect string mapping
-    sa::ProxResult e83{};
-    e83.effect_n = 2;
-    e83.effects[0] = "E83_RECONFIGURE_TRANSCEIVER_TO_INITIAL_HAIL_SETTINGS";
-    e83.effects[1] = "E83_WT_set_Reconnect_Wait_Duration";
-    EXPECT_EQ(sa::proxEffectsToMask(e83), E::kRevertToHail | E::kLoadWtReconnectWait);
+  {  // E83 (caller -> S80) and PA4 (responder -> S2) via chart_dispatch
+    sc::MacSession caller = makeSession(sc::MacState::s50, 0);
+    caller.role = sc::MacRole::caller;
+    sa::proxBindMacChart(caller);
+    const sc::MacChartOutcome o_e83 =
+        caller.chart_dispatch(caller, sc::MacChartEvent::token_pass_attempts_exceeded);
+    ASSERT_TRUE(o_e83.handled);
+    EXPECT_EQ(o_e83.state_after, sc::MacState::s80);
+    EXPECT_EQ(o_e83.effects,
+              E::kRevertToHail | E::kNotifyTokenPassLimit | E::kLoadWtReconnectWait);
 
-    sa::ProxResult pa4{};
-    pa4.effect_n = 1;
-    pa4.effects[0] = "PA4_SET_TX_RX_TO_HAILING_CHANNEL_AND_RATE";
-    EXPECT_EQ(sa::proxEffectsToMask(pa4), E::kRevertToHail);
+    sc::MacSession resp = makeSession(sc::MacState::s50, 0);
+    resp.role = sc::MacRole::responder;
+    sa::proxBindMacChart(resp);
+    const sc::MacChartOutcome o_pa4 =
+        resp.chart_dispatch(resp, sc::MacChartEvent::token_pass_attempts_exceeded);
+    ASSERT_TRUE(o_pa4.handled);
+    EXPECT_EQ(o_pa4.state_after, sc::MacState::s2);
+    EXPECT_EQ(o_pa4.effects, E::kRevertToHail | E::kNotifyTokenPassLimit);
+  }
+  {  // E84 (S80 -> S11 on Reconnect_Wait_Duration)
+    sc::MacSession m = makeSession(sc::MacState::s80, 0);
+    sa::proxBindMacChart(m);
+    const sc::MacChartOutcome o =
+        m.chart_dispatch(m, sc::MacChartEvent::wt_timeout_reconnect_wait);
+    ASSERT_TRUE(o.handled);
+    EXPECT_TRUE(o.state_changed);
+    EXPECT_EQ(o.state_after, sc::MacState::s11);
+    EXPECT_EQ(o.effects, E::kLoadWtCarrierOnly | E::kQueueHail | E::kStartHailLife);
+    EXPECT_TRUE(m.transmit_on);
+    EXPECT_TRUE(m.persistence);
+  }
+  {  // E85 (S60 -> S2 on CARRIER_LOSS_TIMER expires)
+    sc::MacSession m = makeSession(sc::MacState::s60, 0);
+    m.transmit_on = true;
+    sa::proxBindMacChart(m);
+    const sc::MacChartOutcome o =
+        m.chart_dispatch(m, sc::MacChartEvent::carrier_loss_timer_expires);
+    ASSERT_TRUE(o.handled);
+    EXPECT_TRUE(o.state_changed);
+    EXPECT_EQ(o.state_after, sc::MacState::s2);
+    EXPECT_EQ(o.effects, E::kNotifyCarrierLoss);
+    EXPECT_FALSE(m.transmit_on);
   }
 }
 

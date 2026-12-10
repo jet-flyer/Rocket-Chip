@@ -37,6 +37,8 @@ class Scratch:
         shutil.copy(bm.RULINGS_HAILING_MD, self.hailing)
         self.token = os.path.join(self.d, "project_rulings_token.md")
         shutil.copy(bm.RULINGS_TOKEN_MD, self.token)
+        self.step3 = os.path.join(self.d, "project_rulings_step3.md")
+        shutil.copy(bm.RULINGS_STEP3_MD, self.step3)
 
     def sub(self, path, old, new, count=1):
         s = open(path, encoding="utf-8", newline="").read()
@@ -69,7 +71,7 @@ class Scratch:
         raise SystemExit("test setup: hook %s not found" % hook)
 
     def run(self, report=None):
-        return pc.run(self.chart, self.impl, self.book, [self.rulings, self.addendum, self.hailing, self.token], None, report)[0]
+        return pc.run(self.chart, self.impl, self.book, [self.rulings, self.addendum, self.hailing, self.token, self.step3], None, report)[0]
 
     def close(self):
         shutil.rmtree(self.d, ignore_errors=True)
@@ -167,18 +169,18 @@ def main():
         case("HC1 removed from the second addendum", "HC1", lambda x: x.sub(x.hailing, "| HC1 | Nathan + Duke, 2026-11-28 |", "| HC1x | Nathan + Duke, 2026-11-28 |")),
         case("HC1 lists too few rows (E83 missing)", "HC1", lambda x: x.sub(x.hailing, "| E83, PA1_S80, PA1_S2 |", "| PA1_S80, PA1_S2 |")),
         # ---- the third addendum (PA4: the responder at the token pass limit; E83 is the caller's)
-        case("lost row PA4", "PA4", tx("    S50_DataServicesSend --> S2_WaitingForHail : TOKEN_PASS_ATTEMPTS_EXCEEDED_Maximum_Failed_Token_Passes [PA4_guard()] / PA4_SET_TX_RX_TO_HAILING_CHANNEL_AND_RATE(); PA4_TRANSMIT_set_off(); PA4_Y_set_0(); PA4_CVB_set_clear(); PA4_KEEP_FARM_P_AND_FOP_P_VALUES()\n", "")),
+        case("lost row PA4", "PA4", tx("    S50_DataServicesSend --> S2_WaitingForHail : TOKEN_PASS_ATTEMPTS_EXCEEDED_Maximum_Failed_Token_Passes [PA4_guard()] / PA4_SET_TX_RX_TO_HAILING_CHANNEL_AND_RATE(); PA4_TRANSMIT_set_off(); PA4_Y_set_0(); PA4_KEEP_FARM_P_AND_FOP_P_VALUES()\n", "")),
         case("PA4 goes to S80, not S2", "PA4", lambda x: x.chart_sub("S50_DataServicesSend --> S2_WaitingForHail : TOKEN_PASS_ATTEMPTS_EXCEEDED", "S50_DataServicesSend --> S80_Reconnect : TOKEN_PASS_ATTEMPTS_EXCEEDED")),
         case("E83 lost its Role = caller guard", "E83", lambda x: x.chart_sub("TOKEN_PASS_ATTEMPTS_EXCEEDED_Maximum_Failed_Token_Passes [E83_guard()] /", "TOKEN_PASS_ATTEMPTS_EXCEEDED_Maximum_Failed_Token_Passes  /")),
         case("lost ruling citation (PA4 on the E83 guard)", "PA4", tag_edit("E83_guard", lambda l: re.sub(r" \[ruling [^\]]*\]", "", l))),
         case("PA4 retune lost its book words", "PA4", tag_edit("PA4_SET_TX_RX_TO_HAILING_CHANNEL_AND_RATE", lambda l: l.replace("hailing channel and rate", "hail preset"))),
         case("PA4 removed from the third addendum", "PA4", lambda x: x.sub(x.token, "| PA4 | Duke, 2026-11-28 (room) |", "| PA4x | Duke, 2026-11-28 (room) |")),
-        # ---- N9: Y := 0 on E83 and PA4
+        # ---- N9 and Step 3 addendum (J5/J10 N9: PA1_S2 and CVB clears removed)
         case("E83 lost its Y := 0 (N9)", "E83", lambda x: x.chart_sub("E83_TRANSMIT_set_off(); E83_Y_set_0();", "E83_TRANSMIT_set_off();")),
         case("PA4 lost its Y := 0 (N9)", "PA4", lambda x: x.chart_sub("PA4_TRANSMIT_set_off(); PA4_Y_set_0();", "PA4_TRANSMIT_set_off();")),
-        case("E83 lost its Comm Value Buffer clear (N9)", "E83", lambda x: x.chart_sub("E83_Y_set_0(); E83_CVB_set_clear();", "E83_Y_set_0();")),
-        case("PA4 lost its Comm Value Buffer clear (N9)", "PA4", lambda x: x.chart_sub("PA4_Y_set_0(); PA4_CVB_set_clear();", "PA4_Y_set_0();")),
-        case("N9 buffer clear removed from the E83 added actions", "E83", lambda x: x.sub(x.token, "| E83 | Clear the Comm Value Buffer | N9 |\n", "")),
+        case("stray PA1_S2 row in chart", "chart line", lambda x: x.chart_sub("@enduml", "    HalfDuplex --> S2_WaitingForHail : COMM_CHANGE_LIFETIME_EXPIRES [PA1_S80_guard()] / PA1_S80_Y_set_0()\n@enduml")),
+        case("stray Clear the Comm Value Buffer tag on E83", "E83", tag_edit("E83_Y_set_0", lambda l: l.replace("Set Y = 0", "Clear the Comm Value Buffer"))),
+        case("invalid removal target in Step 3 addendum", "unknown", lambda x: x.sub(x.step3, "| project_row | PA1_S2 |", "| project_row | PA1_NO_SUCH_ROW |")),
         case("N9 added action on a row that is not a book row", "E99", lambda x: x.sub(x.token, "| E83 | Set Y = 0 | N9 |", "| E99 | Set Y = 0 | N9 |")),
         case("N9 added action removed from the third addendum", "N9", lambda x: x.sub(x.token, "| E83 | Set Y = 0 | N9 |\n", "")),
         case("N2 Y := 0 removed from the PA1_S80 actions", "N2", lambda x: x.sub(x.rulings, "| PA1_S80 | Set Y = 0 | Duke N2 |\n", "")),

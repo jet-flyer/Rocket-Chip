@@ -1,7 +1,7 @@
 /* GENERATED FILE. DO NOT EDIT BY HAND.
  * Made by STARS (qf backend, commit b2f356d99f3a35596631adb63ab51d5ba2af9e51, patches 01 to 03 of tools/stars_prox) from
  * tools/stars_prox/ProxHalfDuplex.plantuml (hand-written; checked by tools/stars_prox/prox_check.py)
- * input chart sha256 9a1f50509ffa0f7f2d8e9c105a6f37e262f7e59aaab31b52472a80c2487d9f84
+ * input chart sha256 a6c5744bef7438c1bc007c41ccbcd43dd27f08eacf7778e85b76947068501488
  * Regenerate: python tools/stars_prox/regenerate.py   Check: python tools/stars_prox/regenerate.py --check
  */
 #ifndef STATECHARTSIGNALS_H_

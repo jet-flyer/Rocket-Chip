@@ -1,6 +1,6 @@
 {
  "chart": "tools/stars_prox/ProxHalfDuplex.plantuml",
- "chart_sha256": "9a1f50509ffa0f7f2d8e9c105a6f37e262f7e59aaab31b52472a80c2487d9f84",
+ "chart_sha256": "a6c5744bef7438c1bc007c41ccbcd43dd27f08eacf7778e85b76947068501488",
  "root": "HalfDuplex",
  "init": "S1_Inactive",
  "states": {
@@ -565,7 +565,6 @@
     "E83_WT_set_Reconnect_Wait_Duration",
     "E83_TRANSMIT_set_off",
     "E83_Y_set_0",
-    "E83_CVB_set_clear",
     "E83_RECONFIGURE_TRANSCEIVER_TO_INITIAL_HAIL_SETTINGS",
     "E83_KEEP_FARM_P_AND_FOP_P_VALUES"
    ],
@@ -586,7 +585,6 @@
     "PA4_SET_TX_RX_TO_HAILING_CHANNEL_AND_RATE",
     "PA4_TRANSMIT_set_off",
     "PA4_Y_set_0",
-    "PA4_CVB_set_clear",
     "PA4_KEEP_FARM_P_AND_FOP_P_VALUES"
    ],
    "entry_fn": null
@@ -917,33 +915,10 @@
     "PA1_S80_NOTIFY_comm_change_failed_vehicle_controller",
     "PA1_S80_PERSISTENCE_set_false",
     "PA1_S80_Y_set_0",
-    "PA1_S80_CVB_set_clear",
     "PA1_S80_SET_TX_RX_TO_HAILING_CHANNEL_AND_RATE",
     "PA1_S80_WT_set_Reconnect_Wait_Duration",
     "PA1_S80_TRANSMIT_set_off",
     "PA1_S80_KEEP_FARM_P_AND_FOP_P_VALUES"
-   ],
-   "entry_fn": null
-  },
-  {
-   "line": 99,
-   "id": "PA1",
-   "key": "PA1_S2",
-   "kind": "external",
-   "src": "HalfDuplex",
-   "dst": "S2",
-   "src_n": "HalfDuplex",
-   "dst_n": "S2_WaitingForHail",
-   "sig": "COMM_CHANGE_LIFETIME_EXPIRES",
-   "guard_fn": "PA1_S2_guard",
-   "effect_fns": [
-    "PA1_S2_NOTIFY_comm_change_failed_vehicle_controller",
-    "PA1_S2_PERSISTENCE_set_false",
-    "PA1_S2_Y_set_0",
-    "PA1_S2_CVB_set_clear",
-    "PA1_S2_SET_TX_RX_TO_HAILING_CHANNEL_AND_RATE",
-    "PA1_S2_TRANSMIT_set_off",
-    "PA1_S2_KEEP_FARM_P_AND_FOP_P_VALUES"
    ],
    "entry_fn": null
   }

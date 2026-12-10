@@ -165,12 +165,6 @@ bool ProxImpl_PA1_S80_guard(ProxImpl* self) {
   return (m.y == 2 || m.y == 3) && m.role == sc::MacRole::caller;
 }
 
-// PA1_S2: Y = 2 .OR. Y = 3 .AND. Role = responder
-bool ProxImpl_PA1_S2_guard(ProxImpl* self) {
-  const sc::MacSession& m = mac(self);
-  return (m.y == 2 || m.y == 3) && m.role != sc::MacRole::caller;
-}
-
 // E83: Role = caller [ruling PA4: Duke 2026-11-28: E83 reconfigures the caller's transceiver; the responder takes PA4 to S2]
 bool ProxImpl_E83_guard(ProxImpl* self) {
   const sc::MacSession& m = mac(self);
