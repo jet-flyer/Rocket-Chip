@@ -33,13 +33,6 @@ Short index of live parallel work that `git worktree list` alone may not explain
 
 | Owner | Branch / Worktree | Scope / PRs | Status | Updated |
 |---|---|---|---|---|
-| Grok | `grok/r63-uslp-reset` (`..\rc-r63-fix`) | R-63 item 8 (`2fb29f15`, already on `main`) | Backfilled 2026-12-09 (not original; verify teardown with owner) | 2026-12-08 |
-| Grok | `grok/gate-irl-workflow` (`..\Rocket-Chip-gate-irl`) | `q`-menu `k`/`u` DEV_MODE + gate workflow (`5c83a8e6`) | Backfilled 2026-12-09 (not original; verify with owner) | 2026-12-02 |
-| Grok | `grok/link-sim-wip` (`..\Rocket-Chip-link-sim-wip`) | WIP host link simulator (`tools/scratch/link_sim_wip`, `60f5fe10`) | Backfilled 2026-12-09 (not original; verify with owner) | 2026-12-03 |
-| Grok | `grok/p9-cpcheck` (`..\Rocket-Chip-p9-cpcheck`) | Item 3 hail vs COMM_CHANGE state check (`baf73545`) | Backfilled 2026-12-09 (not original; verify with owner) | 2026-12-04 |
-| Grok | `grok/tiny2350-bringup-rebased` (`..\Rocket-Chip-tiny-rebase`) | Parked Tiny2350 bring-up notes (`bddfb7fc`, not for `main`) | Backfilled 2026-12-09 (not original; verify with owner) | 2026-11-28 |
-| Grok | `grok/wb-usb-hub` (`..\Rocket-Chip-wb`) | Whiteboard gate follow-up rows (`ac9cba4c`) | Backfilled 2026-12-09 (not original; verify with owner) | 2026-12-01 |
-| Grok | `grok/sc-dev` (`..\starcom_dev`) | Starcom PICS / `CONFORMANCE.md` notes (`cb854deb`) | Backfilled 2026-12-09 (not original; verify with owner) | 2026-12-03 |
 
 ## Open
 
@@ -132,6 +125,7 @@ Hook still works; no change now. Gaps found in a read-only inventory:
 4. The audit-cycle citation check (online) runs on every commit; candidate fix `ctest -LE audit-cycle`.
 5. G3 and G4 build the working tree, not the staged snapshot.
 6. No LF/BOM or CHANGELOG checks exist.
+7. Add a stack-usage check and a firmware size check (Nathan, 2026-12-01). `scripts/analyze_stack_usage.sh` exists; the hook does not run it. *Added 2026-12-11 from unmerged branch `grok/wb-usb-hub` (`ac9cba4c`, now deleted) during the worktree cleanup.*
 
 Plan: scratch `git worktree add` at HEAD in a temp folder, configure the build dirs there, then one known-bad change per check (host-only; no boards).
 
@@ -152,6 +146,28 @@ Plan: scratch `git worktree add` at HEAD in a temp folder, configure the build d
 At 2 dBm the station RSSI LED stays yellow, and run-to-run spread is wide on the same desk layout. Leaving out the blocked run below, the 60 s runs read -57 to -75 dBm, with up to 0.7% of packets short and 0 or 1 CRC errors. Decide whether 2 dBm is right for bench and soak runs (thin margins can catch real regressions) or should go up so normal drift does not read as a regression, as it did with the MAC split on 2026-10-30. Also check the two yellow thresholds, which disagree: the LED goes yellow below -70 dBm (`src/drivers/ws2812_status.cpp`), the dashboard below -80 dBm (`src/cli/rc_os_dashboard.cpp`). The -82 dBm run (e835d47a, 2026-10-31) had a plastic tub of PCBs and a Mylar anti-static bag on the vehicle antenna (2.8% of packets short, 5 CRC errors); with them removed the same build read -57 dBm, 409 sent, 407 heard, 0 CRC. So check the desk is clear before reading anything into a weak run. The low power is what caught it: at high power the blocked antenna would still have looked like a clean link (Nathan, 2026-10-31). Not urgent; after the audit fixes.
 
 **Indoor weak-link test idea (Nathan, 2026-10-31).** The blocked run suggests a cheap repeatable way to test a worse link indoors: a Mylar anti-static bag (plus a tub of PCBs) near the vehicle antenna cost about 25 dB (-57 vs -82 dBm). Before using it on purpose, check it is safe: (1) a detuned or shielded antenna reflects transmit power back into the RFM95/SX1276 PA; check the Semtech datasheet for its VSWR/mismatch limit, and only do it at 2 dBm until that is settled, never at high power; (2) the bag's metal layer conducts, so it must not touch the antenna, the u.FL/SMA joint or any pins; (3) make the setup repeatable (same bag, same spot, measured RSSI drop) so runs can be compared. Not now (no new hardware at this stage, Nathan 2026-10-31), but for the list when more hardware is considered: fixed in-line SMA attenuator pads (10 or 20 dB) on either antenna would give a known, repeatable loss every time (Goddard). Both boards transmit on the antenna they receive on (vehicle telemetry, station PLCWs and commands), so the reflected-power check and the 2 dBm-only limit apply to both boards, and a pad must be rated above the radio's output power.
+
+*The five rows below were added 2026-12-11 from unmerged branch `grok/wb-usb-hub` (commits `606e20d4`, `dda8a7de`, `ac9cba4c`; branch deleted, full text in `Documents\Rocket_Chip\_workspace\archive\rc-branch-cleanup-2026-12-11.bundle`). A whole-repo search found nothing on main that covers them.*
+
+### Switchable USB hub for bench power cycles (Nathan, 2026-11-30)
+
+`picotool reboot` resets only the RP2350; radio and sensors keep state. Wanted: a hub the gate can use to cut and restore USB power per port for a true cold start (at least 2 ports, Windows CLI or Python, about 500 mA each). `uhubctl` cannot switch port power on Windows. Pick (Goddard, 2026-11-30): [Capable Robot Programmable USB Hub](https://capablerobot.com/products/programmable-usb-hub/) ($225, `usbhub` CLI). Others: Acroname USBHub2x4 ($425), Yepkit YKUSH, American Embedded Isolated Hub (preorder). Check price and stock before ordering. When it is on the bench, change the gate reset step to a power cycle.
+
+### SITL and HITL: build the host flight replay first (Nathan, 2026-11-30)
+
+Today: open-loop host replay only (`test_replay_regression` runs the ESKF; `test_flight_director_replay` drives the FD from OpenRocket truth; the ESKF does not feed the FD), plus `bench_sim.py` event inject on the real board. `scripts/fault_injection/replay_nominal.gdb` calls the deleted `replay_inject_start()` and is stale. Council's first item to build: an ESKF-into-FD host replay over more flights (boost, apogee, deploy, landing, crash, brownout) that checks every phase change and action. Closed-loop SITL and HITL come later; decide scope first.
+
+### Golden known-good image pair (Nathan, 2026-12-01)
+
+Buzz keeps one known-good vehicle and station image pair on the PC, to compare against when a bench result is in doubt. Related: `SESSION_CHECKLIST.md` item 6a and `standards/HW_GATE_DISCIPLINE.md` Recovery name a known-good image but no saved pair exists.
+
+### Review of safety-critical commits (Nathan, 2026-12-01)
+
+A safety-critical commit gets a review by someone other than its author.
+
+### Flight release gate (Nathan, 2026-12-01)
+
+A flight build is a tagged `flight-YYYY-MM-DD` build, frozen ahead of time and reproducible, with DEV_MODE off and `usb_arm_inhibit` on. It gets a real cold-boot bench (vehicle LiPo off), a 1 hour soak, cold boots, a brownout ramp, a range test, a dress rehearsal and a flight card. The production image itself is the "First-flight prod strip" row.
 
 ### DIO wiring and soldering
 
@@ -176,25 +192,9 @@ Checks that do not need the DIO wires (station): SWD (OpenOCD chip ID, plus a me
 
 Lock freshness: Open, COP-P open checks item 4.
 
-### Active Workstreams
-
-Short index of live parallel work that `git worktree list` alone may not explain (unpushed work, cross-host work, or claimed `R-NN` fixes).
-
-> **Owner-only delete rule:** Only the owning agent or Nathan may remove a row from this table. Do **not** erase another agent's row during a cleanup or wrap pass.
-
-| Owner | Branch / Worktree | Scope / PRs | Status | Updated |
-|---|---|---|---|---|
-| Grok | `grok/r63-uslp-reset` (`..\rc-r63-fix`) | R-63 item 8 (`2fb29f15`, already on `main`) | Backfilled 2026-12-09 (not original; verify teardown with owner) | 2026-12-08 |
-| Grok | `grok/gate-irl-workflow` (`..\Rocket-Chip-gate-irl`) | `q`-menu `k`/`u` DEV_MODE + gate workflow (`5c83a8e6`) | Backfilled 2026-12-09 (not original; verify with owner) | 2026-12-02 |
-| Grok | `grok/link-sim-wip` (`..\Rocket-Chip-link-sim-wip`) | WIP host link simulator (`tools/scratch/link_sim_wip`, `60f5fe10`) | Backfilled 2026-12-09 (not original; verify with owner) | 2026-12-03 |
-| Grok | `grok/p9-cpcheck` (`..\Rocket-Chip-p9-cpcheck`) | Item 3 hail vs COMM_CHANGE state check (`baf73545`) | Backfilled 2026-12-09 (not original; verify with owner) | 2026-12-04 |
-| Grok | `grok/tiny2350-bringup-rebased` (`..\Rocket-Chip-tiny-rebase`) | Parked Tiny2350 bring-up notes (`bddfb7fc`, not for `main`) | Backfilled 2026-12-09 (not original; verify with owner) | 2026-11-28 |
-| Grok | `grok/wb-usb-hub` (`..\Rocket-Chip-wb`) | Whiteboard gate follow-up rows (`ac9cba4c`) | Backfilled 2026-12-09 (not original; verify with owner) | 2026-12-01 |
-| Grok | `grok/sc-dev` (`..\starcom_dev`) | Starcom PICS / `CONFORMANCE.md` notes (`cb854deb`) | Backfilled 2026-12-09 (not original; verify with owner) | 2026-12-03 |
-
 ## Opening-shock detector parked on `wip/opening-shock-rebased` (2026-10-19; rebased 2026-11-28)
 
-Rebased onto current main as `wip/opening-shock-rebased` (`5e8f6e86`). Host ctest 1252/1252 PASS in the `rc-wip-os` worktree. Not flashed or benched, not on origin. Nathan on 2026-10-19 chose to keep this work local because the pre-push gate requires a bench for any firmware push (off-machine copy is a git bundle). That choice still holds until Buzz benches it. The original tip `3cd5dbd3` remains on local `wip/opening-shock`. Held up by: never flashed or benched, thresholds are a first cut (not from a flight), and open time is USB-only (needs a `LogEventId`). Room-test procedure: subsection below.
+Rebased onto current main as `wip/opening-shock-rebased` (`5e8f6e86`). Host ctest 1252/1252 PASS in the `rc-wip-os` worktree. Not flashed or benched, not on origin. Nathan on 2026-10-19 chose to keep this work local because the pre-push gate requires a bench for any firmware push (off-machine copy is a git bundle). That choice still holds until Buzz benches it. The original tip `3cd5dbd3` is in the bundle `Documents\Rocket_Chip\_workspace\archive\rc-stash-archive\wip-opening-shock.bundle`; its local branch was deleted 2026-12-11. Held up by: never flashed or benched, thresholds are a first cut (not from a flight), and open time is USB-only (needs a `LogEventId`). Room-test procedure: subsection below.
 
 #### Room test: launch, apogee, landing (not yet run; 2026-09-24)
 
@@ -216,10 +216,6 @@ Untethered vehicle on battery. Live view is the station pad phase. Afterward, pl
 
 **Verified 2026-09-24:** host `FlightDirectorTest` opening-shock / apogee-crossing / second-opening, guard tests, action-list tests, `scripts_generated_profiles`. Not on a board. Feather was not on the bus (only Bluetooth COM3). **Rebase host ctest 2026-11-28:** 1252/1252 PASS on `wip/opening-shock-rebased` (`5e8f6e86`). Still not on a board.
 
-### Tiny 2350 bring-up parked on `grok/tiny2350-bringup`
-
-Keep the branch and worktree `C:\Users\pow-w\Documents\Rocket-Chip-tiny2350` (`08992eb4`). Long off main. Unfinished logger v2 / ICM-20948+DPS310 config API / `decode_log.py`. One commit is marked not for main. Do not merge, archive, or remove.
-
 ### GCS standalone app (2026-10-01)
 
 **Open bug:** pinning the running app window to the taskbar saves plain Chrome, not the app. The old tk launcher pinned fine. Planned fix: give the Chrome window its own AppUserModelID matching the shortcut and relaunch details, or go back to a native pywebview window (pywebview 6.2.1 is installed and worked earlier), which pins like the old launcher. Not started. It needs launch/close tests on the PC, so wait until Nathan says he is done testing.
@@ -239,6 +235,8 @@ Pointer: `starcom/AGENT_WHITEBOARD.md`, FSK bitstream bearer (constraints, the `
 Current `build_flight` ELF **is still development firmware.** Approach A (inject/debug linked, `test_mode_active()` no-op) is acceptable until first flight.
 
 **Before first flight:** a dedicated production image that **omits** test/inject TUs from the link - not “compiled in and gated,” not “ifdef in the tree but we pinky-swear DEBUG is off.” `fault_force_*`, debug mutators, station inject, and the arm gate must not be in that ELF (`nm` / `strings` check). Mechanism (prod CMake preset vs stripped tree) is picked in that sitting, not now.
+
+**HIGH PRIORITY (Nathan, 2026-12-01):** write the link-time symbol check that searches the field-image ELF and proves the `ROCKETCHIP_DEV_MODE` inject code is absent. Until it exists, the inject code stays on the safety-critical list. *Added 2026-12-11 from unmerged branch `grok/wb-usb-hub` (`ac9cba4c`, now deleted) during the worktree cleanup; the same row's part (a), the include and link graph script, is done as `scripts/audit/scf_graph.py`.*
 
 Does not reopen sitting 11. Does not strip on `main` until that sitting.
 

@@ -213,7 +213,7 @@ The logging refactor — persist-to-flash, packing, framing, and measurement —
 
 Keep the scratch logger until the main RC code has all of its intended functionality (Nathan, 2026-11-21, about 4:15 PM CST). It remains a bench harness only — no new scratch features in the meantime.
 
-Living issues remain in `C:\Users\pow-w\Documents\Rocket-Chip-tiny2350\docs\reports\2026-11-21_hamilton_tiny2350-bringup-issues.md`. Close or retarget rows there as main inherits each concern (I2C recover, logging, banner/PSRAM honesty, etc.).
+Living issues remain in `docs/reports/2026-11-21_hamilton_tiny2350-bringup-issues.md` (copied onto main 2026-12-11 from the parked branch; see the provenance note in that file). Close or retarget rows there as main inherits each concern (I2C recover, logging, banner/PSRAM honesty, etc.).
 
 **Not updated 2026-11-23:** the issues file is untracked in that worktree, and the worktree has unrelated uncommitted changes, so it cannot be committed cleanly on its own branch. Rows to change when it can: T-04 (main ready gate `019d2e98`), T-05 (main publishes no pressure before the first temperature since (re)start, `019d2e98`; the range check is not on main), T-11 (main uses `board_tiny_2350.h` with no PSRAM; `ea73e470`), T-12 (main prints the IMU range readback, `10edf068`), T-26 (main IMU 2 ms budget `732f8ea4` and re-init `4622c90d`; isolation tests still open), plus new rows for the `d` hardfault (`bef22e09`) and the PSRAM banner count (`ea73e470`).
 

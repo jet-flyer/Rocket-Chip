@@ -19,6 +19,16 @@ Honesty: a PIO bit pipe, RFM95 LoRa, bit-bang, or wrapping 211.2 inside LoRa pac
 
 Book cites here are pointers. The Blue Book is the claim; this table is the index. Clause-level walk (implemented vs unread, plus neighbors): [`COVERAGE.md`](COVERAGE.md). That file does not publish a tick.
 
+**What a PICS is.** In each Proximity-1 book, Annex A is the PICS proforma (Protocol Implementation Conformance Statement, normative). Annex A is a requirements list with a blank support column. An implementation's completed list is its PICS (211.0-B-6, 211.1-B-4 and 211.2-B-3, §A1.1). The tables below index Starcom's claims against these lists, with a test pointer for each row. They are not yet a completed PICS.
+
+§A1.1 gives four uses for a PICS:
+- The implementer uses it as a checklist, so that no requirement is missed.
+- A supplier or buyer uses it to see what the implementation can do.
+- A user uses it as a first check that two implementations can work together. The book notes that a PICS cannot guarantee this, but incompatible PICSes can predict a failure.
+- A tester uses it to select the tests for a conformance claim.
+
+*Provenance (2026-12-11): the PICS intro above was written 2026-12-03 in commit `cb854deb` on branch `grok/sc-dev`. That commit was never pushed or merged. It was found during the 2026-12-11 worktree cleanup and added here, where it was written to go, so that it is not lost when the branch is deleted. The open "Master PICS document" row in `starcom/AGENT_WHITEBOARD.md` is the later rework that will revise or replace this text.*
+
 This table reports what the code on main does now. A push that makes a row untrue updates that row in the same push. Each PICS section has a "Checked against the code at" line with the commit and date of its last full check (211.0-B-6 Annex A, A2.1.1 and A2.1.2). A commit named in a row shows where the behavior came from. A row is not a requirement. The requirement is the book clause the row cites. If the code and the book differ, the book is correct, and the status records how the project handles the difference:
 
 - **Accepted deviation:** the user accepted the difference, and the row gives the reason. For a mandatory item, this is what the book calls an exception (A1.3): on that item the implementation does not conform (note under A2.1.4).
