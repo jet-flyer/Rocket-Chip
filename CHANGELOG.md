@@ -47,6 +47,10 @@ A note on reliability: brand and model are almost always in your context, but th
 
 <!-- ADD NEW ENTRIES BELOW THIS LINE - newest first, directly under this marker. -->
 
+### 2026-12-11-001 | Gemini 4 Carbon (Antigravity) | architecture, documentation
+
+**Work dates: 2026-12-10 to 2026-12-11 (America/Chicago).** Completed Pre-FSK Item 4 Step 4.0 in commit `ef6c4599`. Recorded the approved two-phase Item 4 plan in `docs/plans/active/ITEM4_BOOK_SUBLAYERS_AND_SPLIT_PLAN_2026-12-10.md` (Steps `4.0`–`4.9`). Recorded the MCU offline-codegen filter, `cFS`-as-reference policy, and big-endian CCSDS SDU rule in `docs/decisions/EXTERNAL_TOOL_AND_FRAMEWORK_POLICY_2026-12-10.md`. Added the `OpenC3 COSMOS` vs. `Yamcs` (`660.0-B-2` XTCE) reference to `docs/gcs/README.md` and rewrote `src/starcom_adapt/README.md` for the post-Item-3 baseline. Drained `starcom/docs/WORKING_HERE.md` into `starcom/CONTRIBUTING.md` (including the book-guided module-split rule) and `starcom/docs/GLOSSARY.md`, updated all live pointers (including approved edits in `AGENTS.md`, `standards/CODING_STANDARDS.md`, and `docs/SCAFFOLDING.md`), and deleted `starcom/docs/WORKING_HERE.md`. Added deferred functional-rework rows for the RCOS CLI menu system and Calibration Manager to `AGENT_WHITEBOARD.md`. Verified: pure-software change, host `ctest 1513/1513 PASS`, `verify_shelf.py 18/18 OK`, `test_navigator.py 6/6 PASS`, no HW reseat required.
+
 ### 2026-12-09-002 | Orchestrator (Antigravity) | feature, bugfix, architecture, tooling, documentation
 
 **Work date: 2026-12-09 (America/Chicago).** Closed out Pre-FSK Item 3 across `88aec133..d5366356` plus this documentation close-out commit. Step-by-step detail lives in `docs/plans/historical/ITEM3_CLOSEOUT_PLAN_2026-12-09.md`, `starcom/docs/CONFORMANCE.md`, `docs/PROBLEM_REPORTS.md`, and `docs/CCSDS_REWORK_REGISTER.md`.
