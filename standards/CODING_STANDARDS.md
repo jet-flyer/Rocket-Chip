@@ -519,6 +519,11 @@ The **Mission Profile** is the configuration data that feeds the Flight Director
 
 The Flight Director follows the Mission Profile. See `docs/flight_director/` and `docs/mission_profiles/` for details.
 
+### Protocol Module Boundaries, External Tooling, and Air Endianness
+
+- **Standard-guided module boundaries (soft rule):** When splitting or organizing protocol or standards-backed modules, use the governing specification's sublayers and section boundaries (for example CCSDS `211.0-B-6 §2.1.4` sublayers or `232.1-B-2 §5`–`§6`) as the primary guide for file boundaries so code layout aligns with requirement traceability (`starcom/CONTRIBUTING.md`).
+- **External frameworks, code generators, and air endianness:** On MCU targets (`RP2350`, `STM32H7`, `ESP32-S3`), adopt external code generators only when they run offline on the host and emit zero-heap, non-virtual C/C++ with zero mandatory flight runtime. NASA `cFS` (`cFE`, `EdsLib`, `CCDD`, `CF`) and `JPL F´` (`FPP`) serve as design references, not MCU flight dependencies. Multi-byte CCSDS air SDU fields use explicit big-endian pack/unpack functions rather than raw host-struct `memcpy`. Full rationale and hardware threshold: `docs/decisions/EXTERNAL_TOOL_AND_FRAMEWORK_POLICY_2026-12-10.md`.
+
 ---
 
 ## Code Verification Process

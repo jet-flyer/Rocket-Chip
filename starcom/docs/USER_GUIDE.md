@@ -1,6 +1,6 @@
 # How to use Starcom
 
-This guide tells you how to link `starcom::ccsds` and how to move octets to and from the radio. This file is not `WORKING_HERE` (that file is for agents). This file is not the SAD (that file is the architecture). The capability table is [`integration/CONSUMERS.md`](integration/CONSUMERS.md). The call list is [`ICD.md`](ICD.md). The claims are [`CONFORMANCE.md`](CONFORMANCE.md). The short names are [`GLOSSARY.md`](GLOSSARY.md).
+This guide tells you how to link `starcom::ccsds` and how to move octets to and from the radio. This file is not [`../CONTRIBUTING.md`](../CONTRIBUTING.md) (that file is for contributors and agents). This file is not the SAD (that file is the architecture). The capability table is [`integration/CONSUMERS.md`](integration/CONSUMERS.md). The call list is [`ICD.md`](ICD.md). The claims are [`CONFORMANCE.md`](CONFORMANCE.md). The short names are [`GLOSSARY.md`](GLOSSARY.md).
 
 This guide uses Simplified Technical English (ASD-STE100). The other Rocket-Chip documents and the other Starcom documents do not use it yet.
 

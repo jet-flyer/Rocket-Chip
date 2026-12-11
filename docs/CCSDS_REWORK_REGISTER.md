@@ -1,6 +1,6 @@
 # CCSDS rework and Item 4 register
 
-This register tracks CCSDS conformance candidates outside the finished Pre-FSK Item 3 path and defines the expanded monolith-breakup scope for **Item 4**.
+This register tracks CCSDS conformance candidates outside the finished Pre-FSK Item 3 path and defines the expanded monolith-breakup scope for **Item 4**. Active execution plan: `docs/plans/active/ITEM4_BOOK_SUBLAYERS_AND_SPLIT_PLAN_2026-12-10.md` (Step 4.0 complete; Step 4.1 next).
 
 Use `python starcom/standards/ccsds/navigator/query_ccsds.py` across active Blue, Green (`[informative]`), and Red/Pink (`[draft]`) books before implementing any item below.
 
@@ -28,7 +28,7 @@ Use `python starcom/standards/ccsds/navigator/query_ccsds.py` across active Blue
 |---|---|---|---|
 | `src/starcom_adapt/byte_pump.cpp` | 1,281 | Prox-1 frame/byte pump, MAC timer orchestration, `NO_MORE_DATA` / `COMM_CHANGE` helpers, repeater stats, and bench/debug log formatting | Separate sublayer codec adapters, MAC runner/timer driver, and diagnostic formatting |
 | `src/active_objects/ao_telemetry.cpp` | 1,873 | Telemetry AO scheduling, station command tracking and retries, nav packet / CSV / MAVLink encoding, and session lifecycle glue | Split station command coordinator, SDU encoder/decoder adapters, and thin QP AO wrapper |
-| `starcom/docs/WORKING_HERE.md` | 202 | Contributor architecture boundary notes, C++/MISRA/naming rules, and session process dos/don'ts | Split into focused docs (architecture rules vs. onboarding/workflow checklists) |
+| `starcom/docs/WORKING_HERE.md` | 202 (retired) | Contributor architecture boundary notes, C++/MISRA/naming rules, and session process dos/don'ts | **Done (Step 4.0):** Drained into `starcom/CONTRIBUTING.md` and `starcom/docs/GLOSSARY.md`; file deleted |
 
 ---
 

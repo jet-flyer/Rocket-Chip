@@ -10,7 +10,7 @@
 #   scripts/run_clang_tidy.sh          # core src/ccsds
 #   scripts/run_clang_tidy.sh --all    # core + adapters
 #
-# See: docs/WORKING_HERE.md, docs/IVP.md increment 23.
+# See: CONTRIBUTING.md, docs/IVP.md increment 23.
 
 # Checks notes. These comments were inside the folded Checks block. YAML read
 # them as text and disabled the next check (STARCOM_AUDIT_2026-10-29.md PR-1).

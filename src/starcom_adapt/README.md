@@ -1,80 +1,47 @@
-# `src/starcom_adapt/` — Rocket-Chip Starcom consumer
+# `src/starcom_adapt/` — Rocket-Chip Starcom Consumer Layer
 
-RC-owned glue. Starcom core stays in `starcom/` and must not include
-these headers.
+Rocket-Chip-owned adaptation layer between the RP2350 active objects (`AO_Telemetry`, `AO_Radio`) and the portable sans-I/O `starcom::ccsds` library (`starcom/`).
 
-Host and Pico always link `Starcom::starcom`. `byte_pump` + `cmd_sdu` /
-`nav_sdu`. Desk-working air is 97c9413 always-on COP-P: the SX1276
-listens whenever a send is not in flight, and `pump_air_to_send` sends
-what the MAC selects (4.1.3.3, table 6-14) and nothing when table 6-14
-is none/idle. MAC SPDUs (hail / COMM_CHANGE) ride the same drain. Every
-COP-P frame on the air goes through that selection. USB MAVLink is a separate path. Station is MAC
-caller (`connecting-T`); vehicle is responder (`connecting-L`). Hail
-lifetime is 0 (no abort): station radio is up ~0.6 s, vehicle ~2.8 s.
+**One-way dependency rule:** Files in `src/starcom_adapt/` call `starcom::ccsds`, Rocket-Chip drivers/tables, and STARS half-duplex hooks. `starcom/` must never `#include` any header from `src/starcom_adapt/` or `include/rocketchip/` (`starcom/CONTRIBUTING.md`).
 
-Plan (historical dual-build): `docs/plans/SC_DEV_RC_TEST_PREP.md`.
-Edits to this README do not change the firmware tree ID (`!**/*.md` in
-`scripts/ci/firmware_paths.txt`), so a docs-only push needs no bench.
+Edits to this `README.md` do not change `kFirmwareTreeId` (`!**/*.md` in `scripts/ci/firmware_paths.txt`).
 
-COMM_CHANGE (211.0 table 6-11): per REV2 D13 the rate rides the SET PL
-EXTENSIONS Data Rate field; Mode Select and Scrambler keep their 211.0-B-6
-§B1.7.7 / §B1.7.6 meanings, and Transmitter Mode = 001. (`byte_pump.cpp`
-still packs the catalog index into `mode_select` + `scrambler`; open on
-the starcom whiteboard.) SX1276 is one modem — stay on
-the old PHY until the remote has echoed COMM_CHANGE (initiator:
-`peer_comm_change`, not E69 on the echo after E68 moves S62→S60). The
-remote radiates that echo from S56 then applies on `macPhy` receive.
-Applying RX as soon as S62 opened split 500→125 when the station missed
-the SPDU. No E68 in `receive_duration` reverts to hail/boot 250/10.
-`radio_config_nav_fits_hz` refuses 125/10 SF7 nav ToA. NAV_PRESET `n`
-skips that leftover via `radio_config_next_fit`. SET_RADIO_CONFIG uses
-the same ToA gate.
+---
 
-P-frame PLCW (211.0 Fig 3-5 Format ID 1) is not SET TX: V(R)=0 makes
-`spduDirectiveType` look like type 0. `plcw_repeat_interval` follows
-vehicle Send_Duration (one status contact per data-services hold).
+## 1. Current Link Architecture (Post-Item 3 Baseline, Item 4 Split in Progress)
 
-## Half-duplex token N (RC product, not Starcom)
+Both vehicle (`Scid{1}`, responder, `connecting-L`) and station (`Scid{2}`, caller, `connecting-T`) link `Starcom::starcom` and run Proximity-1 (`211.0-B-6`, `211.2-B-3`) with COP-P (`211.0-B-6 §7`) over half-duplex RF:
 
-Book mechanism is Starcom: `Send_Duration` / `Receive_Duration` / E39
-token (`starcom/docs/USER_GUIDE.md`, GLOSSARY). **N** and the wait-vs-RX
-table are this consumer. `flight_mac_mib()` in `byte_pump.cpp`: vehicle
-data-services send is `N × nav_ms`; station send is one nav PLTU ToA;
-each Receive_Duration covers the peer's S51–S58 turn: that
-Send_Duration, carrier plus acquisition plus tail, one frame still on
-air when the send timer ends, and the PLCW and pass token that leave
-after it. R-37: the frame and token airtimes are the slowest preset in
-the rate table, from the radio port query
-(`rocketchip/radio_config_airtime.h`, LoRa in
-`src/drivers/rfm95w_airtime.cpp`). The windows are session static
-(211.0-B-6 annex C) and do not change at a hop. Station receive is
-1801 ms, vehicle receive 318 ms. The station window also holds a vehicle
-timer contact after a lost station frame (vehicle receive, E48/E50, send,
-PLCW and token), so a COMM_CHANGE repeat follows the vehicle token (R-37
-hop 12). Comm_Change_Lifetime is 2 repeats (`kCommChangeLifetime`). Pad ARM/DISARM wait ≈
-vehicle send (FTS onboard). 5 Hz nav with the same 90% packing does
-**not** shorten wait. Later: user-facing preset/configurator.
+- **Physical top edge (`211.1-B-4 §3.2`):** `AO_Radio` (`src/active_objects/ao_radio.cpp`) enforces Tables `3-2` and `3-3` across every MAC `MODE` (`inactive`, `connecting_l`, `connecting_t`, `active`), exposing `CARRIER_ACQUIRED` and `SYMBOL_INLOCK_STATUS` upward and split RX/TX settings hold (`rfm95w_hold_rx_settings`).
+- **Frame selection (`211.0-B-6 §4.1.3.3` & Table `6-14`):** All MAC supervisory P-frames (hail, `COMM_CHANGE`, `PLCW`, `SET V(R)`, pass token) and COP-P user U-frames share one prioritized drain. USB MAVLink is a separate station-to-PC path and never goes over the air.
+- **Book `COMM_CHANGE` (`211.0-B-6` Table `6-11`, no echo):** The caller switches RX settings live at `E63`/`E64` and switches TX settings at `E68` upon receiving any valid frame on the new RX settings (`§6.2.4.8`). The responder applies at `E69`. The session and COP-P `V(S)`/`V(R)` counters persist across hops (`§6.2.4.15`, ruling `HC1`).
+- **Hailing and time-first LOS reconnect:** The hailing preset is always the compile-time boot default (`prox::kHailingCatalogIdx`, ruling `HC1`). `Hail_Lifetime` is finite (`W5`). Mission profiles specify `los_timeout_s` (`7.0 s` default), from which firmware derives `Maximum_Failed_Token_Passes = ceil(los_timeout_ms / token_cycle_ms)` and `S80` `Reconnect_Wait_Duration` (Rocket-Chip project decision, not a `211.0-B-6` mandate).
 
-Boot 250 kHz / SF7 / 10 Hz. Vehicle listen is one station ToA, the
-30 ms open and tail, one frame on air, and those two short P-frames
-(the last three at the slowest preset).
+---
 
-| N (nav slots) | Vehicle send | Worst pad-command wait | Station RX (approx) | Notes |
-|---|---|---|---|---|
-| **11** | 1.1 s | **~1.2 s** | **~9 Hz** | **Default** (~90% packing) |
-| 5 | 0.5 s | ~0.6 s | ~7.4 Hz | |
-| 3 | 0.3 s | ~0.4 s | ~6.0 Hz | |
-| 1 | 0.1 s | ~0.2 s | ~2.5 Hz | Old symmetric; equal station turn |
+## 2. Half-Duplex Turn Sizing (Rocket-Chip Consumer Policy)
 
-## Prox half-duplex machine (STARS-generated)
+`211.0-B-6` defines `Send_Duration`, `Receive_Duration`, and the `E39` pass token; Rocket-Chip sizes the session-static windows (`211.0-B-6 Annex C`, `210.0-G-2 [informative] §2.3.4.3`) once per session from the slowest legal preset in `kRadioConfigTable` (`rocketchip/radio_config_airtime.h`):
 
-`prox_gen/` holds the half-duplex state machine of the hand-written chart `tools/stars_prox/ProxHalfDuplex.plantuml`, **generated by STARS** and never edited by hand
-(`tools/stars_prox`, approach in `docs/tools/STARS_CODEGEN_APPROACH.md`). `prox/` holds the hand-written hook bodies (each with a tag quoting the book text, checked by `prox_check.py`),
-the seeded dispatch (`prox_run.c`, `prox_comm.cpp`) and the configured constants (`prox_config.h`: Comm_Change_Lifetime, an open value for Nathan, and the hailing row,
-which is the row of the boot default, ruling HC1). The machine is on this side because the Starcom core has no QP or RC types.
-`MacSession` stays the single source of truth: each call builds the machine on the stack, seeds it with the leaf state
-and dispatches one event.
+- **Vehicle `Send_Duration`:** `N * nav_period_ms` (`N = 2` nav slots at default `5 Hz`, or configured mission rate).
+- **Station `Send_Duration`:** One worst-case PLTU time-on-air.
+- **`Receive_Duration`:** Sized to cover the peer's full `S51`–`S58` turn (`Send_Duration` + carrier/acquisition/tail lead-in + one frame in flight + trailing `PLCW` and `E39` pass token), with station `Receive_Duration` also covering one vehicle timer-driven turn so `COMM_CHANGE` repeats follow the vehicle token cleanly.
+- **Preset ToA gate:** `radio_config_nav_fits_hz()` rejects `125 kHz / SF7 / 10 Hz` (`kRadioConfigTable[1]`) because nav PLTU airtime exceeds a `10 Hz` period.
 
-Live today: a local COMM_CHANGE (`pump_begin_comm_change`) in half duplex goes through the machine (E62, E63, PA2).
-A press while a change is in progress is refused (PA2). A press in S56 is accepted and held until S56 ends (the book has
-no row that takes Y=1 out of S56; `cc_held`, released in `pump_tick`). E64 to E68, E69 and PA1 stay in `starcom/src/ccsds/mac.cpp`.
+---
+
+## 3. STARS Half-Duplex MAC Machine (`prox/` and `prox_gen/`)
+
+- **`tools/stars_prox/spec/`:** Live PlantUML statechart (`ProxHalfDuplex.plantuml`), book-table oracle, and project rulings (`tools/stars_prox/regenerate.py`, `prox_check.py`; approach in `docs/tools/STARS_CODEGEN_APPROACH.md`). Code and scripts never read from `docs/plans/`.
+- **`prox_gen/`:** Flat zero-heap C state machine generated by `JPL STARS` (`fprime-community/STARS`) — **never edit by hand**.
+- **`prox/`:** Hand-written C++ hooks (`prox_comm.{h,cpp}`, `prox_other_rows_impl.cpp`, `prox_config.h`) bound to `starcom::ccsds::MacSession` via `proxBindMacChart()` using the compact `MacChartEffects` bitmask (`E62`–`E69`, `E83`–`E85`, `PA4`, `PA1_S80`, `PA2`).
+
+---
+
+## 4. Pre-FSK Item 4 Module Roadmap
+
+`docs/plans/active/ITEM4_BOOK_SUBLAYERS_AND_SPLIT_PLAN_2026-12-10.md` drains and deletes the legacy `byte_pump.{h,cpp}`, `nav_sdu.{h,cpp}`, and `cmd_sdu.{h,cpp}` files into focused modules:
+
+- **Step 4.1 (`starcom::ccsds`):** `spdu.{h,cpp}`, `frame_sublayer.{h,cpp}`, `SpacePacketEndpoint<MaxPaths>`, `R-47`, and `R-52`.
+- **Step 4.2 (`src/starcom_adapt/`):** `bearer_timing.{h,cpp}` (`T1-A`), `phy_signal_bridge.{h,cpp}`, `comm_catalog_map.{h,cpp}` (`211.0-B-6 Annex B1` rate/modulation mapping, closing `X38`), `starcom_diag_events.{h,cpp}`, and `prox_link_session.{h,cpp}` (`byte_pump.{h,cpp}` deleted last).
+- **Step 4.4 (`src/starcom_adapt/`):** Explicit big-endian `rc_sdu_codecs.{h,cpp}` with directional APIDs (`0x001` `Nav` TM, `0x003` `Cmd` TC, `0x004` `CmdAck` TM), `301.0-B-4 §3.3` CDS `ms_of_day` timestamps, and `docs/gcs/yamcs/mdb/` XTCE generation.

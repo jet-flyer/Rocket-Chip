@@ -200,7 +200,7 @@ Living claims and order live in the Starcom docs, not here:
 
 - `starcom/docs/CONFORMANCE.md` - PICS levels; PIO bit pipe and FSK are Best effort, not 211.1
 - `starcom/docs/DESIGN.md` - Forgix T8 C&S fit; T8 not on the base board
-- `starcom/docs/WORKING_HERE.md` - don't put Forgix T8 on the base board for comms
+- `starcom/CONTRIBUTING.md` - library boundaries; don't put Forgix T8 on the base board for comms
 - `starcom/docs/IVP.md` - increment 17 PIO pipe, 18 PHY tiers; FSK path not a new IVP number yet
 - `starcom/docs/SAD.md` - PIO vs FPGA adapter roles
 - `starcom/STATUS.md` - FSK / T8 future path; `compliant` / FPGA HDL not offered this sitting
@@ -232,7 +232,7 @@ Paths from repo root. One-line why; do not treat this hub as a copy of those doc
 
 - `starcom/docs/CONFORMANCE.md` - PICS; PIO pipe and FSK Best effort; T8 may clock bits; not 211.1
 - `starcom/docs/DESIGN.md` - Forgix T8 C&S fit; T8 not on the base board; FPGA pedagogy
-- `starcom/docs/WORKING_HERE.md` - do not put Forgix T8 on the base RC board for comms
+- `starcom/CONTRIBUTING.md` - library boundaries; do not put Forgix T8 on the base RC board for comms
 - `starcom/docs/IVP.md` - increment 17 PIO pipe, 18 PHY tiers; FSK path not numbered yet
 - `starcom/docs/SAD.md` - PIO vs FPGA adapter roles
 - `starcom/STATUS.md` - FSK / T8 future path; FPGA HDL not offered this sitting

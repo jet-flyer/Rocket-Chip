@@ -2,7 +2,7 @@
 
 Blue Book and stack terms. **The cited section is the definition.** This file is a working index. Implemented vs unread, plus neighbors: [`COVERAGE.md`](COVERAGE.md).
 
-Key concepts for a first read also sit in [`../README.md`](../README.md). Agent vocabulary: [`WORKING_HERE.md`](WORKING_HERE.md).
+Key concepts for a first read also sit in [`../README.md`](../README.md). Contributor and agent rules: [`../CONTRIBUTING.md`](../CONTRIBUTING.md).
 
 | Term | Meaning | Primary source |
 |------|---------|----------------|
@@ -40,6 +40,8 @@ Key concepts for a first read also sit in [`../README.md`](../README.md). Agent 
 | **FOP-1 / FARM-1** | Sender / receiver of COP-1. | 232.1 Tables 5-1 / 6-1 |
 | **CFDP** | CCSDS File Delivery Protocol. Post-mission data offload with a checksum over the file. Rides in Space Packet user data. Wanted; not IVP 0–25. | 727.0 |
 | **SDLS** | Space Data Link Security. Authenticated/encrypted *frames* (typically telecommand). Not file offload. | 355.0 |
+| **PUS** | Packet Utilization Standard. ESA service type/subtype layer inside Space Packet user data (not a CCSDS Blue Book; optional future module, not IVP 0–25). | ECSS-E-ST-70-41C |
+| **cFS / F´** | NASA flight-software frameworks (`cFS` at GSFC, `F´` at JPL), not CCSDS books. Treated as design references on MCU targets, not Starcom core dependencies. | `docs/decisions/EXTERNAL_TOOL_AND_FRAMEWORK_POLICY_2026-12-10.md` |
 | **MIB** | Management Information Base — long-lived parameters (max frame length, SCIDs, timers). | 211.0 Annex C (normative); 133.0 §5 |
 | **DUPLEX** | MAC variable: full, half, or simplex. | 211.0 §6 |
 | **Full duplex** | Both directions at once (book PHY: two frequencies). | 211.0 §6; 211.1 |

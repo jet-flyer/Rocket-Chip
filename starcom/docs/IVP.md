@@ -223,7 +223,7 @@ Landed. `encodeV3UserDefined` sets U-frame DFC `11` (opaque octets, empty data f
 
 ### Increment 15 — Host UDP / file replay
 
-WORKING_HERE `adapters/host/`. Desktop transports. No sockets in `include/starcom` or `src/ccsds/`. Caller owns bind/path. Do not invent a port number.
+[`../CONTRIBUTING.md`](../CONTRIBUTING.md) `adapters/host/`. Desktop transports. No sockets in `include/starcom` or `src/ccsds/`. Caller owns bind/path. Do not invent a port number.
 
 Landed. `replayPltuFile` hunts concatenated PLTUs from a caller path into a function-pointer sink (`coppReceiveBytes` / `repeatPltu`). `udpBind` / `udpSendTo` / `udpRecv` are IPv4 datagrams; port `0` is the OS ephemeral port, not a Starcom service number. Public headers have no socket includes. `ws2_32` links only on `Starcom::adapters_host`. Core is inspected not to link `ws2_32` / `socket` / `nsl`.
 
@@ -244,7 +244,7 @@ Result<std::size_t> udpRecv(UdpSocket&, std::span<std::byte> out) noexcept;
 
 ### Increment 16 — Generic SPI/GPIO radio port
 
-WORKING_HERE `adapters/rp2350/`. Byte pump against a generic bus. Board pins, SX1276 types, and AO stay in the consumer (RC or other). No PHY claim.
+[`../CONTRIBUTING.md`](../CONTRIBUTING.md) `adapters/rp2350/`. Byte pump against a generic bus. Board pins, SX1276 types, and AO stay in the consumer (RC or other). No PHY claim.
 
 Landed. `BusOps` is caller-owned SPI + GPIO function pointers. Line IDs are the caller's, not a Starcom pin map. `radioBusShiftTx` / `radioBusShiftRx` move a `RadioPort` slot across that bus. Host tests use a fake bus. No Pico SDK, no SX1276 / RFM types, not 211.1. An ISM LoRa adapter is a later `adapters/` module, not this increment.
 

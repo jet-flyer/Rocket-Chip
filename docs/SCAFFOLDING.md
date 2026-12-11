@@ -27,10 +27,10 @@ rocketchip/
 ├── LICENSE
 │
 ├── starcom/                       # Standalone CCSDS library (incubating; future own repo)
-│   ├── README.md                  # Library identity + pointer to docs/WORKING_HERE.md
+│   ├── README.md                  # Library identity + pointer to CONTRIBUTING.md
+│   ├── CONTRIBUTING.md            # Boundaries, book-first rules, and coding bar for starcom/
 │   ├── CMakeLists.txt             # Scaffold only — not wired into root build yet
 │   ├── docs/                      # Library design, research, comparison (not repo-root docs/)
-│   │   ├── WORKING_HERE.md        # Dos/don'ts for agents working in starcom/
 │   │   ├── design_record_claude.md
 │   │   ├── comparison.md
 │   │   └── research/              # ccsds_domain_*.md, library_craft_*.md

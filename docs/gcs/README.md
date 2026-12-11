@@ -1,23 +1,35 @@
-# Ground-station configs (host)
+# Ground-Station Configs (Host)
 
-Host GCS tool config only. Not Fruit Jam firmware. Not the deprecated Arduino sketches in ground_station/.
+Host ground-control software configurations and mission databases only. This folder does not hold Fruit Jam station MCU firmware or deprecated Arduino sketches (`ground_station/`).
 
-One subfolder per tool. Drop that tool's files only in its folder. Do not mix Open MCT, AIT, and QGC in one tree.
+Keep one subfolder per ground tool. Do not mix Open MCT, Yamcs, AIT, and QGroundControl configs in one directory.
 
 | Folder | Tool |
-|--------|------|
-| openmct/ | Open MCT (oMCT) |
-| it/ | AIT-Core / AIT-GUI |
-| qgcs/ | QGroundControl |
+|---|---|
+| `openmct/` | NASA Open MCT web dashboard (`oMCT`) |
+| `yamcs/` | Yamcs mission-control server and `660.0-B-2` XTCE Mission Database (`mdb/`) |
+| `ait/` | JPL AIT-Core / AIT-GUI |
+| `qgcs/` | QGroundControl (MAVLink USB bridge) |
 
-Add a sibling folder (same pattern: yamcs/, plotjuggler/, ...) when we actually try that tool. PlotJuggler desk ingest stays CLI d (list with g) until then.
+Add a sibling folder (`plotjuggler/`, etc.) when a tool enters active evaluation. PlotJuggler desk CSV export uses CLI `d` (list flights with `g`) until then.
 
-## Ground computers
+---
 
-These programs run on a laptop or Pi, not on the station MCU.
+## Mission-Control Server Selection: Yamcs vs. OpenC3 COSMOS
 
-- **RP400** (4 GB Pi 4 in a keyboard) is the 12B host.
-- **Pi Zero 2W** is 512 MB. A full Open MCT stack (glass + Yamcs or AIT/Influx + a local browser) does not fit. Split is: build dist/ elsewhere, nginx the static files, browse from a real machine. That is live glass only, and we still have no packet dict. CLI d is not an Open MCT plugin.
-- **Fruit Jam ESP32-C6** is the AirLift WiFi coprocessor, not a GCS. Ceiling is a SPI-commanded UDP/MQTT bridge to a laptop or Pi.
+Rocket-Chip pairs **Yamcs** (`yamcs/`) as the mission-control back end with **Open MCT** (`openmct/`, via `akhenry/openmct-yamcs`) as the operator glass:
 
-F Prime is a separate flight tree, not this repo.
+- **Yamcs (adopted target):** Natively ingests CCSDS Space Packets (`133.0-B-2`) and Transfer Frames, and loads standard **CCSDS / OMG XTCE (`660.0-B-2`)** XML mission databases generated offline via official `yamcs-pymdb` (`yamcs/pymdb`). Big-endian CCSDS network-order SDU fields map directly into XTCE containers without custom byte-swap plugins.
+- **OpenC3 COSMOS (reference only, not adopted):** Popular open-source command-and-control suite (`openc3.com` / Ball Aerospace heritage), evaluated during Pre-FSK Item 4 planning (`2026-12-10`). COSMOS uses its own proprietary plain-text `TELEMETRY` / `COMMAND` config syntax rather than native CCSDS `660.0-B-2` XTCE or `876.0-B-1` SEDS, deploys a heavy multi-container Ruby/microservice stack, and gates several enterprise plugins. Keep OpenC3 COSMOS documented here as an industry reference only.
+
+---
+
+## Ground Computers
+
+These applications run on a laptop or single-board computer (SBC), not on the station RP2350 MCU:
+
+- **RP400 (`4 GB` Raspberry Pi 4):** Target field host for Yamcs + Open MCT (`Stage 12B`).
+- **Raspberry Pi Zero 2 W (`512 MB` RAM):** Cannot host a full JVM/Yamcs + browser stack. Can serve pre-built static `openmct/dist/` files over `nginx` to a remote browser.
+- **Fruit Jam `ESP32-C6`:** AirLift Wi-Fi coprocessor on the station board, not a GCS host. Its role ceiling is forwarding raw CCSDS Space Packets or frames over TCP/UDP to Yamcs on a laptop or Pi.
+
+`F´` (`fprime` branch) is a separate experimental flight tree, not this branch.
