@@ -382,7 +382,7 @@ Design and ground-path options (Yamcs, network forwarding, SLE, XTCE): `starcom/
 
 ### GCS glass: LCARS skin (WANTED) (2026-09-05)
 
-Desk Open MCT hello-world is on Espresso with stacked RSSI/SNR/Baro + radio overlay. **LCARS skin** (louh/lcars or frame-wrapper) is the next aesthetic pass after more field testing / layout tweaks. Do not start unprompted; themes after ingest was the prior lock and ingest is now desk-proven.
+Desk Open MCT hello-world is on Espresso with stacked RSSI/SNR/Baro + radio overlay. **LCARS skin** (louh/lcars or frame-wrapper) is the next aesthetic pass after more field testing / layout tweaks. Do not start unprompted; themes after ingest was the prior lock and ingest is now desk-proven. Background research: `docs/reports/2026-09-04_chat_gcs-ui-aesthetic-research.md` (added 2026-12-11 from a loose file).
 
 ### RC_OS / station pad UX (WANTED) (2026-09-18)
 
