@@ -90,6 +90,60 @@ Leap risk is low [I]: no leap second since the end of 2016. A GPS receiver gives
 
 ---
 
+## Review 2: Grok (Grok 4.7, Cursor), 2026-12-12
+
+Step 4.1 should wait on G-M2 and G-M3. G-M1 and G-M4 wait until Step 4.4. G-D1 does not block Phase A.
+
+### Major
+
+**G-M1. Step 4.4a assigns APIDs that are already in use, and it does not record a reopen of D14.**
+
+Correction. The first reading treated closed decision D14 as the CCSDS rule. That part was wrong. `133.0-B-2` §2.2.1 NOTE says two managed data paths, one for each direction, should be used. §4.1.3.3.4.2 says the APID shall name the managed data path. `130.3-G-1` §2.4.2 and §2.5.3 `[informative]` keep the telemetry path, the command path, and the return ACK path separate. The plan's directional APIDs follow that note. D14 is a project exception.
+
+- [F] The live air path is APID `0x001` for Nav and APID `0x003` for command and ACK. The packet-type bit splits command from ACK (`starcom/docs/CONFORMANCE.md` APID table; `src/starcom_adapt/byte_pump.h` `kNavApid`, `kCmdApid`).
+- [F] APID `0x004` is `kApidNavWithConfig`. `CONFORMANCE.md` lists it as legacy. `telemetry_encoder.cpp` and the host tests still use it. The Starcom air path has no caller.
+- [F] FSK plan D14 is closed (Nathan, 2026-10-12). One APID. `0x003` stays. The packet-type bit splits command from ACK (`133.0-B-2` §4.1.3.3.2, §4.1.3.3.4).
+- [F] `CONFORMANCE.md` records Nathan, 2026-10-21. Each end keeps its own count on shared `0x003`. Revisit that when the network adds nodes or repeaters.
+- [F] The plan sets `0x003` to Cmd and `0x004` to CmdAck. It does not cite D14 or the 2026-10-21 decision.
+- **Fix:** Keep a path per direction. Record that Step 4.4 reopens D14 and the 2026-10-21 count decision. Do not reuse `0x004` while `kApidNavWithConfig` still exists. Pick a free APID for CmdAck, or remove the legacy ID in the same step.
+
+**G-M2. `kCoppHold = 256` is not the R-47 fix.**
+
+- [F] `211.0-B-6` §7.3.3 (DLL-140) says FARM-P shall pass valid Expedited and valid in-sequence U-frames to the I/O sublayer.
+- [F] The gap is in `starcom/src/ccsds/copp.cpp`. `farmPOnFrame` accepts the frame. `coppPushRx` then drops it (`starcom/docs/CONFORMANCE.md`, DLL-140).
+- [F] `kCoppHold` is 64. `starcom/include/starcom/ccsds/copp.h` calls it a host-loop cap, not a MIB value.
+- [F] Current packets fit in 64 octets. `CONFORMANCE.md` lists nav 57, command 30, and ACK 16. `starcom/docs/IVP.md` lists nav 48, command 30, and ACK 16.
+- [F] The book size parameter is the MIB `Maximum_Packet_Size` (`211.0-B-6` §4.4.2.1, DLL-168). It is not 256.
+- [F] `kFopPSentCap` is 127. A hold of 256 makes `sent_payload` 127 × 256 = 32,512 bytes. Today it is 127 × 64 = 8,128 bytes.
+- **Fix:** Check storage before acceptance. Leave `kCoppHold` at 64 unless a measured SDU is larger than 64 octets. If the size changes, take it from `Maximum_Packet_Size`.
+
+**G-M3. Step 4.1 aims the flight fixes at COP-1.**
+
+- [F] Flight code includes `starcom/ccsds/copp.h` only (`src/starcom_adapt/byte_pump.h`, `src/station/cmd_latch.cpp`, `src/diag/link_baseline.cpp`). Nothing under `src/` includes `cop1.h`.
+- [F] R-47 and R-52 are in `copp.cpp` and `byte_pump.cpp`. R-52 is the Expedited FSN left at 0 (`211.0-B-6` §3.2.2.11.3, DLL-12). `CONFORMANCE.md` cites `copp.cpp:645-651` and `byte_pump.cpp:139-144`.
+- [F] `starcom/src/ccsds/cop1.cpp` implements `232.1-B-2` COP-1. The live link is `211.0-B-6` COP-P.
+- **Fix:** Put R-47 and R-52 in their own step on `copp.cpp`. Keep the `cop1.cpp` file split out of that step.
+
+**G-M4. A `uint32_t ms_of_day` is not a CDS time code, and it does not replace the T-minus config alias.**
+
+- [F] `301.0-B-4` §3.3.1 and §3.3.2: a CDS time code has a P-field, a day segment (16 or 24 bits, days from 1958-01-01), and a 32-bit millisecond-of-day segment. The P-field selects any sub-millisecond segment.
+- [F] Vehicle T-minus uses GPS UTC seconds of day (`src/active_objects/ao_telemetry.cpp` `dispatch_tminus`). It has no date. It wraps at midnight.
+- [F] Command 31013 stores that echo in the ACK config fields `cfg_bw_khz`, `cfg_nav_hz`, `cfg_sf`, and `cfg_cr` (`ao_telemetry.cpp` near lines 887–891). Other ACKs use those same fields for the live radio config.
+- **Fix:** Do not call a lone `uint32_t ms_of_day` a CDS time code. Before Step 4.4, list every bit in that echo and name the field that replaces it. A time code does not replace the radio-config values.
+
+### Other
+
+**G-D1. Phase B is not on the path to the FSK bearer (T1-B).**
+
+- [F] The earlier Item 4 sitting is the `byte_pump` split, then FSK (`docs/plans/historical/ITEMS_3_4_RADIO_STATES_AND_BYTE_PUMP_PLAN_2026-11-28.md`, Item 4). The Item 3 close-out names the same order.
+- [F] Phase B splits `rc_os_commands.cpp`, `ao_rcos.cpp`, `calibration_manager.cpp`, and `eskf.cpp` before the graphify rebuild. The plan places that rebuild before FSK.
+- [I] A bad ESKF split then becomes the FSK baseline. The stated reason is one graphify pass.
+- **Fix:** Finish Phase A. Do not hold T1-B for the ESKF, calibration, or CLI splits.
+
+The hail wait of 918 ms and the token cycle of 2614 ms are already in `byte_pump.h`, with a derivation for 918 ms. The big-endian codec rule matches the 2026-12-10 endianness decision. The per-step bench checkpoints are the right gate for the radio moves.
+
+---
+
 ## Disposition
 
 One row per finding. Add the IDs from other reviews. Fill "Decision" and "Fixed in" as items close.
@@ -105,3 +159,8 @@ One row per finding. Add the IDs from other reviews. Fill "Decision" and "Fixed 
 | C-D3 | Claude | | | |
 | C-D4 | Claude | | | |
 | Time rule (proposed 1-4) | Claude | | | |
+| G-M1 | Grok | | | |
+| G-M2 | Grok | | | |
+| G-M3 | Grok | | | |
+| G-M4 | Grok | | | |
+| G-D1 | Grok | | | |
