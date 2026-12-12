@@ -304,6 +304,10 @@ Audit `scripts/config_wizard/` against current `profiles/*.cfg`, `scripts/genera
 
 Run a targeted inspection of existing `src/` templates under JSF AV Rules 101-106 before the next milestone audit. `docs/audits/STANDARDS_AUDIT_2026-02-07.md:138` predated C++20 and marked templates N/A. Targets: `src/math/mat.h`, `src/logging/record_ring.h`, `src/flight_director/flight_actions.h`, `src/calibration/lm_solver.h`, `src/logging/crc32.h`, and `src/log/rc_log.cpp`. Use `standards/JSF_101_106_TEMPLATE_REVIEW_CHECKLIST.md`.
 
+### Time rule: internal time follows the aerospace standard (Nathan, 2026-12-12)
+
+Internal time uses the accepted aerospace time standard. Local time (and UTC) is a display conversion only (same as SI inside, imperial only on display). GPS is not on every build, so the rule must work without it. Proposed (not yet OK'd): monotonic on-board clock count, correlated to TAI (CCSDS CUC, 301.0-B-4 §3.2) from GPS, station time distribution or ground correlation. Detail and first local-time list: `docs/reports/2026-12-12_item4-plan-review.md`, Time section. To do: Nathan OKs the rule, sweep the code, then write it into `standards/` as a house rule. Book work: Starcom whiteboard, "Prox-1 timing services and time correlation".
+
 ## Later
 
 ### Check Hackaday for posts that are relevant to Rocket Chip (LATER) (Nathan, 2026-12-08)

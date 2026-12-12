@@ -68,6 +68,12 @@ Moved from the root board 2026-10-21 (root row: COP-P open checks, item 4, "lock
 
 ---
 
+## Prox-1 timing services and time correlation (OPEN) (2026-12-12)
+
+Not implemented. 211.0-B-6 §5 gives time tag collection and correlation (§5.2 M, §5.3 O) and time distribution (§5.4.1 M, TIME DISTRIBUTION directive, time in CUC per §5.4.2). The time reference point is "defined by the enterprise" (§5.2.4), so it also belongs on the "Project choices" row. Today the core has none of it: `docs/CONFORMANCE.md` DLL-55 to DLL-60 are Gaps (register X22-X26), `docs/COVERAGE.md` §5 is 0, and the 211.2-B-3 §3.5.6 / §3.6.8 time tags are 0. This is the CCSDS route for a vehicle with no GPS: the station distributes time, or the ground correlates the clock count after the flight. Tied to the RC time rule (root whiteboard, "Time rule: internal time follows the aerospace standard"; `docs/reports/2026-12-12_item4-plan-review.md`, Time section). Needs Nathan's go before a plan step.
+
+---
+
 ## APID-to-path assignment (LOOK) (2026-10-21)
 
 Moved from the root board 2026-10-21. When the network grows past one ground/vehicle pair (other nodes, repeaters), revisit how APIDs map to managed data paths. Project decision (133.0-B-2 2.1.3). Options: a separate ACK APID, or a written rule that APID 0x003 plus the Packet Type bit names the path (4.1.3.3.4.2, 4.1.3.3.2). Relays forward packets without owning the count (2.1).
