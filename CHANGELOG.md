@@ -47,6 +47,10 @@ A note on reliability: brand and model are almost always in your context, but th
 
 <!-- ADD NEW ENTRIES BELOW THIS LINE - newest first, directly under this marker. -->
 
+### 2026-12-12-001 | Claude Opus 5.5 (T3 Code) | documentation
+
+Started `docs/reports/2026-12-12_item4-plan-review.md`, a shared review file for the Pre-FSK Item 4 plan. Other reviewers add their own sections to it, and its Disposition table tracks decisions and fixes (`6eb2c7f5`). Claude's section lists the first findings (J21/D13 on LoRa, CDS `ms_of_day`, mixed move-and-change pushes, the missing command duplicate guard) and a proposed time rule: on-board clock count correlated to TAI in CCSDS CUC, with UTC and local time only on display. New whiteboard rows track the time rule (root) and the missing Prox-1 timing services (Starcom). Nothing is decided yet.
+
 ### 2026-12-11-002 | Claude Opus 5.5 (T3 Code) | tooling, documentation
 
 **Workspace move.** The main repo and its worktrees moved from loose `Documents\` into `Documents\Rocket_Chip\`, side by side (the pre-push gate still finds `Rocket-Chip-bench` as a sibling). 151 loose project items from `Documents` and 31 more from `Documents\Arduino` (the original 2025 repo and zips), `Documents\Grok` (the May 2025 first Rocket Chip conversation), `Documents\ArduPilot_Clone`, `Documents\PlatformIO\Projects\Hello_2350`, `Downloads`, `C:\tmp` and the user folder went into `Documents\Rocket_Chip\_workspace\` (layout: `_workspace\README.md`; each old and new path: `_workspace\MOVE_LOG_2026-12-11.csv`). Ran `git worktree repair` and fixed the 4 absolute `objects/info/alternates` paths in gate-irl's submodules; after the move all 9 trees had the same HEAD and branch, no tracked changes and no submodule errors (`_workspace\REPO_MOVE_LOG_2026-12-11.txt`). Deleted only untracked build output: stale CMake caches in every tree, the bench `build_*` folders (bench `build_flight` and `build_station_flight` then configured and built again) and 2 empty folders. `docs/agents/WORKTREE.md`, `gb_send.ps1` and `buzz_flashpush.ps1` still name the old path; Nathan left them on purpose.
