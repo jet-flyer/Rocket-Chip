@@ -306,7 +306,7 @@ Run a targeted inspection of existing `src/` templates under JSF AV Rules 101-10
 
 ### Time rule: internal time follows the aerospace standard (Nathan, 2026-12-12)
 
-Internal time uses the accepted aerospace time standard. Local time (and UTC) is a display conversion only (same as SI inside, imperial only on display). GPS is not on every build, so the rule must work without it. Proposed (not yet OK'd): monotonic on-board clock count, correlated to TAI (CCSDS CUC, 301.0-B-4 §3.2) from GPS, station time distribution or ground correlation. Detail and first local-time list: `docs/reports/2026-12-12_item4-plan-review.md`, Time section. To do: Nathan OKs the rule, sweep the code, then write it into `standards/` as a house rule. Book work: Starcom whiteboard, "Prox-1 timing services and time correlation".
+Internal time uses the accepted aerospace time standard. Local time (and UTC) is a display conversion only (same as SI inside, imperial only on display). GPS is not on every build, so the rule must work without it. Proposed (not yet OK'd): monotonic on-board clock count, correlated to TAI (CCSDS CUC, 301.0-B-4 §3.2) from GPS, station time distribution or ground correlation. The specific time types (TAI, UTC, GPS time, MET/clock count, local) are each viewable in the advanced settings, not in regular use (Nathan, 2026-12-12; see `docs/ADVANCED_SETTINGS.md`). Detail and first local-time list: `docs/reports/2026-12-12_item4-plan-review.md`, Time section. To do: Nathan OKs the rule, sweep the code, then write it into `standards/` as a house rule. Book work: Starcom whiteboard, "Prox-1 timing services and time correlation".
 
 ## Later
 

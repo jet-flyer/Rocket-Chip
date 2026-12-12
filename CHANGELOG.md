@@ -49,7 +49,7 @@ A note on reliability: brand and model are almost always in your context, but th
 
 ### 2026-12-12-001 | Claude Opus 5.5 (T3 Code) | documentation
 
-Started `docs/reports/2026-12-12_item4-plan-review.md`, a shared review file for the Pre-FSK Item 4 plan. Other reviewers add their own sections to it, and its Disposition table tracks decisions and fixes (`6eb2c7f5`). Claude's section lists the first findings (J21/D13 on LoRa, CDS `ms_of_day`, mixed move-and-change pushes, the missing command duplicate guard) and a proposed time rule: on-board clock count correlated to TAI in CCSDS CUC, with UTC and local time only on display. New whiteboard rows track the time rule (root) and the missing Prox-1 timing services (Starcom). Nothing is decided yet.
+Started `docs/reports/2026-12-12_item4-plan-review.md`, a shared review file for the Pre-FSK Item 4 plan. Other reviewers add their own sections to it, and its Disposition table tracks decisions and fixes (`6eb2c7f5`). Claude's section lists the first findings (J21/D13 on LoRa, CDS `ms_of_day`, mixed move-and-change pushes, the missing command duplicate guard) and a proposed time rule: on-board clock count correlated to TAI in CCSDS CUC, with UTC and local time only on display. Each specific time type (TAI, UTC, GPS time, MET, local) is to be available in the advanced settings, not in regular use (Nathan). New whiteboard rows track the time rule (root) and the missing Prox-1 timing services (Starcom). Nothing is decided yet.
 
 ### 2026-12-11-002 | Claude Opus 5.5 (T3 Code) | tooling, documentation
 
