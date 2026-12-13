@@ -20,7 +20,7 @@ namespace
 
 void sentPush(FopP& f, std::uint8_t fsn) noexcept
 {
-  if (f.sent_n < kFopPSentCap)
+  if (f.sent_n < kCoppTxWindowCap)
   {
     f.sent[f.sent_n] = fsn;
     ++f.sent_n;
@@ -181,7 +181,7 @@ FopPSend fopPNeedFrame(FopP& f, bool exp_available, bool seq_available) noexcept
   }
   const std::uint8_t unacked = seqDelta(f.v_s, f.nn_r);
   if (seq_available && unacked < f.mib.transmission_window &&
-      f.sent_n < kFopPSentCap)
+      f.sent_n < kCoppTxWindowCap)
   {
     f.last_send_fsn = f.v_s;
     sentPush(f, f.v_s);
@@ -293,6 +293,29 @@ Pcid coppPcid(CoppEndpoint const& e) noexcept
   return e.pcid;
 }
 
+std::uint8_t coppNextExpFsn(CoppEndpoint& e) noexcept
+{
+  const std::uint8_t fsn = e.fop.ve_s;
+  e.fop.ve_s = static_cast<std::uint8_t>(e.fop.ve_s + 1U);
+  return fsn;
+}
+
+std::size_t coppMaxPacketSize(CoppEndpoint const& e) noexcept
+{
+  const std::size_t mib_max = e.fop.mib.maximum_packet_size;
+  if (mib_max == 0U || mib_max > kCoppTxSduCap)
+  {
+    return kCoppTxSduCap;
+  }
+  return mib_max;
+}
+
+void coppSetRxSink(CoppEndpoint& e, CoppRxSink sink, void* ctx) noexcept
+{
+  e.rx_sink = sink;
+  e.rx_sink_ctx = ctx;
+}
+
 bool fopPTick(FopP& f, Tick now) noexcept
 {
   if (!f.synch_running || f.mib.synch_timeout == 0)
@@ -332,16 +355,24 @@ void coppClear(CoppEndpoint& e) noexcept
   e.sys = CoppSysVars{};  // NEED_PLCW and NEED_STATUS_REPORT start true (7.2.3.1.1 c)
 }
 
-// Setup: the transmission-window clamp, done once (211.0 section 7.2.3.3 note 4: window 1..127).
+// Setup: clamp transmission_window to [1, min(kFopPSentCap, kCoppTxWindowCap)]
+// (211.0 §7.2.3.3 note 4) and normalize maximum_packet_size to [1, kCoppTxSduCap]
+// (211.0 §4.4.2.1 b / Annex C DLL-168).
 CoppMib coppClampMib(CoppMib mib) noexcept
 {
-  if (mib.transmission_window > kFopPSentCap)
+  constexpr std::size_t kMaxWindow =
+      kCoppTxWindowCap < kFopPSentCap ? kCoppTxWindowCap : kFopPSentCap;
+  if (mib.transmission_window > kMaxWindow)
   {
-    mib.transmission_window = static_cast<std::uint8_t>(kFopPSentCap);
+    mib.transmission_window = static_cast<std::uint8_t>(kMaxWindow);
   }
   if (mib.transmission_window == 0U)
   {
     mib.transmission_window = 1;
+  }
+  if (mib.maximum_packet_size == 0U || mib.maximum_packet_size > kCoppTxSduCap)
+  {
+    mib.maximum_packet_size = static_cast<std::uint16_t>(kCoppTxSduCap);
   }
   return mib;
 }
@@ -433,9 +464,14 @@ namespace
                                     std::span<const std::byte> octets,
                                     bool expedited, bool user_defined) noexcept
 {
-  if ((!user_defined && octets.empty()) || octets.size() > kCoppHold)
+  if (!user_defined && octets.empty())
   {
     return tl::unexpected(Error::truncated);
+  }
+  // 211.0-B-6 §4.4.2.1 b (DLL-168): enforce MIB Maximum_Packet_Size.
+  if (octets.size() > coppMaxPacketSize(e))
+  {
+    return tl::unexpected(Error::v3_length_oob);
   }
   if (expedited)
   {
@@ -496,14 +532,24 @@ namespace
 // coppEncodeUslp, which nothing else calls.
 std::array<std::byte, kTransferFrameMax> g_tfScratch{};
 
-void coppPushRx(CoppEndpoint& e, std::span<const std::byte> data) noexcept
+void coppDeliverRx(CoppEndpoint& e, std::span<const std::byte> data, bool expedited) noexcept
 {
   e.farm_accepted_latched = true;
-  if (e.rx_n >= kCoppSeqSlots || data.size() > kCoppHold)
+  if (e.rx_sink != nullptr)
+  {
+    // 211.0-B-6 §7.3.3 (DLL-140): pass FARM-P accepted U-frames directly to
+    // the I/O Sublayer without internal queue or 64-octet drops.
+    e.rx_sink(e.rx_sink_ctx, data, expedited);
+    return;
+  }
+  if (e.rx_n >= kCoppSeqSlots || data.size() > kCoppTxSduCap)
   {
     return;
   }
-  std::copy(data.begin(), data.end(), e.rx_q[e.rx_n].begin());
+  if (!data.empty())
+  {
+    std::copy(data.begin(), data.end(), e.rx_q[e.rx_n].begin());
+  }
   e.rx_len[e.rx_n] = data.size();
   ++e.rx_n;
 }
@@ -591,7 +637,7 @@ void coppReceiveUslp(CoppEndpoint& e, PltuView const& pltu) noexcept
   {
     return;
   }
-  coppPushRx(e, u->tfdz);
+  coppDeliverRx(e, u->tfdz, u->fields.expedited);
 }
 
 void coppReceiveV3(CoppEndpoint& e, PltuView const& pltu) noexcept
@@ -621,7 +667,7 @@ void coppReceiveV3(CoppEndpoint& e, PltuView const& pltu) noexcept
   {
     return;
   }
-  coppPushRx(e, v3->data);
+  coppDeliverRx(e, v3->data, v3->fields.qos_expedited);
 }
 
 }  // namespace
@@ -680,6 +726,9 @@ namespace
   {
     return n;
   }
+  // 211.0-B-6 §3.2.2.11.3 / §3.2.4.3.2.1.2 (R-52, DLL-12): PLCW is an Expedited
+  // P-frame and increments the PCID's monotonic modulo-256 EXP_FSN (VE(S)).
+  const std::uint8_t exp_fsn = coppNextExpFsn(e);
   // 6.2.3.6.2: each flag goes false when its unit is selected for output. There is no Type 3 status report SPDU
   // (DLL-24): the PLCW is the status report, so selecting it clears both.
   e.sys.need_plcw = false;
@@ -689,7 +738,7 @@ namespace
   ++e.plcw_tx_n;                     // bench count: PLCWs selected for output (both framings)
   if (e.uslp)
   {
-    return coppEncodeUslp(e, out, true, true, 0,
+    return coppEncodeUslp(e, out, true, true, exp_fsn,
                             std::span<const std::byte>(raw.data(), *n));
   }
   V3Fields hdr{};
@@ -699,6 +748,7 @@ namespace
   hdr.scid = e.remote_scid;
   hdr.destination = true;
   hdr.port_id = PortId{0};
+  hdr.fsn = exp_fsn;
   const auto vn = encodeV3(g_tfScratch, hdr, raw);
   if (!vn)
   {

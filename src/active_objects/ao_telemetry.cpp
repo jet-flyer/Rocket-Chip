@@ -1348,6 +1348,18 @@ static bool note_starcom_pltu_crc(std::span<const std::byte> octets) {
     return false;
 }
 
+struct DirectRxCapture {
+    std::span<const std::byte> sdu{};
+    bool received = false;
+};
+
+static void capture_rx_sdu(void* ctx, std::span<const std::byte> data,
+                           bool /*expedited*/) noexcept {
+    auto* cap = static_cast<DirectRxCapture*>(ctx);
+    cap->sdu = data;
+    cap->received = true;
+}
+
 static void starcom_handle_rx(TelemAo* me, const rc::RadioRxEvt* rx_evt) {
     std::byte in[256];
     const uint8_t n = rx_evt->len;
@@ -1361,8 +1373,13 @@ static void starcom_handle_rx(TelemAo* me, const rc::RadioRxEvt* rx_evt) {
 #ifndef ROCKETCHIP_HOST_TEST
     starcom_take_modem_sample();  // carrier and lock evidence come before the frame
 #endif
+    // 211.0-B-6 §7.3.3 (R-47 / DLL-140): receive FARM-P accepted U-frames directly
+    // via zero-copy span into `in` without internal rx_q depth or 64-octet drops.
+    DirectRxCapture rx_cap{};
+    rc::starcom_adapt::pump_set_rx_sink(g_pump, &capture_rx_sdu, &rx_cap);
     rc::starcom_adapt::pump_handle_air(
         g_pump, std::span<const std::byte>(in, n));
+    rc::starcom_adapt::pump_set_rx_sink(g_pump, nullptr, nullptr);
 #ifdef ROCKETCHIP_JOB_STATION
     note_seq_delivered(now_ms());
 #endif
@@ -1370,15 +1387,8 @@ static void starcom_handle_rx(TelemAo* me, const rc::RadioRxEvt* rx_evt) {
     starcom_poll_mac_radio();
 #endif
     starcom_drain_to_radio();
-    // RX must empty the FARM queue, not stop at one SDU.
-    for (uint8_t i = 0; i < starcom::ccsds::kCoppSeqSlots; ++i) {
-        std::byte sdu[starcom::ccsds::kCoppHold];
-        const auto got = rc::starcom_adapt::pump_take_sdu(
-            g_pump, std::span<std::byte>(sdu, sizeof(sdu)));
-        if (!got.has_value() || *got == 0) {
-            break;
-        }
-        if (starcom_handle_sdu(me, std::span<const std::byte>(sdu, *got))) {
+    if (rx_cap.received && !rx_cap.sdu.empty()) {
+        if (starcom_handle_sdu(me, rx_cap.sdu)) {
 #ifndef ROCKETCHIP_HOST_TEST
             dispatch_nav_mavlink(me, me->rx_snapshot.telem);
             dispatch_nav_csv(rx_evt, me->rx_snapshot.seq);

@@ -162,8 +162,7 @@ starcom::ccsds::MacMib flight_mac_mib(starcom::ccsds::Scid local) noexcept {
 starcom::ccsds::Result<std::size_t> wrap_mac_p_frame(
     BytePump& p, std::span<std::byte> out,
     std::span<const std::byte> spdu) noexcept {
-  return starcom::ccsds::encodeMacPFramePltu(
-      out, p.remote_scid, kSoakPcid, spdu);
+  return starcom::ccsds::encodeMacPFramePltu(out, p.copp, spdu);
 }
 
 std::uint8_t catalog_from_pl(starcom::ccsds::MacPlExt const& pl) noexcept {
@@ -544,6 +543,7 @@ void pump_init(BytePump& p, starcom::ccsds::Scid local,
   mib.transmission_window = 4;
   mib.synch_timeout = pump_synch_timeout_ms();
   mib.resync_local = true;  // 211.0-B-6 7.2.3.2.1 f, Annex C (DLL-175): SE4 starts SET V(R)
+  mib.maximum_packet_size = static_cast<std::uint16_t>(kMaxAirSduBytes);  // 211.0-B-6 §4.4.2.1 b (DLL-168)
   // coppInit clears the endpoint. Keep the link counts since boot (a radio
   // setting change no longer calls pump_init, W6; the counts stay as before).
   const std::uint32_t retransmit_n = p.copp.retransmit_n;
@@ -818,6 +818,11 @@ void pump_cancel_comm_change(BytePump& p) noexcept {
   // which settings the caller keeps. Keep the session hail value (the Hailing setting, ruling HC1).
   starcom::ccsds::macLoadHailCommValue(
       p.mac, pump_comm_value_for_catalog(pump_hail_catalog_idx(p)));
+}
+
+void pump_set_rx_sink(BytePump& p, starcom::ccsds::CoppRxSink sink,
+                      void* ctx) noexcept {
+  starcom::ccsds::coppSetRxSink(p.copp, sink, ctx);
 }
 
 starcom::ccsds::Result<std::size_t> pump_take_sdu(

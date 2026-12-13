@@ -35,16 +35,28 @@ using starcom::ccsds::coppInit;
 using starcom::ccsds::coppInitUslp;
 using starcom::ccsds::coppStartSession;
 using starcom::ccsds::CoppMib;
+using starcom::ccsds::coppMaxPacketSize;
+using starcom::ccsds::coppNextExpFsn;
 using starcom::ccsds::coppPollEvent;
 using starcom::ccsds::coppReceiveBytes;
 using starcom::ccsds::coppReset;
 using starcom::ccsds::coppRetransmitCount;
+using starcom::ccsds::coppSetRxSink;
 using starcom::ccsds::coppSubmitSdu;
+using starcom::ccsds::coppSubmitUserDefined;
 using starcom::ccsds::coppSyncLossCount;
 using starcom::ccsds::coppPlcwTxCount;
 using starcom::ccsds::coppTakeSdu;
 using starcom::ccsds::coppTick;
+using starcom::ccsds::encodePltu;
 using starcom::ccsds::encodeSpacePacket;
+using starcom::ccsds::encodeV3;
+using starcom::ccsds::Error;
+using starcom::ccsds::kCoppTxSduCap;
+using starcom::ccsds::kCoppTxWindowCap;
+using starcom::ccsds::kFopPSentCap;
+using starcom::ccsds::kV3DataMax;
+using starcom::ccsds::V3Fields;
 using starcom::ccsds::FarmP;
 using starcom::ccsds::FarmPDisposition;
 using starcom::ccsds::CoppSysVars;
@@ -1144,6 +1156,173 @@ void test_copp_plcw_tx_count()
   CHECK(coppPlcwTxCount(u) == 1U);
 }
 
+// 211.0-B-6 §3.2.2.11.3 (R-52, DLL-12): PLCWs and Expedited U-frames share one
+// monotonic modulo-256 EXP_FSN (VE(S)) per PCID on both V-3 and USLP.
+void test_r52_exp_fsn_monotonic_plcw_and_uframe()
+{
+  CoppMib mib{};
+  mib.transmission_window = 4;
+  CoppEndpoint e{};
+  coppInit(e, mib, Pcid{0}, Scid{1}, Scid{2}, PortId{1});
+  std::array<std::byte, 128> wire{};
+
+  // Opening PLCW gets EXP_FSN 0.
+  auto n = coppBytesToSend(e, wire, CoppOutput::plcw);
+  CHECK(n.has_value() && *n > 0U);
+  auto pltu = decodePltu(std::span<const std::byte>(wire.data(), *n));
+  CHECK(pltu.has_value());
+  auto v3 = decodeV3(pltu->frame);
+  CHECK(v3.has_value() && v3->fields.p_frame && v3->fields.qos_expedited);
+  CHECK(v3->fields.fsn == 0U);
+  CHECK(e.fop.ve_s == 1U);
+
+  // Expedited U-frame gets EXP_FSN 1.
+  const std::array<std::byte, 4> sdu{std::byte{1}, std::byte{2}, std::byte{3}, std::byte{4}};
+  CHECK(coppSubmitSdu(e, std::span<const std::byte>(sdu.data(), sdu.size()), true).has_value());
+  n = coppBytesToSend(e, wire, CoppOutput::u_frame);
+  CHECK(n.has_value() && *n > 0U);
+  pltu = decodePltu(std::span<const std::byte>(wire.data(), *n));
+  v3 = decodeV3(pltu->frame);
+  CHECK(v3.has_value() && !v3->fields.p_frame && v3->fields.qos_expedited);
+  CHECK(v3->fields.fsn == 1U);
+
+  // Sequence Controlled U-frame keeps independent SEQ_CTRL_FSN 0.
+  CHECK(coppSubmitSdu(e, std::span<const std::byte>(sdu.data(), sdu.size()), false).has_value());
+  n = coppBytesToSend(e, wire, CoppOutput::u_frame);
+  CHECK(n.has_value() && *n > 0U);
+  pltu = decodePltu(std::span<const std::byte>(wire.data(), *n));
+  v3 = decodeV3(pltu->frame);
+  CHECK(v3.has_value() && !v3->fields.qos_expedited && v3->fields.fsn == 0U);
+
+  // Next PLCW gets EXP_FSN 2, and wrap 255 -> 0 works.
+  n = coppBytesToSend(e, wire, CoppOutput::plcw);
+  CHECK(n.has_value() && *n > 0U);
+  v3 = decodeV3(decodePltu(std::span<const std::byte>(wire.data(), *n))->frame);
+  CHECK(v3.has_value() && v3->fields.fsn == 2U);
+
+  e.fop.ve_s = 255U;
+  n = coppBytesToSend(e, wire, CoppOutput::plcw);
+  CHECK(n.has_value() && *n > 0U);
+  v3 = decodeV3(decodePltu(std::span<const std::byte>(wire.data(), *n))->frame);
+  CHECK(v3.has_value() && v3->fields.fsn == 255U && e.fop.ve_s == 0U);
+
+  // USLP PLCW carries monotonic EXP_FSN in VCF count too.
+  CoppEndpoint u{};
+  coppInitUslp(u, mib, UslpScid{1}, UslpScid{2}, Vcid{1}, MapId{0});
+  n = coppBytesToSend(u, wire, CoppOutput::plcw);
+  CHECK(n.has_value() && *n > 0U);
+  auto uslp = decodeUslp(decodePltu(std::span<const std::byte>(wire.data(), *n))->frame);
+  CHECK(uslp.has_value() && uslp->fields.vcf_count == 0U);
+  n = coppBytesToSend(u, wire, CoppOutput::plcw);
+  CHECK(n.has_value() && *n > 0U);
+  uslp = decodeUslp(decodePltu(std::span<const std::byte>(wire.data(), *n))->frame);
+  CHECK(uslp.has_value() && uslp->fields.vcf_count == 1U);
+}
+
+// 211.0-B-6 §7.3.3 (R-47, DLL-140): FARM-P passes every valid Expedited and
+// in-sequence U-frame directly to the I/O-sublayer sink without internal rx_q
+// depth limits or 64-octet truncation/drops (up to kV3DataMax = 2043 octets).
+void test_r47_direct_rx_sink_no_drops_and_full_v3_max()
+{
+  struct SinkState
+  {
+    std::size_t count = 0;
+    std::size_t last_len = 0;
+    bool last_exp = false;
+    std::byte last_first{};
+    std::byte last_end{};
+  };
+  auto sink = [](void* ctx, std::span<const std::byte> data, bool exp) noexcept {
+    auto* st = static_cast<SinkState*>(ctx);
+    ++st->count;
+    st->last_len = data.size();
+    st->last_exp = exp;
+    if (!data.empty())
+    {
+      st->last_first = data.front();
+      st->last_end = data.back();
+    }
+  };
+
+  CoppMib mib{};
+  mib.transmission_window = 4;
+  CoppEndpoint rx{};
+  coppInit(rx, mib, Pcid{0}, Scid{2}, Scid{1}, PortId{1});
+  SinkState st{};
+  coppSetRxSink(rx, +sink, &st);
+
+  // Send 10 back-to-back U-frames (well past legacy kCoppSeqSlots = 4), alternating
+  // Sequence Controlled and Expedited, including a max-size 2043-octet V-3 frame.
+  static std::array<std::byte, kV3DataMax> big_payload{};
+  big_payload.front() = std::byte{0x5A};
+  big_payload.back() = std::byte{0xA5};
+  static std::array<std::byte, 2048> frame_buf{};
+  static std::array<std::byte, 2060> pltu_buf{};
+
+  std::uint8_t seq_fsn = 0;
+  for (std::size_t i = 0; i < 10U; ++i)
+  {
+    const bool exp = (i % 2U) == 1U;
+    const std::size_t len = (i == 9U) ? kV3DataMax : (100U + i);
+    V3Fields hdr{};
+    hdr.scid = Scid{2};
+    hdr.destination = true;
+    hdr.pcid = Pcid{0};
+    hdr.port_id = PortId{1};
+    hdr.qos_expedited = exp;
+    hdr.fsn = exp ? static_cast<std::uint8_t>(i) : seq_fsn++;
+    const auto vn = encodeV3(frame_buf, hdr, std::span<const std::byte>(big_payload.data(), len));
+    CHECK(vn.has_value());
+    const auto pn = encodePltu(pltu_buf, std::span<const std::byte>(frame_buf.data(), *vn));
+    CHECK(pn.has_value());
+    coppReceiveBytes(rx, std::span<const std::byte>(pltu_buf.data(), *pn));
+    CHECK(st.count == i + 1U);
+    CHECK(st.last_len == len);
+    CHECK(st.last_exp == exp);
+  }
+  CHECK(rx.farm.v_r == 5U);
+  CHECK(rx.farm.expedited_frame_counter == 5U);
+  CHECK(rx.rx_n == 0U);  // bypassed rx_q
+  CHECK(st.last_len == kV3DataMax);
+  CHECK(st.last_first == std::byte{0x5A});
+  CHECK(st.last_end == std::byte{0xA5});
+
+  // coppReset / coppInitialize keep the registered sink wiring.
+  coppReset(rx);
+  CHECK(rx.rx_sink == +sink);
+  CHECK(rx.rx_sink_ctx == &st);
+}
+
+// 211.0-B-6 §4.4.2.1 b (DLL-168): MIB Maximum_Packet_Size enforcement and
+// compile-time TX window/SDU decoupling from kFopPSentCap (127).
+void test_dll168_maximum_packet_size_and_tx_window_decoupling()
+{
+  CHECK(kFopPSentCap == 127U);
+  CHECK(kCoppTxWindowCap <= kFopPSentCap);
+  CHECK(kCoppTxSduCap >= 256U);
+
+  CoppMib mib{};
+  mib.transmission_window = 127U;  // exceeds compiled TX window -> clamped to kCoppTxWindowCap
+  mib.maximum_packet_size = 120U;
+  CoppEndpoint e{};
+  coppInit(e, mib, Pcid{0}, Scid{1}, Scid{2}, PortId{1});
+  CHECK(e.fop.mib.transmission_window == kCoppTxWindowCap);
+  CHECK(coppMaxPacketSize(e) == 120U);
+
+  std::array<std::byte, 121> buf{};
+  CHECK(coppSubmitSdu(e, std::span<const std::byte>(buf.data(), 120U), true).has_value());
+  const auto over_sp = coppSubmitSdu(e, std::span<const std::byte>(buf.data(), 121U), false);
+  CHECK(!over_sp.has_value() && over_sp.error() == Error::v3_length_oob);
+  const auto over_ud = coppSubmitUserDefined(e, std::span<const std::byte>(buf.data(), 121U), false);
+  CHECK(!over_ud.has_value() && over_ud.error() == Error::v3_length_oob);
+
+  // Default 0 resolves to kCoppTxSduCap.
+  CoppMib def_mib{};
+  coppInit(e, def_mib, Pcid{0}, Scid{1}, Scid{2}, PortId{1});
+  CHECK(coppMaxPacketSize(e) == kCoppTxSduCap);
+  CHECK(e.fop.mib.maximum_packet_size == kCoppTxSduCap);
+}
+
 void test_heap()
 {
   CoppMib mib{};
@@ -1189,6 +1368,9 @@ int run_copp_tests()
   test_copp_output_refuses_unit_it_cannot_fill();
   test_copp_plcw_sets_timer_reload();
   test_copp_plcw_tx_count();
+  test_r52_exp_fsn_monotonic_plcw_and_uframe();
+  test_r47_direct_rx_sink_no_drops_and_full_v3_max();
+  test_dll168_maximum_packet_size_and_tx_window_decoupling();
   test_heap();
   return g_fails;
 }

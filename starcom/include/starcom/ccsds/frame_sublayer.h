@@ -53,10 +53,16 @@ void frameSublayerSyncSduPending(MacSession& mac, CoppEndpoint const& copp) noex
                                                      Tick now, bool tx_busy) noexcept;
 
 // 211.0-B-6 §3.2.2 / §3.2.3.6 / §4.1.2: wrap encoded MAC SPDU bytes into an
-// Expedited V-3 P-frame and PLTU. Default exp_fsn=0 preserves pre-R-52 wire bytes.
+// Expedited V-3 P-frame and PLTU with an explicit EXP_FSN.
 [[nodiscard]] Result<std::size_t> encodeMacPFramePltu(std::span<std::byte> out, Scid remote_scid,
                                                       Pcid pcid, std::span<const std::byte> spdu,
                                                       std::uint8_t exp_fsn = 0) noexcept;
+
+// 211.0-B-6 §3.2.2.11.3 / §4.1.2 (R-52, DLL-12): wrap encoded MAC SPDU bytes
+// into an Expedited V-3 P-frame and PLTU using copp's single monotonic VE(S)
+// counter for the PCID (advancing VE(S) on successful encode).
+[[nodiscard]] Result<std::size_t> encodeMacPFramePltu(std::span<std::byte> out, CoppEndpoint& copp,
+                                                      std::span<const std::byte> spdu) noexcept;
 
 // 211.0-B-6 §3.2.4: true when a P-frame data field carries at least one MAC
 // directive (SET PL EXTENSIONS, SET CONTROL, SET RX, or SET TX) in a Type 1 SPDU.

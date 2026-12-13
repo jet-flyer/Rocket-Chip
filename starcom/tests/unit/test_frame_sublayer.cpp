@@ -200,6 +200,51 @@ void test_frame_sublayer_sdu_pending_and_no_frames_pending()
   CHECK(frameSublayerCoppBlocked(mac, phy, MacFifoSource::sdu));
 }
 
+void test_r52_mac_p_frame_shares_ve_s()
+{
+  CoppEndpoint copp{};
+  CoppMib cmib{};
+  cmib.transmission_window = 4;
+  coppInit(copp, cmib, Pcid{0}, Scid{1}, Scid{2}, PortId{1});
+
+  std::array<std::byte, 2> ctl_raw{};
+  MacControlParams ctl{};
+  ctl.pass = true;
+  CHECK(encodeSetControl(ctl_raw, ctl).has_value());
+  std::array<std::byte, 4> spdu{};
+  const auto sn = encodeType1Spdus(spdu, ctl_raw);
+  CHECK(sn.has_value());
+  const auto spdu_span = std::span<const std::byte>(spdu.data(), *sn);
+
+  // Too-small output buffer must not advance VE(S).
+  std::array<std::byte, 4> tiny{};
+  CHECK(!encodeMacPFramePltu(tiny, copp, spdu_span).has_value());
+  CHECK(copp.fop.ve_s == 0U);
+
+  // MAC P-frame (0) -> PLCW (1) -> MAC P-frame (2) -> wrap 255 -> 0.
+  std::array<std::byte, 64> pltu{};
+  auto n = encodeMacPFramePltu(pltu, copp, spdu_span);
+  CHECK(n.has_value());
+  auto rx = decodeFrameSublayerRx(std::span<const std::byte>(pltu.data(), *n));
+  CHECK(rx.has_value() && rx->v3.fields.fsn == 0U);
+
+  n = starcom::ccsds::coppBytesToSend(copp, pltu, starcom::ccsds::CoppOutput::plcw);
+  CHECK(n.has_value());
+  rx = decodeFrameSublayerRx(std::span<const std::byte>(pltu.data(), *n));
+  CHECK(rx.has_value() && rx->v3.fields.fsn == 1U);
+
+  n = encodeMacPFramePltu(pltu, copp, spdu_span);
+  CHECK(n.has_value());
+  rx = decodeFrameSublayerRx(std::span<const std::byte>(pltu.data(), *n));
+  CHECK(rx.has_value() && rx->v3.fields.fsn == 2U);
+
+  copp.fop.ve_s = 255U;
+  n = encodeMacPFramePltu(pltu, copp, spdu_span);
+  CHECK(n.has_value());
+  rx = decodeFrameSublayerRx(std::span<const std::byte>(pltu.data(), *n));
+  CHECK(rx.has_value() && rx->v3.fields.fsn == 255U && copp.fop.ve_s == 0U);
+}
+
 void test_frame_sublayer_zero_heap()
 {
   starcom::test::heapTrapReset();
@@ -219,6 +264,7 @@ int run_frame_sublayer_tests()
   test_spdu_directive_extraction_and_classification();
   test_encode_and_decode_mac_p_frame_pltu();
   test_frame_sublayer_sdu_pending_and_no_frames_pending();
+  test_r52_mac_p_frame_shares_ve_s();
   test_frame_sublayer_zero_heap();
   return g_fails;
 }

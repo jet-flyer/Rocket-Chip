@@ -16,6 +16,7 @@
 #include "starcom/ccsds/v3.h"
 #include "starcom/ccsds/space_packet.h"
 #include "starcom/ccsds/mac.h"
+#include "starcom/ccsds/frame_sublayer.h"
 #include "starcom/ccsds/plcw.h"
 #include "starcom/version.h"
 #include "starcom_enter_s50.h"
@@ -2783,4 +2784,112 @@ TEST(StarcomBytePump, DeriveMaxFailedTokenPassesAndS80IgnoresAirFrames) {
     EXPECT_FALSE(stn.copp.fop.plcw_heard);
     EXPECT_FALSE(stn.air_heard);
     EXPECT_EQ(stn.mac.state, starcom::ccsds::MacState::s80);
+}
+
+// Step 4.1c (R-52 / DLL-12): Hail MAC P-frame, PLCW P-frame, and Expedited U-frame
+// share one monotonic modulo-256 EXP_FSN (VE(S)) on the PCID.
+TEST(StarcomBytePump, R52MonotonicExpFsnAcrossMacPFramePlcwAndNav) {
+    static BytePump stn{};
+    pump_init(stn, starcom::ccsds::Scid{2}, starcom::ccsds::Scid{1});
+    pump_start_session(stn, true, 0);
+    // Advance through S11 carrier_only and S12 acquisition_idle into S13 (hail send).
+    const auto t_hail =
+        stn.mac.mib.carrier_only_duration + stn.mac.mib.acquisition_idle_duration;
+    pump_tick(stn, stn.mac.mib.carrier_only_duration);
+    pump_tick(stn, t_hail);
+    ASSERT_EQ(stn.mac.state, starcom::ccsds::MacState::s13);
+
+    std::array<std::byte, 255> wire{};
+    const auto hail_n = pump_air_to_send(stn, wire);
+    ASSERT_TRUE(hail_n.has_value() && *hail_n > 0U);
+    auto rx = starcom::ccsds::decodeFrameSublayerRx(
+        std::span<const std::byte>(wire.data(), *hail_n));
+    ASSERT_TRUE(rx.has_value());
+    EXPECT_TRUE(rx->v3.fields.p_frame);
+    EXPECT_TRUE(rx->v3.fields.qos_expedited);
+    EXPECT_EQ(rx->v3.fields.fsn, 0U);
+    EXPECT_EQ(stn.copp.fop.ve_s, 1U);
+
+    // Move into active S50 TX contact and emit PLCW (FSN 1) then Expedited SDU (FSN 2).
+    stn.mac.mode = starcom::ccsds::MacMode::active;
+    stn.mac.state = starcom::ccsds::MacState::s50;
+    stn.mac.transmit_on = true;
+    stn.mac.modulation = true;
+    stn.mac.ss = 0;
+    stn.mac.persistence = false;
+    stn.copp.sys.need_plcw = true;
+    stn.copp.sys.u_frame_last_sent = true;
+
+    const auto plcw_n = pump_air_to_send(stn, wire);
+    ASSERT_TRUE(plcw_n.has_value() && *plcw_n > 0U);
+    rx = starcom::ccsds::decodeFrameSublayerRx(
+        std::span<const std::byte>(wire.data(), *plcw_n));
+    ASSERT_TRUE(rx.has_value());
+    EXPECT_TRUE(rx->v3.fields.p_frame);
+    EXPECT_EQ(rx->v3.fields.fsn, 1U);
+
+    const std::array<std::byte, 8> exp_sdu{};
+    ASSERT_TRUE(pump_submit_sdu(stn, exp_sdu, true).has_value());
+    const auto u_n = pump_air_to_send(stn, wire);
+    ASSERT_TRUE(u_n.has_value() && *u_n > 0U);
+    rx = starcom::ccsds::decodeFrameSublayerRx(
+        std::span<const std::byte>(wire.data(), *u_n));
+    ASSERT_TRUE(rx.has_value());
+    EXPECT_FALSE(rx->v3.fields.p_frame);
+    EXPECT_TRUE(rx->v3.fields.qos_expedited);
+    EXPECT_EQ(rx->v3.fields.fsn, 2U);
+}
+
+// Step 4.1c (R-47 / DLL-140 and DLL-168): pump_set_rx_sink delivers >64-octet
+// U-frames directly without rx_q drops, and MIB Maximum_Packet_Size enforces kMaxAirSduBytes.
+TEST(StarcomBytePump, R47DirectRxSinkAndDll168MaxPacketSize) {
+    static BytePump v{};
+    pump_init(v, starcom::ccsds::Scid{1}, starcom::ccsds::Scid{2});
+    EXPECT_EQ(starcom::ccsds::coppMaxPacketSize(v.copp),
+              rc::starcom_adapt::kMaxAirSduBytes);
+
+    std::array<std::byte, rc::starcom_adapt::kMaxAirSduBytes + 1U> big{};
+    EXPECT_TRUE(
+        pump_submit_sdu(
+            v, std::span<const std::byte>(big.data(), rc::starcom_adapt::kMaxAirSduBytes),
+            true)
+            .has_value());
+    const auto over = pump_submit_sdu(v, big, false);
+    ASSERT_FALSE(over.has_value());
+    EXPECT_EQ(over.error(), starcom::ccsds::Error::v3_length_oob);
+
+    // Receive a 180-octet Sequence Controlled U-frame through direct RX sink.
+    struct Cap {
+        std::size_t n = 0;
+        bool exp = true;
+    } cap{};
+    auto sink = [](void* ctx, std::span<const std::byte> data, bool exp) noexcept {
+        auto* c = static_cast<Cap*>(ctx);
+        c->n = data.size();
+        c->exp = exp;
+    };
+    rc::starcom_adapt::pump_set_rx_sink(v, +sink, &cap);
+
+    std::array<std::byte, 180> payload{};
+    starcom::ccsds::V3Fields hdr{};
+    hdr.scid = v.local_scid;
+    hdr.destination = true;
+    hdr.pcid = rc::starcom_adapt::kSoakPcid;
+    hdr.port_id = rc::starcom_adapt::kSoakPort;
+    hdr.qos_expedited = false;
+    hdr.fsn = 0U;
+    std::array<std::byte, 256> frame{};
+    const auto vn = starcom::ccsds::encodeV3(frame, hdr, payload);
+    ASSERT_TRUE(vn.has_value());
+    std::array<std::byte, 256> pltu{};
+    const auto pn = starcom::ccsds::encodePltu(
+        pltu, std::span<const std::byte>(frame.data(), *vn));
+    ASSERT_TRUE(pn.has_value());
+    pump_handle_air(v, std::span<const std::byte>(pltu.data(), *pn));
+    rc::starcom_adapt::pump_set_rx_sink(v, nullptr, nullptr);
+
+    EXPECT_EQ(cap.n, 180U);
+    EXPECT_FALSE(cap.exp);
+    EXPECT_EQ(v.copp.farm.v_r, 1U);
+    EXPECT_EQ(v.copp.rx_n, 0U);
 }

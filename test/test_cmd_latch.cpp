@@ -496,12 +496,15 @@ TEST(CmdLatchFop, ExpeditedFrameBetweenArmAndSeqFrameDoesNotSetNs) {
     // frame. The latch must take the SEQ frame's N(S), not the Expedited FSN.
     Loop l;
     l.warm_up();
-    // Move V(S) on so the SEQ N(S) differs from the Expedited counter.
+    // Move V(S) on so the SEQ N(S) differs from the Expedited counter
+    // (warm_up's opening PLCW already advanced VE(S) to 1 per R-52 / §3.2.2.11.3).
+    l.submit();
+    EXPECT_GT(l.air(*l.tx, *l.rx, sc::CoppOutput::u_frame), 0U);
     l.submit();
     EXPECT_GT(l.air(*l.tx, *l.rx, sc::CoppOutput::u_frame), 0U);
     EXPECT_GT(l.air(*l.rx, *l.tx, sc::CoppOutput::plcw), 0U);
-    ASSERT_EQ(l.tx->fop.v_s, 1U);
-    ASSERT_EQ(l.tx->fop.ve_s, 0U);
+    ASSERT_EQ(l.tx->fop.v_s, 2U);
+    ASSERT_EQ(l.tx->fop.ve_s, 1U);
 
     rc::CmdLatch latch{};
     rc::cmd_latch_arm(latch, view_of(*l.tx), 0U);
@@ -517,9 +520,9 @@ TEST(CmdLatchFop, ExpeditedFrameBetweenArmAndSeqFrameDoesNotSetNs) {
     ASSERT_EQ(l.tx->fop.last_send_kind, sc::FopPSend::new_seq);
     drain_note(latch, *l.tx);
     EXPECT_TRUE(latch.ns_known);
-    EXPECT_EQ(latch.ns, 1U);
+    EXPECT_EQ(latch.ns, 2U);
 
-    EXPECT_GT(l.air(*l.rx, *l.tx, sc::CoppOutput::plcw), 0U);  // PLCW N(R) = 2: SE2
+    EXPECT_GT(l.air(*l.rx, *l.tx, sc::CoppOutput::plcw), 0U);  // PLCW N(R) = 3: SE2
     EXPECT_EQ(rc::cmd_latch_step(latch, view_of(*l.tx), 20U, kDisplayTimeoutMs).event,
               rc::CmdLatchEvent::kDeliveredLink);
 }

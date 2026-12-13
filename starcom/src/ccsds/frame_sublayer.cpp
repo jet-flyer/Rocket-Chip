@@ -158,6 +158,18 @@ Result<std::size_t> encodeMacPFramePltu(std::span<std::byte> out, Scid remote_sc
   return encodePltu(out, std::span<const std::byte>(frame.data(), *vn));
 }
 
+Result<std::size_t> encodeMacPFramePltu(std::span<std::byte> out, CoppEndpoint& copp,
+                                        std::span<const std::byte> spdu) noexcept
+{
+  const auto res =
+      encodeMacPFramePltu(out, copp.remote_scid, coppPcid(copp), spdu, copp.fop.ve_s);
+  if (res.has_value())
+  {
+    (void)coppNextExpFsn(copp);
+  }
+  return res;
+}
+
 bool pFrameHasMacSpdu(std::span<const std::byte> data) noexcept
 {
   const auto fd = extractType1Directives(data);

@@ -44,6 +44,9 @@ void test_not_stack_safe_on_pico_core0()
 {
   // These must live in BSS/static. Value-init on a 4 KiB stack reset-loops.
   CHECK(sizeof(CoppEndpoint) > 4096u);
+  // Step 4.1c decoupling: TX sent storage scales with kCoppTxWindowCap x kCoppTxSduCap,
+  // not 127 x kCoppTxSduCap (previous 127 x 64 CoppEndpoint was 10,136 B on host).
+  CHECK(sizeof(CoppEndpoint) < 6144u);
   CHECK(sizeof(Cop1Endpoint) > 4096u);
   CHECK(sizeof(std::array<std::byte, kTransferFrameMax>) ==
         kTransferFrameMax);

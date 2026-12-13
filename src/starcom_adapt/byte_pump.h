@@ -34,6 +34,11 @@ namespace rc::starcom_adapt {
 
 // SX1276 FIFO is 255 octets. Consumer MTU, not a Starcom book cap.
 inline constexpr std::size_t kAirMtu = 255;
+// Maximum Version-3 Transfer Frame Data Field that fits inside one kAirMtu PLTU:
+// 255 - 3 (ASM) - 5 (V-3 header) - 4 (CRC-32) = 243 octets (211.0-B-6 §4.4.2.1 b).
+inline constexpr std::size_t kMaxAirSduBytes =
+    kAirMtu - starcom::ccsds::kPltuAsmSize - starcom::ccsds::kV3HeaderSize -
+    starcom::ccsds::kPltuCrcSize;
 // Carrier_Only_Duration, Acquisition_Idle_Duration and Tail_Idle_Duration:
 // parameters per CCSDS 211.0-B-6 6.2.4.3, 6.2.4.4 and 6.2.4.5. The value is
 // a project choice.
@@ -337,6 +342,10 @@ void pump_handle_air(BytePump& p, std::span<const std::byte> octets) noexcept;
 // header and packet counts add to phy.contact.
 void pump_note_modem_sample(BytePump& p, rc::radio_top::ModemSample const& s,
                             starcom::ccsds::Tick now) noexcept;
+// 211.0-B-6 §7.3.3 (DLL-140): bind a direct I/O-sublayer delivery sink for
+// FARM-P accepted U-frames (bypasses rx_q with no size/depth drops).
+void pump_set_rx_sink(BytePump& p, starcom::ccsds::CoppRxSink sink,
+                      void* ctx = nullptr) noexcept;
 starcom::ccsds::Result<std::size_t> pump_take_sdu(
     BytePump& p, std::span<std::byte> out) noexcept;
 void pump_tick(BytePump& p, starcom::ccsds::Tick now,

@@ -42,6 +42,9 @@ struct CoppMib
   std::uint8_t transmission_window = 1;  // 1..127 (211.0 section 7.2.3.3 note 4)
   Tick synch_timeout = 0;                // 0 = SYNCH_TIMER never expires
   bool resync_local = true;
+  // 211.0-B-6 §4.4.2.1 b / Annex C (DLL-168): maximum SDU/packet octets accepted
+  // for transfer. 0 resolves to the endpoint's compiled SDU capacity (kCoppTxSduCap).
+  std::uint16_t maximum_packet_size = 0;
 };
 
 enum class FarmPDisposition : std::uint8_t
@@ -95,8 +98,23 @@ enum class FopPSend : std::uint8_t
 };
 
 inline constexpr std::size_t kFopPSentCap = 127;  // 211.0 section 7.2.3.3 window <=127
-inline constexpr std::size_t kCoppHold = 64;      // host-loop cap, not MIB
-inline constexpr std::size_t kCoppSeqSlots = 4;   // host-loop cap, not MIB
+
+// Compile-time TX storage caps decoupled from the protocol maximum kFopPSentCap (127)
+// so MCU SRAM scales with the mission's actual window x SDU size rather than 127 x MTU.
+#ifndef STARCOM_COPP_TX_WINDOW_CAP
+#define STARCOM_COPP_TX_WINDOW_CAP 8U
+#endif
+#ifndef STARCOM_COPP_TX_SDU_CAP
+#define STARCOM_COPP_TX_SDU_CAP 256U
+#endif
+inline constexpr std::size_t kCoppTxWindowCap = STARCOM_COPP_TX_WINDOW_CAP;
+inline constexpr std::size_t kCoppTxSduCap = STARCOM_COPP_TX_SDU_CAP;
+static_assert(kCoppTxWindowCap >= 1U && kCoppTxWindowCap <= kFopPSentCap);
+static_assert(kCoppTxSduCap >= 64U &&
+              kCoppTxSduCap <= (kTransferFrameMax - kTransferFrameMin));
+
+inline constexpr std::size_t kCoppHold = kCoppTxSduCap;  // compatibility alias for TX SDU cap
+inline constexpr std::size_t kCoppSeqSlots = 4;          // host-loop cap, not MIB
 
 struct FopP
 {
@@ -113,10 +131,10 @@ struct FopP
   bool plcw_heard = false;  // at least one format-ok in-range PLCW (peer lock)
   Tick synch_deadline = 0;
   CoppMib mib{};
-  std::array<std::uint8_t, kFopPSentCap> sent{};
-  std::array<std::array<std::byte, kCoppHold>, kFopPSentCap> sent_payload{};
-  std::array<std::size_t, kFopPSentCap> sent_payload_len{};
-  std::array<bool, kFopPSentCap> sent_payload_ud{};
+  std::array<std::uint8_t, kCoppTxWindowCap> sent{};
+  std::array<std::array<std::byte, kCoppTxSduCap>, kCoppTxWindowCap> sent_payload{};
+  std::array<std::size_t, kCoppTxWindowCap> sent_payload_len{};
+  std::array<bool, kCoppTxWindowCap> sent_payload_ud{};
   std::uint8_t sent_n = 0;
   std::uint8_t last_send_fsn = 0;  // FSN assigned by last Send EXP/SEQ/Resend
   // Kind of the frame FOP-P assigned in the last coppBytesToSend (none for a PLCW or nothing). Send New SEQ Frame
@@ -145,6 +163,12 @@ enum class CoppEvent : std::uint8_t
   synch_timeout,
   farm_accepted,
 };
+
+// 211.0-B-6 §7.3.3 (DLL-140): direct I/O-sublayer delivery sink for every
+// FARM-P accepted Expedited or in-sequence U-frame. Receives the full transfer
+// frame data field (up to kV3DataMax / USLP TFDZ) with zero internal queue drops.
+using CoppRxSink = void (*)(void* ctx, std::span<const std::byte> data,
+                            bool expedited) noexcept;
 
 // One COP-P endpoint (FOP-P + FARM-P). Wait/rx queues are host-loop caps,
 // not MIB. Sent copies live on FopP (kFopPSentCap), not a 256-FSN table.
@@ -178,22 +202,26 @@ struct CoppEndpoint
   UslpScid uslp_remote{};
   Vcid vcid{};
   MapId map_id{};
-  // I/O: set when FARM-P accepts a frame into rx_q.
+  // I/O: direct FARM-P -> I/O-sublayer delivery sink (211.0-B-6 §7.3.3).
+  // When non-null, accepted U-frames bypass rx_q with no size/depth drops.
+  CoppRxSink rx_sink = nullptr;
+  void* rx_sink_ctx = nullptr;
+  // I/O: set when FARM-P accepts a U-frame.
   bool farm_accepted_latched = false;
   // Protocol state: the Sequence Controlled queue (Initialize empties it, 7.2.3.1.1 d).
-  std::array<std::array<std::byte, kCoppHold>, kCoppSeqSlots> seq_q{};
+  std::array<std::array<std::byte, kCoppTxSduCap>, kCoppSeqSlots> seq_q{};
   std::array<std::size_t, kCoppSeqSlots> seq_len{};
   std::array<bool, kCoppSeqSlots> seq_user_defined{};
   std::uint8_t seq_n = 0;
   // I/O: the expedited queue.
-  std::array<std::byte, kCoppHold> exp_q{};
+  std::array<std::byte, kCoppTxSduCap> exp_q{};
   std::size_t exp_len = 0;
   bool exp_full = false;
   bool exp_user_defined = false;
-  // Wait + sent copies still exceed a 4 KiB Pico stack. coppInit memsets
+  // Wait + sent copies exceed a 4 KiB Pico stack. coppInit memsets
   // in place - do not `e = CoppEndpoint{}`.
-  // I/O: the receive queue.
-  std::array<std::array<std::byte, kCoppHold>, kCoppSeqSlots> rx_q{};
+  // I/O: fallback receive queue used only when rx_sink is null.
+  std::array<std::array<std::byte, kCoppTxSduCap>, kCoppSeqSlots> rx_q{};
   std::array<std::size_t, kCoppSeqSlots> rx_len{};
   std::uint8_t rx_n = 0;
   // Counts. Sequence-controlled resends since process start. coppReset does not clear it.
@@ -208,6 +236,18 @@ struct CoppEndpoint
 // (3.2.2.7.1). V-3: the PCID given to coppInit. USLP: the first bit (MSB) of the 6-bit VCID
 // (732.1-B-3 C1.7).
 Pcid coppPcid(CoppEndpoint const& e) noexcept;
+
+// 211.0-B-6 §3.2.2.11.3 / §7.2.2 a (DLL-12): allocate the next modulo-256
+// Expedited FSN (VE(S)) for this PCID. Shared across Expedited U-frames, PLCWs,
+// and MAC P-frames.
+std::uint8_t coppNextExpFsn(CoppEndpoint& e) noexcept;
+
+// 211.0-B-6 §4.4.2.1 b (DLL-168): effective Maximum_Packet_Size in octets.
+std::size_t coppMaxPacketSize(CoppEndpoint const& e) noexcept;
+
+// 211.0-B-6 §7.3.3 (DLL-140): register or clear the direct I/O-sublayer delivery
+// sink invoked synchronously when FARM-P accepts an Expedited or in-sequence U-frame.
+void coppSetRxSink(CoppEndpoint& e, CoppRxSink sink, void* ctx = nullptr) noexcept;
 
 void coppInit(CoppEndpoint& e, CoppMib const& mib, Pcid pcid, Scid local,
                Scid remote, PortId port) noexcept;
