@@ -4,7 +4,7 @@
 // CSV writer for ESKF output (state + P diagonal).
 // Used by both replay_harness.cpp and test_replay_regression.cpp.
 //
-// Output format: 32 columns (see IVP-42c plan for full spec).
+// Output format: 41 columns (timestamp + 16 states + 24 P diagonals).
 // Float format: %.9g (council CR-1: FLT_DECIMAL_DIG = 9, minimum for
 // guaranteed single-precision round-trip).
 //
@@ -24,7 +24,8 @@ inline void write_output_header(FILE* f) {
     fprintf(f,
         "timestamp_us,qw,qx,qy,qz,pn,pe,pd,vn,ve,vd,"
         "ab_x,ab_y,ab_z,gb_x,gb_y,gb_z,"
-        "P00,P01,P02,P03,P04,P05,P06,P07,P08,P09,P10,P11,P12,P13,P14\n");
+        "P00,P01,P02,P03,P04,P05,P06,P07,P08,P09,P10,P11,"
+        "P12,P13,P14,P15,P16,P17,P18,P19,P20,P21,P22,P23\n");
 }
 
 inline void write_output_row(FILE* f, uint64_t ts, const ESKF& eskf) {
@@ -61,7 +62,7 @@ inline void write_output_row(FILE* f, uint64_t ts, const ESKF& eskf) {
             static_cast<double>(eskf.gyro_bias.y),
             static_cast<double>(eskf.gyro_bias.z));
 
-    // P diagonal (15)
+    // P diagonal (24)
     for (int32_t i = 0; i < rc::eskf::kStateSize; ++i) {
         fprintf(f, ",%.9g", static_cast<double>(eskf.P(i, i)));
     }

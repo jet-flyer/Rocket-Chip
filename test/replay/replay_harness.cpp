@@ -98,6 +98,32 @@ int main(int argc, char* argv[]) {
         rc::Vec3 gyro(sample.gx, sample.gy, sample.gz);
         eskf.predict(accel, gyro, dt);
 
+        // Barometric altitude update (when baro data available)
+        if (!std::isnan(sample.baro_alt_m)) {
+            eskf.update_baro(sample.baro_alt_m);
+        }
+
+        // GPS position + velocity update (when 3D fix available)
+        if (!std::isnan(sample.gps_fix) && sample.gps_fix >= 3.0f &&
+            !std::isnan(sample.gps_lat_1e7) &&
+            !std::isnan(sample.gps_lon_1e7) &&
+            !std::isnan(sample.gps_alt_m)) {
+            constexpr double kDegToRad = 3.14159265358979323846 / 180.0;
+            const double lat_rad =
+                static_cast<double>(sample.gps_lat_1e7) * 1e-7 * kDegToRad;
+            const double lon_rad =
+                static_cast<double>(sample.gps_lon_1e7) * 1e-7 * kDegToRad;
+            if (!eskf.has_origin_) {
+                eskf.set_origin(lat_rad, lon_rad, sample.gps_alt_m, 1.0f);
+            }
+            const rc::Vec3 gps_ned =
+                eskf.geodetic_to_ned(lat_rad, lon_rad, sample.gps_alt_m);
+            eskf.update_gps_position(gps_ned, 1.0f, 1.0f);
+            if (!std::isnan(sample.gps_vn) && !std::isnan(sample.gps_ve)) {
+                eskf.update_gps_velocity(sample.gps_vn, sample.gps_ve);
+            }
+        }
+
         // IVP-44: Magnetometer heading update (when mag data available)
         if (!std::isnan(sample.mx) && !std::isnan(sample.my) &&
             !std::isnan(sample.mz)) {

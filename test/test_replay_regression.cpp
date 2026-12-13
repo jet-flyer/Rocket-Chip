@@ -11,6 +11,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <clocale>
 #include <cmath>
 #include <cstdio>
@@ -28,9 +29,15 @@
 
 #include "replay/sensor_log.h"
 #include "fusion/eskf.h"
+#include "fusion/eskf_state.h"
+#include "fusion/phase_qr.h"
+#include "math/quat.h"
 #include "math/vec3.h"
 
 namespace {
+
+constexpr double kDegToRad = 3.14159265358979323846 / 180.0;
+constexpr float kRadToDeg = 180.0f / 3.14159265f;
 
 // Council CR-2: combined relative+absolute tolerance
 bool approx_eq(float a, float b) {
@@ -38,11 +45,35 @@ bool approx_eq(float a, float b) {
            std::max(1e-4f, 1e-4f * std::max(std::fabs(a), std::fabs(b)));
 }
 
+void dispatch_baro_gps(rc::ESKF& eskf, const rc::test::SensorSample& sample) {
+    if (!std::isnan(sample.baro_alt_m)) {
+        eskf.update_baro(sample.baro_alt_m);
+    }
+    if (!std::isnan(sample.gps_fix) && sample.gps_fix >= 3.0f &&
+        !std::isnan(sample.gps_lat_1e7) &&
+        !std::isnan(sample.gps_lon_1e7) &&
+        !std::isnan(sample.gps_alt_m)) {
+        const double lat_rad =
+            static_cast<double>(sample.gps_lat_1e7) * 1e-7 * kDegToRad;
+        const double lon_rad =
+            static_cast<double>(sample.gps_lon_1e7) * 1e-7 * kDegToRad;
+        if (!eskf.has_origin_) {
+            eskf.set_origin(lat_rad, lon_rad, sample.gps_alt_m, 1.0f);
+        }
+        const rc::Vec3 gps_ned =
+            eskf.geodetic_to_ned(lat_rad, lon_rad, sample.gps_alt_m);
+        eskf.update_gps_position(gps_ned, 1.0f, 1.0f);
+        if (!std::isnan(sample.gps_vn) && !std::isnan(sample.gps_ve)) {
+            eskf.update_gps_velocity(sample.gps_vn, sample.gps_ve);
+        }
+    }
+}
+
 // Parse one row of reference CSV into float array.
 // Returns number of columns parsed, or 0 on failure.
 struct RefRow {
     uint64_t timestamp_us;
-    float cols[31];  // qw..P14 (columns 1-31)
+    float cols[40];  // qw..P23 (columns 1-40)
     int32_t ncols;
 };
 
@@ -56,9 +87,9 @@ bool parse_ref_row(const std::string& line, RefRow& row) {
     if (*p == ',') ++p;
     ++col;
 
-    // Columns 1-31: float values
+    // Columns 1-40: float values (states + 24 P diagonals)
     int32_t float_idx = 0;
-    while (*p && float_idx < 31) {
+    while (*p && float_idx < 40) {
         row.cols[float_idx] = std::strtof(p, nullptr);
         while (*p && *p != ',') ++p;
         if (*p == ',') ++p;
@@ -105,10 +136,10 @@ std::vector<RefRow> run_replay(const std::string& input_path) {
         r.cols[13] = e.gyro_bias.x;
         r.cols[14] = e.gyro_bias.y;
         r.cols[15] = e.gyro_bias.z;
-        for (int32_t i = 0; i < 15; ++i) {
+        for (int32_t i = 0; i < rc::eskf::kStateSize; ++i) {
             r.cols[16 + i] = e.P(i, i);
         }
-        r.ncols = 31;
+        r.ncols = 40;
         return r;
     };
 
@@ -123,6 +154,8 @@ std::vector<RefRow> run_replay(const std::string& input_path) {
         rc::Vec3 accel(sample.ax, sample.ay, sample.az);
         rc::Vec3 gyro(sample.gx, sample.gy, sample.gz);
         eskf.predict(accel, gyro, dt);
+
+        dispatch_baro_gps(eskf, sample);
 
         // IVP-44: mag heading update (matches replay_harness.cpp)
         if (!std::isnan(sample.mx) && !std::isnan(sample.my) &&
@@ -169,7 +202,9 @@ const char* kColNames[] = {
     "gb_x", "gb_y", "gb_z",
     "P00", "P01", "P02", "P03", "P04",
     "P05", "P06", "P07", "P08", "P09",
-    "P10", "P11", "P12", "P13", "P14"
+    "P10", "P11", "P12", "P13", "P14",
+    "P15", "P16", "P17", "P18", "P19",
+    "P20", "P21", "P22", "P23"
 };
 
 // banked_turn_10s reference key.
@@ -253,7 +288,10 @@ TEST_P(ReplayRegressionTest, MatchesReference) {
         ASSERT_EQ(replay[row].timestamp_us, reference[row].timestamp_us)
             << "Timestamp mismatch at row " << row;
 
-        for (int32_t col = 0; col < 31; ++col) {
+        ASSERT_EQ(reference[row].ncols, 40)
+            << "Expected 40 state+covariance columns at row " << row;
+        const int32_t ncols = std::min(replay[row].ncols, reference[row].ncols);
+        for (int32_t col = 0; col < ncols; ++col) {
             float actual = replay[row].cols[col];
             float expected = reference[row].cols[col];
 
@@ -281,5 +319,196 @@ INSTANTIATE_TEST_SUITE_P(
         return info.param;
     }
 );
+
+TEST(ReplayAidedRegression, VerticalFlightMultiSensorLazyUD) {
+    rc::test::SensorLog log("test/data/vertical_flight_aided_15s.csv");
+    ASSERT_TRUE(log.is_open());
+
+    rc::test::SensorSample sample{};
+    ASSERT_TRUE(log.read_next(sample));
+
+    rc::ESKF eskf;
+    ASSERT_TRUE(eskf.init(rc::Vec3(0.0f, 0.0f, -rc::ESKF::kGravity),
+                          rc::Vec3(0.0f, 0.0f, 0.0f)));
+    eskf.set_phase_qr(&rc::kDefaultPhaseQR);
+
+    uint64_t prev_ts = sample.timestamp_us;
+    const uint64_t t0 = sample.timestamp_us;
+    uint32_t step = 0;
+    float max_alt_m = 0.0f;
+    float truth_max_alt_m = 0.0f;
+    rc::test::SensorSample last_sample = sample;
+
+    while (log.read_next(sample)) {
+        const float dt = static_cast<float>(sample.timestamp_us - prev_ts) * 1e-6f;
+        prev_ts = sample.timestamp_us;
+        const uint64_t elapsed_us = sample.timestamp_us - t0;
+        ++step;
+
+        if (elapsed_us == 2000000ULL) {
+            eskf.notify_phase_change(2);  // BOOST
+        } else if (elapsed_us == 4000000ULL) {
+            eskf.notify_phase_change(3);  // COAST
+        } else if (elapsed_us == 10000000ULL) {
+            eskf.notify_phase_change(4);  // DROGUE_DESCENT
+        }
+
+        const rc::Vec3 accel(sample.ax, sample.ay, sample.az);
+        const rc::Vec3 gyro(sample.gx, sample.gy, sample.gz);
+        eskf.predict(accel, gyro, dt);
+
+        if (elapsed_us < 2000000ULL && (step % 10 == 0)) {
+            eskf.update_zupt(accel, gyro, true);
+        }
+        dispatch_baro_gps(eskf, sample);
+        if (!std::isnan(sample.mx) && !std::isnan(sample.my) &&
+            !std::isnan(sample.mz)) {
+            eskf.update_mag_heading(
+                rc::Vec3(sample.mx, sample.my, sample.mz), 0.0f, 0.0f);
+        }
+
+        ASSERT_TRUE(eskf.healthy()) << "Unhealthy at step " << step;
+        ASSERT_NEAR(eskf.q.norm(), 1.0f, 1e-3f) << "Quat drift at step " << step;
+
+        if (-eskf.p.z > max_alt_m) max_alt_m = -eskf.p.z;
+        if (-sample.truth_pd > truth_max_alt_m) truth_max_alt_m = -sample.truth_pd;
+        last_sample = sample;
+    }
+
+    EXPECT_GT(eskf.baro_total_accepts_, 200u);
+    EXPECT_GT(eskf.gps_pos_total_accepts_, 50u);
+    EXPECT_GT(eskf.gps_vel_total_accepts_, 50u);
+    EXPECT_GT(eskf.zupt_total_accepts_, 30u);
+    EXPECT_GT(eskf.mag_total_accepts_, 100u);
+
+    EXPECT_NEAR(max_alt_m, truth_max_alt_m, 2.0f);
+    EXPECT_NEAR(-eskf.p.z, -last_sample.truth_pd, 1.0f);
+    EXPECT_NEAR(eskf.v.z, last_sample.truth_vd, 0.5f);
+    const float horiz_err = std::hypot(eskf.p.x, eskf.p.y);
+    EXPECT_LT(horiz_err, 1.0f);
+
+    eskf.sync_dense_covariance();
+    for (int32_t i = 0; i < rc::eskf::kIdxEarthMag; ++i) {
+        EXPECT_GT(eskf.P(i, i), 0.0f) << "Core diag " << i;
+    }
+    for (int32_t i = rc::eskf::kIdxEarthMag; i < rc::eskf::kStateSize; ++i) {
+        EXPECT_FLOAT_EQ(eskf.P(i, i), 0.0f) << "Inhibited diag " << i;
+    }
+}
+
+TEST(ReplayAidedRegression, ExtendedStates24AidedLazyUD) {
+    rc::test::SensorLog log("test/data/vertical_flight_aided_15s.csv");
+    ASSERT_TRUE(log.is_open());
+
+    rc::test::SensorSample sample{};
+    ASSERT_TRUE(log.read_next(sample));
+
+    rc::ESKF eskf;
+    ASSERT_TRUE(eskf.init(rc::Vec3(0.0f, 0.0f, -rc::ESKF::kGravity),
+                          rc::Vec3(0.0f, 0.0f, 0.0f)));
+    const rc::Vec3 earth_ned(20.0f, 0.0f, 45.0f);
+    eskf.set_inhibit_mag(false);
+    eskf.set_inhibit_wind(false);
+    eskf.set_inhibit_baro_bias(false);
+    eskf.earth_mag = earth_ned;
+
+    uint64_t prev_ts = sample.timestamp_us;
+    const uint64_t t0 = sample.timestamp_us;
+    uint32_t step = 0;
+    rc::test::SensorSample last_sample = sample;
+
+    while (log.read_next(sample)) {
+        const float dt = static_cast<float>(sample.timestamp_us - prev_ts) * 1e-6f;
+        prev_ts = sample.timestamp_us;
+        const uint64_t elapsed_us = sample.timestamp_us - t0;
+        ++step;
+
+        const rc::Vec3 accel(sample.ax, sample.ay, sample.az);
+        const rc::Vec3 gyro(sample.gx, sample.gy, sample.gz);
+        eskf.predict(accel, gyro, dt);
+
+        if (elapsed_us < 2000000ULL && (step % 10 == 0)) {
+            eskf.update_zupt(accel, gyro, true);
+        }
+        dispatch_baro_gps(eskf, sample);
+        if (!std::isnan(sample.mx) && !std::isnan(sample.my) &&
+            !std::isnan(sample.mz)) {
+            eskf.update_mag_3axis(
+                rc::Vec3(sample.mx, sample.my, sample.mz), earth_ned);
+        }
+
+        ASSERT_TRUE(eskf.healthy()) << "Unhealthy at step " << step;
+        last_sample = sample;
+    }
+
+    EXPECT_GT(eskf.mag_total_accepts_, 100u);
+    EXPECT_TRUE(std::isfinite(eskf.earth_mag.x));
+    EXPECT_TRUE(std::isfinite(eskf.body_mag_bias.x));
+    EXPECT_TRUE(std::isfinite(eskf.baro_bias_));
+    EXPECT_NEAR(-eskf.p.z, -last_sample.truth_pd, 2.0f);
+
+    eskf.sync_dense_covariance();
+    for (int32_t i = 0; i < rc::eskf::kStateSize; ++i) {
+        EXPECT_TRUE(std::isfinite(eskf.P(i, i))) << "Non-finite P diag " << i;
+        EXPECT_GT(eskf.P(i, i), 0.0f) << "Non-positive P diag " << i;
+    }
+}
+
+TEST(ReplayAidedRegression, ConstTurnTruthSeededWithMag) {
+    rc::test::SensorLog log("test/data/const_turn_10s.csv");
+    ASSERT_TRUE(log.is_open());
+
+    rc::test::SensorSample sample{};
+    ASSERT_TRUE(log.read_next(sample));
+
+    rc::ESKF eskf;
+    ASSERT_TRUE(eskf.init(rc::Vec3(0.0f, 0.0f, -rc::ESKF::kGravity),
+                          rc::Vec3(0.0f, 0.0f, 0.0f)));
+    eskf.q = rc::Quat(sample.truth_qw, sample.truth_qx,
+                      sample.truth_qy, sample.truth_qz).normalized();
+    eskf.v = rc::Vec3(sample.truth_vn, sample.truth_ve, sample.truth_vd);
+
+    uint64_t prev_ts = sample.timestamp_us;
+    uint32_t step = 0;
+    rc::test::SensorSample last_sample = sample;
+
+    while (log.read_next(sample)) {
+        const float dt = static_cast<float>(sample.timestamp_us - prev_ts) * 1e-6f;
+        prev_ts = sample.timestamp_us;
+        ++step;
+
+        eskf.predict(rc::Vec3(sample.ax, sample.ay, sample.az),
+                     rc::Vec3(sample.gx, sample.gy, sample.gz), dt);
+        if ((step % 20 == 0) &&
+            !std::isnan(sample.mx) && !std::isnan(sample.my) &&
+            !std::isnan(sample.mz)) {
+            eskf.update_mag_heading(
+                rc::Vec3(sample.mx, sample.my, sample.mz), 0.0f, 0.0f);
+        }
+
+        ASSERT_TRUE(eskf.healthy()) << "Unhealthy at step " << step;
+        ASSERT_NEAR(eskf.q.norm(), 1.0f, 1e-3f) << "Quat norm at step " << step;
+        last_sample = sample;
+    }
+
+    EXPECT_GE(eskf.mag_total_accepts_, 90u);
+
+    const rc::Vec3 euler = eskf.q.to_euler();
+    const rc::Quat truth_q(last_sample.truth_qw, last_sample.truth_qx,
+                           last_sample.truth_qy, last_sample.truth_qz);
+    const rc::Vec3 truth_euler = truth_q.normalized().to_euler();
+
+    EXPECT_NEAR(euler.x * kRadToDeg, 0.0f, 2.0f);
+    EXPECT_NEAR(euler.y * kRadToDeg, 0.0f, 2.0f);
+    float yaw_diff = (euler.z - truth_euler.z) * kRadToDeg;
+    while (yaw_diff > 180.0f) yaw_diff -= 360.0f;
+    while (yaw_diff < -180.0f) yaw_diff += 360.0f;
+    EXPECT_NEAR(yaw_diff, 0.0f, 5.0f);
+
+    const float horiz_err = std::hypot(
+        eskf.p.x - last_sample.truth_pn,
+        eskf.p.y - last_sample.truth_pe);
+    EXPECT_LT(horiz_err, 2.0f);
+}
 
 } // namespace

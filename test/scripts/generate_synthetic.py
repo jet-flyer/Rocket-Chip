@@ -286,13 +286,94 @@ def generate_banked_turn():
 
 
 # ---------------------------------------------------------------------------
+# Trajectory 6: Vertical Multi-Sensor Aided Flight (15s)
+# Phases: 0-2s IDLE, 2-4s BOOST (+20 m/s^2), 4-8s COAST (-g),
+#         8-10s CHUTE OPEN (decelerate to -8 m/s), 10-15s DESCENT (-8 m/s)
+# ---------------------------------------------------------------------------
+def generate_vertical_flight_aided():
+    duration = 15.0
+    n_steps = int(duration / DT)
+    lat0_deg = 30.2
+    lon0_deg = -97.9
+    alt0_m = 200.0
+
+    q = quat_from_euler(0.0, 0.0, 0.0)
+    mag_b = mag_body_from_quat(q, MAG_NED)
+
+    # Analytical C1 phase boundary states
+    v_4 = 20.0 * (4.0 - 2.0)                  # 40.0 m/s
+    alt_4 = 10.0 * (4.0 - 2.0) ** 2           # 40.0 m
+    v_8 = v_4 - G * (8.0 - 4.0)               # ~0.7734 m/s
+    alt_8 = alt_4 + v_4 * 4.0 - 0.5 * G * 16.0
+    a_chute = (-8.0 - v_8) / 2.0
+    v_10 = -8.0
+    alt_10 = alt_8 + v_8 * 2.0 + 0.5 * a_chute * 4.0
+
+    rows = []
+    for i in range(n_steps):
+        t = i * DT
+        t_us = int(round(t * 1e6))
+
+        if t < 2.0:
+            a_up = 0.0
+            v_up = 0.0
+            alt_agl = 0.0
+        elif t < 4.0:
+            tau = t - 2.0
+            a_up = 20.0
+            v_up = a_up * tau
+            alt_agl = 0.5 * a_up * tau * tau
+        elif t < 8.0:
+            tau = t - 4.0
+            a_up = -G
+            v_up = v_4 - G * tau
+            alt_agl = alt_4 + v_4 * tau - 0.5 * G * tau * tau
+        elif t < 10.0:
+            tau = t - 8.0
+            a_up = a_chute
+            v_up = v_8 + a_chute * tau
+            alt_agl = alt_8 + v_8 * tau + 0.5 * a_chute * tau * tau
+        else:
+            tau = t - 10.0
+            a_up = 0.0
+            v_up = v_10
+            alt_agl = alt_10 + v_10 * tau
+
+        # Specific force in body frame (level): f_body.z = -a_up - G
+        az_body = -a_up - G
+        baro_str = f"{alt_agl:.7g}" if (i % 10 == 0) else "nan"
+        if i % 40 == 0:
+            gps_str = (
+                f"{lat0_deg * 1e7:.9g},{lon0_deg * 1e7:.9g},"
+                f"{alt0_m + alt_agl:.7g},0,0,{-v_up:.7g},3"
+            )
+        else:
+            gps_str = ",".join(["nan"] * 7)
+        if i % 20 == 0:
+            mag_str = f"{mag_b[0]:.7g},{mag_b[1]:.7g},{mag_b[2]:.7g}"
+        else:
+            mag_str = "nan,nan,nan"
+
+        rows.append(
+            f"{t_us},0,0,{az_body:.7g},0,0,0,"
+            f"{baro_str},{gps_str},{mag_str},"
+            f"{q[0]:.9g},{q[1]:.9g},{q[2]:.9g},{q[3]:.9g},"
+            f"0,0,{-alt_agl:.9g},"
+            f"0,0,{-v_up:.9g}"
+        )
+
+    write_csv('vertical_flight_aided_15s.csv', rows)
+
+
+# ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
 if __name__ == '__main__':
-    print("Generating 5 canonical trajectories...")
+    print("Generating canonical trajectories...")
     generate_static()
     generate_const_velocity()
     generate_const_accel()
     generate_const_turn()
     generate_banked_turn()
+    generate_vertical_flight_aided()
     print("Done.")
