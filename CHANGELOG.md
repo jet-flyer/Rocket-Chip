@@ -47,6 +47,10 @@ A note on reliability: brand and model are almost always in your context, but th
 
 <!-- ADD NEW ENTRIES BELOW THIS LINE - newest first, directly under this marker. -->
 
+### 2026-12-13-002 | Claude Opus 5.5 (T3 Code) | tooling, bugfix
+
+Fixed the Claude Code deny rules in `.claude/settings.json` (`48ed0d93`). The six `Edit`/`Write` rules from `144df96b` (2026-01-23) used the `file_path:*` form, which Claude Code skips with a warning at each start, so they never applied. They are now globs. The six `Bash(*word*)` substring rules are removed: they refused harmless commands ("token" is a Starcom MAC term) and were easy to get around. New `Read` denies cover the gitignored `secrets.h` and `credentials.h`. A deny is a quiet refusal: the user sees it only in the tool output or if the agent reports it. Not changed: the 284 saved approvals in the gitignored `.claude/settings.local.json` (last changed 2026-02-19); some entries hold old OpenOCD/GDB command lines that `docs/FLASHING.md` now forbids. Verified: pure-software config change, host ctest 1494/1494, no HW reseat required; in a new session `git grep "token"` runs and guarded `Read`/`Write` paths are refused.
+
 ### 2026-12-13-001 | Gemini (Antigravity) | feature, architecture, refactor, tooling, documentation
 
 **Work dates: 2026-12-12 to 2026-12-13 (America/Chicago).** Completed **Pre-FSK Item 4 Phase A (Steps 4.1–4.4b)** across `a7eaeb20..bde78698`, pausing at the Phase A → Phase B decision gate (Step `4.4c` live Yamcs bridge deferred; Phase B Steps `4.5`–`4.9` queued next). Detailed plan, conformance, and time-scale definitions live in `docs/plans/active/ITEM4_BOOK_SUBLAYERS_AND_SPLIT_PLAN_2026-12-10.md`, `standards/TIME_STANDARD.md`, `starcom/docs/CONFORMANCE.md`, `docs/CCSDS_REWORK_REGISTER.md`, and `docs/PROBLEM_REPORTS.md`.
