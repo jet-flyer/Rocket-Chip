@@ -8,7 +8,7 @@
 
 #include <stdint.h>
 #include "rocketchip/station_output_mode.h"
-#include "rocketchip/telemetry_encoder.h"
+#include "rocketchip/mavlink_encoder.h"
 #include "rocketchip/telemetry_state.h"
 
 namespace rc {

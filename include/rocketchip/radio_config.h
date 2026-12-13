@@ -13,9 +13,15 @@
 #define ROCKETCHIP_RADIO_CONFIG_H
 
 #include <stdint.h>
-#include "rocketchip/telemetry_encoder.h"
 
 namespace rc {
+
+// Legacy protocol field kept on RadioConfig for profile generator compatibility.
+// Air TX is Starcom COP-P; station USB GCS uses src/station/gcs_mavlink.cpp.
+enum class EncoderType : uint8_t {
+    kCcsds   = 0,
+    kMavlink = 1,
+};
 
 // Radio role in config context — mirrors job::DeviceRole values.
 // Currently compile-time (Job system).

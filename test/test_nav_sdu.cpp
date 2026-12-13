@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2025-2026 Rocket Chip Project
-// Nav SDU packer. Legacy 54 B reject-as-PLTU is test_telemetry_encoder.cpp.
+// Nav SDU packer (45 B / full 51 B TelemetryState user data).
 
 #include <gtest/gtest.h>
 #include "starcom_adapt/nav_sdu.h"

@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2025-2026 Rocket Chip Project
 // Command / ACK user-data for a Starcom Space Packet SDU (IVP 22).
-// APID 0x003 is RC kApidCmdAck (telemetry_encoder.h), not a Starcom MIB.
+// APID 0x003 (kCmdApid), not a Starcom MIB.
 
 #ifndef ROCKETCHIP_CMD_SDU_H
 #define ROCKETCHIP_CMD_SDU_H
 
 #include <stdint.h>
 #include <array>
-#include "rocketchip/telemetry_encoder.h"
+#include "rocketchip/command_ack.h"
 
 namespace rc {
 

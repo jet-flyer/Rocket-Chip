@@ -13,7 +13,7 @@
 
 #include <gtest/gtest.h>
 #include "rocketchip/mavlink_rx.h"
-#include "rocketchip/telemetry_encoder.h"
+#include "rocketchip/mavlink_encoder.h"
 #include "flight_director/flight_state.h"
 
 #include <cstring>

@@ -1,0 +1,216 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2025-2026 Rocket Chip Project
+// Host unit tests for telemetry/vehicle_cmd_dispatch (Item 4 Step 4.3).
+
+#include <gtest/gtest.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <span>
+
+#include "rocketchip/ao_signals.h"
+#include "rocketchip/radio_config_table.h"
+#include "rocketchip/time_sync.h"
+#include "telemetry/vehicle_cmd_dispatch.h"
+
+namespace {
+
+struct MockVehicleEnv {
+    uint16_t last_fd_sig = 0;
+    int fd_calls = 0;
+    int beacon_calls = 0;
+    bool ground_state = true;
+    bool high_power = false;
+    rc::RadioConfig cur_cfg = {
+        rc::RadioRole::kTx,
+        rc::EncoderType::kCcsds,
+        10,   // nav_rate_hz
+        2,    // power_dbm
+        7,    // sf
+        250,  // bw_khz
+        5,    // cr
+    };
+    bool has_cur_cfg = true;
+    int radio_req_calls = 0;
+    rc::RadioConfig last_radio_req = {};
+    bool gps_valid = true;
+    uint32_t gps_sod = 43200U;  // 12:00:00
+
+    rc::VehicleCmdEnv env() {
+        rc::VehicleCmdEnv e{};
+        e.ctx = this;
+        e.dispatch_fd_signal = [](uint16_t sig, void* ctx) {
+            auto* m = static_cast<MockVehicleEnv*>(ctx);
+            m->last_fd_sig = sig;
+            m->fd_calls++;
+        };
+        e.publish_beacon_manual = [](void* ctx) {
+            auto* m = static_cast<MockVehicleEnv*>(ctx);
+            m->beacon_calls++;
+        };
+        e.is_ground_state = [](void* ctx) {
+            return static_cast<MockVehicleEnv*>(ctx)->ground_state;
+        };
+        e.tx_high_power_enabled = [](void* ctx) {
+            return static_cast<MockVehicleEnv*>(ctx)->high_power;
+        };
+        e.get_runtime_config = [](void* ctx) -> const rc::RadioConfig* {
+            auto* m = static_cast<MockVehicleEnv*>(ctx);
+            return m->has_cur_cfg ? &m->cur_cfg : nullptr;
+        };
+        e.request_radio_config = [](const rc::RadioConfig& cfg, void* ctx) {
+            auto* m = static_cast<MockVehicleEnv*>(ctx);
+            m->last_radio_req = cfg;
+            m->radio_req_calls++;
+        };
+        e.get_gps_sod = [](uint32_t* sod, void* ctx) {
+            auto* m = static_cast<MockVehicleEnv*>(ctx);
+            if (!m->gps_valid) {
+                return false;
+            }
+            *sod = m->gps_sod;
+            return true;
+        };
+        return e;
+    }
+};
+
+TEST(VehicleCmdDispatch, ArmDisarmAbortBeaconAndUnknown) {
+    MockVehicleEnv mock;
+    rc::VehicleCmdState st{};
+    const auto env = mock.env();
+
+    rc::CmdSduFields arm{rc::kVehicleCmdArmDisarm, 1, {1.0F, 0, 0, 0, 0}};
+    EXPECT_EQ(rc::vehicle_dispatch_command(st, env, arm),
+              static_cast<uint8_t>(rc::ccsds::CmdAckResult::kAccepted));
+    EXPECT_EQ(mock.fd_calls, 1);
+    EXPECT_EQ(mock.last_fd_sig, static_cast<uint16_t>(rc::SIG_ARM));
+
+    rc::CmdSduFields disarm{rc::kVehicleCmdArmDisarm, 2, {0.0F, 0, 0, 0, 0}};
+    EXPECT_EQ(rc::vehicle_dispatch_command(st, env, disarm),
+              static_cast<uint8_t>(rc::ccsds::CmdAckResult::kAccepted));
+    EXPECT_EQ(mock.fd_calls, 2);
+    EXPECT_EQ(mock.last_fd_sig, static_cast<uint16_t>(rc::SIG_DISARM));
+
+    rc::CmdSduFields abort_cmd{rc::kVehicleCmdFlightTermination, 3, {0, 0, 0, 0, 0}};
+    EXPECT_EQ(rc::vehicle_dispatch_command(st, env, abort_cmd),
+              static_cast<uint8_t>(rc::ccsds::CmdAckResult::kAccepted));
+    EXPECT_EQ(mock.fd_calls, 3);
+    EXPECT_EQ(mock.last_fd_sig, static_cast<uint16_t>(rc::SIG_ABORT));
+
+    rc::CmdSduFields beacon{rc::kVehicleCmdManualBeacon, 4, {0, 0, 0, 0, 0}};
+    EXPECT_EQ(rc::vehicle_dispatch_command(st, env, beacon),
+              static_cast<uint8_t>(rc::ccsds::CmdAckResult::kAccepted));
+    EXPECT_EQ(mock.beacon_calls, 1);
+
+    rc::CmdSduFields unknown{9999U, 5, {0, 0, 0, 0, 0}};
+    EXPECT_EQ(rc::vehicle_dispatch_command(st, env, unknown),
+              static_cast<uint8_t>(rc::ccsds::CmdAckResult::kDenied));
+}
+
+TEST(VehicleCmdDispatch, SetRadioConfigGatesAndPowerOnlyApply) {
+    MockVehicleEnv mock;
+    rc::VehicleCmdState st{};
+    const auto env = mock.env();
+
+    // Gate 1: not ground state -> denied
+    mock.ground_state = false;
+    rc::CmdSduFields set_phy{rc::kVehicleCmdSetRadioConfig, 10,
+                             {500.0F, 10.0F, 7.0F, 5.0F, 2.0F}};
+    EXPECT_EQ(rc::vehicle_dispatch_command(st, env, set_phy),
+              static_cast<uint8_t>(rc::ccsds::CmdAckResult::kDenied));
+    mock.ground_state = true;
+
+    // Gate 2: 20 dBm denied when opt-in disabled -> sets reject_reason copied to ACK
+    rc::CmdSduFields set_hp{rc::kVehicleCmdSetRadioConfig, 11,
+                            {250.0F, 10.0F, 7.0F, 5.0F, 20.0F}};
+    const uint8_t res_hp = rc::vehicle_dispatch_command(st, env, set_hp);
+    EXPECT_EQ(res_hp, static_cast<uint8_t>(rc::ccsds::CmdAckResult::kDenied));
+    EXPECT_EQ(st.reject_reason,
+              static_cast<uint8_t>(rc::RadioPowerReject::kOptInRequired));
+    rc::vehicle_stage_cmd_ack(st, env, set_hp, res_hp);
+    EXPECT_TRUE(st.pending_ack_valid);
+    EXPECT_EQ(st.pending_ack.reserved,
+              static_cast<uint8_t>(rc::RadioPowerReject::kOptInRequired));
+    EXPECT_EQ(st.reject_reason, 0U);
+
+    // Gate 3: catalog PHY change accepted, does NOT apply PHY immediately (COMM_CHANGE owns it)
+    const uint8_t res_phy = rc::vehicle_dispatch_command(st, env, set_phy);
+    EXPECT_EQ(res_phy, static_cast<uint8_t>(rc::ccsds::CmdAckResult::kAccepted));
+    EXPECT_EQ(mock.radio_req_calls, 0);
+
+    // Gate 4: power-only change with high power enabled applies locally immediately
+    mock.high_power = true;
+    const uint8_t res_pwr = rc::vehicle_dispatch_command(st, env, set_hp);
+    EXPECT_EQ(res_pwr, static_cast<uint8_t>(rc::ccsds::CmdAckResult::kAccepted));
+    EXPECT_EQ(mock.radio_req_calls, 1);
+    EXPECT_EQ(mock.last_radio_req.power_dbm, 20U);
+}
+
+TEST(VehicleCmdDispatch, QueryRadioConfigEchoesActiveConfig) {
+    MockVehicleEnv mock;
+    rc::VehicleCmdState st{};
+    const auto env = mock.env();
+
+    rc::CmdSduFields qry{rc::kVehicleCmdQueryRadioConfig, 22, {0, 0, 0, 0, 0}};
+    const uint8_t res = rc::vehicle_dispatch_command(st, env, qry);
+    EXPECT_EQ(res, static_cast<uint8_t>(rc::ccsds::CmdAckResult::kAccepted));
+    rc::vehicle_stage_cmd_ack(st, env, qry, res);
+    EXPECT_TRUE(st.pending_ack_valid);
+    EXPECT_EQ(st.pending_ack.cmd_seq, 22U);
+    EXPECT_EQ(st.pending_ack.cmd_id, rc::kVehicleCmdQueryRadioConfig);
+    EXPECT_EQ(st.pending_ack.cfg_bw_khz, 250U);
+    EXPECT_EQ(st.pending_ack.cfg_nav_hz, 10U);
+    EXPECT_EQ(st.pending_ack.cfg_sf, 7U);
+    EXPECT_EQ(st.pending_ack.cfg_cr, 5U);
+}
+
+TEST(VehicleCmdDispatch, TMinusRequiresGpsAndPacksEcho) {
+    MockVehicleEnv mock;
+    rc::VehicleCmdState st{};
+    const auto env = mock.env();
+
+    mock.gps_valid = false;
+    rc::CmdSduFields rel{rc::kVehicleCmdTMinus, 30, {0.0F, 5.0F, 0, 0, 0}};
+    EXPECT_EQ(rc::vehicle_dispatch_command(st, env, rel),
+              static_cast<uint8_t>(rc::ccsds::CmdAckResult::kDenied));
+
+    mock.gps_valid = true;
+    mock.gps_sod = 43200U;
+    const uint8_t res = rc::vehicle_dispatch_command(st, env, rel);
+    EXPECT_EQ(res, static_cast<uint8_t>(rc::ccsds::CmdAckResult::kAccepted));
+    rc::vehicle_stage_cmd_ack(st, env, rel, res);
+    const uint64_t packed = static_cast<uint64_t>(st.pending_ack.cfg_bw_khz) |
+        (static_cast<uint64_t>(st.pending_ack.cfg_nav_hz) << 16) |
+        (static_cast<uint64_t>(st.pending_ack.cfg_sf) << 24) |
+        (static_cast<uint64_t>(st.pending_ack.cfg_cr) << 32);
+    uint32_t accepted_sod = 0;
+    uint32_t veh_now = 0;
+    rc::tminus_unpack_echo(packed, &accepted_sod, &veh_now);
+    EXPECT_EQ(accepted_sod, 43500U);
+    EXPECT_EQ(veh_now, 43200U);
+}
+
+TEST(VehicleCmdDispatch, HandleCmdSduUnpacksDispatchesAndStagesAck) {
+    MockVehicleEnv mock;
+    rc::VehicleCmdState st{};
+    const auto env = mock.env();
+
+    const rc::CmdSduFields in{rc::kVehicleCmdArmDisarm, 7, {0.0F, 0, 0, 0, 0}};
+    uint8_t raw[rc::kCmdSduUserBytes] = {};
+    ASSERT_EQ(rc::pack_cmd_sdu_user(raw, sizeof(raw), in), rc::kCmdSduUserBytes);
+    std::byte bytes[rc::kCmdSduUserBytes] = {};
+    for (std::size_t i = 0; i < rc::kCmdSduUserBytes; ++i) {
+        bytes[i] = std::byte{raw[i]};
+    }
+
+    EXPECT_FALSE(rc::vehicle_handle_cmd_sdu(st, env, std::span<const std::byte>(bytes, 4)));
+    EXPECT_TRUE(rc::vehicle_handle_cmd_sdu(st, env, bytes));
+    EXPECT_EQ(mock.last_fd_sig, static_cast<uint16_t>(rc::SIG_DISARM));
+    EXPECT_TRUE(st.pending_ack_valid);
+    EXPECT_EQ(st.pending_ack.cmd_seq, 7U);
+    EXPECT_EQ(st.pending_ack.cmd_id, rc::kVehicleCmdArmDisarm);
+    EXPECT_EQ(st.pending_ack.result, static_cast<uint8_t>(rc::ccsds::CmdAckResult::kAccepted));
+}
+
+}  // namespace

@@ -154,13 +154,16 @@ if(BUILD_TESTS)
 
     # ------------------------------------------------------------------
     # Telemetry library (no SDK dependencies)
-    # IVP-58: CCSDS + MAVLink encoders
+    # IVP-58 / Step 4.3: MAVLink USB encoder, Starcom adapt, cmd dispatch & coordinator
     # ------------------------------------------------------------------
     add_library(rc_telemetry STATIC
-        src/telemetry/telemetry_encoder.cpp
+        src/telemetry/mavlink_encoder.cpp
         src/telemetry/mavlink_rx.cpp
+        src/telemetry/starcom_log_printer.cpp
+        src/telemetry/vehicle_cmd_dispatch.cpp
         src/station/gcs_mavlink.cpp
         src/station/cmd_latch.cpp
+        src/station/station_cmd_coordinator.cpp
         src/starcom_adapt/nav_sdu.cpp
         src/starcom_adapt/cmd_sdu.cpp
         src/starcom_adapt/bearer_timing.cpp
@@ -180,7 +183,7 @@ if(BUILD_TESTS)
         ${CMAKE_CURRENT_LIST_DIR}/src/logging
         ${CMAKE_CURRENT_LIST_DIR}/lib/mavlink
     )
-    target_link_libraries(rc_telemetry PUBLIC Starcom::starcom qep)  # qep: the generated Prox machine runs on QP/C QEP
+    target_link_libraries(rc_telemetry PUBLIC Starcom::starcom qep rc_log)  # qep: the generated Prox machine runs on QP/C QEP
 
     # ------------------------------------------------------------------
     # QEP library (IVP-67, vendored QP/C 8.1.3 HSM dispatch engine)
@@ -513,10 +516,14 @@ else()
         src/drivers/spi_bus.cpp
         src/drivers/rfm95w.cpp
         src/drivers/rfm95w_airtime.cpp
-        src/telemetry/telemetry_encoder.cpp
+        src/telemetry/mavlink_encoder.cpp
         src/telemetry/mavlink_rx.cpp
+        src/telemetry/starcom_log_printer.cpp
+        src/telemetry/vehicle_cmd_dispatch.cpp
         src/station/gcs_mavlink.cpp
         src/station/cmd_latch.cpp
+        src/station/station_cmd_coordinator.cpp
+        src/station/usb_gcs_bridge.cpp
         src/starcom_adapt/nav_sdu.cpp
         src/starcom_adapt/cmd_sdu.cpp
         src/starcom_adapt/bearer_timing.cpp
@@ -685,10 +692,14 @@ else()
         src/safety/fault_inject.cpp      # R-25-exec step 3: migrated from src/dev/, gated by test_mode
         src/safety/station_fault_inject.cpp  # R-25-exec step 6: migrated from src/dev/, gated by test_mode
         src/safety/health_monitor.cpp
-        src/telemetry/telemetry_encoder.cpp
+        src/telemetry/mavlink_encoder.cpp
         src/telemetry/mavlink_rx.cpp
+        src/telemetry/starcom_log_printer.cpp
+        src/telemetry/vehicle_cmd_dispatch.cpp
         src/station/gcs_mavlink.cpp
         src/station/cmd_latch.cpp
+        src/station/station_cmd_coordinator.cpp
+        src/station/usb_gcs_bridge.cpp
         src/starcom_adapt/nav_sdu.cpp
         src/starcom_adapt/cmd_sdu.cpp
         src/starcom_adapt/bearer_timing.cpp

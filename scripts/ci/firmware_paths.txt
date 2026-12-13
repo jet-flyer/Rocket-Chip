@@ -111,7 +111,9 @@ src/logging/radio_config_storage*
 src/diag/radio_rate_counters*
 src/diag/link_baseline*
 include/rocketchip/radio_config*
-include/rocketchip/telemetry_encoder*
+include/rocketchip/mavlink_encoder*
+include/rocketchip/command_ack*
+src/station/station_cmd_coordinator*
 starcom/include/
 starcom/src/
 starcom/third_party/
@@ -230,6 +232,8 @@ src/flight_director/mission_profile_data.h
 src/active_objects/ao_flight_director.cpp
 src/active_objects/ao_flight_director.h
 src/active_objects/ao_telemetry.cpp
+src/telemetry/vehicle_cmd_dispatch.cpp
+src/telemetry/vehicle_cmd_dispatch.h
 src/starcom_adapt/cmd_sdu.cpp
 src/starcom_adapt/cmd_sdu.h
 src/active_objects/ao_rcos.cpp
@@ -287,6 +291,10 @@ src/station/gcs_mavlink.cpp
 src/station/gcs_mavlink.h
 src/station/cmd_latch.cpp
 src/station/cmd_latch.h
+src/station/station_cmd_coordinator.cpp
+src/station/station_cmd_coordinator.h
+src/station/usb_gcs_bridge.cpp
+src/station/usb_gcs_bridge.h
 # LED mode dispatch and the fault decode for the ARM indication (audit
 # 2026-12-02). status_led_set_mode picks the LED backend and sets the mode
 # (status_led.cpp:126-134; called by ao_led_engine.cpp:95); status_led_policy.h
@@ -302,11 +310,12 @@ src/notify/notify_resolver.h
 # shown, through decode_health_faults (notify_resolver.h:44-70).
 include/rocketchip/rgb_led_animate.h
 include/rocketchip/notify_intents.h
-# telemetry_encoder.*: ARM flag and state in the MAVLink heartbeat (H3 cause c).
-# The phase map at telemetry_encoder.cpp:171-172 is out of date
-# (flight_state.h:39-48). The fix is a separate, later step.
-src/telemetry/telemetry_encoder.cpp
-include/rocketchip/telemetry_encoder.h
+# mavlink_encoder.*: ARM flag and state in the MAVLink heartbeat (H3 cause c),
+# extracted from retired telemetry_encoder.* (Item 4 Step 4.3). The phase map
+# fix is a separate, later step. command_ack.h carries CommandAckPayload.
+src/telemetry/mavlink_encoder.cpp
+include/rocketchip/mavlink_encoder.h
+include/rocketchip/command_ack.h
 
 # Tier 3: timing and scheduling (boot order, QF tick, QV scheduler, all
 # compiled QP files, watchdog, build logic)
@@ -525,6 +534,8 @@ include/rocketchip/telemetry_state.h
 include/rocketchip/time_sync.h
 include/rocketchip/vehicle_met.h
 src/telemetry/mavlink_rx.cpp
+src/telemetry/starcom_log_printer.cpp
+src/telemetry/starcom_log_printer.h
 
 # DEV_MODE only: the forced TX timeout latch (debug o). Field images do not
 # build it. Same rule as the other dev-only debug items.

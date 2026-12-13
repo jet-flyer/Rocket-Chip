@@ -131,10 +131,19 @@ add_executable(test_eskf_reset test_eskf_reset.cpp)
 target_link_libraries(test_eskf_reset PRIVATE rc_fusion GTest::gtest_main)
 gtest_discover_tests(test_eskf_reset)
 
-# IVP-58: Telemetry encoder (CCSDS + MAVLink)
-add_executable(test_telemetry_encoder test_telemetry_encoder.cpp)
-target_link_libraries(test_telemetry_encoder PRIVATE rc_telemetry Starcom::starcom GTest::gtest_main)
-gtest_discover_tests(test_telemetry_encoder)
+# IVP-58 / Step 4.3: USB GCS MAVLink encoder + CommandAckPayload + Starcom host link
+add_executable(test_mavlink_encoder test_mavlink_encoder.cpp)
+target_link_libraries(test_mavlink_encoder PRIVATE rc_telemetry Starcom::starcom GTest::gtest_main)
+gtest_discover_tests(test_mavlink_encoder)
+
+# Step 4.3: Vehicle command dispatch and station command coordinator
+add_executable(test_vehicle_cmd_dispatch test_vehicle_cmd_dispatch.cpp)
+target_link_libraries(test_vehicle_cmd_dispatch PRIVATE rc_telemetry GTest::gtest_main)
+gtest_discover_tests(test_vehicle_cmd_dispatch)
+
+add_executable(test_station_cmd_coordinator test_station_cmd_coordinator.cpp)
+target_link_libraries(test_station_cmd_coordinator PRIVATE rc_telemetry GTest::gtest_main)
+gtest_discover_tests(test_station_cmd_coordinator)
 
 # Starcom consumer prep: nav SDU packer (no mavlink / encoder)
 add_executable(test_nav_sdu

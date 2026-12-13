@@ -4,7 +4,7 @@
 
 #include "rocketchip/mavlink_rx.h"
 #include "rocketchip/mavlink_rx.h"  // double-include guard test
-#include "rocketchip/telemetry_encoder.h"
+#include "rocketchip/mavlink_encoder.h"
 #include "flight_director/flight_state.h"
 
 #include <string.h>

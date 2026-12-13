@@ -13,6 +13,7 @@
 #include "rocketchip/job.h"
 #include "rocketchip/version.h"
 #include "starcom_adapt/sc_air.h"
+#include "starcom_adapt/nav_sdu.h"
 #include "rocketchip/shared_state.h"     // g_* + core1_i2c_pause/resume (R-17)
 #include "safety/health_monitor.h"
 #include "safety/anomalous_boot.h"
@@ -22,7 +23,6 @@
 #include "rocketchip/pcm_frame.h"
 #include "rocketchip/telemetry_state.h"
 #include "rocketchip/station_output_mode.h"
-#include "rocketchip/telemetry_encoder.h"
 #include "core1/sensor_core1.h"
 #include "drivers/i2c_master.h"
 #include "rocketchip/i2c_strap.h"
@@ -847,7 +847,7 @@ void cli_print_hw_status() {
             rc::rc_log("[MODE] RX — %s output ('m' to cycle)\n", mode_name);
         } else {
             rc::rc_log("[MODE] TX CCSDS %dB%s\n",
-                   static_cast<int>(rc::ccsds::kNavPacketLen),
+                   static_cast<int>(6U + rc::kNavSduUserBytes),
                    AO_Telemetry_get_mavlink_output() ? " + USB MAVLink" : "");
         }
     } else if (g_spiInitialized) {
