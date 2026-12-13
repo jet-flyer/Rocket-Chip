@@ -77,7 +77,7 @@ Severity (Inference, eval B1): code that names and enables a pyro output is grad
 
 - Calibration (`src/calibration/*` apply path) is in Tier 1. The flash writer stays in Tier 4.
 - WMM tables are in Tier 1. `eskf.cpp` `update_mag_3axis` at line 951 uses the Earth field.
-- GPS drivers and the nav path into the ESKF are in Tier 1. GPS is fused (`update_gps_position` at `eskf.cpp:1272`, `update_gps_velocity` at `eskf.cpp:1334`). `nav_sdu` (downlink telemetry pack) is not that path and stays out. `gps_pa1010d_legacy.*` is in the tree but is not compiled and is not referenced, so it stays out.
+- GPS drivers and the nav path into the ESKF are in Tier 1. GPS is fused (`update_gps_position` at `eskf.cpp:1272`, `update_gps_velocity` at `eskf.cpp:1334`). `nav_sdu` (downlink telemetry pack) is not that path and stays out. `gps_pa1010d_legacy.*` (along with the other unused `*_legacy` drivers) were removed in Step 4.8a.
 - `ao_health_monitor.*` is in Tier 2 (`test_mode_evaluate` at line 93). `health_monitor.cpp:636` sets `go_nogo_ready`.
 - Lost-link failsafe is in Tier 6. See the line correction below: `rf_deadman_fired` is not the flight caller. Hail, PLCW, link quality and telemetry framing stay out because they carry or display link information and do not command, arm, deploy or abort (they are still graded, SwCI 3 or 4 under 882E Table V, and not dismissed). The uplink receive path that delivers a command to ARM (`byte_pump`, `pltu`, `crc`, `v3`, `space_packet`) moved into Tier 2 on 2026-12-02, reversing the 2026-12-01 decision that put it out. The FARM-P accept check, which is in Tier 2 (commands use Sequence Controlled service).
 - Other logging is mission-critical and not on the safety list, except the flash writer and page-writer timing, which stay in Tier 4 (H5).
@@ -530,7 +530,6 @@ After the move, the debug menu drops off the safety list, because its action ite
 |---|---|---|
 | `src/cli/rc_os_debug.cpp` / `.h` | out | ESKF live readout only (`cli_debug_start_eskf_live`). Read-only. Not useful to a typical user; will sit behind DEV_MODE with other debug readouts. |
 | `src/starcom_adapt/nav_sdu.cpp` / `.h` | out | Downlink nav telemetry pack/unpack. Not the GPS path into the ESKF; it packs data for the downlink only. |
-| `src/drivers/gps_pa1010d_legacy.cpp` / `.h` | out | In the tree, but not in `CMakeLists.txt` and not referenced by flight code. |
 | Other `src/logging/*` (ring_buffer, log_decimator, flight_table, flight_download; `psram_init` is in Tier 3) | out (mission-critical) | Log payload will not fire a pyro. 882E 4 or 5. Flash writer/timing stays in Tier 4. |
 | Link-state numbers, Prox-1, COP-P framing other than FARM-P accept and the receive path | out (does not command; graded SwCI 3 or 4, not dismissed) | Bookkeeping that does not command. Forced-ACQ is in Tier 6. FARM-P accept and the receive path are in Tier 2. |
 | `src/safety/station_phy_scan.h` | out | Station-only late-join PHY scan (header comment lines 4–8). Not on the vehicle. |
