@@ -98,7 +98,9 @@ if(BUILD_TESTS)
     # Fusion library (no SDK dependencies)
     # ------------------------------------------------------------------
     add_library(rc_fusion STATIC
-        src/fusion/eskf.cpp
+        src/fusion/eskf_core.cpp
+        src/fusion/eskf_meas.cpp
+        src/fusion/eskf_health.cpp
         src/fusion/eskf_codegen.cpp
         src/fusion/ud_factor.cpp
         src/fusion/wmm_tables.cpp
@@ -472,7 +474,9 @@ else()
         src/math/quat.cpp
 
         # IVP-42a: ESKF core propagation
-        src/fusion/eskf.cpp
+        src/fusion/eskf_core.cpp
+        src/fusion/eskf_meas.cpp
+        src/fusion/eskf_health.cpp
         src/fusion/eskf_codegen.cpp
         src/fusion/eskf_runner.cpp
 
@@ -687,7 +691,9 @@ else()
         src/diag/qf_tick.cpp                        # 100 Hz QF tick alarm
         src/math/vec3.cpp
         src/math/quat.cpp
-        src/fusion/eskf.cpp
+        src/fusion/eskf_core.cpp
+        src/fusion/eskf_meas.cpp
+        src/fusion/eskf_health.cpp
         src/fusion/eskf_codegen.cpp
         src/fusion/eskf_runner.cpp
         src/fusion/wmm_tables.cpp
@@ -770,13 +776,17 @@ else()
         PROPERTIES COMPILE_OPTIONS "-Wpedantic;-Wshadow;-Wfloat-equal")
 
     # IVP-42d / IVP-47: Per-file -O2 for ESKF propagation and codegen.
-    # eskf.cpp: -O2 for stack optimization (LL Entry 1 / council R-4).
+    # eskf_{core,meas,health}.cpp: -O2 for stack optimization (LL Entry 1 / council R-4).
     # eskf_codegen.cpp: -O2 critical for codegen performance (199 CSE intermediates).
     # COMPILE_OPTIONS *replaces* the property set at :598 (it does not append), so
-    # these two lines MUST re-carry -Wshadow/-Wfloat-equal/-Wnon-virtual-dtor or these
+    # these lines MUST re-carry -Wshadow/-Wfloat-equal/-Wnon-virtual-dtor or these
     # flight-critical fusion files silently fall out of the warning gate. (Caught 2026-06-24
     # by the L2-P5 positive-control sweep — ungated since this -O2 override was added.)
-    set_source_files_properties(src/fusion/eskf.cpp PROPERTIES COMPILE_OPTIONS "-O2;-Wpedantic;-Wshadow;-Wfloat-equal;-Wnon-virtual-dtor")
+    set_source_files_properties(
+        src/fusion/eskf_core.cpp
+        src/fusion/eskf_meas.cpp
+        src/fusion/eskf_health.cpp
+        PROPERTIES COMPILE_OPTIONS "-O2;-Wpedantic;-Wshadow;-Wfloat-equal;-Wnon-virtual-dtor")
     set_source_files_properties(src/fusion/eskf_codegen.cpp PROPERTIES COMPILE_OPTIONS "-O2;-Wpedantic;-Wshadow;-Wfloat-equal;-Wnon-virtual-dtor")
 
     # Include directories — split into our code (-I, pedantic-checked) and

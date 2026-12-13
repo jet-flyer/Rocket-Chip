@@ -142,7 +142,9 @@ ESKF, detectors, phase machine, Core 1 sensor loop, IMU/baro/I2C drivers, calibr
 
 | File | Why (what it does) | Hazard | Tag | 882E | Evidence |
 |---|---|---|---|---|---|
-| `src/fusion/eskf.cpp` | ESKF predict/update: the state estimate the flight director acts on | H1, H2 | safety-critical | 1 | `src/fusion/eskf.cpp:344: void ESKF::predict(...)` ; `update_mag_3axis` at 951; `update_gps_position` at 1272; `update_gps_velocity` at 1334 |
+| `src/fusion/eskf_core.cpp` | ESKF init, predict, reset, UD sync, and phase Q/R (split from `eskf.cpp`, Step 4.7) | H1, H2 | safety-critical | 1 | `eskf_core.cpp` `ESKF::init`, `ESKF::predict`, `ESKF::reset` |
+| `src/fusion/eskf_meas.cpp` | ESKF Bierman measurement updates: baro, mag heading/3-axis, ZUPT, GPS pos/vel, origin/reset (split from `eskf.cpp`, Step 4.7) | H1, H2 | safety-critical | 1 | `eskf_meas.cpp` `ESKF::update_baro`, `update_mag_3axis`, `update_gps_position`, `update_gps_velocity` |
+| `src/fusion/eskf_health.cpp` | ESKF covariance clamping, health checks, P-growth divergence guard, and inhibit controls (split from `eskf.cpp`, Step 4.7) | H1, H2 | safety-critical | 1 | `eskf_health.cpp` `ESKF::clamp_covariance`, `ESKF::healthy`, `ESKF::check_p_growth` |
 | `src/fusion/eskf.h` | ESKF interface | H1, H2 | safety-critical | 1 | `src/fusion/eskf.h:28: struct ESKF {` |
 | `src/fusion/eskf_codegen.cpp` | generated ESKF math used by eskf.cpp | H1, H2 | safety-critical | 1 | `src/fusion/eskf_codegen.cpp:41: void codegen_fpft(...)` |
 | `src/fusion/eskf_codegen.h` | generated ESKF math interface | H1, H2 | safety-critical | 1 | `src/fusion/eskf_codegen.h:2` |

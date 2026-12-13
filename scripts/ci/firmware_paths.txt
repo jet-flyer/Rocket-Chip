@@ -136,7 +136,9 @@ starcom/adapters/rp2350/
 [isolate:safety-critical]
 # Tier 1: flight estimate and flight decisions (ESKF, detectors, phase machine,
 # Core 1 sensor loop, IMU/baro/I2C drivers, calibration apply path, WMM, GPS path)
-src/fusion/eskf.cpp
+src/fusion/eskf_core.cpp
+src/fusion/eskf_meas.cpp
+src/fusion/eskf_health.cpp
 src/fusion/eskf.h
 src/fusion/eskf_codegen.cpp
 src/fusion/eskf_codegen.h
