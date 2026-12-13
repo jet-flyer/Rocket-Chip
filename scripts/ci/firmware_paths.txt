@@ -189,7 +189,10 @@ src/drivers/dps310_poll.h
 src/drivers/i2c_master.cpp
 src/drivers/i2c_master.h
 src/drivers/i2c_timing.h
-src/calibration/calibration_manager.cpp
+src/calibration/cal_internal.h
+src/calibration/cal_apply.cpp
+src/calibration/cal_solvers_imu_baro.cpp
+src/calibration/cal_solver_mag.cpp
 src/calibration/calibration_manager.h
 src/calibration/calibration_data.cpp
 src/calibration/calibration_data.h
@@ -398,6 +401,7 @@ src/logging/flash_job_plan.h
 src/logging/flight_log_layout.h
 src/calibration/calibration_storage.cpp
 src/calibration/calibration_storage.h
+src/calibration/cal_storage.cpp
 src/calibration/cal_persist_gate.h
 src/logging/radio_config_storage.cpp
 src/logging/radio_config_storage.h

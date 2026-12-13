@@ -195,7 +195,10 @@ ESKF, detectors, phase machine, Core 1 sensor loop, IMU/baro/I2C drivers, calibr
 | `src/drivers/i2c_master.cpp` | I2C bus the IMU, baro, and I2C GPS use | H1, H2, H5 | safety-critical | 1 | `src/drivers/i2c_master.cpp:22` |
 | `src/drivers/i2c_master.h` | interface | H1, H2, H5 | safety-critical | 1 | `src/drivers/i2c_master.h:43` |
 | `src/drivers/i2c_timing.h` | I2C timing | H1, H2, H5 | safety-critical | 1 | `src/drivers/i2c_timing.h:4` |
-| `src/calibration/calibration_manager.cpp` | holds the cal store; apply functions used on every IMU/mag sample | H1, H2 | safety-critical | 1 | `calibration_apply_accel_with` at 1104; gyro 1081; mag 1138 |
+| `src/calibration/cal_apply.cpp` | Tier 1 flight calibration apply paths (`apply_{gyro,accel,mag}_with`), owns `g_calibration`, barometric AGL (extracted from `calibration_manager.cpp`, Step 4.6) | H1, H2 | safety-critical | 1 | `cal_apply.cpp` `calibration_apply_{accel,gyro,mag}_with` |
+| `src/calibration/cal_solvers_imu_baro.cpp` | IMU (gyro, level, 6-pos) and baro calibration workflows + 6-DOF Gauss-Newton solver (extracted from `calibration_manager.cpp`, Step 4.6) | H1, H2 | safety-critical | 1 | `cal_solvers_imu_baro.cpp` `calibration_compute_6pos`, `calibration_feed_*` |
+| `src/calibration/cal_solver_mag.cpp` | Magnetometer sampling, coverage mask, and sphere + 9-param ellipsoid LM solver (extracted from `calibration_manager.cpp`, Step 4.6) | H1, H2 | safety-critical | 1 | `cal_solver_mag.cpp` `calibration_compute_mag_cal` |
+| `src/calibration/cal_internal.h` | Internal cross-TU header shared by split `cal_*.cpp` modules | H1, H2 | safety-critical | 1 | `rc::cal_internal::store`, `jtj_workspace` |
 | `src/calibration/calibration_manager.h` | interface | H1, H2 | safety-critical | 1 | applies through the manager |
 | `src/calibration/calibration_data.cpp` | cal data types and CRC | H1, H2 | safety-critical | 1 | data the apply path reads |
 | `src/calibration/calibration_data.h` | cal store layout | H1, H2 | safety-critical | 1 | layout of IMU/baro/mag/WMM fields |
@@ -393,6 +396,7 @@ Flash map, page writer, erase plan, cal and radio-config sector writers, log tic
 | `src/logging/flight_log_layout.h` | log offsets in flash | H5 | safety-critical | 1 | `src/logging/flight_log_layout.h:29` |
 | `src/calibration/calibration_storage.cpp` | writes the cal sectors | H5, H1, H2 | safety-critical | 1 | `src/calibration/calibration_storage.cpp:18` |
 | `src/calibration/calibration_storage.h` | interface | H5, H1, H2 | safety-critical | 1 | storage writer interface |
+| `src/calibration/cal_storage.cpp` | Tier 4 calibration flash persistence and boot load/save/reset orchestration (extracted from `calibration_manager.cpp`, Step 4.6) | H5, H1, H2 | safety-critical | 1 | `cal_storage.cpp` `calibration_save`, `calibration_load`, `calibration_reset` |
 | `src/calibration/cal_persist_gate.h` | refuses cal flash writes unless phase is kIdle | H5, H3 | safety-critical | 2 | `cal_persist_allowed` — true only in `kIdle` |
 | `src/logging/radio_config_storage.cpp` | writes the radio-config sectors | H5 | safety-critical | 1 | `src/logging/radio_config_storage.cpp:70` |
 | `src/logging/flash_gate.cpp` | flash_safe_execute timing | H5 | safety-critical | 1 | `src/logging/flash_gate.cpp:3` |

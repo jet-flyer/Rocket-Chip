@@ -780,6 +780,21 @@ target_include_directories(test_calibration_lm PRIVATE
     ${CMAKE_SOURCE_DIR})
 gtest_discover_tests(test_calibration_lm)
 
+# Item 4 Step 4.6: host coverage for split calibration apply + IMU/baro/6-pos solvers.
+add_executable(test_calibration_manager
+    test_calibration_manager.cpp
+    ${CMAKE_SOURCE_DIR}/src/calibration/cal_apply.cpp
+    ${CMAKE_SOURCE_DIR}/src/calibration/cal_solvers_imu_baro.cpp
+    ${CMAKE_SOURCE_DIR}/src/calibration/calibration_data.cpp
+    ${CMAKE_SOURCE_DIR}/src/calibration/lm_solver.cpp)
+target_link_libraries(test_calibration_manager PRIVATE GTest::gtest_main)
+target_include_directories(test_calibration_manager PRIVATE
+    ${CMAKE_SOURCE_DIR}
+    ${CMAKE_SOURCE_DIR}/include
+    ${CMAKE_SOURCE_DIR}/src
+    ${CMAKE_SOURCE_DIR}/src/calibration)
+gtest_discover_tests(test_calibration_manager)
+
 # R-5 Unit B (2026-05-16): rc_log host tests — printf-subset formatter byte-on-wire
 # parity against libc snprintf for the 13 format-spec patterns from
 # docs/audits/STDIO_FORMAT_SPEC_INVENTORY_2026-05-15.md plus truncation

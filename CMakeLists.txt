@@ -422,7 +422,10 @@ else()
 
         # IVP-14: Calibration system
         src/calibration/calibration_data.cpp
-        src/calibration/calibration_manager.cpp
+        src/calibration/cal_apply.cpp
+        src/calibration/cal_storage.cpp
+        src/calibration/cal_solvers_imu_baro.cpp
+        src/calibration/cal_solver_mag.cpp
         src/calibration/calibration_storage.cpp
         src/calibration/cal_hooks.cpp
         src/calibration/lm_solver.cpp     # R-6c (2026-05-07 audit): extracted from calibration_manager.cpp
@@ -636,7 +639,10 @@ else()
         src/drivers/rfm95w.cpp
         src/drivers/rfm95w_airtime.cpp
         src/calibration/calibration_data.cpp
-        src/calibration/calibration_manager.cpp
+        src/calibration/cal_apply.cpp
+        src/calibration/cal_storage.cpp
+        src/calibration/cal_solvers_imu_baro.cpp
+        src/calibration/cal_solver_mag.cpp
         src/calibration/calibration_storage.cpp
         src/calibration/cal_hooks.cpp
         src/calibration/lm_solver.cpp     # R-6c (2026-05-07 audit): extracted from calibration_manager.cpp
