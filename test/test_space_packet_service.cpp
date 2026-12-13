@@ -367,3 +367,117 @@ TEST(SpacePacketService, IdleFlagStaysClearAndEmptyOctetIsRejected) {
   EXPECT_EQ(static_cast<unsigned>(out[0]) & 0x10u, 0x10u);
   EXPECT_EQ(headerSeq(std::span<const std::byte>(out.data(), *cmd_n)), 0);
 }
+
+TEST(SpacePacketEndpoint, BoundedCapacityAndCounterContinuity) {
+  using starcom::ccsds::SpacePacketEndpoint;
+  static_assert(sizeof(SpacePacketEndpoint<4>) <= 64u);
+
+  SpacePacketEndpoint<2> ep{};
+  EXPECT_TRUE(ep.registerPath(kNav, ServiceType::octet_string));
+  EXPECT_TRUE(ep.registerPath(kCmd, ServiceType::octet_string));
+  EXPECT_FALSE(ep.registerPath(Apid{0x006}, ServiceType::octet_string));
+
+  const std::array<std::byte, 2> data{std::byte{0xAA}, std::byte{0xBB}};
+  std::array<std::byte, 16> out{};
+  OctetStringRequest nav{};
+  nav.octets = asSpan(data);
+  nav.apid = kNav;
+  for (int i = 0; i < 16384; ++i) {
+    const auto n = ep.octetStringRequest(out, nav);
+    ASSERT_TRUE(n.has_value());
+    if (i == 16383) {
+      EXPECT_EQ(headerSeq(std::span<const std::byte>(out.data(), *n)), 16383u);
+    }
+  }
+  EXPECT_EQ(ep.txCount(kNav), 0u);
+  const auto wrapped = ep.octetStringRequest(out, nav);
+  ASSERT_TRUE(wrapped.has_value());
+  EXPECT_EQ(headerSeq(std::span<const std::byte>(out.data(), *wrapped)), 0u);
+  EXPECT_EQ(ep.txCount(kNav), 1u);
+
+  // Re-registering an existing APID must not reset continuous counters.
+  EXPECT_TRUE(ep.registerPath(kNav, ServiceType::packet));
+  EXPECT_EQ(ep.txCount(kNav), 1u);
+  EXPECT_EQ(ep.txCount(kCmd), 0u);
+
+  // Failed encode (buffer too small) must not advance tx_count.
+  std::array<std::byte, 4> tiny{};
+  const auto too_small = ep.octetStringRequest(tiny, nav);
+  ASSERT_FALSE(too_small.has_value());
+  EXPECT_EQ(too_small.error(), Error::buffer_too_small);
+  EXPECT_EQ(ep.txCount(kNav), 1u);
+}
+
+TEST(SpacePacketEndpoint, RxDataLossWrapAndPeerRebootResync) {
+  using starcom::ccsds::SpacePacketEndpoint;
+
+  SpacePacketEndpoint<4> ep{};
+  ASSERT_TRUE(ep.registerPath(kNav, ServiceType::octet_string));
+  ASSERT_TRUE(ep.registerPath(kCmd, ServiceType::packet));
+
+  const std::array<std::byte, 1> data{std::byte{0x42}};
+  std::array<std::byte, 16> pkt{};
+
+  // In-sequence 0, 1 -> no loss.
+  for (std::uint16_t s = 0; s < 2u; ++s) {
+    const auto n = encodeSpacePacket(pkt, fieldsFor(kNav, s, false), asSpan(data));
+    ASSERT_TRUE(n.has_value());
+    const auto rx = ep.packetReception(std::span<const std::byte>(pkt.data(), *n));
+    ASSERT_TRUE(rx.has_value());
+    EXPECT_EQ(rx->service, ServiceType::octet_string);
+    EXPECT_FALSE(rx->data_loss);
+    EXPECT_EQ(rx->lost_count, 0u);
+  }
+  EXPECT_EQ(ep.rxExpect(kNav), 2u);
+  EXPECT_EQ(ep.rxLost(kNav), 0u);
+
+  // Jump from expected 2 to 5 -> 3 lost packets.
+  {
+    const auto n = encodeSpacePacket(pkt, fieldsFor(kNav, 5, false), asSpan(data));
+    ASSERT_TRUE(n.has_value());
+    const auto rx = ep.octetStringIndication(std::span<const std::byte>(pkt.data(), *n));
+    ASSERT_TRUE(rx.has_value());
+    EXPECT_TRUE(rx->data_loss);
+    EXPECT_EQ(rx->lost_count, 3u);
+    EXPECT_EQ(ep.rxExpect(kNav), 6u);
+    EXPECT_EQ(ep.rxLost(kNav), 3u);
+  }
+
+  // Peer reboot resets seq to 0 (backward modulo jump >= 8192): resync cleanly.
+  {
+    const auto n = encodeSpacePacket(pkt, fieldsFor(kNav, 0, false), asSpan(data));
+    ASSERT_TRUE(n.has_value());
+    const auto rx = ep.octetStringIndication(std::span<const std::byte>(pkt.data(), *n));
+    ASSERT_TRUE(rx.has_value());
+    EXPECT_FALSE(rx->data_loss);
+    EXPECT_EQ(rx->lost_count, 0u);
+    EXPECT_EQ(ep.rxExpect(kNav), 1u);
+    EXPECT_EQ(ep.rxLost(kNav), 3u);
+  }
+
+  // Forward wraparound across 16383 -> 2 counts 2 missed packets (0 and 1).
+  EXPECT_EQ(ep.noteRxSeq(kNav, 16383u), 0u);  // backward jump from 1 to 16383 resyncs to 0
+  EXPECT_EQ(ep.rxExpect(kNav), 0u);
+  EXPECT_EQ(ep.noteRxSeq(kNav, 2u), 2u);
+  EXPECT_EQ(ep.rxExpect(kNav), 3u);
+  EXPECT_EQ(ep.rxLost(kNav), 5u);
+
+  // Idle APID forces secondary_header false even when requested true.
+  ASSERT_TRUE(ep.registerPath(kIdleApid, ServiceType::octet_string));
+  OctetStringRequest idle{};
+  idle.octets = asSpan(data);
+  idle.apid = kIdleApid;
+  idle.secondary_header = true;
+  const auto idle_n = ep.octetStringRequest(pkt, idle);
+  ASSERT_TRUE(idle_n.has_value());
+  const auto idle_v = decodeSpacePacket(std::span<const std::byte>(pkt.data(), *idle_n));
+  ASSERT_TRUE(idle_v.has_value());
+  EXPECT_FALSE(idle_v->fields.secondary_header);
+
+  // Unregistered APID or wrong service returns sp_sap.
+  const auto bad_n = encodeSpacePacket(pkt, fieldsFor(Apid{0x006}, 0, false), asSpan(data));
+  ASSERT_TRUE(bad_n.has_value());
+  const auto bad_rx = ep.packetReception(std::span<const std::byte>(pkt.data(), *bad_n));
+  ASSERT_FALSE(bad_rx.has_value());
+  EXPECT_EQ(bad_rx.error(), Error::sp_sap);
+}

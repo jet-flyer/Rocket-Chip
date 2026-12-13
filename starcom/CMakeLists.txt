@@ -37,6 +37,8 @@ add_library(starcom STATIC
   src/ccsds/clcw.cpp
   src/ccsds/copp.cpp
   src/ccsds/uslp.cpp
+  src/ccsds/farm1.cpp
+  src/ccsds/fop1.cpp
   src/ccsds/cop1.cpp
   src/ccsds/mac.cpp
   src/ccsds/conv.cpp

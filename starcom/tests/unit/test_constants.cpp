@@ -6,10 +6,13 @@
 #include "starcom/ccsds/cop1.h"
 #include "starcom/ccsds/copp.h"
 #include "starcom/ccsds/crc.h"
+#include "starcom/ccsds/farm1.h"
+#include "starcom/ccsds/fop1.h"
 #include "starcom/ccsds/mac.h"
 #include "starcom/ccsds/plcw.h"
 #include "starcom/ccsds/pltu.h"
 #include "starcom/ccsds/space_packet.h"
+#include "starcom/ccsds/space_packet_service.h"
 #include "starcom/ccsds/types.h"
 #include "starcom/ccsds/uslp.h"
 #include "starcom/ccsds/v3.h"
@@ -75,6 +78,8 @@ static_assert(kPlExtScramShift == 9U);
 static_assert(kPlExtDiffBit == 11U);
 static_assert(kPlExtRsBit == 12U);
 static_assert(kFopPSentCap == 127U);
+static_assert(kSpacePacketSeqMask == 0x3FFFU);
+static_assert(kSpacePacketSeqHalf == 0x2000U);
 
 }  // namespace starcom::ccsds
 

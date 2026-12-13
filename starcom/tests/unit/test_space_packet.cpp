@@ -10,6 +10,7 @@
 #include "heap_trap.h"
 #include "starcom/ccsds/pltu.h"
 #include "starcom/ccsds/space_packet.h"
+#include "starcom/ccsds/space_packet_service.h"
 #include "starcom/ccsds/v3.h"
 
 #include <algorithm>
@@ -30,6 +31,9 @@ using starcom::ccsds::Error;
 using starcom::ccsds::kIdleApid;
 using starcom::ccsds::kSpacePacketHeaderSize;
 using starcom::ccsds::kSpacePacketMinSize;
+using starcom::ccsds::OctetStringRequest;
+using starcom::ccsds::ServiceType;
+using starcom::ccsds::SpacePacketEndpoint;
 using starcom::ccsds::SpacePacketFields;
 using starcom::ccsds::V3Fields;
 
@@ -220,6 +224,83 @@ void test_heap()
   CHECK(starcom::test::heapTrapCount() == 0);
 }
 
+void test_endpoint_bounded_and_gap_tracking()
+{
+  // T1-F: bounded MCU footprint (safe on a 4 KiB stack).
+  static_assert(sizeof(SpacePacketEndpoint<4>) <= 64u);
+
+  SpacePacketEndpoint<2> ep{};
+  constexpr Apid kNav{0x001};
+  constexpr Apid kCmd{0x003};
+  constexpr Apid kExtra{0x006};
+  CHECK(ep.registerPath(kNav, ServiceType::octet_string));
+  CHECK(ep.registerPath(kCmd, ServiceType::packet));
+  CHECK(!ep.registerPath(kExtra, ServiceType::octet_string));
+
+  const std::array<std::byte, 2> payload{std::byte{0x12}, std::byte{0x34}};
+  std::array<std::byte, 16> wire{};
+  OctetStringRequest req{};
+  req.octets = asSpan(payload);
+  req.apid = kNav;
+  req.secondary_header = true;
+
+  starcom::test::heapTrapReset();
+  starcom::test::heapTrapArm();
+
+  // TX increments per-APID mod 16384; unregistered APID rejected with sp_sap.
+  const auto n0 = ep.octetStringRequest(wire, req);
+  CHECK(n0.has_value());
+  CHECK(ep.txCount(kNav) == 1u);
+  CHECK(ep.txCount(kCmd) == 0u);
+  req.apid = kExtra;
+  const auto unreg = ep.octetStringRequest(wire, req);
+  CHECK(!unreg.has_value() && unreg.error() == Error::sp_sap);
+
+  // Re-registering preserves sequence counters (133.0-B-2 4.1.3.4.3.4).
+  CHECK(ep.registerPath(kNav, ServiceType::octet_string));
+  CHECK(ep.txCount(kNav) == 1u);
+
+  // RX continuity, Data Loss Indicator (3.4.2.4 / 4.3.2.2), and reboot resync.
+  SpacePacketFields f{};
+  f.apid = kNav;
+  f.seq_flags = 0b11;
+  f.seq_count = 0;
+  auto len = encodeSpacePacket(wire, f, asSpan(payload));
+  CHECK(len.has_value());
+  auto rx = ep.octetStringIndication(std::span<const std::byte>(wire.data(), *len));
+  CHECK(rx.has_value() && !rx->data_loss && rx->lost_count == 0u);
+  CHECK(ep.rxExpect(kNav) == 1u && ep.rxLost(kNav) == 0u);
+
+  // Skip seq 1 and 2 -> gap of 2 reported as Data Loss Indicator.
+  f.seq_count = 3;
+  len = encodeSpacePacket(wire, f, asSpan(payload));
+  CHECK(len.has_value());
+  rx = ep.octetStringIndication(std::span<const std::byte>(wire.data(), *len));
+  CHECK(rx.has_value() && rx->data_loss && rx->lost_count == 2u);
+  CHECK(ep.rxExpect(kNav) == 4u && ep.rxLost(kNav) == 2u);
+
+  // Peer reboot reset to seq 0 (backward jump >= 8192): resync, no wrap loss.
+  f.seq_count = 0;
+  len = encodeSpacePacket(wire, f, asSpan(payload));
+  CHECK(len.has_value());
+  rx = ep.octetStringIndication(std::span<const std::byte>(wire.data(), *len));
+  CHECK(rx.has_value() && !rx->data_loss && rx->lost_count == 0u);
+  CHECK(ep.rxExpect(kNav) == 1u && ep.rxLost(kNav) == 2u);
+
+  // Packet Service path demuxes intact without modifying Octet String loss.
+  f.apid = kCmd;
+  f.telecommand = true;
+  f.seq_count = 9;
+  len = encodeSpacePacket(wire, f, asSpan(payload));
+  CHECK(len.has_value());
+  const auto demux = ep.packetReception(std::span<const std::byte>(wire.data(), *len));
+  CHECK(demux.has_value() && demux->service == ServiceType::packet);
+  CHECK(demux->octets.size() == *len && !demux->data_loss);
+
+  starcom::test::heapTrapDisarm();
+  CHECK(starcom::test::heapTrapCount() == 0);
+}
+
 }  // namespace
 
 int run_space_packet_tests()
@@ -231,5 +312,6 @@ int run_space_packet_tests()
   test_encode_buffer_too_small();
   test_v3_one_sp_n();
   test_heap();
+  test_endpoint_bounded_and_gap_tracking();
   return g_fails;
 }
