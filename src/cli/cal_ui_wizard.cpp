@@ -158,11 +158,11 @@ static void cal_save_to_flash() {
     cal_result_t save_result = calibration_save();
     if (save_result == CAL_RESULT_OK) {
         rc::rc_log(" OK!\n");
-        if (!i2c_master_reset()) {
-            rc::rc_log("[WARN] I2C master reset failed after save\n");
-        }
     } else {
         rc::rc_log(" FAILED (%d)\n", save_result);
+    }
+    if (!i2c_master_reset()) {
+        rc::rc_log("[WARN] I2C master reset failed after save\n");
     }
     rc::core1_i2c_resume();
     // Signal Core 1 to reload calibration
@@ -207,7 +207,8 @@ static void cal_ui_start_async_cal() {
     }
     if (r != CAL_RESULT_OK) {
         rc::rc_log("ERROR: Failed to start cal (%d)\n", static_cast<int>(r));
-        cal_ui_next_or_idle();
+        if (s_ui.cal_wizard_active) { s_ui.wizard_failed++; }
+        s_ui.cal_ui_state = cal_ui_next_or_idle();
         return;
     }
     rc::rc_log("Sampling");
@@ -217,10 +218,17 @@ static void cal_ui_start_async_cal() {
 }
 
 static void cal_ui_handle_async_prompt() {
+    if (!stdio_usb_connected()) {
+        cal_neo(kCalNeoOff);
+        s_ui.cal_wizard_active = false;
+        s_ui.cal_ui_state = CalUiState::kIdle;
+        return;
+    }
     int ch = cal_ui_read_key();
     if (ch == 27 || ch == 'x' || ch == 'X') {
         rc::rc_log("Skipped.\n");
-        cal_ui_next_or_idle();
+        if (s_ui.cal_wizard_active) { s_ui.wizard_skipped++; }
+        s_ui.cal_ui_state = cal_ui_next_or_idle();
         return;
     }
     if (ch == '\r' || ch == '\n') {
@@ -247,6 +255,7 @@ static void cal_ui_handle_async_waiting() {
     if (!stdio_usb_connected()) {
         calibration_cancel();
         cal_neo(kCalNeoOff);
+        s_ui.cal_wizard_active = false;
         s_ui.cal_ui_state = CalUiState::kIdle;
         return;
     }
@@ -296,6 +305,7 @@ static void cal_ui_handle_6pos_prompt() {
     if (!stdio_usb_connected()) {
         calibration_reset_6pos();
         cal_neo(kCalNeoOff);
+        s_ui.cal_wizard_active = false;
         s_ui.cal_ui_state = CalUiState::kIdle;
         return;
     }
@@ -318,6 +328,13 @@ static void cal_ui_handle_6pos_prompt() {
 
 // ---- 6-pos: collecting samples ----
 static void cal_ui_handle_6pos_sampling() {
+    if (!stdio_usb_connected()) {
+        calibration_reset_6pos();
+        cal_neo(kCalNeoOff);
+        s_ui.cal_wizard_active = false;
+        s_ui.cal_ui_state = CalUiState::kIdle;
+        return;
+    }
     int ch = cal_ui_read_key();
     if (ch == 27 || ch == 'x' || ch == 'X') {
         rc::rc_log("\nCalibration cancelled.\n");
@@ -440,10 +457,17 @@ static void cal_ui_begin_mag_collection() {
 }
 
 static void cal_ui_handle_mag_prompt() {
+    if (!stdio_usb_connected()) {
+        cal_neo(kCalNeoOff);
+        s_ui.cal_wizard_active = false;
+        s_ui.cal_ui_state = CalUiState::kIdle;
+        return;
+    }
     int ch = cal_ui_read_key();
     if (ch == 27 || ch == 'x' || ch == 'X') {
         rc::rc_log("Skipped.\n");
-        cal_ui_next_or_idle();
+        if (s_ui.cal_wizard_active) { s_ui.wizard_skipped++; }
+        s_ui.cal_ui_state = cal_ui_next_or_idle();
         return;
     }
     if (ch == '\r' || ch == '\n') {
@@ -468,6 +492,7 @@ static void cal_ui_handle_mag_collecting() {
         calibration_reset_mag_cal();
         g_mag_cal_active.store(false, std::memory_order_release);
         cal_neo(kCalNeoOff);
+        s_ui.cal_wizard_active = false;
         s_ui.cal_ui_state = CalUiState::kIdle;
         return;
     }
@@ -695,12 +720,18 @@ static void cal_ui_handle_reset_confirm() {
         rc::rc_log("\n");
         if (strcmp(s_ui.confirm_buf, "YES") == 0) {
             rc::rc_log("Resetting all calibration data...");
+            rc::core1_i2c_pause();
             cal_result_t result = calibration_reset();
             if (result == CAL_RESULT_OK) {
                 rc::rc_log(" OK!\n");
             } else {
                 rc::rc_log(" FAILED (%d)\n", static_cast<int>(result));
             }
+            if (!i2c_master_reset()) {
+                rc::rc_log("[WARN] I2C master reset failed after reset\n");
+            }
+            rc::core1_i2c_resume();
+            cal_post_hook();
         } else {
             rc::rc_log("Cancelled (need to type 'YES' then ENTER).\n");
         }
@@ -1066,17 +1097,6 @@ void cal_ui_start_reset() {
 
 void cal_ui_start_save() {
     if (cal_ui_wizard_active()) { return; }
-    rc::rc_log("\nSaving calibration to flash...");
-    rc::core1_i2c_pause();
-    cal_result_t result = calibration_save();
-    if (result == CAL_RESULT_OK) {
-        rc::rc_log(" OK!\n");
-        if (!i2c_master_reset()) {
-            rc::rc_log("[WARN] I2C master reset failed after save\n");
-        }
-    } else {
-        rc::rc_log(" FAILED (%d)\n", static_cast<int>(result));
-    }
-    rc::core1_i2c_resume();
-    cal_post_hook();
+    rc::rc_log("\n");
+    cal_save_to_flash();
 }
