@@ -1,0 +1,14 @@
+# Minimal Yamcs 5.x instance for Rocket-Chip XTCE verification (Step 4.4b)
+# and future live station bridge + Open MCT hookup (Step 4.4c).
+services:
+  yamcs:
+    image: yamcs/example-simulation:5.14.0
+    container_name: rocketchip-yamcs
+    ports:
+      - "127.0.0.1:8090:8090"
+      - "127.0.0.1:10015:10015/udp"
+    volumes:
+      - ./etc/yamcs.yaml:/opt/yamcs/etc/yamcs.yaml:ro
+      - ./etc/yamcs.rocketchip.yaml:/opt/yamcs/etc/yamcs.rocketchip.yaml:ro
+      - ./mdb:/opt/yamcs/mdb:ro
+    restart: "no"

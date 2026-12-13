@@ -1,0 +1,4 @@
+# Pinned Python dependencies for Rocket-Chip Yamcs MDB generation and XTCE oracle
+# (Item 4 Step 4.4b / C-D1). Offline zero-runtime generator; never linked on MCU.
+yamcs-pymdb==1.4.0
+yamcs-client==2.2.0

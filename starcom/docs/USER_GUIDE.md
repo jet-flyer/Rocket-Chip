@@ -107,9 +107,9 @@ When a call is not in that list, you own that work.
 | 3 | 0.3 s | about 0.4 s | about 6.0 Hz |
 | 1 | 0.1 s | about 0.2 s | about 2.5 Hz |
 
-- You own the Space Packet user field. That field holds IMU data, nav data, or commands. Starcom does not pack that data.
+- You own the Space Packet user field. That field holds IMU data, nav data, or commands. Starcom does not pack that data. For Rocket-Chip's big-endian SDU layouts and CCSDS `301.0-B-4 §3.2` CUC Level 2 (monotonic/MET) + CUC Level 1 (TAI) time rules, see `standards/TIME_STANDARD.md` and `src/starcom_adapt/rc_sdu_codecs.h`.
 - You own the spacecraft IDs, the APIDs, and the air MTU. `kTransferFrameMax` is 2048 octets. That value is the 11-bit book maximum. The radio MTU is a different limit. The SX1276 FIFO holds 255 octets.
-- You own the memory for one `CoppEndpoint` or one `Cop1Endpoint`. Put that object in static storage (BSS), not on the stack. The stack on Pico Core 0 is 4 KiB. On the host (MinGW), `CoppEndpoint` is about 10 KiB. `Cop1Endpoint` is about 19 KiB. `kFop1SentCap` is 255. `coppInit`, `cop1Init`, `fopPInit`, and `fop1Init` clear the object in place. Do not write `e = CoppEndpoint{}`. Do not write `f = Fop1{}`. Encode scratch is the file-scope object `g_tfScratch`. Do not put that scratch on the stack. The library uses GNU `-Wstack-usage=1024`.
+- You own the memory for one `CoppEndpoint` or one `Cop1Endpoint`. Put that object in static storage (BSS), not on the stack. The stack on Pico Core 0 is 4 KiB. `CoppEndpoint` decouples compile-time TX storage (`kCoppTxWindowCap × kCoppTxSduCap`) from `kFopPSentCap` (127) and delivers FARM-P accepted U-frames directly via an I/O-sublayer RX sink (`coppSetRxSink`, `211.0-B-6 §7.3.3`) so RP2350 `ProxLinkSession` stays ~5.3 KiB. `Cop1Endpoint` (`fop1` + `farm1`) is about 19 KiB with `kFop1SentCap = 255`. `coppInit`, `cop1Init`, `fopPInit`, and `fop1Init` clear the object in place. Do not write `e = CoppEndpoint{}`. Do not write `f = Fop1{}`. Encode scratch is the file-scope object `g_tfScratch`. Do not put that scratch on the stack. The library uses GNU `-Wstack-usage=1024`.
 
 Sent copies use the book window. `kFopPSentCap` is 127. `kFop1SentCap` is 255. Do not use a 256-entry sequence table for those copies. `kCoppHold` and `kCoppSeqSlots` are caps for the host loop. Do not put those caps in the MIB.
 

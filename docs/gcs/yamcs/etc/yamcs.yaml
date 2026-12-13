@@ -1,0 +1,11 @@
+services:
+  - class: org.yamcs.http.HttpServer
+    args:
+      port: 8090
+      address: 0.0.0.0
+
+instances:
+  - rocketchip
+
+dataDir: /storage/yamcs-data
+secretKey: "rocketchip-local-dev"

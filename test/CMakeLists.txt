@@ -1016,6 +1016,25 @@ if(Python3_FOUND)
         --rulings-report ${PROX_TGEN}/rulings_exercised.json)
     set_tests_properties(stars_prox_generated_files stars_prox_book_check stars_prox_book_check_negative
         stars_prox_rulings_exercised PROPERTIES LABELS "python")
+
+    # Step 4.4b: C++ rc_sdu_codecs -> Yamcs 660.0-B-2 XTCE parity + live Yamcs Docker oracle
+    add_executable(emit_sdu_vectors emit_sdu_vectors.cpp)
+    target_link_libraries(emit_sdu_vectors PRIVATE rc_telemetry Starcom::starcom)
+
+    add_test(NAME yamcs_mdb_parity
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_SOURCE_DIR}/docs/gcs/yamcs/tests/verify_xtce_parity.py
+            --emitter $<TARGET_FILE:emit_sdu_vectors>
+            --offline
+        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+    add_test(NAME yamcs_live_xtce_oracle
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_SOURCE_DIR}/docs/gcs/yamcs/tests/verify_xtce_parity.py
+            --emitter $<TARGET_FILE:emit_sdu_vectors>
+            --live-yamcs
+        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+    set_tests_properties(yamcs_mdb_parity PROPERTIES LABELS "python;yamcs")
+    set_tests_properties(yamcs_live_xtce_oracle PROPERTIES LABELS "python;yamcs")
 else()
     message(WARNING "Python 3 interpreter not found - skipping the Prox (STARS) tests")
 endif()

@@ -19,7 +19,8 @@ Add a sibling folder (`plotjuggler/`, etc.) when a tool enters active evaluation
 
 Rocket-Chip pairs **Yamcs** (`yamcs/`) as the mission-control back end with **Open MCT** (`openmct/`, via `akhenry/openmct-yamcs`) as the operator glass:
 
-- **Yamcs (adopted target):** Natively ingests CCSDS Space Packets (`133.0-B-2`) and Transfer Frames, and loads standard **CCSDS / OMG XTCE (`660.0-B-2`)** XML mission databases generated offline via official `yamcs-pymdb` (`yamcs/pymdb`). Big-endian CCSDS network-order SDU fields map directly into XTCE containers without custom byte-swap plugins.
+- **Yamcs (adopted target):** Natively ingests CCSDS Space Packets (`133.0-B-2`) and Transfer Frames, and loads standard **CCSDS / OMG XTCE (`660.0-B-2`)** XML mission databases generated offline via official `yamcs-pymdb` (`docs/gcs/yamcs/mdb/generate_mdb.py` → `rocketchip.xml`, verified against a real Yamcs Docker instance in `ctest`). Big-endian CCSDS network-order SDU fields map directly into XTCE containers without custom byte-swap plugins.
+- **Time scales:** All Rocket-Chip telemetry, logging, and ground tools follow [`standards/TIME_STANDARD.md`](../../standards/TIME_STANDARD.md) (CUC Level 2 monotonic/MET + CUC Level 1 TAI on the wire, UTC at the ground boundary, local time display-only).
 - **OpenC3 COSMOS (reference only, not adopted):** Popular open-source command-and-control suite (`openc3.com` / Ball Aerospace heritage), evaluated during Pre-FSK Item 4 planning (`2026-12-10`). COSMOS uses its own proprietary plain-text `TELEMETRY` / `COMMAND` config syntax rather than native CCSDS `660.0-B-2` XTCE or `876.0-B-1` SEDS, deploys a heavy multi-container Ruby/microservice stack, and gates several enterprise plugins. Keep OpenC3 COSMOS documented here as an industry reference only.
 
 ---

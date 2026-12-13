@@ -132,8 +132,9 @@ rocketchip/
 │       ├── rc_log.h               # Log channel (rc_log) + buffer formatter (rc_snprintf) + strbuf (R-5, 2026-05-17)
 │       ├── ao_signals.h           # System-wide AO signal catalog + event structs
 │       ├── radio_config.h         # RadioConfig struct (from Mission Profile .cfg)
-│       ├── telemetry_state.h      # 45-byte packed wire format
-│       ├── telemetry_encoder.h    # CCSDS + MAVLink encoder API
+│       ├── telemetry_state.h      # 51-byte in-memory TelemetryState snapshot (air codec in rc_sdu_codecs)
+│       ├── mavlink_encoder.h      # USB MAVLink v2 encoder API (ground GCS path)
+│       ├── command_ack.h          # Typed CommandAckStatus / AckPayloadKind / CommandAckPayload
 │       ├── fused_state.h          # ESKF output snapshot
 │       ├── sensor_seqlock.h       # Cross-core sensor data types + seqlock protocol
 │       ├── i2c_strap.h            # Pack 7-bit I2C addresses (not the master)
@@ -159,9 +160,11 @@ rocketchip/
 │   ├── core1/                     # Core 1 Sensor Loop (Stage 13 Phase 1)
 │   │   └── sensor_core1.cpp/.h    # IMU/baro/GPS reads, seqlock write, cal feed
 │   │
-│   ├── station/                   # Station-role idle-bridge path (Stage 16C)
-│   │   ├── station_idle_tick.cpp/.h  # Core 0 idle-bridge GPS poll + MCU temp capture (IVP-140/141/142a)
-│   │   └── gcs_mavlink.cpp/.h        # USB MAVLink for QGC / Mission Planner (Starcom air stays COP-P)
+│   ├── station/                   # Station-role paths (Stage 16C + Item 4 Step 4.3)
+│   │   ├── station_idle_tick.cpp/.h       # Core 0 idle-bridge GPS poll + MCU temp capture (IVP-140/141/142a)
+│   │   ├── station_cmd_coordinator.cpp/.h # Station tracked command lifecycle, ACK correlation, T-minus sync
+│   │   ├── usb_gcs_bridge.cpp/.h          # Station USB MAVLink/GCS bridge helpers
+│   │   └── gcs_mavlink.cpp/.h             # USB MAVLink for QGC / Mission Planner (Starcom air stays COP-P)
 │   │
 │   ├── fusion/                    # Sensor Fusion (Stage 5 + Stage 13)
 │   │   ├── eskf.cpp/.h            # 24-state Error-State Kalman Filter
@@ -203,9 +206,11 @@ rocketchip/
 │   ├── log/                       # Project log channel (R-5, 2026-05-17)
 │   │   └── rc_log.cpp             # rc::rc_log + rc_snprintf + strbuf parser (rc_log.h)
 │   │
-│   ├── telemetry/                 # Telemetry (Stage 7 + 12A)
-│   │   ├── telemetry_encoder.cpp/.h  # CCSDS packers (legacy/host) + MAVLink v2 packers
-│   │   └── mavlink_rx.cpp            # USB MAVLink command ACK factory (header in include/rocketchip)
+│   ├── telemetry/                 # Telemetry & command dispatch (Stage 7 + 12A + Item 4 Step 4.3)
+│   │   ├── mavlink_encoder.cpp          # USB MAVLink v2 packers (header in include/rocketchip)
+│   │   ├── mavlink_rx.cpp               # USB MAVLink command ACK factory (header in include/rocketchip)
+│   │   ├── starcom_log_printer.cpp/.h   # Starcom session & telemetry log formatters
+│   │   └── vehicle_cmd_dispatch.cpp/.h  # Vehicle-side CmdTc (0x003) validation & CommandAck (0x006) builder
 │   │
 │   ├── active_objects/            # QP/C Active Objects (Stage 9 + 12A + 13 + 14)
 │   │   ├── ao_flight_director.cpp/.h # Flight Director AO (100Hz, prio 7)
@@ -362,10 +367,10 @@ See `docs/SAD.md` Section 3.2 for the planned production architecture. Below ref
 | **ao_health_monitor** | AO priority 6 — 2-bit subsystem health encoding, fault escalation, auto-DISARM |
 | **ao_notify** | AO priority 5 — Notification intent → backend resolution (LED, audio, radio); Stage L adds beacon overlay, pre-arm-fail + boot-init visuals |
 | **ao_logger** | AO priority 4 — PSRAM buffer → flash page flush, flight log lifecycle |
-| **ao_telemetry** | AO priority 3 — Starcom COP-P air; station USB GCS via gcs_mavlink |
+| **ao_telemetry** | AO priority 3 — Thin QP AO wrapper orchestrating `prox_link_session`, `station_cmd_coordinator`, `vehicle_cmd_dispatch`, and `usb_gcs_bridge` |
 | **ao_led_engine** | AO priority 2 — NeoPixel animation rendering (Vehicle only) |
 | **ao_rcos** | AO priority 1 — CLI dispatch, USB CDC poll, serial I/O |
-| **starcom_adapt** | RC Starcom consumer — byte_pump, nav/cmd/ACK SDUs, COP-P air |
+| **starcom_adapt** | RC Starcom consumer — `prox_link_session` (`SpacePacketEndpoint<4>`), `rc_sdu_codecs` (big-endian CUC/APID `0x001`/`0x003`/`0x006`), `bearer_timing`, `phy_signal_bridge`, `comm_catalog_map`, `starcom_diag_events`, STARS `prox`/`prox_gen` |
 
 ## Execution Architecture
 

@@ -1,52 +1,46 @@
-# yamcs
+# Yamcs Mission Server & XTCE Mission Database
 
-Yamcs mission server config / notes for Rocket Chip ground glass.
+Yamcs 5.x mission-control configuration, CCSDS `660.0-B-2` XTCE Mission Database (`rocketchip.xml`), and `ctest` XTCE decode parity oracle for Rocket-Chip.
 
-**Status:** research-not-ratified. Nothing running in-repo yet.
+**Status:** Active MDB + Docker XTCE verification oracle (Item 4 Step 4.4b). Live station packet bridge + `openmct-yamcs` hookup is scheduled in optional Step 4.4c.
 
-## What Yamcs adds (vs tonight's CSV to oMCT)
+## Files in This Folder
 
-| Layer | Role |
-|-------|------|
-| Open MCT | Glass (plots, layouts, themes) — proven with CSV hello-world |
-| Yamcs | Host server: Mission Database (packet/param definitions), archive + replay, TM/TC, alarms, WebSocket/HTTP APIs |
-| Bridge | USB/m scrape or later RF path into Yamcs TM; oMCT talks to Yamcs via plugin |
+| Path | Role |
+|---|---|
+| `requirements.txt` | Pinned offline Python packages (`yamcs-pymdb==1.4.0`, `yamcs-client==2.2.0`) |
+| `mdb/generate_mdb.py` | Offline `yamcs-pymdb` generator mirroring `src/starcom_adapt/rc_sdu_codecs.{h,cpp}` |
+| `mdb/rocketchip.xml` | Generated CCSDS `660.0-B-2` XTCE 1.2 Mission Database (`0x001` `NavTm`, `0x003` `CmdTc`, `0x006` `CmdAckTm`) |
+| `etc/yamcs.yaml`, `etc/yamcs.rocketchip.yaml` | Yamcs 5.x server & `rocketchip` instance config (`UdpTmDataLink` on UDP `10015`, HTTP API on `127.0.0.1:8090`) |
+| `docker-compose.yml` | Pinned `yamcs/example-simulation:5.14.0` Docker container mounting `etc/` and `mdb/` read-only |
+| `tests/verify_xtce_parity.py` | `ctest` parity suite (`yamcs_mdb_parity` offline XML check + `yamcs_live_xtce_oracle` live Yamcs Docker check) |
 
-Starcom stays the on-air/CCSDS stack. Yamcs does not live in starcom/; it is host GCS, same rule as docs/gcs/openmct/.
+## Quickstart
 
-## Settled desk path (keep)
+```powershell
+# 1. Install pinned Python packages
+pip install -r docs/gcs/yamcs/requirements.txt
 
-1. Station USB/m to fixtures/live.csv (Buzz) to oMCT historical provider
-2. Auto Fixed bounds from CSV min/max
+# 2. Regenerate or verify rocketchip.xml
+python docs/gcs/yamcs/mdb/generate_mdb.py
+python docs/gcs/yamcs/mdb/generate_mdb.py --check
 
-Yamcs is the next tier when we want history/command without living in files — not a replacement for the CSV dry-run.
+# 3. Run offline XTCE parity + live Yamcs Docker oracle via ctest
+ctest --test-dir build_host -R yamcs_ -V
 
-## Integration options (not chosen yet)
+# 4. Run live Yamcs oracle explicitly (requires Docker Desktop running)
+python docs/gcs/yamcs/tests/verify_xtce_parity.py --emitter build_host/test/emit_sdu_vectors.exe --live-yamcs --require-live
+```
 
-| Option | Notes |
-|--------|-------|
-| A. akhenry/openmct-yamcs | Plugin that points oMCT at a Yamcs instance (WebSocket). Lightest if Yamcs is already installed |
-| B. scottbell/openmct-quickstart | Apache + Yamcs + Couch + oMCT stack example — full-host recipe, heavier |
-| C. Yamcs alone first | Stand up Yamcs + MDB, verify archive/replay, wire oMCT later |
+## Architecture Boundaries
 
-Working lean: C then A on the desk PC (same host as oMCT hello-world). RP400 later for field. Pi Zero = nginx dist only, not Yamcs.
+- **Starcom** (`starcom/`) stays the sans-I/O on-air CCSDS stack. Yamcs never lives in `starcom/`.
+- **Time codes:** `NavTm` (`0x001`) carries CCSDS `301.0-B-4 §3.2` CUC Level 2 `(4,2)` monotonic/MET in its secondary header (`SecHdrFlag = 1`) and CUC Level 1 `(4,0)` TAI seconds when correlated. See [`standards/TIME_STANDARD.md`](../../../standards/TIME_STANDARD.md).
+- **CSV fallback kept:** The settled `live.csv` → Open MCT path in `docs/gcs/openmct/` remains intact alongside Yamcs.
 
-## Suggested first sitting (when we pick it up)
+## See Also
 
-1. Install Yamcs on desk PC (or Docker) — version pinned in a follow-up note
-2. Minimal MDB: seq, rssi, snr matching the CSV columns (expand from real packets later)
-3. Ingest path: replay CSV into Yamcs or live feeder from the scrape script
-4. Point oMCT at Yamcs with openmct-yamcs; keep CSV provider as fallback
-
-## Out of scope for this folder tonight
-
-- Vendoring Yamcs or oMCT into the Rocket Chip tree
-- LCARS / NASA Punk chrome
-- Fruit Jam DispHSTX field UI
-- Changing Starcom
-
-## See also
-
-- docs/gcs/README.md — host rules (RP400 / Zero / C6)
-- docs/gcs/openmct/ — glass hello-world
-- Upstream: https://yamcs.org/ · https://github.com/yamcs/yamcs · https://github.com/akhenry/openmct-yamcs · https://github.com/scottbell/openmct-quickstart
+- `docs/gcs/README.md` — host computer roles & Yamcs vs. COSMOS rationale
+- `standards/TIME_STANDARD.md` — Rocket-Chip CUC/TAI/UTC/local time standard
+- `docs/gcs/openmct/` — Open MCT operator glass
+- Upstream: https://yamcs.org/ · https://github.com/yamcs/yamcs · https://github.com/akhenry/openmct-yamcs

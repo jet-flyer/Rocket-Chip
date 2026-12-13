@@ -33,6 +33,8 @@ Key concepts for a first read also sit in [`../README.md`](../README.md). Contri
 | **FECF** | Frame Error Control Field. USLP optional CRC-16. | 732.1 |
 | **Space Packet** | 133.0 PDU: 6-octet primary header + data field. The usual SDU in a transfer frame. | 133.0 §4.1, Fig 4-1 / 4-2 |
 | **APID** | Application Process Identifier (11 bits in the Space Packet header). | 133.0 §4.1.3.3.4 |
+| **CUC** | CCSDS Unsegmented Time Code: big-endian coarse + optional fractional binary counter. Level 1 uses the `1958-01-01` TAI epoch; Level 2 uses an agency-defined monotonic/MET epoch. | 301.0-B-4 §3.2; `standards/TIME_STANDARD.md` |
+| **TAI / UTC / MET** | TAI: continuous atomic time (no leap seconds; `TAI - GPS = 19 s`, `1980-01-06 GPS = 694,656,019 s` from `1958-01-01 TAI`). UTC: ground-boundary civil time (`TAI - UTC = 37 s` as of 2017–2026+). MET: Mission Elapsed Time (monotonic count from T0). Local time is display-only. | 301.0-B-4 §3.2; `standards/TIME_STANDARD.md` |
 | **SDU / PDU** | Service Data Unit / Protocol Data Unit (what the user hands in vs what the layer emits). | 211.0 / 133.0 definitions |
 | **COP-P** | Communications Operation Procedure — Proximity. | 211.0 §7 |
 | **FOP-P / FARM-P** | Frame Operation Procedure / Frame Acceptance and Reporting Mechanism (Proximity). Sender / receiver of COP-P. | 211.0 §7.2 / §7.3 |

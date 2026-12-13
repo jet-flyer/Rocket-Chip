@@ -47,7 +47,7 @@ Rows that still say `Stated deviation`, `Open (bench)` or `Not an IVP number yet
 | Version-3 transfer frame | 211.0-B-6 Fig 3-2 | Full | In scope (MVP) | First insides of PLTU. 5-octet header, 2 KiB cap. Tests: `tests/unit/test_v3.cpp`. |
 | User Defined Data (V-3 DFC `11`) | 211.0-B-6 §2.2.2.3, §3.2.3.5, Table 3-1 | Full | In scope (IVP 14) | Opaque octets, no reassembly. `encodeV3UserDefined` / `coppSubmitUserDefined` (`tests/unit/test_user_defined.cpp`). Explicitly not Annex F (Odyssey Unreliable Bitstream is not the library default). No SC-NNN. |
 | Version-4 / USLP transfer frame in the same PLTU | 732.1-B-3 Fig 4-1 | Full | In scope (MVP + IVP 9 remainder) | Non-truncated + truncated (annex D) + Insert Zone + FECF Annex B (`tests/unit/test_uslp.cpp`). Not nested in the V-3 data field. No SC-NNN. |
-| Space Packet PDU codec + service layer | 133.0-B-2 Fig 4-1 / 4-2, §3, §4.2, §4.3 | Full (implemented, unit-tested (RC test/ suite), not integrated) | In scope (MVP) | 6-octet primary header + user data. Service layer `src/ccsds/space_packet_service.cpp` (Packet and Octet String services, Assembly / Transfer / Extraction / Reception) is unit-tested in Rocket Chip `test/test_space_packet_service.cpp` (not the Starcom suite) and not integrated: Rocket Chip packs with the codec (`src/starcom_adapt/byte_pump.cpp`). Rocket Chip keeps a per-APID modulo-16384 sequence count (`byte_pump.cpp` seq lanes) and resyncs `rx_expect` on peer-reboot backward jumps without wrap loss (`d5366356`, §4.1.3.4.3.4). Idle-packet secondary-header flag is forced to `0` on encode (`space_packet.cpp:66-67`, `StarcomBytePump.IdleApidSecondaryHeaderFlagClear`). Not a Starcom product name. Annex A table below (see the Annex A section). Tests: `tests/unit/test_space_packet.cpp`. |
+| Space Packet PDU codec + service layer | 133.0-B-2 Fig 4-1 / 4-2, §3, §4.2, §4.3 | Full (implemented, unit-tested, integrated in Rocket Chip) | In scope (MVP; integrated in Step 4.2 `6a670582` / Step 4.4a `72ee022e`) | 6-octet primary header + optional secondary header + user data. Service layer `src/ccsds/space_packet_service.cpp` (`SpacePacketEndpoint<MaxPaths>`, Packet and Octet String services, Assembly / Transfer / Extraction / Reception) is unit-tested in `test/test_space_packet_service.cpp` and integrated in Rocket Chip (`src/starcom_adapt/prox_link_session.cpp`, `SpacePacketEndpoint<4>`, closing `T1-F`; `byte_pump.cpp` deleted in Step 4.2 `6a670582`). Rocket Chip keeps independent per-APID modulo-16384 sequence counts (`0x001` NavTm, `0x003` CmdTc, `0x006` CmdAck; `kLinkSeqLanes = 4`, Step 4.4a `72ee022e`) and resyncs `rx_expect` on peer-reboot backward jumps without wrap loss (`d5366356`, §4.1.3.4.3.4). Idle-packet secondary-header flag is forced to `0` on encode (`space_packet.cpp:66-67`, `StarcomBytePump.IdleApidSecondaryHeaderFlagClear`). Not a Starcom product name. Annex A table below (see the Annex A section). Tests: `tests/unit/test_space_packet.cpp`, `test/test_space_packet_service.cpp`, `test/test_rc_sdu_codecs.cpp`. |
 | PLCW 16-bit SPDU field codec | 211.0-B-6 §3.2.4.3.2.1.1 | Full | In scope (MVP codecs) | Pack/unpack only. Not the ARQ. Distinct from CLCW. No generic OCF. Tests: `tests/unit/test_ocf.cpp`. |
 | CLCW 32-bit field codec | 232.0-B-4 §4.2.1 | Full | In scope (MVP codecs) | Pack/unpack only. Lives in a USLP OCF later; still a pure codec now. Tests: `tests/unit/test_ocf.cpp`. |
 | COP-P procedures (FOP-P / FARM-P) | 211.0-B-6 §7 | Partial (211.0-B-6 DLL-133 Gap: SE5, SE6 and SE8 have no event call; SE2 in S2 does more than the book. DLL-125, DLL-131 Supported, not yet tested) | In scope (MVP + IVP 11 USLP VC) | Tables + `CoppEndpoint` / `coppInitUslp` (`tests/unit/test_copp.cpp`). SET V(R) persistent is MAC — increment 13. Not a whole-book 211.0-B-6 PICS tick (timing, segment reassembly, most Type-1 SPDUs are 0; see `COVERAGE.md`). No SC-NNN. Not demonstrated at shall level: 19 of 22 §7 shalls UNVERIFIED (audit 2026-10-29). |
@@ -96,9 +96,9 @@ When a row is implemented, add a test pointer. Do not retcon a Level to Full wit
 
 ## Annex A PICS: CCSDS 133.0-B-2 (Space Packet Protocol)
 
-Draft and unsigned. Items, references and status flags are from 133.0-B-2 Annex A (A2.2, Tables A-1 to A-6), checked against the PDF on 2026-10-01. "Support" is Y / N / N/A as in A1.2. "Have any exceptions been required?" **No**, for the Starcom library: every mandatory Annex A item is implemented. The service-layer items (SPP-2, 6, 7, 8, 10, 11, 12, 13 and SPP-19 to SPP-22) are in `src/ccsds/space_packet_service.cpp`. That service layer is unit-tested only in Rocket-Chip's `test/test_space_packet_service.cpp`, not in the Starcom suite, and Rocket-Chip does not use it yet, because `src/starcom_adapt/byte_pump.cpp` packs with the PDU codec. This is a claim about the Starcom library, not about what Rocket-Chip sends on air. Source: `starcom/docs/audits/STARCOM_AUDIT_2026-10-29.md`, Section 3.
+Draft and unsigned. Items, references and status flags are from 133.0-B-2 Annex A (A2.2, Tables A-1 to A-6), checked against the PDF on 2026-10-01. "Support" is Y / N / N/A as in A1.2. "Have any exceptions been required?" **No**, for the Starcom library: every mandatory Annex A item is implemented. The service-layer items (SPP-2, 6, 7, 8, 10, 11, 12, 13 and SPP-19 to SPP-22) are in `src/ccsds/space_packet_service.cpp` (`SpacePacketEndpoint<MaxPaths>`), unit-tested in Rocket-Chip's `test/test_space_packet_service.cpp`, and integrated in Rocket Chip (`src/starcom_adapt/prox_link_session.cpp`, Step 4.2 `6a670582`, closing `T1-F`; `byte_pump.cpp` deleted). Source: `starcom/docs/audits/STARCOM_AUDIT_2026-10-29.md`, Section 3; updated Step 4.4b.
 
-**Annex A status of the unsupported items.** Annex A marks the Octet String Service items (SPP-2, 6, 7, 8, 12, 13) and the Packet Assembly and Packet Extraction functions (SPP-19, SPP-21) M, with no condition attached in Tables A-1 to A-6. A2.1.4 NOTE: "A YES answer means that the implementation does not conform to the Recommended Standard. Non-supported mandatory capabilities are to be identified in the PICS". Starcom answers No as of 2026-10-29: the service layer is built and unit-tested (Rocket-Chip suite), not yet integrated.
+**Annex A status of the service-layer items.** Annex A marks the Octet String Service items (SPP-2, 6, 7, 8, 12, 13) and the Packet Assembly and Packet Extraction functions (SPP-19, SPP-21) M, with no condition attached in Tables A-1 to A-6. A2.1.4 NOTE: "A YES answer means that the implementation does not conform to the Recommended Standard. Non-supported mandatory capabilities are to be identified in the PICS". Starcom answers No: the service layer is built, unit-tested, and integrated in Rocket Chip (`prox_link_session.cpp`, `SpacePacketEndpoint<4>`).
 
 **Packet-Service-only claim: what 133.0-B-2 says (checked against the PDF, 2026-10-01; facts only).**
 
@@ -114,7 +114,7 @@ Draft and unsigned. Items, references and status flags are from 133.0-B-2 Annex 
 |------------|-------|
 | Date of statement | 2026-10-01 (draft) |
 | PICS serial number | TBD (none issued) |
-| Implementation name | `starcom::ccsds` Space Packet codec (`encodeSpacePacket`, `decodeSpacePacket`), used by the Rocket-Chip consumer `src/starcom_adapt/byte_pump.cpp` |
+| Implementation name | `starcom::ccsds` Space Packet codec + `SpacePacketEndpoint<MaxPaths>` (`space_packet.cpp`, `space_packet_service.cpp`), integrated by Rocket-Chip consumer `src/starcom_adapt/prox_link_session.cpp` |
 | Implementation version | TBD (record `STARCOM_VERSION` and the Rocket-Chip commit when a statement is issued) |
 | Special configuration | Sans-I/O; caller supplies every managed parameter. Rocket-Chip values: [Managed parameters](#managed-parameters-1330-b-2-table-5-1-style) |
 | Specification | CCSDS 133.0-B-2 (Issue 2, June 2020) |
@@ -123,27 +123,27 @@ Draft and unsigned. Items, references and status flags are from 133.0-B-2 Annex 
 | Item | Description | Ref | Status | Support | Notes |
 |------|-------------|-----|--------|---------|-------|
 | SPP-1 | Space Packet SDU | 3.2.2 | M | Y | The packet is built by the caller; codec only. |
-| SPP-2 | Octet String SDU | 3.2.3 | M | Y | space_packet_service.cpp; test/test_space_packet_service.cpp (RC suite); not integrated. |
+| SPP-2 | Octet String SDU | 3.2.3 | M | Y | `space_packet_service.cpp`; `test/test_space_packet_service.cpp`; integrated via `SpacePacketEndpoint<4>` (`prox_link_session.cpp`, Step 4.2 `6a670582`). |
 | SPP-3 | APID (service parameter) | 3.3.2.2 | M | Y | `SpacePacketFields::apid`, 11 bits. |
 | SPP-4 | Packet Loss Indicator | 3.3.2.3 | O | N | No receive-side gap detection (see Known gaps). |
 | SPP-5 | QoS Requirement | 3.3.2.4 | O | N | QoS is a 211.0 COP-P choice (Expedited / Sequence Controlled) made by the caller, not an SPP parameter. |
-| SPP-6 | Octet String (parameter) | 3.4.2.1 | M | Y | space_packet_service.cpp; test/test_space_packet_service.cpp (RC suite); not integrated. |
-| SPP-7 | APID (Octet String Service) | 3.4.2.2 | M | Y | space_packet_service.cpp; test/test_space_packet_service.cpp (RC suite); not integrated. |
-| SPP-8 | Secondary Header Indicator | 3.4.2.3 | M | Y | space_packet_service.cpp; test/test_space_packet_service.cpp (RC suite); not integrated. |
+| SPP-6 | Octet String (parameter) | 3.4.2.1 | M | Y | `space_packet_service.cpp`; `test/test_space_packet_service.cpp`; integrated (`prox_link_session.cpp`). |
+| SPP-7 | APID (Octet String Service) | 3.4.2.2 | M | Y | `space_packet_service.cpp`; `test/test_space_packet_service.cpp`; integrated (`prox_link_session.cpp`). |
+| SPP-8 | Secondary Header Indicator | 3.4.2.3 | M | Y | `space_packet_service.cpp`; `test/test_space_packet_service.cpp`; integrated (`prox_link_session.cpp`). |
 | SPP-9 | Data Loss Indicator | 3.4.2.4 | O | N | Optional. Needs per-APID count-discontinuity detection (see Known gaps). |
-| SPP-10 | Packet.request | 3.3.3.2 | M | Y | space_packet_service.cpp; test/test_space_packet_service.cpp (RC suite); not integrated. |
-| SPP-11 | Packet.indication | 3.3.3.3 | M | Y | space_packet_service.cpp; test/test_space_packet_service.cpp (RC suite); not integrated. |
-| SPP-12 | Octet_String.request | 3.4.3.2 | M | Y | space_packet_service.cpp; test/test_space_packet_service.cpp (RC suite); not integrated. |
-| SPP-13 | Octet_String.indication | 3.4.3.3 | M | Y | space_packet_service.cpp; test/test_space_packet_service.cpp (RC suite); not integrated. |
+| SPP-10 | Packet.request | 3.3.3.2 | M | Y | `space_packet_service.cpp`; `test/test_space_packet_service.cpp`; integrated (`prox_link_session.cpp`). |
+| SPP-11 | Packet.indication | 3.3.3.3 | M | Y | `space_packet_service.cpp`; `test/test_space_packet_service.cpp`; integrated (`prox_link_session.cpp`). |
+| SPP-12 | Octet_String.request | 3.4.3.2 | M | Y | `space_packet_service.cpp`; `test/test_space_packet_service.cpp`; integrated (`prox_link_session.cpp`). |
+| SPP-13 | Octet_String.indication | 3.4.3.3 | M | Y | `space_packet_service.cpp`; `test/test_space_packet_service.cpp`; integrated (`prox_link_session.cpp`). |
 | SPP-14 | Space Packet | 4.1 | M | Y | PVN `000`; 7 to 65542 octets; `test_roundtrip`, `test_reject_sp_pvn`. |
-| SPP-15 | Packet Primary Header | 4.1.3 | M | Y | Fields round-trip. Sequence count is caller-supplied; Rocket Chip maintains it per APID (byte_pump.cpp). Idle-packet secondary-header flag not forced to 0 on encode. |
+| SPP-15 | Packet Primary Header | 4.1.3 | M | Y | Fields round-trip. Sequence count is maintained per APID (`SpacePacketEndpoint<4>`, `prox_link_session.cpp`). Idle-packet secondary-header flag is forced to `0` on encode (`space_packet.cpp:66-67`). |
 | SPP-16 | Packet Data Field | 4.1.4 | M | Y | 1 to 65536 octets. |
-| SPP-17 | Packet Secondary Header | 4.1.4.2 | C1 | Y (flag only) | Flag is carried. Contents are user data. Rocket-Chip's Starcom packets set the flag to 0. |
-| SPP-18 | User Data Field | 4.1.4.3 | C2 | Y | Opaque octets. |
-| SPP-19 | Packet Assembly Function | 4.2.2 | M | Y | space_packet_service.cpp; test/test_space_packet_service.cpp (RC suite); not integrated. |
-| SPP-20 | Packet Transfer Function | 4.2.3 | M | Y | space_packet_service.cpp; test/test_space_packet_service.cpp (RC suite); not integrated. |
-| SPP-21 | Packet Extraction Function | 4.3.2 | M | Y | space_packet_service.cpp; test/test_space_packet_service.cpp (RC suite); not integrated. |
-| SPP-22 | Packet Reception Function | 4.3.3 | M | Y | space_packet_service.cpp; test/test_space_packet_service.cpp (RC suite); not integrated. |
+| SPP-17 | Packet Secondary Header | 4.1.4.2 | C1 | Y | Flag is carried. Rocket-Chip `NavTm` (`0x001`) sets `sec_hdr = 1` with a 12-octet CCSDS `301.0-B-4 §3.2` CUC Level 2 + Level 1 TAI secondary header (Step 4.4a `72ee022e`); `CmdTc` (`0x003`) and `CmdAck` (`0x006`) set `sec_hdr = 0`. |
+| SPP-18 | User Data Field | 4.1.4.3 | C2 | Y | Opaque octets in core; explicit big-endian codecs in `rc_sdu_codecs.{h,cpp}` verified against XTCE `660.0-B-2` (`docs/gcs/yamcs/mdb/rocketchip.xml`). |
+| SPP-19 | Packet Assembly Function | 4.2.2 | M | Y | `space_packet_service.cpp`; `test/test_space_packet_service.cpp`; integrated (`prox_link_session.cpp`). |
+| SPP-20 | Packet Transfer Function | 4.2.3 | M | Y | `space_packet_service.cpp`; `test/test_space_packet_service.cpp`; integrated (`prox_link_session.cpp`). |
+| SPP-21 | Packet Extraction Function | 4.3.2 | M | Y | `space_packet_service.cpp`; `test/test_space_packet_service.cpp`; integrated (`prox_link_session.cpp`). |
+| SPP-22 | Packet Reception Function | 4.3.3 | M | Y | `space_packet_service.cpp`; `test/test_space_packet_service.cpp`; integrated (`prox_link_session.cpp`). |
 | SPP-23 | Maximum Packet Length (octets) | Table 5-1 | M | Integer | See managed parameters. |
 | SPP-24 | Packet Type of Outgoing Packets (sending systems only) | Table 5-1 | M | 0 or 1 | Per APID; see APID table. The standard lists this in the PICS, but Table 5-1 carries it only as a note. |
 | SPP-25 | Packet Multiplexing Scheme (sending and intermediate systems only) | Table 5-1 | O | N | No SPP multiplexer. |
@@ -157,14 +157,14 @@ Table 5-1 of 133.0-B-2 lists the protocol configuration parameters. The library 
 
 | Managed parameter | Allowed values (book) | Rocket-Chip value | Source |
 |-------------------|-----------------------|-------------------|--------|
-| Maximum Packet Length (octets) | Integer | Largest packet in use: 57 (nav: 6 + 51). Command 30 (6 + 24). ACK 16 (6 + 10). Not enforced by the codec (its cap is 65542). Air limit: 255-octet SX1276 FIFO (`kAirMtu`); nav PLTU on air is 69 octets. | `nav_sdu.h`, `cmd_sdu.h`, `byte_pump.h`, `radio_config_table.h` |
-| Packet Type of outgoing packets | 0 or 1 | Per APID: nav 0 (TM), ACK 0 (TM), command 1 (TC) | `byte_pump.cpp` |
-| Packet Multiplexing Scheme | Mission specific | None defined. Nav and ACK are submitted to COP-P as Expedited; command as Sequence Controlled. | `ao_telemetry.cpp` `pump_submit_sdu` calls |
-| Service Type (per APID) | Packet Service, Octet String Service | Packet Service for every APID | no Octet String code |
-| Packet Secondary Header contents (per APID) | Mission specific | None. Flag 0 on every Starcom packet. (The legacy pre-Starcom encoder used a 4-octet MET field; see the time-field section.) | `byte_pump.cpp` |
+| Maximum Packet Length (octets) | Integer | Largest packet in use: 57 (`NavTm`: 6 primary + 12 CUC sec hdr + 39 user data). Command `CmdTc` 30 (6 + 24). `CmdAck` 12 / 18 / 20 (6 + 6 / 12 / 14 by `AckPayloadKind`). Core `CoppMib::max_packet_size` enforced (`DLL-168`). Air limit: 255-octet SX1276 FIFO (`kAirMtu`); nav PLTU on air is 69 octets. | `rc_sdu_codecs.h`, `prox_link_session.h`, `radio_config_table.h` |
+| Packet Type of outgoing packets | 0 or 1 | Per APID: `0x001` `NavTm` 0 (TM), `0x003` `CmdTc` 1 (TC), `0x006` `CmdAck` 0 (TM) | `prox_link_session.cpp`, `rc_sdu_codecs.h` |
+| Packet Multiplexing Scheme | Mission specific | None defined. `NavTm` (`0x001`) is submitted to COP-P as Expedited; `CmdTc` (`0x003`) and `CmdAck` (`0x006`) as Sequence Controlled (`Tier 2 SC`). | `ao_telemetry.cpp`, `prox_link_session.cpp` |
+| Service Type (per APID) | Packet Service, Octet String Service | Packet Service for every APID (via `SpacePacketEndpoint<4>`) | `prox_link_session.cpp` |
+| Packet Secondary Header contents (per APID) | Mission specific | `NavTm` (`0x001`): `sec_hdr = 1`, 12 octets — CUC Level 2 `(4,2)` (`P=0x2E`, 7 B) + CUC Level 1 `(4,0)` TAI (`P=0x1C`, 5 B) per `301.0-B-4 §3.2` and `standards/TIME_STANDARD.md` (Step 4.4a `72ee022e`). `CmdTc` (`0x003`) and `CmdAck` (`0x006`): `sec_hdr = 0`. | `rc_sdu_codecs.cpp`, `standards/TIME_STANDARD.md` |
 | Packet Version Number | `000` | `000` | `space_packet.cpp` |
 | Sequence Flags | `11` unsegmented for Packet Service | `11` | `SpacePacketFields` default |
-| Sequence Count | Continuous modulo-16384 (4.1.3.4.3.4); counts "unique and independent per each user application as identified by the APID" (4.1.3.4.3.3) | Per APID, modulo 16384: seq_nav (0x001) and seq_cmd (0x003); advances only after a successful encode | `byte_pump.cpp` |
+| Sequence Count | Continuous modulo-16384 (4.1.3.4.3.4); counts "unique and independent per each user application as identified by the APID" (4.1.3.4.3.3) | Per APID, modulo 16384: `0x001` (`NavTm`), `0x003` (`CmdTc`), `0x006` (`CmdAck`) via `SpacePacketEndpoint<4>` (`kLinkSeqLanes = 4`); advances only after a successful encode | `prox_link_session.cpp`, `space_packet_service.cpp` |
 
 Related Prox-1 managed parameters (211.0-B-6 Annex C) as set by the Rocket-Chip consumer in `pump_init` / `flight_mac_mib()`. Tick units are milliseconds.
 
@@ -189,14 +189,15 @@ APIDs are Rocket-Chip assigned (11-bit, no SANA registration). 133.0-B-2 §4.1.3
 
 | APID | Name in code | Use | Direction | Packet Type | Packet size | Status |
 |------|--------------|-----|-----------|-------------|-------------|--------|
-| 0x001 | `kNavApid` / `kApidNav` | Navigation telemetry. Payload is the 51-octet packed `TelemetryState`. | vehicle to station | 0 (TM) | 57 | Live |
+| 0x001 | `kNavApid` | Navigation telemetry (`NavTm`). Explicit big-endian: 12-octet CCSDS `301.0-B-4 §3.2` CUC L2+L1 secondary header (`sec_hdr = 1`) + 39-octet user data (`rc_sdu_codecs.{h,cpp}`). | vehicle to station | 0 (TM) | 57 | Live |
 | 0x002 | `kApidDiag` | Reserved for low-rate diagnostics. No encoder. | n/a | n/a | n/a | Reserved |
-| 0x003 | `kCmdApid` / `kApidCmdAck` | **Shared by two flows**, told apart by Packet Type: command (24-octet user data) and command ACK (10-octet user data). | command: station to vehicle. ACK: vehicle to station. | command 1 (TC); ACK 0 (TM) | command 30; ACK 16 | Live |
-| 0x004 | `kApidNavWithConfig` | Legacy pre-Starcom nav packet with a 4-octet radio-config tail (58 octets with secondary header and CRC-16). No caller on the Starcom air path at this commit (`telemetry_encoder.cpp` and host tests only). | n/a | 0 (TM) | 58 | Legacy |
+| 0x003 | `kCmdApid` | Telecommand (`CmdTc`, 24-octet explicit big-endian user data, `sec_hdr = 0`). Unidirectional per D14 reopen (Step 4.4a `72ee022e`). | station to vehicle | 1 (TC) | 30 | Live |
+| 0x004 | `kApidNavWithConfig` | Retired legacy pre-Starcom nav packet (`telemetry_encoder.cpp` deleted in Step 4.3 `326b6d39`). | n/a | n/a | n/a | Retired |
 | 0x005 | `kApidStationBeacon` (commented out) | Parked station beacon. | n/a | n/a | n/a | Parked |
+| 0x006 | `kCmdAckApid` | Command acknowledgment telemetry (`CmdAck`, explicit big-endian, `sec_hdr = 0`): typed payload `kNone` (6 B) / `kRadioConfig` (12 B) / `kTMinusEcho` (14 B). Split from `0x003` per D14 reopen (Step 4.4a `72ee022e`). | vehicle to station | 0 (TM) | 12 / 18 / 20 | Live |
 | 0x7FF | `kIdleApid` | Idle packet (all ones, 133.0-B-2 §4.1.3.3.4.4). Codec and `test_sp_idle` only. No firmware path sends one. Secondary header flag must be 0 (§4.1.3.3.3.4). | n/a | n/a | n/a | Defined, unused |
 
-All other APIDs are unallocated. APID 0x003 is sent by two ends (station for commands, vehicle for ACKs).
+All other APIDs are unallocated. Every live APID (`0x001`, `0x003`, `0x006`) is strictly unidirectional per `133.0-B-2 §2.2.1 NOTE` and `130.3-G-1 §2.4.2`.
 
 **Packet Sequence Count: what 133.0-B-2 says (checked against the PDF, 2026-10-01; facts only).**
 
@@ -207,14 +208,15 @@ All other APIDs are unallocated. APID 0x003 is sent by two ends (station for com
 - Green Book 130.3-G-1 (April 2023), 2.4.2 (Unidirectional (One-Way)): "Each managed data path only provides one-way transfer from a source user application to one or more destination user applications." and "In such cases, the managed data paths for sending telemetry are separate from the managed data paths for sending commands." Section 2.4.1: "it is a common practice for the destination user application to send back a confirmation to the source user application when it has received important data (such as commands) using another managed data path in the opposite direction." Section 2.5.3: "the instrument may use managed data path 3 to return to the control system an acknowledgment of receipt of each command it has received through managed data path 2".
 - **Not addressed by 133.0-B-2:** the text does not say whether the count is scoped per (APID, direction) or per managed data path, and it does not address two distinct senders using one APID. (A statement about absence in the text, checked in 133.0-B-2 EC2 and 130.3-G-1; not a ruling on what the text requires.)
 - Terminology: the terms "APID Qualifier", "Path ID" and "Path Identifier" do not appear in 133.0-B-2 or 130.3-G-1. They are in Issue 1 (133.0-B-1, September 2003, Historical): 2.1.3 "Each LDP is uniquely identified by a Path ID. A Path ID consists of an Application Process Identifier (APID) and an optional APID Qualifier." Issue 1 4.1.2.4.3.3 reads "The Packet Sequence Count shall provide the sequential binary count of each Space Packet generated by the user application identified by the APID." and does not contain the "unique and independent" sentence. Do not use these terms as 133.0-B-2 vocabulary. B-2 4.1.3.4.3.3 and 4.1.3.4.3.4 carry no wording of the form "incremented modulo 16384 for each Space Packet generated with the same APID".
-- Status: decided (Nathan, Rocket Chip room, 2026-10-21). Each end keeps its own count on the shared APID 0x003. The station counts commands, and the vehicle counts ACKs in its `seq_cmd` lane. That's acceptable while the link is a single ground and vehicle pair. Revisit APID and count ownership when the network adds more nodes or repeaters. No CCSDS interpretation on two senders sharing one APID was found (search not exhaustive).
+- Status: **reopened and resolved (Item 4 Step 4.4a, `72ee022e`, 2026-12-13).** The earlier 2026-10-21 decision (`D14`) to share APID `0x003` across commands and ACKs has been superseded: commands use `0x003` (`CmdTc`, Packet Type `1`, station → vehicle) and command acknowledgments use `0x006` (`CmdAck`, Packet Type `0`, vehicle → station), giving each managed data path a unique unidirectional APID and independent modulo-16384 sequence lane in `SpacePacketEndpoint<4>` (`133.0-B-2 §2.2.1 NOTE`, `§4.1.3.4.3.3`, `130.3-G-1 §2.4.2`).
 
-## Mission elapsed time field (legacy)
+## Space Packet time codes (CCSDS 301.0-B-4)
 
-- **Pre-Starcom packets (`CcsdsEncoder`, APID 0x001 / 0x004):** the 4-octet secondary header holds `met_ms`, a big-endian unsigned 32-bit millisecond count. It has no P-field and no epoch, so it is **not** a CCSDS time code (CUC or CDS, CCSDS 301.0-B-4). It wraps at about 49.7 days. ACK packets carried a zeroed field.
-- **Current Starcom packets:** no secondary header. `met_ms` is a 4-octet field at offset 40 of the 51-octet `TelemetryState` user data (little-endian, RP2350 native; only the Space Packet primary header is big-endian).
-- **Meaning:** flag `kFlagsMetMission` set means `met_ms` is mission elapsed time, zero at T0 (the profile's `met_start_phase`, or plug-in when that is `kMetStartPlugIn`). Flag clear means time since vehicle boot, and the station must not present it as MET. `kFlagsMetDays` is a display hint only. Civil time rides separately in the `utc_*` bytes, valid only when `kFlagsUtcValid` is set. Sources: `telemetry_state.h`, `vehicle_met.h`, `ao_logger.cpp`.
-- **Not claimed:** conformance to any CCSDS time code. TBD whether to adopt CUC or CDS in a future secondary header.
+- **Current Starcom `NavTm` (`0x001`, Step 4.4a `72ee022e`):** `sec_hdr = 1` carries a 12-octet explicit big-endian secondary header conforming to **CCSDS 301.0-B-4 §3.2 (CUC)** and defined in `standards/TIME_STANDARD.md`:
+  1. **CUC Level 2 `(4, 2)` (`P = 0x2E`, 7 octets):** agency-defined mission/boot elapsed time (`coarse_s` + `fine_16` in `1/65536 s` ticks). `kFlagsMetMission` selects mission elapsed time (zero at T0) vs. time since vehicle boot.
+  2. **CUC Level 1 `(4, 0)` TAI (`P = 0x1C`, 5 octets):** CCSDS 1958-01-01 TAI epoch seconds (`gps_tai_s = gps_seconds_since_1980 + 694,656,019 s`, `kTaiGpsEpochOffsetS`), valid when `kFlagsTaiValid` is set. Ground displays convert TAI → UTC (`TAI - UTC = 37 s` current) only at the ground/UI boundary.
+- **Verification:** `test/test_rc_sdu_codecs.cpp` pins byte-level big-endian encoding/decoding; `docs/gcs/yamcs/mdb/rocketchip.xml` (XTCE `660.0-B-2`) and `yamcs_mdb_parity` / `yamcs_live_xtce_oracle` verify independent ground decoding.
+- **Retired pre-Starcom packets (`CcsdsEncoder`, `0x004`):** deleted in Step 4.3 (`326b6d39`).
 
 ## Annex A PICS: CCSDS 211.0-B-6 (Proximity-1 Data Link Layer)
 
@@ -230,7 +232,7 @@ Each row has the key "211.0-B-6 DLL-n". The draft Pink Book 211.0-P-6.2 (April 2
 | PICS serial number | TBD (none issued) |
 | System conformance statement cross-reference | The claims table at the top of this file |
 | Implementation name | `starcom::ccsds`: V-3 codec, COP-P (`CoppEndpoint`), MAC (`MacSession`), PLCW and Annex B codecs |
-| Implementation version | Starcom 0.2.25 (`starcom/STARCOM_VERSION`), repository commit d5366356. |
+| Implementation version | Starcom 0.2.25 (`starcom/STARCOM_VERSION`), repository commit 72ee022e. |
 | Special configuration | Sans-I/O. The caller supplies every MIB value, the clock, and the PHY inputs. No radio objects in the core. |
 | Other information | Host ctest suite `starcom/tests/unit`. Tests run on the host only, not over the air. |
 | Supplier | Starcom (`starcom/` directory) |
@@ -238,7 +240,7 @@ Each row has the key "211.0-B-6 DLL-n". The draft Pink Book 211.0-P-6.2 (April 2
 | Specification | CCSDS 211.0-B-6 (Issue 6, July 2020, EC 1 September 2024) |
 | Have any exceptions been required? | Yes. Mandatory items are not supported by the core (see the exceptions list below the tables). |
 
-Checked against the code at d5366356, 2026-12-09.
+Checked against the code at 72ee022e, 2026-12-13.
 
 <a id="starcom-column-states"></a>
 
@@ -260,7 +262,7 @@ Starcom column states: `Supported` (Y; a test proves it, and the cell names the 
 | 211.0-B-6 DLL-9 | DLL-9 | Port Identifier | 3.2.2.8 | M | 0–7 | | Supported. `tests/unit/test_v3.cpp::test_roundtrip_populated` |
 | 211.0-B-6 DLL-10 | DLL-10 | Source-or-Destination Identifier | 3.2.2.9 | M | 0, 1 | | Supported. `tests/unit/test_v3.cpp::test_roundtrip_populated` |
 | 211.0-B-6 DLL-11 | DLL-11 | Frame Length | 3.2.2.10 | M | 4–2047 | | Supported. `tests/unit/test_v3.cpp::test_roundtrip_populated`; `tests/unit/test_v3.cpp::test_reject_v3_length_oob` |
-| 211.0-B-6 DLL-12 | DLL-12 | Frame Sequence Number (Sequence Controlled or Expedited) | 3.2.2.11 | M | 0–255 | | Gap. Expedited PLCWs and MAC P-frames are sent with FSN 0 (`copp.cpp:645-651`, `byte_pump.cpp:139-144`); 211.0-B-6 §3.2.2.11.3 requires the Expedited FSN to increment monotonically. Low impact. Fix not yet scheduled; see R-52. |
+| 211.0-B-6 DLL-12 | DLL-12 | Frame Sequence Number (Sequence Controlled or Expedited) | 3.2.2.11 | M | 0–255 | | Supported. Expedited U-frames, PLCWs, and MAC P-frames increment `VE(S)` monotonically modulo 256 per 211.0-B-6 §3.2.2.11.3 (`copp.cpp`, `frame_sublayer.cpp`; Step 4.1c `63d19714`, closing `R-52` and `X101`). Tests: `tests/unit/test_copp.cpp::test_r52_exp_fsn_monotonic_plcw_and_uframe`, `tests/unit/test_frame_sublayer.cpp::test_r52_mac_p_frame_shares_ve_s`. |
 | 211.0-B-6 DLL-13 | DLL-13 | Transfer Frame Data Field | 3.2.3 | M | 0–2043 octets | | Supported. `tests/unit/test_user_defined.cpp::test_dfc11_opaque_and_empty`; `tests/unit/test_user_defined.cpp::test_user_defined_length_oob` |
 | 211.0-B-6 DLL-14 | DLL-14 | PACKETS in a U-Frame (DFC ID = 0) | 3.2.3.2 | O.1 |  | | Supported. `tests/unit/test_user_defined.cpp::test_copp_default_still_packets` test gap: test does not show Space Packets. |
 | 211.0-B-6 DLL-15 | DLL-15 | SEGMENT DATA UNITS in a U-Frame (DFC ID = 1) | 3.2.3.3 | O.1 |  | | Not supported. DFC 01 is not used. The core does no reassembly. |
@@ -465,7 +467,7 @@ O.1 For the Transfer Frame Data Field at least one must be chosen.
 | 211.0-B-6 DLL-137 | DLL-137 | R(S): | 7.3.2 b) | M |  | | Supported. `tests/unit/test_copp.cpp::test_farm_p_table` |
 | 211.0-B-6 DLL-138 | DLL-138 | N(S): | 7.3.2 c) | M |  | | Supported. `tests/unit/test_copp.cpp::test_farm_p_table` |
 | 211.0-B-6 DLL-139 | DLL-139 | EXPEDITED_FRAME_COUNTER | 7.3.2 d) | M |  | | Supported. `tests/unit/test_copp.cpp::test_farm_p_table` |
-| 211.0-B-6 DLL-140 | DLL-140 | INTERFACE TO THE I/O SUBLAYER | 7.3.3 | M |  | | Gap. FARM-P accepts in-sequence frames (V(R) advanced, so they are acked) and Expedited frames (EXPEDITED_FRAME_COUNTER incremented) that `coppPushRx` then drops (data over 64 octets, or receive queue full); 211.0-B-6 7.3.3 not met. Fix not yet scheduled; see R-47. |
+| 211.0-B-6 DLL-140 | DLL-140 | INTERFACE TO THE I/O SUBLAYER | 7.3.3 | M |  | | Supported. `coppReceiveV3` / `coppReceiveUslp` deliver accepted frames directly through the caller-supplied `CoppRxSink` without a fixed 64-octet receive-queue drop ceiling (supporting up to `kV3DataMax`; Step 4.1c `63d19714`, closing `R-47` and `X98`). Test: `tests/unit/test_copp.cpp::test_r47_direct_rx_sink_no_drops_and_full_v3_max`. |
 
 #### Table 15: Input/Output Sublayer Operations  (book page A-11, 2 rows)
 
@@ -508,7 +510,7 @@ O.1 For the Transfer Frame Data Field at least one must be chosen.
 | 211.0-B-6 DLL-165 | DLL-165 | Local_Spacecraft_ID | 3.2.2.9.3 | M |  | | Gap, no plan step. Code present (`CoppEndpoint::local_scid`, `dest_is_local`). Loop tests pass frames to the matching SCID. No test rejects a wrong SCID. |
 | 211.0-B-6 DLL-166 | DLL-166 | Maximum_Failed_Token_Passes | 6.4.3, Table 6-10 | O | | | Supported. Project decision (not a CCSDS 211.0-B-6 mandate): Rocket Chip derives `3` turns on default LoRa from `MissionProfile::los_timeout_s = 7.0 s` and active token cycle (`2614 ms`). `tests/unit/test_mac.cpp::test_half_e83_rehail`; `tests/unit/test_mac.cpp::test_half_e83_responder_listens`. |
 | 211.0-B-6 DLL-167 | DLL-167 | Maximum_Frame_Length | 3.2.3.1 | M |  | | Gap. Annex C Maximum_Frame_Length is a mandatory MIB (3.2.3.1); the code has only the fixed `kV3DataMax`. |
-| 211.0-B-6 DLL-168 | DLL-168 | Maximum_Packet_Size | 4.4.2.1 | M |  | | Gap. 4.4.2.1 b Maximum_Packet_Size; no MIB field; `kCoppHold` 64 is a fixed cap. |
+| 211.0-B-6 DLL-168 | DLL-168 | Maximum_Packet_Size | 4.4.2.1 | M |  | | Supported. `CoppMib::max_packet_size` MIB parameter added and enforced independently of `Transmission_Window` (Step 4.1c `63d19714`, closing `X56`). Test: `tests/unit/test_copp.cpp::test_dll168_maximum_packet_size_and_tx_window_decoupling`. |
 | 211.0-B-6 DLL-169 | DLL-169 | Persistence_Wait_Time | 6.4.2, Table 6-8 | M |  | | Gap, no plan step. Code present: `MacMib::persistence_wait_time` loads the wait at E15 (`mac.cpp`). No test reaches E15. |
 | 211.0-B-6 DLL-170 | DLL-170 | PLCW_Repeat_Interval | 6.2.4.19 | M |  | | Supported. The PLCW TIMER is loaded with PLCW_Repeat_Interval on expiry and on PLCW selection (6.2.4.19.1, 6.3.1.4.3). 0 = infinite (6.2.4.19.2). `flight_mac_mib` sets it to the vehicle Send_Duration. `tests/unit/test_mac.cpp::test_plcw_repeat_arms`, `test_plcw_timer_reloads_on_plcw`, `test_plcw_timer_reload_interval_zero`. Same fault-path limit as DLL-82 (reload is at selection, on the safe side of 6.2.4.19.1, unless a TX timeout, failed held start, failed register write, or uninitialized radio drops the selected PLCW). |
 | 211.0-B-6 DLL-171 | DLL-171 | Receive_Duration | 6.2.4.18 | O |  | | Supported. `tests/unit/test_mac.cpp::test_half_s60_full` |
@@ -544,9 +546,9 @@ O.1 For the Transfer Frame Data Field at least one must be chosen.
 | 211.0-B-6 DLL-196 | DLL-196 | 11 CARRIER ONLY RECEIVED | Annex D #11 | M |  | | Supported. E36 emits `MacNotify::carrier_only_heard` (`mac.cpp:563`, W5 `747db984`, `R-54` closed). Test: `tests/unit/test_mac.cpp:2827`. |
 
 
-Starcom column totals: Supported 131, Not supported 6, Gap 59. Mandatory items not Supported: 56.
+Starcom column totals: Supported 134, Not supported 6, Gap 56. Mandatory items not Supported: 53.
 
-Exceptions (A1.3), mandatory items with an accepted deviation in the core: 211.0-B-6 DLL-28 (X108). Mandatory Gap items: 211.0-B-6 DLL-12, 211.0-B-6 DLL-30, 211.0-B-6 DLL-31, 211.0-B-6 DLL-32, 211.0-B-6 DLL-37, 211.0-B-6 DLL-38, 211.0-B-6 DLL-39, 211.0-B-6 DLL-40, 211.0-B-6 DLL-41, 211.0-B-6 DLL-42, 211.0-B-6 DLL-43, 211.0-B-6 DLL-44, 211.0-B-6 DLL-46, 211.0-B-6 DLL-52, 211.0-B-6 DLL-53, 211.0-B-6 DLL-54, 211.0-B-6 DLL-55, 211.0-B-6 DLL-56, 211.0-B-6 DLL-57, 211.0-B-6 DLL-58, 211.0-B-6 DLL-60, 211.0-B-6 DLL-62, 211.0-B-6 DLL-63, 211.0-B-6 DLL-64, 211.0-B-6 DLL-75, 211.0-B-6 DLL-77, 211.0-B-6 DLL-78, 211.0-B-6 DLL-85, 211.0-B-6 DLL-92, 211.0-B-6 DLL-98, 211.0-B-6 DLL-100, 211.0-B-6 DLL-108, 211.0-B-6 DLL-113, 211.0-B-6 DLL-114, 211.0-B-6 DLL-125, 211.0-B-6 DLL-131, 211.0-B-6 DLL-133, 211.0-B-6 DLL-140, 211.0-B-6 DLL-141, 211.0-B-6 DLL-142, 211.0-B-6 DLL-156, 211.0-B-6 DLL-160, 211.0-B-6 DLL-165, 211.0-B-6 DLL-167, 211.0-B-6 DLL-168, 211.0-B-6 DLL-169, 211.0-B-6 DLL-173, 211.0-B-6 DLL-174, 211.0-B-6 DLL-176, 211.0-B-6 DLL-177, 211.0-B-6 DLL-179, 211.0-B-6 DLL-184, 211.0-B-6 DLL-187, 211.0-B-6 DLL-188, 211.0-B-6 DLL-189, 211.0-B-6 DLL-195.
+Exceptions (A1.3), mandatory items with an accepted deviation in the core: 211.0-B-6 DLL-28 (X108). Mandatory Gap items: 211.0-B-6 DLL-30, 211.0-B-6 DLL-31, 211.0-B-6 DLL-32, 211.0-B-6 DLL-37, 211.0-B-6 DLL-38, 211.0-B-6 DLL-39, 211.0-B-6 DLL-40, 211.0-B-6 DLL-41, 211.0-B-6 DLL-42, 211.0-B-6 DLL-43, 211.0-B-6 DLL-44, 211.0-B-6 DLL-46, 211.0-B-6 DLL-52, 211.0-B-6 DLL-53, 211.0-B-6 DLL-54, 211.0-B-6 DLL-55, 211.0-B-6 DLL-56, 211.0-B-6 DLL-57, 211.0-B-6 DLL-58, 211.0-B-6 DLL-60, 211.0-B-6 DLL-62, 211.0-B-6 DLL-63, 211.0-B-6 DLL-64, 211.0-B-6 DLL-75, 211.0-B-6 DLL-77, 211.0-B-6 DLL-78, 211.0-B-6 DLL-85, 211.0-B-6 DLL-92, 211.0-B-6 DLL-98, 211.0-B-6 DLL-100, 211.0-B-6 DLL-108, 211.0-B-6 DLL-113, 211.0-B-6 DLL-114, 211.0-B-6 DLL-125, 211.0-B-6 DLL-131, 211.0-B-6 DLL-133, 211.0-B-6 DLL-141, 211.0-B-6 DLL-142, 211.0-B-6 DLL-156, 211.0-B-6 DLL-160, 211.0-B-6 DLL-165, 211.0-B-6 DLL-167, 211.0-B-6 DLL-169, 211.0-B-6 DLL-173, 211.0-B-6 DLL-174, 211.0-B-6 DLL-176, 211.0-B-6 DLL-177, 211.0-B-6 DLL-179, 211.0-B-6 DLL-184, 211.0-B-6 DLL-187, 211.0-B-6 DLL-188, 211.0-B-6 DLL-189, 211.0-B-6 DLL-195.
 
 Cross-reference notes:
 - Printed cross-reference slip, intent clear: Annex D items 9 and 10 cite Table 6-9 Event E27. E27 appears nowhere else in 211.0-B-6 (Table 6-9 lists E26, then E28) or in 211.0-B-5. Starcom maps 211.0-B-6 DLL-194 to Table 6-10 E85 for half duplex (E80 and E82 for full duplex).
@@ -563,7 +565,7 @@ The Implementation Under Test is the Starcom core. The core has no radio, and St
 | PICS serial number | TBD (none issued) |
 | System conformance statement cross-reference | The claims table at the top of this file |
 | Implementation name | `starcom::ccsds` MAC PHY view (`macPhy`) and `starcom::adapters` PHY declaration (`PhyDecl`). No radio. |
-| Implementation version | Starcom 0.2.25 (`starcom/STARCOM_VERSION`), repository commit d5366356. |
+| Implementation version | Starcom 0.2.25 (`starcom/STARCOM_VERSION`), repository commit 72ee022e. |
 | Special configuration | Sans-I/O. The caller supplies every MIB value, the clock, and the PHY inputs. No radio objects in the core. |
 | Other information | Host ctest suite `starcom/tests/unit`. Tests run on the host only, not over the air. |
 | Supplier | Starcom (`starcom/` directory) |
@@ -571,7 +573,7 @@ The Implementation Under Test is the Starcom core. The core has no radio, and St
 | Specification | CCSDS 211.1-B-4 (Issue 4, December 2013, EC 1 January 2018) |
 | Have any exceptions been required? | Yes. Mandatory items are not supported by the core (see the exceptions list below the tables). |
 
-Checked against the code at d5366356, 2026-12-09.
+Checked against the code at 72ee022e, 2026-12-13.
 
 Starcom column states: see [Starcom column states](#starcom-column-states).
 
@@ -617,7 +619,7 @@ Draft and unsigned. Book: CCSDS 211.2-B-3, Issue 3, October 2019, file `standard
 | PICS serial number | TBD (none issued) |
 | System conformance statement cross-reference | The claims table at the top of this file |
 | Implementation name | `starcom::ccsds` PLTU (`encodePltu`, `decodePltu`, `huntPltu`), convolutional and LDPC encoders |
-| Implementation version | Starcom 0.2.25 (`starcom/STARCOM_VERSION`), repository commit d5366356. |
+| Implementation version | Starcom 0.2.25 (`starcom/STARCOM_VERSION`), repository commit 72ee022e. |
 | Special configuration | Sans-I/O. The caller supplies every MIB value, the clock, and the PHY inputs. No radio objects in the core. |
 | Other information | Host ctest suite `starcom/tests/unit`. Tests run on the host only, not over the air. |
 | Supplier | Starcom (`starcom/` directory) |
@@ -625,7 +627,7 @@ Draft and unsigned. Book: CCSDS 211.2-B-3, Issue 3, October 2019, file `standard
 | Specification | CCSDS 211.2-B-3 (Issue 3, October 2019) |
 | Have any exceptions been required? | Yes. Mandatory items are not supported by the core (see the exceptions list below the tables). |
 
-Checked against the code at d5366356, 2026-12-09.
+Checked against the code at 72ee022e, 2026-12-13.
 
 Starcom column states: see [Starcom column states](#starcom-column-states).
 
@@ -656,7 +658,7 @@ Cross-reference notes:
 
 ## Rocket-Chip configuration exceptions (RFM95, half duplex)
 
-This subsection is the consumer layer. The configuration is Rocket-Chip 0.16.3-dev (`RC_VERSION`) at commit d5366356, with the Starcom core, one RFM95 (SX1276) radio, 902-928 MHz, half duplex, LoRa now and FSK planned. Adapter: `src/starcom_adapt/byte_pump.cpp`. Rocket-Chip MIB values: see "Related Prox-1 managed parameters".
+This subsection is the consumer layer. The configuration is Rocket-Chip 0.16.3-dev (`RC_VERSION`) at commit 72ee022e, with the Starcom core, one RFM95 (SX1276) radio, 902-928 MHz, half duplex, LoRa now and FSK planned. Adapter: `src/starcom_adapt/prox_link_session.cpp` (replacing `byte_pump.cpp` in Step 4.2 `6a670582`). Rocket-Chip MIB values: see "Related Prox-1 managed parameters".
 
 A1.3: "If a mandatory requirement is not satisfied, exception information must be supplied by entering a reference Xi". Each mandatory row that this configuration does not meet has a reference Xi below. A row that is not Supported in the core is also not met here. Item 211.1-B-4 1.2 (O.1 group) is listed because the group needs one category.
 
@@ -701,7 +703,7 @@ Terms: carrier is the RF signal from the partner. The CARRIER_ACQUIRED stand-in 
 | X35 | 211.0-B-6 DLL-81 | Closed (W5 `747db984` + Step 3b `2b1e8b44`, `R-58` closed): `updateCarrierLossTimer` implements the four `§6.3.1.3.2` load conditions and `§6.3.1.3.3` reset; half-duplex `E85` runs through the chart and emits `carrier_loss_timer` (`DLL-194`). |
 | X36 | 211.0-B-6 DLL-85 | Core Gap (see the core row). |
 | X37 | 211.0-B-6 DLL-92 | Core Gap (see the core row). |
-| X38 | 211.0-B-6 DLL-97 | Core Supported. Mode Select and Scrambler carry a rate index until D13. See the "Interim PL-extension field use" row. |
+| X38 | 211.0-B-6 DLL-97 | Core Supported. Open until FSK (`T1-B`/`T1-E`): `src/starcom_adapt/comm_catalog_map.{h,cpp}` (Step 4.2 `6a670582`) isolates the interim LoRa Mode Select / Scrambler rate-index mapping until the D13 / FSK rate-code rewrite. See the "Interim PL-extension field use" row. |
 | X39 | 211.0-B-6 DLL-98 | Core Gap. Waiting for the user's OK. (see the core row). |
 | X40 | 211.0-B-6 DLL-100 | Core Gap (see the core row). See R-49. The RFM95 (SX1276) is half duplex only. Rocket Chip runs DUPLEX = half, so this does not affect flight today. |
 | X41 | 211.0-B-6 DLL-107 | Core Supported. Carrier is the RF signal from the partner. The RFM95 has no residual carrier. The CARRIER_ACQUIRED stand-in in use is the LoRa bit: RegModemStat (0x18) bit 0, signal detected. The FSK mapping is planned, not built: PreambleDetect (RegIrqFlags1 bit 1) for carrier, SyncAddressMatch (RegIrqFlags1 bit 0) for lock. See the scope-claim row "CARRIER_ACQUIRED stand-in (C2)". |
@@ -719,7 +721,7 @@ Terms: carrier is the RF signal from the partner. The CARRIER_ACQUIRED stand-in 
 | X53 | 211.0-B-6 DLL-160 | Core Gap (see the core row). |
 | X54 | 211.0-B-6 DLL-165 | Core Gap (see the core row). |
 | X55 | 211.0-B-6 DLL-167 | Core Gap (see the core row). |
-| X56 | 211.0-B-6 DLL-168 | Core Gap (see the core row). |
+| X56 | 211.0-B-6 DLL-168 | Closed (Step 4.1c `63d19714`): Core Supported (`CoppMib::max_packet_size` enforced independently of `Transmission_Window`; see `DLL-168`). |
 | X57 | 211.0-B-6 DLL-169 | Core Gap (see the core row). The RFM95 is half duplex only. Table 6-8 is full duplex. |
 | X58 | 211.0-B-6 DLL-173 | Core Gap (see the core row). |
 | X59 | 211.0-B-6 DLL-174 | Core Gap (see the core row). |
@@ -761,10 +763,10 @@ Terms: carrier is the RF signal from the partner. The CARRIER_ACQUIRED stand-in 
 | X95 | 211.0-B-6 DLL-101 | Supported (a choice the book allows, 211.0-B-6 7.2.3.3 note 1). PA7 removed by W6b (`90d227ff`). A hail heard in MAC state S2 (Table 6-10) does not start a new COP-P session. See the scope-claim row. |
 | X96 | 211.0-B-6 DLL-186 | Closed (W5 `747db984`): `hail_fail` survives `enterS1` and sets `PERSISTENCE = false` (destination `S1` is project row `PA8`). |
 | X97 | 211.0-B-6 DLL-194 | Closed (W5 `747db984` + Step 3b `2b1e8b44`): `E85`/`E80`/`E82` emit `MacNotify::carrier_loss_timer` (Annex D #9). |
-| X98 | 211.0-B-6 DLL-140 | Core Gap (see the core row). See R-47. |
+| X98 | 211.0-B-6 DLL-140 | Closed (Step 4.1c `63d19714`, `R-47` closed): Core Supported (direct-delivery `CoppRxSink` eliminates fixed 64-octet receive-queue drop; see `DLL-140`). |
 | X99 | 211.0-B-6 DLL-26 | Supported (mirrors 211.0-B-6 DLL-26; fixed in `0b75324d` and `8621c4bb`; R-50 closed). |
 | X100 | 211.0-B-6 DLL-109 | Supported (mirrors 211.0-B-6 DLL-109; fixed in `0b75324d`; R-50 closed). |
-| X101 | 211.0-B-6 DLL-12 | Core Gap (see the core row). See R-52. |
+| X101 | 211.0-B-6 DLL-12 | Closed (Step 4.1c `63d19714`, `R-52` closed): Core Supported (monotonic Expedited FSN across U-frames, PLCWs, and MAC P-frames; see `DLL-12`). |
 | X102 | 211.0-B-6 DLL-46 | Core Gap (see the core row). 4.4.3.1 asks for two receive queues; the core has one `rx_q`. |
 | X103 | 211.0-B-6 DLL-196 | Closed (W5 `747db984`, `R-54` closed): `E36` emits `carrier_only_heard` (`mac.cpp:563`). |
 | X104 | 211.0-B-6 Table 6-11 E65 | Closed (Step 1b `e7c49ed7`, `R-55` closed): `pump_check_no_frames_pending` + `macHasSelectableFrame` evaluate real `No_Frames_Pending` (§6.3.2.3). |
@@ -777,9 +779,9 @@ Rocket Chip sends only Version-3 frames. Rows 211.2-B-3 7.2 and 7.3 (USLP frame 
 
 ## Known gaps
 
-- **On-air sequence count: implemented (doc corrected 2026-10-29; peer reboot resync `d5366356`).** `src/starcom_adapt/byte_pump.cpp` keeps a modulo-16384 count per APID, as 133.0-B-2 §4.1.3.4.3.3 and §4.1.3.4.3.4 require. `seq_nav` covers APID 0x001, and `seq_cmd` covers APID 0x003, which command and ACK packets share. `peek_tx_seq` reads the count, and `commit_tx_seq` advances it only after a successful encode. `pump_note_rx_seq` treats modulo-16384 jumps `>= 8192` as peer-reboot sequence resets and resyncs `rx_expect` without wrap loss.
+- **On-air sequence count: implemented (`SpacePacketEndpoint<4>`, Step 4.2 `6a670582` + Step 4.4a `72ee022e`).** `src/starcom_adapt/prox_link_session.cpp` delegates modulo-16384 per-APID sequence tracking to `starcom::ccsds::SpacePacketEndpoint<4>` (`133.0-B-2 §4.1.3.4.3.3` and `§4.1.3.4.3.4`), with independent lanes for `0x001` (`NavTm`), `0x003` (`CmdTc`), and `0x006` (`CmdAck`) (`kLinkSeqLanes = 4`). Sequence counts advance only after a successful encode, and receive tracking resyncs `rx_expect` on peer-reboot backward jumps (`>= 8192`) without wrap loss (`d5366356`).
 - **Idle packet secondary-header flag: fixed.** `encodeSpacePacket` (`starcom/src/ccsds/space_packet.cpp:66-67`) forces the secondary-header flag to `0` for `kIdleApid` (`0x7FF`, 133.0-B-2 §4.1.3.3.3.4), verified by `StarcomBytePump.IdleApidSecondaryHeaderFlagClear`.
-- **Receive-side gap detection is in the adapter, not in Starcom.** `pump_note_rx_seq` (`byte_pump.cpp`, called from `ao_telemetry.cpp`) adds forward discontinuities `(received - expected) mod 16384` (`< 8192`) to `rx_lost` for each APID. No Packet Loss Indicator (SPP-4, optional) is passed up as a service parameter, so SPP-4 stays N.
+- **Receive-side gap detection:** `prox_link_session.cpp` tracks forward discontinuities `(received - expected) mod 16384` (`< 8192`) per APID in `rx_lost`. No Packet Loss Indicator (SPP-4, optional) is passed up as a service parameter, so SPP-4 stays N.
 
 ## References and issue numbers
 
@@ -800,7 +802,8 @@ Checked against the ccsds.org publication listing (`https://ccsds.org/publicatio
 | 727.0-B-5 CFDP | 5 | July 2020 | |
 | 355.0-B-2 Space Data Link Security | 2 | August 2022 | |
 | 401.0-B-32 RF and Modulation, Part 1 | 32 | October 2021 | |
-| 301.0-B-4 Time Code Formats | 4 | November 2010 | Cited only in the time-field section. |
+| 301.0-B-4 Time Code Formats | 4 | November 2010 | Adopted in `NavTm` (`0x001`) secondary header (CUC Level 2 `(4,2)` + Level 1 `(4,0)` TAI; Step 4.4a `72ee022e`); see `standards/TIME_STANDARD.md`. |
+| 660.0-B-2 XML Telemetric and Command Exchange (XTCE) | 2 (XTCE 1.2) | February 2020 | Ground MDB schema for `NavTm`, `CmdTc`, `CmdAck` in `docs/gcs/yamcs/mdb/rocketchip.xml` (Step 4.4b). |
 | 235.1-R-1 Space Communications Session Control | Red Book draft, Issue 1 | May 2026 | See the footnote below. |
 
 **131.0-B-5 to B-6 renumbering** (checked in the B-6 PDF; the Starcom citations moved accordingly):

@@ -1,0 +1,49 @@
+services:
+  - class: org.yamcs.archive.XtceTmRecorder
+  - class: org.yamcs.archive.ParameterRecorder
+  - class: org.yamcs.archive.CommandHistoryRecorder
+  - class: org.yamcs.archive.EventRecorder
+  - class: org.yamcs.archive.ReplayServer
+  - class: org.yamcs.ProcessorCreatorService
+    args:
+      name: realtime
+      type: realtime
+
+dataLinks:
+  - name: udp-tm-in
+    class: org.yamcs.tctm.UdpTmDataLink
+    stream: tm_realtime
+    port: 10015
+    packetPreprocessorClassName: org.yamcs.tctm.GenericPacketPreprocessor
+    packetPreprocessorArgs:
+      timestampOffset: -1
+      seqCountOffset: -1
+      useLocalGenerationTime: true
+
+mdb:
+  - type: xtce
+    spec: mdb/rocketchip.xml
+
+streamConfig:
+  tm:
+    - name: tm_realtime
+      processor: realtime
+      rootContainer: /RocketChip/SpacePacket
+  invalidTm: invalid_tm_stream
+  cmdHist:
+    - cmdhist_realtime
+  event:
+    - events_realtime
+  param:
+    - pp_realtime
+    - sys_param
+    - proc_param
+  parameterAlarm:
+    - alarms_realtime
+  eventAlarm:
+    - event_alarms_realtime
+  tc:
+    - name: tc_realtime
+      processor: realtime
+      tcPatterns:
+        - /RocketChip/.*
