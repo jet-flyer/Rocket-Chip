@@ -128,25 +128,24 @@ void on_set_radio_ack(const StationCmdEnv& env,
 }
 
 void on_query_ack(const ccsds::CommandAckPayload& ack) {
-    if (ack.cfg_bw_khz == 0U) {
+    if ((ack.payload_kind != ccsds::AckPayloadKind::kRadioConfig) ||
+        (ack.radio_cfg.bw_khz == 0U)) {
         return;
     }
     rc_log("[CMD] vehicle config: BW=%u nav=%u SF=%u CR=%u\n",
-           static_cast<unsigned>(ack.cfg_bw_khz),
-           static_cast<unsigned>(ack.cfg_nav_hz),
-           static_cast<unsigned>(ack.cfg_sf),
-           static_cast<unsigned>(ack.cfg_cr));
+           static_cast<unsigned>(ack.radio_cfg.bw_khz),
+           static_cast<unsigned>(ack.radio_cfg.nav_hz),
+           static_cast<unsigned>(ack.radio_cfg.sf),
+           static_cast<unsigned>(ack.radio_cfg.cr));
 }
 
 void on_tminus_ack(const StationCmdEnv& env,
                    const ccsds::CommandAckPayload& ack, uint32_t now_ms) {
-    const uint64_t packed = static_cast<uint64_t>(ack.cfg_bw_khz) |
-        (static_cast<uint64_t>(ack.cfg_nav_hz) << 16) |
-        (static_cast<uint64_t>(ack.cfg_sf) << 24) |
-        (static_cast<uint64_t>(ack.cfg_cr) << 32);
-    uint32_t accepted_sod = 0;
-    uint32_t vehicle_now = 0;
-    tminus_unpack_echo(packed, &accepted_sod, &vehicle_now);
+    if (ack.payload_kind != ccsds::AckPayloadKind::kTMinusEcho) {
+        return;
+    }
+    const uint32_t accepted_sod = ack.tminus.accepted_sod;
+    const uint32_t vehicle_now  = ack.tminus.vehicle_now_sod;
     const bool retargeted = (env.retarget_tminus_sod != nullptr) &&
                             env.retarget_tminus_sod(accepted_sod, now_ms, env.ctx);
     uint32_t station_sod = 0;

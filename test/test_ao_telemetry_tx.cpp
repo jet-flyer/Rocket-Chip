@@ -20,7 +20,7 @@
 #include "starcom/ccsds/pltu.h"
 #include "starcom/ccsds/v3.h"
 #include "starcom_adapt/prox_link_session.h"
-#include "starcom_adapt/cmd_sdu.h"
+#include "starcom_adapt/rc_sdu_codecs.h"
 #include "starcom_enter_s50.h"
 
 namespace {

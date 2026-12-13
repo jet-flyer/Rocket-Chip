@@ -145,17 +145,17 @@ add_executable(test_station_cmd_coordinator test_station_cmd_coordinator.cpp)
 target_link_libraries(test_station_cmd_coordinator PRIVATE rc_telemetry GTest::gtest_main)
 gtest_discover_tests(test_station_cmd_coordinator)
 
-# Starcom consumer prep: nav SDU packer (no mavlink / encoder)
-add_executable(test_nav_sdu
-    test_nav_sdu.cpp
-    ${CMAKE_SOURCE_DIR}/src/starcom_adapt/nav_sdu.cpp
+# Step 4.4a: Big-endian Starcom SDU codecs (Nav TM 0x001, Cmd TC 0x003, CmdAck TM 0x006)
+add_executable(test_rc_sdu_codecs
+    test_rc_sdu_codecs.cpp
+    ${CMAKE_SOURCE_DIR}/src/starcom_adapt/rc_sdu_codecs.cpp
 )
-target_link_libraries(test_nav_sdu PRIVATE GTest::gtest_main)
-target_include_directories(test_nav_sdu PRIVATE
+target_link_libraries(test_rc_sdu_codecs PRIVATE GTest::gtest_main)
+target_include_directories(test_rc_sdu_codecs PRIVATE
     ${CMAKE_SOURCE_DIR}/include
     ${CMAKE_SOURCE_DIR}/src
 )
-gtest_discover_tests(test_nav_sdu)
+gtest_discover_tests(test_rc_sdu_codecs)
 
 add_executable(test_station_bar_mode
     test_station_bar_mode.cpp
@@ -177,20 +177,8 @@ target_include_directories(test_rc_os_dashboard_format PRIVATE
 )
 gtest_discover_tests(test_rc_os_dashboard_format)
 
-add_executable(test_cmd_sdu
-    test_cmd_sdu.cpp
-    ${CMAKE_SOURCE_DIR}/src/starcom_adapt/cmd_sdu.cpp
-)
-target_link_libraries(test_cmd_sdu PRIVATE GTest::gtest_main)
-target_include_directories(test_cmd_sdu PRIVATE
-    ${CMAKE_SOURCE_DIR}/include
-    ${CMAKE_SOURCE_DIR}/src
-)
-gtest_discover_tests(test_cmd_sdu)
-
 set(RC_STARCOM_ADAPT_SESSION_SOURCES
-    ${CMAKE_SOURCE_DIR}/src/starcom_adapt/nav_sdu.cpp
-    ${CMAKE_SOURCE_DIR}/src/starcom_adapt/cmd_sdu.cpp
+    ${CMAKE_SOURCE_DIR}/src/starcom_adapt/rc_sdu_codecs.cpp
     ${CMAKE_SOURCE_DIR}/src/starcom_adapt/bearer_timing.cpp
     ${CMAKE_SOURCE_DIR}/src/starcom_adapt/phy_signal_bridge.cpp
     ${CMAKE_SOURCE_DIR}/src/starcom_adapt/comm_catalog_map.cpp

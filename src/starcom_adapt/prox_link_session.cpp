@@ -6,9 +6,8 @@
 #include "rocketchip/host_build.h"
 #include "rocketchip/job.h"
 #include "starcom/error.h"
-#include "starcom_adapt/cmd_sdu.h"
-#include "starcom_adapt/nav_sdu.h"
 #include "starcom_adapt/prox/prox_comm.h"
+#include "starcom_adapt/rc_sdu_codecs.h"
 
 #include <tl/expected.hpp>
 
@@ -20,6 +19,8 @@ void ensure_sp_paths(ProxLinkSession& p) noexcept {
   // 133.0-B-2 §4.1.3.4.3.4: registerPath preserves existing counters.
   (void)p.sp.registerPath(kNavApid, starcom::ccsds::ServiceType::octet_string);
   (void)p.sp.registerPath(kCmdApid, starcom::ccsds::ServiceType::octet_string);
+  (void)p.sp.registerPath(kCmdAckApid,
+                          starcom::ccsds::ServiceType::octet_string);
 }
 
 void copy_user(std::span<std::byte> dst, const uint8_t* src,
@@ -406,6 +407,7 @@ starcom::ccsds::Result<std::size_t> pump_pack_nav_packet(
   starcom::ccsds::OctetStringRequest req{};
   req.octets = user_b;
   req.apid = kNavApid;
+  req.secondary_header = true;  // 6-byte CUC Level 2 (4,2) secondary header
   req.telecommand = false;
   return p.sp.octetStringRequest(out, req);
 }
@@ -424,6 +426,7 @@ starcom::ccsds::Result<std::size_t> pump_pack_cmd_packet(
   starcom::ccsds::OctetStringRequest req{};
   req.octets = user_b;
   req.apid = kCmdApid;
+  req.secondary_header = false;
   req.telecommand = true;
   return p.sp.octetStringRequest(out, req);
 }
@@ -432,16 +435,18 @@ starcom::ccsds::Result<std::size_t> pump_pack_ack_packet(
     ProxLinkSession& p, std::span<std::byte> out,
     const ccsds::CommandAckPayload& ack) noexcept {
   ensure_sp_paths(p);
-  uint8_t user[kAckSduUserBytes] = {};
-  if (pack_ack_sdu_user(user, sizeof(user), ack) != kAckSduUserBytes) {
+  uint8_t user[kAckSduMaxUserBytes] = {};
+  const uint8_t n = pack_ack_sdu_user(user, sizeof(user), ack);
+  if (n == 0U) {
     return starcom::ccsds::Result<std::size_t>{
         tl::unexpect, starcom::ccsds::Error::buffer_too_small};
   }
-  std::array<std::byte, kAckSduUserBytes> user_b{};
-  copy_user(user_b, user, user_b.size());
+  std::array<std::byte, kAckSduMaxUserBytes> user_b{};
+  copy_user(user_b, user, n);
   starcom::ccsds::OctetStringRequest req{};
-  req.octets = user_b;
-  req.apid = kCmdApid;
+  req.octets = std::span<const std::byte>(user_b.data(), n);
+  req.apid = kCmdAckApid;
+  req.secondary_header = false;
   req.telecommand = false;
   return p.sp.octetStringRequest(out, req);
 }

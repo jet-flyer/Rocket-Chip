@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2025-2026 Rocket Chip Project
 // Command ACK payload — vehicle -> station after telecommand dispatch.
-// Extracted from retired telemetry_encoder.h (Item 4 Step 4.3 / T1-H).
-// Big-endian explicit codec replacement lands in Item 4 Step 4.4a.
+// In-memory typed representation; explicit big-endian wire serialization lives
+// in src/starcom_adapt/rc_sdu_codecs.{h,cpp} (Item 4 Step 4.4a / G-M4).
 
 #ifndef ROCKETCHIP_COMMAND_ACK_H
 #define ROCKETCHIP_COMMAND_ACK_H
@@ -19,22 +19,36 @@ enum class CmdAckResult : uint8_t {
     kFailed   = 2,
 };
 
-// Command ACK payload — vehicle -> station after dispatch (ARM/DISARM/ABORT).
-// 10 B: 5 B ACK + 5 B config_echo (QUERY_RADIO_CONFIG only; zeroed else).
-struct __attribute__((packed)) CommandAckPayload {
-    uint8_t  cmd_seq;      // Sequence number echoed from COMMAND_LONG confirmation field
-    uint16_t cmd_id;       // MAVLink command ID (e.g., MAV_CMD_COMPONENT_ARM_DISARM = 400)
-    uint8_t  result;       // CmdAckResult
-    uint8_t  reserved;     // SET deny: RadioPowerReject. Else 0.
-    // Sub 2e: config echo (QUERY responses only; zero for others; T-minus echo on 31013)
-    uint16_t cfg_bw_khz;       // 125 / 250 / 500
-    uint8_t  cfg_nav_hz;       // 2 / 5 / 10
-    uint8_t  cfg_sf;           // 7 (only supported)
-    uint8_t  cfg_cr;           // 5 (only supported — CR 4/5)
-};  // 10 bytes
+// Explicit discriminator for trailing ACK sub-payload (replaces 40-bit cfg_* alias).
+enum class AckPayloadKind : uint8_t {
+    kNone        = 0,  // No trailing sub-payload (ARM/DISARM/ABORT/SET/BEACON)
+    kRadioConfig = 1,  // QUERY_RADIO_CONFIG live radio config fields
+    kTMinusEcho  = 2,  // T-minus accepted appointment + vehicle_now echo
+};
 
-constexpr uint8_t kCmdAckPayloadLen = sizeof(CommandAckPayload);
-static_assert(kCmdAckPayloadLen == 10, "CommandAckPayload layout changed");
+struct RadioConfigAckData {
+    uint16_t bw_khz = 0;     // 125 / 250 / 500
+    uint8_t  nav_hz = 0;     // 2 / 5 / 10
+    uint8_t  sf = 0;         // 7..12
+    uint8_t  cr = 0;         // 5..8
+    uint8_t  power_dbm = 0;  // 2..20
+};
+
+struct TMinusAckData {
+    uint32_t accepted_sod = 0;     // Accepted UTC second-of-day (0..86399)
+    uint32_t vehicle_now_sod = 0;  // Vehicle UTC second-of-day at accept (0..86399)
+};
+
+// Typed in-memory command ACK (never memcpy'd onto the wire).
+struct CommandAckPayload {
+    uint8_t            cmd_seq = 0;      // Echoed from CmdSduFields.seq
+    uint16_t           cmd_id = 0;       // MAVLink command ID
+    uint8_t            result = 0;       // CmdAckResult
+    uint8_t            reserved = 0;     // SET deny: RadioPowerReject. Else 0.
+    AckPayloadKind     payload_kind = AckPayloadKind::kNone;
+    RadioConfigAckData radio_cfg = {};   // Valid when payload_kind == kRadioConfig
+    TMinusAckData      tminus = {};      // Valid when payload_kind == kTMinusEcho
+};
 
 }  // namespace ccsds
 }  // namespace rc

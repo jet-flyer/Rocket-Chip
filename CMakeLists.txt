@@ -164,8 +164,7 @@ if(BUILD_TESTS)
         src/station/gcs_mavlink.cpp
         src/station/cmd_latch.cpp
         src/station/station_cmd_coordinator.cpp
-        src/starcom_adapt/nav_sdu.cpp
-        src/starcom_adapt/cmd_sdu.cpp
+        src/starcom_adapt/rc_sdu_codecs.cpp
         src/starcom_adapt/bearer_timing.cpp
         src/starcom_adapt/phy_signal_bridge.cpp
         src/starcom_adapt/comm_catalog_map.cpp
@@ -524,8 +523,7 @@ else()
         src/station/cmd_latch.cpp
         src/station/station_cmd_coordinator.cpp
         src/station/usb_gcs_bridge.cpp
-        src/starcom_adapt/nav_sdu.cpp
-        src/starcom_adapt/cmd_sdu.cpp
+        src/starcom_adapt/rc_sdu_codecs.cpp
         src/starcom_adapt/bearer_timing.cpp
         src/starcom_adapt/phy_signal_bridge.cpp
         src/starcom_adapt/comm_catalog_map.cpp
@@ -700,8 +698,7 @@ else()
         src/station/cmd_latch.cpp
         src/station/station_cmd_coordinator.cpp
         src/station/usb_gcs_bridge.cpp
-        src/starcom_adapt/nav_sdu.cpp
-        src/starcom_adapt/cmd_sdu.cpp
+        src/starcom_adapt/rc_sdu_codecs.cpp
         src/starcom_adapt/bearer_timing.cpp
         src/starcom_adapt/phy_signal_bridge.cpp
         src/starcom_adapt/comm_catalog_map.cpp

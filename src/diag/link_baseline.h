@@ -19,8 +19,8 @@ struct ProxLinkSession;
 // 14-bit mask. Same modulus as prox_link_session.h kSpaceSeqMask.
 constexpr uint16_t kLinkSeqMask = 0x3FFFu;
 
-// Two air APIDs: nav 0x001 and command 0x003 (prox_link_session.h).
-constexpr uint8_t kLinkSeqLanes = 2;
+// Directional air APIDs: nav 0x001, diag 0x002, cmd 0x003, ack 0x006 (prox_link_session.h).
+constexpr uint8_t kLinkSeqLanes = 4;
 
 // Missed counts strictly between two accepted sequence counts.
 // A repeat misses 0. A step of 1 misses 0.

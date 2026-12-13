@@ -63,6 +63,11 @@ TEST_F(LinkBaselineTest, SeqLanesDoNotShareGaps) {
 
     link_baseline_note_seq(0x003, 13);
     EXPECT_EQ(g_linkBaseline.missing, 3u);
+
+    // Directional CmdAck APID 0x006 gets its own sequence-gap lane (kLinkSeqLanes=4).
+    link_baseline_note_seq(0x006, 0);
+    link_baseline_note_seq(0x006, 2);
+    EXPECT_EQ(g_linkBaseline.missing, 4u);
 }
 
 TEST_F(LinkBaselineTest, FullTurnThenWrapGap) {

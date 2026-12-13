@@ -234,8 +234,8 @@ src/active_objects/ao_flight_director.h
 src/active_objects/ao_telemetry.cpp
 src/telemetry/vehicle_cmd_dispatch.cpp
 src/telemetry/vehicle_cmd_dispatch.h
-src/starcom_adapt/cmd_sdu.cpp
-src/starcom_adapt/cmd_sdu.h
+src/starcom_adapt/rc_sdu_codecs.cpp
+src/starcom_adapt/rc_sdu_codecs.h
 src/active_objects/ao_rcos.cpp
 src/active_objects/ao_rcos.h
 src/active_objects/ao_telemetry_tx.h
@@ -546,8 +546,6 @@ src/active_objects/radio_tx_force.h
 src/active_objects/radio_post_tx_lock.h
 
 # Link state and Prox-1 (Starcom link layer): bookkeeping that does not command.
-src/starcom_adapt/nav_sdu.cpp
-src/starcom_adapt/nav_sdu.h
 src/starcom_adapt/starcom_diag_events.cpp
 src/starcom_adapt/starcom_diag_events.h
 src/starcom_adapt/prox/ProxImpl.h

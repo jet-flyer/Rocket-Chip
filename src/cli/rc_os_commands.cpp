@@ -13,7 +13,7 @@
 #include "rocketchip/job.h"
 #include "rocketchip/version.h"
 #include "starcom_adapt/sc_air.h"
-#include "starcom_adapt/nav_sdu.h"
+#include "starcom_adapt/rc_sdu_codecs.h"
 #include "rocketchip/shared_state.h"     // g_* + core1_i2c_pause/resume (R-17)
 #include "safety/health_monitor.h"
 #include "safety/anomalous_boot.h"

@@ -181,15 +181,12 @@ TEST(StationCmdCoordinator, DirectAckBeforePlcwAndTMinusSideEffect) {
         c, rc::kCmdTMinus, rc::StationCmdParams{0.0F, 5.0F, 0, 0, 0}, fop, 2000U, &seq));
     fop.retransmit_n = 5;  // 2 SE1 resends
 
-    const uint64_t packed = rc::tminus_pack_echo(43500U, 43200U);
     rc::ccsds::CommandAckPayload ack{};
-    ack.cmd_seq    = seq;
-    ack.cmd_id     = rc::kCmdTMinus;
-    ack.result     = static_cast<uint8_t>(rc::ccsds::CmdAckResult::kAccepted);
-    ack.cfg_bw_khz = static_cast<uint16_t>(packed & 0xFFFFU);
-    ack.cfg_nav_hz = static_cast<uint8_t>((packed >> 16) & 0xFFU);
-    ack.cfg_sf     = static_cast<uint8_t>((packed >> 24) & 0xFFU);
-    ack.cfg_cr     = static_cast<uint8_t>((packed >> 32) & 0xFFU);
+    ack.cmd_seq      = seq;
+    ack.cmd_id       = rc::kCmdTMinus;
+    ack.result       = static_cast<uint8_t>(rc::ccsds::CmdAckResult::kAccepted);
+    ack.payload_kind = rc::ccsds::AckPayloadKind::kTMinusEcho;
+    ack.tminus       = {43500U, 43200U};
 
     ASSERT_TRUE(rc::station_cmd_apply_ack(c, env, ack, fop, 2400U));
     EXPECT_FALSE(c.pending.pending);

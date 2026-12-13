@@ -22,9 +22,9 @@
 #include "starcom/ccsds/v3.h"
 #include "starcom/result.h"
 #include "starcom_adapt/bearer_timing.h"
-#include "starcom_adapt/cmd_sdu.h"
 #include "starcom_adapt/comm_catalog_map.h"
 #include "starcom_adapt/phy_signal_bridge.h"
+#include "starcom_adapt/rc_sdu_codecs.h"
 #include "starcom_adapt/starcom_diag_events.h"
 
 #include <array>
@@ -34,14 +34,17 @@
 
 namespace rc::starcom_adapt {
 
+// Directional APIDs (CCSDS 133.0-B-2 §3.3.2.2, §4.1.3.3.4.2; Item 4 Step 4.4a / G-M1):
+//   0x001 Nav TM, 0x002 reserved Diag TM, 0x003 Cmd TC, 0x006 CmdAck TM.
+//   Legacy 0x004 retired; 0x005 parked.
 inline constexpr starcom::ccsds::Apid kNavApid{0x001};
-// Command/ACK APID (0x003). TC=command, TM=ACK (split to 0x006 in Step 4.4a).
+inline constexpr starcom::ccsds::Apid kDiagApid{0x002};
 inline constexpr starcom::ccsds::Apid kCmdApid{0x003};
+inline constexpr starcom::ccsds::Apid kCmdAckApid{0x006};
 // 133.0-B-2 §4.1.3.4.3.4: Packet Sequence Count is continuous modulo 16384.
 inline constexpr std::uint16_t kSpaceSeqMask = starcom::ccsds::kSpacePacketSeqMask;
 
-// Bounded managed Space Packet endpoint capacity (Nav, Cmd/Ack, plus room for
-// Step 4.4 directional APIDs).
+// Bounded managed Space Packet endpoint capacity (Nav, Cmd, CmdAck + Diag room).
 inline constexpr std::size_t kProxSpPathCap = 4U;
 
 struct ProxLinkSession {

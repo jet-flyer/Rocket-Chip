@@ -24,8 +24,7 @@
 #include "rocketchip/job.h"
 #include "starcom_adapt/sc_air.h"
 #include "starcom_adapt/prox_link_session.h"
-#include "starcom_adapt/nav_sdu.h"
-#include "starcom_adapt/cmd_sdu.h"
+#include "starcom_adapt/rc_sdu_codecs.h"
 #include "telemetry/starcom_log_printer.h"
 #include "telemetry/vehicle_cmd_dispatch.h"
 #include "station/station_cmd_coordinator.h"
@@ -397,7 +396,7 @@ static void send_pending_ack_if_any() {
     if (AO_Radio_tx_active()) {
         return;
     }
-    std::byte pkt[6u + rc::kAckSduUserBytes];
+    std::byte pkt[6u + rc::kAckSduMaxUserBytes];
     const auto n = rc::starcom_adapt::pump_pack_ack_packet(
         g_pump, pkt, g_vehicleCmd.pending_ack);
     if (!n.has_value() || *n == 0) {
@@ -560,27 +559,36 @@ static bool starcom_handle_sdu(TelemAo* me, std::span<const std::byte> sdu) {
     link_baseline_note_seq(static_cast<uint16_t>(pkt->fields.apid),
                            pkt->fields.seq_count);
     if (pkt->fields.apid == rc::starcom_adapt::kNavApid) {
+        if (pkt->fields.telecommand) {
+            return false;
+        }
         return starcom_handle_nav_sdu(me, pkt->data, pkt->fields.seq_count);
     }
-    if (pkt->fields.apid != rc::starcom_adapt::kCmdApid) {
-        return false;
-    }
-    if (pkt->fields.telecommand) {
+    if (pkt->fields.apid == rc::starcom_adapt::kCmdApid) {
+        if (!pkt->fields.telecommand) {
+            return false;
+        }
         if (rc::vehicle_handle_cmd_sdu(g_vehicleCmd, make_vehicle_cmd_env(me),
                                        pkt->data)) {
             send_pending_ack_if_any();
         }
         return false;
     }
-    rc::ccsds::CommandAckPayload ack{};
-    uint8_t user[rc::kAckSduUserBytes];
-    if (pkt->data.size() != rc::kAckSduUserBytes) {
+    if ((pkt->fields.apid != rc::starcom_adapt::kCmdAckApid) ||
+        pkt->fields.telecommand) {
         return false;
     }
-    for (std::size_t i = 0; i < rc::kAckSduUserBytes; ++i) {
+    rc::ccsds::CommandAckPayload ack{};
+    uint8_t user[rc::kAckSduMaxUserBytes];
+    if ((pkt->data.size() < rc::kAckSduBaseBytes) ||
+        (pkt->data.size() > rc::kAckSduMaxUserBytes)) {
+        return false;
+    }
+    const auto ack_len = static_cast<uint8_t>(pkt->data.size());
+    for (uint8_t i = 0; i < ack_len; ++i) {
         user[i] = static_cast<uint8_t>(pkt->data[i]);
     }
-    if (rc::unpack_ack_sdu_user(user, rc::kAckSduUserBytes, &ack)) {
+    if (rc::unpack_ack_sdu_user(user, ack_len, &ack)) {
         rc::rc_log("[SC] ack SDU id=%u seq=%u\n",
                    static_cast<unsigned>(ack.cmd_id),
                    static_cast<unsigned>(ack.cmd_seq));

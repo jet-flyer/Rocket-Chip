@@ -159,10 +159,12 @@ TEST(VehicleCmdDispatch, QueryRadioConfigEchoesActiveConfig) {
     EXPECT_TRUE(st.pending_ack_valid);
     EXPECT_EQ(st.pending_ack.cmd_seq, 22U);
     EXPECT_EQ(st.pending_ack.cmd_id, rc::kVehicleCmdQueryRadioConfig);
-    EXPECT_EQ(st.pending_ack.cfg_bw_khz, 250U);
-    EXPECT_EQ(st.pending_ack.cfg_nav_hz, 10U);
-    EXPECT_EQ(st.pending_ack.cfg_sf, 7U);
-    EXPECT_EQ(st.pending_ack.cfg_cr, 5U);
+    EXPECT_EQ(st.pending_ack.payload_kind, rc::ccsds::AckPayloadKind::kRadioConfig);
+    EXPECT_EQ(st.pending_ack.radio_cfg.bw_khz, 250U);
+    EXPECT_EQ(st.pending_ack.radio_cfg.nav_hz, 10U);
+    EXPECT_EQ(st.pending_ack.radio_cfg.sf, 7U);
+    EXPECT_EQ(st.pending_ack.radio_cfg.cr, 5U);
+    EXPECT_EQ(st.pending_ack.radio_cfg.power_dbm, 2U);
 }
 
 TEST(VehicleCmdDispatch, TMinusRequiresGpsAndPacksEcho) {
@@ -180,15 +182,9 @@ TEST(VehicleCmdDispatch, TMinusRequiresGpsAndPacksEcho) {
     const uint8_t res = rc::vehicle_dispatch_command(st, env, rel);
     EXPECT_EQ(res, static_cast<uint8_t>(rc::ccsds::CmdAckResult::kAccepted));
     rc::vehicle_stage_cmd_ack(st, env, rel, res);
-    const uint64_t packed = static_cast<uint64_t>(st.pending_ack.cfg_bw_khz) |
-        (static_cast<uint64_t>(st.pending_ack.cfg_nav_hz) << 16) |
-        (static_cast<uint64_t>(st.pending_ack.cfg_sf) << 24) |
-        (static_cast<uint64_t>(st.pending_ack.cfg_cr) << 32);
-    uint32_t accepted_sod = 0;
-    uint32_t veh_now = 0;
-    rc::tminus_unpack_echo(packed, &accepted_sod, &veh_now);
-    EXPECT_EQ(accepted_sod, 43500U);
-    EXPECT_EQ(veh_now, 43200U);
+    EXPECT_EQ(st.pending_ack.payload_kind, rc::ccsds::AckPayloadKind::kTMinusEcho);
+    EXPECT_EQ(st.pending_ack.tminus.accepted_sod, 43500U);
+    EXPECT_EQ(st.pending_ack.tminus.vehicle_now_sod, 43200U);
 }
 
 TEST(VehicleCmdDispatch, HandleCmdSduUnpacksDispatchesAndStagesAck) {

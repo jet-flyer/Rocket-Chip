@@ -135,7 +135,8 @@ uint8_t vehicle_dispatch_tminus(VehicleCmdState& st, const VehicleCmdEnv& env,
         }
         accepted = static_cast<uint32_t>(sod);
     }
-    st.tminus_echo = tminus_pack_echo(accepted, now_sod);
+    st.tminus_echo.accepted_sod = accepted;
+    st.tminus_echo.vehicle_now_sod = now_sod;
     st.tminus_echo_valid = true;
     rc_log("[CMD] T- accepted sod=%lu\n", static_cast<unsigned long>(accepted));
     return static_cast<uint8_t>(ccsds::CmdAckResult::kAccepted);
@@ -184,6 +185,7 @@ uint8_t vehicle_dispatch_command(VehicleCmdState& st, const VehicleCmdEnv& env,
 
 void vehicle_stage_cmd_ack(VehicleCmdState& st, const VehicleCmdEnv& env,
                            const CmdSduFields& cmd, uint8_t ack_result) {
+    st.pending_ack = {};
     st.pending_ack.cmd_seq  = cmd.seq;
     st.pending_ack.cmd_id   = cmd.cmd_id;
     st.pending_ack.result   = ack_result;
@@ -194,26 +196,20 @@ void vehicle_stage_cmd_ack(VehicleCmdState& st, const VehicleCmdEnv& env,
             ? env.get_runtime_config(env.ctx)
             : nullptr;
         if (cur != nullptr) {
-            st.pending_ack.cfg_bw_khz = cur->bandwidth_khz;
-            st.pending_ack.cfg_nav_hz = cur->nav_rate_hz;
-            st.pending_ack.cfg_sf     = cur->spreading_factor;
-            st.pending_ack.cfg_cr     = cur->coding_rate;
+            st.pending_ack.payload_kind        = ccsds::AckPayloadKind::kRadioConfig;
+            st.pending_ack.radio_cfg.bw_khz    = cur->bandwidth_khz;
+            st.pending_ack.radio_cfg.nav_hz    = cur->nav_rate_hz;
+            st.pending_ack.radio_cfg.sf        = cur->spreading_factor;
+            st.pending_ack.radio_cfg.cr        = cur->coding_rate;
+            st.pending_ack.radio_cfg.power_dbm = cur->power_dbm;
         } else {
-            st.pending_ack.cfg_bw_khz = 0;
-            st.pending_ack.cfg_nav_hz = 0;
-            st.pending_ack.cfg_sf     = 0;
-            st.pending_ack.cfg_cr     = 0;
+            st.pending_ack.payload_kind = ccsds::AckPayloadKind::kNone;
         }
     } else if ((cmd.cmd_id == kVehicleCmdTMinus) && st.tminus_echo_valid) {
-        st.pending_ack.cfg_bw_khz = static_cast<uint16_t>(st.tminus_echo & 0xFFFFU);
-        st.pending_ack.cfg_nav_hz = static_cast<uint8_t>((st.tminus_echo >> 16) & 0xFFU);
-        st.pending_ack.cfg_sf     = static_cast<uint8_t>((st.tminus_echo >> 24) & 0xFFU);
-        st.pending_ack.cfg_cr     = static_cast<uint8_t>((st.tminus_echo >> 32) & 0xFFU);
+        st.pending_ack.payload_kind = ccsds::AckPayloadKind::kTMinusEcho;
+        st.pending_ack.tminus       = st.tminus_echo;
     } else {
-        st.pending_ack.cfg_bw_khz = 0;
-        st.pending_ack.cfg_nav_hz = 0;
-        st.pending_ack.cfg_sf     = 0;
-        st.pending_ack.cfg_cr     = 0;
+        st.pending_ack.payload_kind = ccsds::AckPayloadKind::kNone;
     }
     st.pending_ack_valid = true;
 }

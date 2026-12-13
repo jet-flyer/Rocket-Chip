@@ -2141,10 +2141,10 @@ def irl_workflow_tests(repo: Path, pg, td: Path, base: str) -> None:
 
     print('test_option_p_shape')
     git(repo, 'checkout', '-q', '-b', 'shape', base)
-    # nav_sdu.cpp: [isolate:radio-adapter] only (it is in [not-safety-critical]).
-    # byte_pump.cpp and rfm95w.cpp are also on the safety-critical list
+    # starcom_diag_events.cpp: [isolate:radio-adapter] only (it is in [not-safety-critical]).
+    # prox_link_session.cpp, rc_sdu_codecs.cpp and rfm95w.cpp are also on the safety-critical list
     # (standards/SAFETY_CRITICAL_FILES.md, Tier 2 and Tier 6).
-    radio = [commit(repo, 'src/starcom_adapt/nav_sdu.cpp', f'// r{i}', f'radio adapter {i}')
+    radio = [commit(repo, 'src/starcom_adapt/starcom_diag_events.cpp', f'// r{i}', f'radio adapter {i}')
              for i in range(3)]
     plan = pg.make_plan(repo, 'origin', 'refs/heads/shape', radio[-1], ZERO)
     out = captured(pg.check_shape, repo, plan)
@@ -2153,7 +2153,7 @@ def irl_workflow_tests(repo: Path, pg, td: Path, base: str) -> None:
     check('info line says what the tip bench does not show',
           'one chunk of 3 firmware commits' in out and 'Not checked on hardware' in out, out)
     for i in range(3):
-        commit(repo, 'src/starcom_adapt/nav_sdu.cpp', f'// r{i + 3}', f'radio adapter {i + 3}')
+        commit(repo, 'src/starcom_adapt/starcom_diag_events.cpp', f'// r{i + 3}', f'radio adapter {i + 3}')
     plan = pg.make_plan(repo, 'origin', 'refs/heads/shape', git(repo, 'rev-parse', 'HEAD'), ZERO)
     out = captured(pg.check_shape, repo, plan)
     check('6 radio-adapter commits -> WARNING [shape-max-firmware] only',

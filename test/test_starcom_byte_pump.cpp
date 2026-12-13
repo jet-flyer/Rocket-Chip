@@ -5,8 +5,7 @@
 #include <gtest/gtest.h>
 
 #include "starcom_adapt/prox_link_session.h"
-#include "starcom_adapt/cmd_sdu.h"
-#include "starcom_adapt/nav_sdu.h"
+#include "starcom_adapt/rc_sdu_codecs.h"
 #include "rocketchip/radio_config_airtime.h"
 #include "rocketchip/radio_config_table.h"
 #include "rocketchip/job.h"
@@ -68,6 +67,7 @@ using rc::starcom_adapt::pump_mac_phy;
 using rc::starcom_adapt::pump_mac_phy;
 using rc::starcom_adapt::pump_fifo_source;
 using rc::starcom_adapt::pump_poll_mac_notify;
+using rc::starcom_adapt::kCmdAckApid;
 using rc::starcom_adapt::kCmdApid;
 using rc::starcom_adapt::kNavApid;
 using rc::starcom_adapt::pump_note_rx_seq;
@@ -76,15 +76,15 @@ using rc::starcom_adapt::pump_pack_cmd_packet;
 using rc::starcom_adapt::pump_pack_ack_packet;
 
 TEST(StarcomBytePump, PinsKnownCommandPacketBytes) {
-    // Same user fields as CmdSdu.PinsKnownCommandBytes, first seq count 0.
+    // Same user fields as RcSduCodecs.CmdSduBigEndianPinnedBytesAndRoundTrip, seq count 0.
     constexpr uint8_t kPinned[6u + rc::kCmdSduUserBytes] = {
         0x10, 0x03, 0xC0, 0x00, 0x00, 0x17,
-        0x90, 0x01, 0x07, 0x00,
-        0x00, 0x00, 0x80, 0x3F,
-        0x00, 0x00, 0x00, 0x40,
-        0x00, 0x00, 0x40, 0x40,
-        0x00, 0x00, 0x90, 0xC0,
-        0x00, 0x24, 0x74, 0x49,
+        0x01, 0x90, 0x07, 0x00,
+        0x3F, 0x80, 0x00, 0x00,
+        0x40, 0x00, 0x00, 0x00,
+        0x40, 0x40, 0x00, 0x00,
+        0xC0, 0x90, 0x00, 0x00,
+        0x49, 0x74, 0x24, 0x00,
     };
     static BytePump station{};
     pump_init(station, starcom::ccsds::Scid{2}, starcom::ccsds::Scid{1});
@@ -2227,7 +2227,7 @@ TEST(StarcomBytePump, SpaceSeqCountIncrementsAndWraps) {
     EXPECT_EQ(decoded_seq(std::span<const std::byte>(pkt.data(), *kept)), 1u);
 }
 
-// Nav is APID 0x001. Command and ACK share APID 0x003 on different ends.
+// Directional APIDs (Step 4.4a / G-M1): Nav 0x001 TM, Cmd 0x003 TC, CmdAck 0x006 TM.
 TEST(StarcomBytePump, SpaceSeqNavCmdAckIndependent) {
     static BytePump vehicle{};
     static BytePump station{};
@@ -2241,10 +2241,25 @@ TEST(StarcomBytePump, SpaceSeqNavCmdAckIndependent) {
     ack.cmd_id = 400;
     std::array<std::byte, 64> pkt{};
 
-    ASSERT_TRUE(pump_pack_nav_packet(vehicle, pkt, telem).has_value());
+    const auto nav0 = pump_pack_nav_packet(vehicle, pkt, telem);
+    ASSERT_TRUE(nav0.has_value());
     EXPECT_EQ(decoded_seq(pkt), 0u);
-    ASSERT_TRUE(pump_pack_ack_packet(vehicle, pkt, ack).has_value());
+    const auto nav_view = starcom::ccsds::decodeSpacePacket(
+        std::span<const std::byte>(pkt.data(), *nav0));
+    ASSERT_TRUE(nav_view.has_value());
+    EXPECT_TRUE(nav_view->fields.secondary_header);
+    EXPECT_FALSE(nav_view->fields.telecommand);
+    EXPECT_EQ(nav_view->fields.apid, kNavApid);
+
+    const auto ack0 = pump_pack_ack_packet(vehicle, pkt, ack);
+    ASSERT_TRUE(ack0.has_value());
     EXPECT_EQ(decoded_seq(pkt), 0u);
+    const auto ack_view = starcom::ccsds::decodeSpacePacket(
+        std::span<const std::byte>(pkt.data(), *ack0));
+    ASSERT_TRUE(ack_view.has_value());
+    EXPECT_FALSE(ack_view->fields.telecommand);
+    EXPECT_EQ(ack_view->fields.apid, kCmdAckApid);
+
     ASSERT_TRUE(pump_pack_nav_packet(vehicle, pkt, telem).has_value());
     EXPECT_EQ(decoded_seq(pkt), 1u);
     ASSERT_TRUE(pump_pack_ack_packet(vehicle, pkt, ack).has_value());
@@ -2265,9 +2280,11 @@ TEST(StarcomBytePump, SpaceSeqNavCmdAckIndependent) {
     EXPECT_EQ(decoded_seq(pkt), 2u);
 
     EXPECT_EQ(vehicle.sp.txCount(kNavApid), 2u);
-    EXPECT_EQ(vehicle.sp.txCount(kCmdApid), 3u);
+    EXPECT_EQ(vehicle.sp.txCount(kCmdAckApid), 3u);
+    EXPECT_EQ(vehicle.sp.txCount(kCmdApid), 0u);
     EXPECT_EQ(station.sp.txCount(kCmdApid), 2u);
     EXPECT_EQ(station.sp.txCount(kNavApid), 0u);
+    EXPECT_EQ(station.sp.txCount(kCmdAckApid), 0u);
 }
 
 // A skipped count adds (received - expected) mod 16384 to that APID's rx_lost.

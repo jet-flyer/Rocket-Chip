@@ -15,7 +15,7 @@
 #include "starcom/ccsds/space_packet.h"
 #include "starcom/ccsds/v3.h"
 #include "starcom/version.h"
-#include "starcom_adapt/nav_sdu.h"
+#include "starcom_adapt/rc_sdu_codecs.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -57,12 +57,17 @@ static TelemetryState make_test_telem() {
 // CommandAckPayload Layout Tests
 // ============================================================================
 
-TEST(CommandAckTest, PayloadSizeAndResultEnum) {
-    EXPECT_EQ(sizeof(rc::ccsds::CommandAckPayload), 10u);
-    EXPECT_EQ(rc::ccsds::kCmdAckPayloadLen, 10u);
+TEST(CommandAckTest, WireSizesAndEnums) {
+    EXPECT_EQ(rc::kAckSduBaseBytes, 6u);
+    EXPECT_EQ(rc::kAckSduNoneBytes, 6u);
+    EXPECT_EQ(rc::kAckSduRadioConfigBytes, 12u);
+    EXPECT_EQ(rc::kAckSduTMinusBytes, 14u);
     EXPECT_EQ(static_cast<uint8_t>(rc::ccsds::CmdAckResult::kAccepted), 0u);
     EXPECT_EQ(static_cast<uint8_t>(rc::ccsds::CmdAckResult::kDenied), 1u);
     EXPECT_EQ(static_cast<uint8_t>(rc::ccsds::CmdAckResult::kFailed), 2u);
+    EXPECT_EQ(static_cast<uint8_t>(rc::ccsds::AckPayloadKind::kNone), 0u);
+    EXPECT_EQ(static_cast<uint8_t>(rc::ccsds::AckPayloadKind::kRadioConfig), 1u);
+    EXPECT_EQ(static_cast<uint8_t>(rc::ccsds::AckPayloadKind::kTMinusEcho), 2u);
 }
 
 // ============================================================================

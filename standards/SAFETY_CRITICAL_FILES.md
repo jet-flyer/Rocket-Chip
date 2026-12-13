@@ -240,8 +240,8 @@ Every way to ARM, Go/No-Go, usb_arm_inhibit, backup deploy timer, pyro, health-m
 | `src/active_objects/ao_telemetry.cpp` | Starcom AO orchestration, cmd SDU hand-off to `vehicle_cmd_dispatch`, vehicle USB MAVLink ARM callback | H3, H4, H6 | safety-critical | 2 | `starcom_handle_sdu`; `vehicle_on_usb_cmd` |
 | `src/telemetry/vehicle_cmd_dispatch.cpp` | vehicle radio command validation, dispatch (ARM/DISARM/ABORT/SET/QUERY/T-minus), and ACK staging (extracted from `ao_telemetry.cpp`, Step 4.3) | H3, H4, H6 | safety-critical | 2 | `vehicle_dispatch_command`; `vehicle_handle_cmd_sdu` |
 | `src/telemetry/vehicle_cmd_dispatch.h` | companion header of `vehicle_cmd_dispatch.cpp` | H3, H4, H6 | safety-critical | 2 | interface of `vehicle_cmd_dispatch.cpp` |
-| `src/starcom_adapt/cmd_sdu.cpp` | uplink telecommand pack/unpack (no duplicate guard on unpack) | H3, H4, H6 | safety-critical | 2 | `unpack_cmd_sdu_user` at 26; `f.seq = in[2]` at 32 |
-| `src/starcom_adapt/cmd_sdu.h` | telecommand fields | H3, H4, H6 | safety-critical | 2 | `src/starcom_adapt/cmd_sdu.h:23` |
+| `src/starcom_adapt/rc_sdu_codecs.cpp` | explicit big-endian uplink telecommand (`0x003` TC), command ACK (`0x006` TM), and nav (`0x001` TM, CUC L2+L1) codecs; preserves `cmd_seq` (no duplicate guard on unpack — `C-M4` deferred) | H3, H4, H6 | safety-critical | 2 | `rc_sdu_codecs.cpp` `unpack_cmd_sdu_user`, `pack_ack_sdu_user`, `pack_nav_sdu_user` |
+| `src/starcom_adapt/rc_sdu_codecs.h` | telecommand, typed command ACK, and nav SDU codec interface (replaces `cmd_sdu.{h,cpp}` and `nav_sdu.{h,cpp}`, Step 4.4a) | H3, H4, H6 | safety-critical | 2 | `rc_sdu_codecs.h` `CmdSduFields`, `CucLevel2Time`, `CucLevel1Tai` |
 | `src/active_objects/ao_rcos.cpp` | station pad ARM operator key | H3, H6 | safety-critical | 2 | `src/active_objects/ao_rcos.cpp:286` |
 | `include/rocketchip/ao_signals.h` | signal ids incl. SIG_ARM | H3, H6 | safety-critical | 2 | `include/rocketchip/ao_signals.h:59` |
 | `src/safety/health_monitor.cpp` | fills Go/No-Go inputs; sets go_nogo_ready | H3 | safety-critical | 2 | `src/safety/health_monitor.cpp:636: g_health.go_nogo_ready = go_nogo_evaluate(gng).all_go;` |

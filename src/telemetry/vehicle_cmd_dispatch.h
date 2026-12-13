@@ -15,7 +15,7 @@
 #include "rocketchip/command_ack.h"
 #include "rocketchip/radio_config.h"
 #include "rocketchip/time_sync.h"
-#include "starcom_adapt/cmd_sdu.h"
+#include "starcom_adapt/rc_sdu_codecs.h"
 
 namespace rc {
 
@@ -48,10 +48,10 @@ struct VehicleCmdEnv {
 
 struct VehicleCmdState {
     ccsds::CommandAckPayload pending_ack = {};
-    bool     pending_ack_valid = false;
-    uint8_t  reject_reason = 0;
-    bool     tminus_echo_valid = false;
-    uint64_t tminus_echo = 0;
+    bool                     pending_ack_valid = false;
+    uint8_t                  reject_reason = 0;
+    bool                     tminus_echo_valid = false;
+    ccsds::TMinusAckData     tminus_echo = {};
 };
 
 bool vehicle_set_radio_power_ok(VehicleCmdState& st, const VehicleCmdEnv& env,
