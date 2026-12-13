@@ -297,14 +297,25 @@ static void print_led_hw_status() {
     }
 }
 
-static void print_radio_boot_line(const rfm95w_t* radio) {
-    const int8_t pa_dbm = rfm95w_read_tx_power_dbm(radio);
-    const uint8_t ocp = rfm95w_read_ocp_reg(radio);
-    rc::rc_log("[PASS] Radio: RFM95W LoRa %lu kHz SF7 %d dBm (reg) OCP=0x%02x Imax=%u mA (CS=%d RST=%d IRQ=%d)\n",
-               static_cast<unsigned long>(rfm95w_carrier_hz() / 1000U),
+static void print_radio_boot_line(const RadioAoState* rs) {
+    const int8_t pa_dbm = rfm95w_read_tx_power_dbm(&rs->radio);
+    const uint8_t ocp = rfm95w_read_ocp_reg(&rs->radio);
+    const unsigned long freq_khz = static_cast<unsigned long>(rfm95w_carrier_hz() / 1000U);
+    const unsigned sf = static_cast<unsigned>(rs->runtime_config.spreading_factor);
+    const unsigned imax = static_cast<unsigned>(rfm95w::ocp_imax_ma(ocp));
+    if (pa_dbm == -1 || pa_dbm == -2) {
+        rc::rc_log("[PASS] Radio: RFM95W LoRa %lu kHz SF%u PA %s OCP=0x%02x Imax=%u mA (CS=%d RST=%d IRQ=%d)\n",
+                   freq_khz, sf,
+                   (pa_dbm == -1) ? "unread" : "unverified",
+                   static_cast<unsigned>(ocp), imax,
+                   board::kRadioCsPin, board::kRadioRstPin,
+                   board::kRadioIrqPin);
+        return;
+    }
+    rc::rc_log("[PASS] Radio: RFM95W LoRa %lu kHz SF%u %d dBm (reg) OCP=0x%02x Imax=%u mA (CS=%d RST=%d IRQ=%d)\n",
+               freq_khz, sf,
                static_cast<int>(pa_dbm),
-               static_cast<unsigned>(ocp),
-               static_cast<unsigned>(rfm95w::ocp_imax_ma(ocp)),
+               static_cast<unsigned>(ocp), imax,
                board::kRadioCsPin, board::kRadioRstPin,
                board::kRadioIrqPin);
 }
@@ -337,7 +348,7 @@ void cli_print_hw_status() {
     cli_print_radio_disabled_by_build();
 #else
     if (AO_Radio_get_state()->initialized) {
-        print_radio_boot_line(&AO_Radio_get_state()->radio);
+        print_radio_boot_line(AO_Radio_get_state());
         if constexpr (job::kRadioModeRx) {
             auto mode = AO_RCOS_get_output_mode();
             const char* mode_name = (mode == StationOutputMode::kAnsi) ? "ANSI dashboard" :
