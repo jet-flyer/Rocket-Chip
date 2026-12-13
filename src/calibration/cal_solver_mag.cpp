@@ -72,18 +72,28 @@ static float g_magFitness;                             // RMS residual after fit
 
 // Coverage grid: map a unit vector to a lat/lon section index (0-79)
 static uint8_t mag_coverage_section(float nx, float ny, float nz) {
+    // Clamp nz to [-1, 1] before asinf() so reciprocal rounding cannot yield NaN.
+    float clamped_nz = nz;
+    if (clamped_nz < -1.0F) {
+        clamped_nz = -1.0F;
+    } else if (clamped_nz > 1.0F) {
+        clamped_nz = 1.0F;
+    }
+
     // Latitude: asin(nz) maps [-1,1] to [-pi/2, pi/2], scale to [0, kMagLatBands-1]
-    float lat = asinf(nz);
-    auto lat_bin = static_cast<uint8_t>((lat + (static_cast<float>(M_PI) / 2.0F))
-                  * static_cast<float>(kMagLatBands) / static_cast<float>(M_PI));
+    float lat = asinf(clamped_nz);
+    float lat_scaled = (lat + (static_cast<float>(M_PI) / 2.0F))
+                       * static_cast<float>(kMagLatBands) / static_cast<float>(M_PI);
+    uint8_t lat_bin = (lat_scaled <= 0.0F) ? 0U : static_cast<uint8_t>(lat_scaled);
     if (lat_bin >= kMagLatBands) {
         lat_bin = kMagLatBands - 1;
     }
 
     // Longitude: atan2(ny, nx) maps to [-pi, pi], scale to [0, kMagLonSectors-1]
     float lon = atan2f(ny, nx);
-    auto lon_bin = static_cast<uint8_t>((lon + static_cast<float>(M_PI))
-                  * static_cast<float>(kMagLonSectors) / (2.0F * static_cast<float>(M_PI)));
+    float lon_scaled = (lon + static_cast<float>(M_PI))
+                       * static_cast<float>(kMagLonSectors) / (2.0F * static_cast<float>(M_PI));
+    uint8_t lon_bin = (lon_scaled <= 0.0F) ? 0U : static_cast<uint8_t>(lon_scaled);
     if (lon_bin >= kMagLonSectors) {
         lon_bin = kMagLonSectors - 1;
     }
