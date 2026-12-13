@@ -2309,7 +2309,7 @@ def irl_workflow_tests(repo: Path, pg, td: Path, base: str) -> None:
     picks['station'].serial = None
     why = rlb.mcu_reset(picks, 'PT', reboot=lambda r, s, p: True)
     check('no USB serial -> refuses (picotool needs --ser)', why is not None and 'serial' in why, str(why))
-    src = (HERE / 'radio_link_bench.py').read_text(encoding='utf-8')
+    src = (HERE / 'radio_link_bench' / 'cli.py').read_text(encoding='utf-8')
     i = src.index('def mcu_reset')
     body = src[i:src.index('def write_record')]
     check('MCU reset uses picotool reboot -f --ser, sends no CLI key',
