@@ -6,6 +6,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/) + SemVer. See [`VERSIONI
 
 ## Unreleased
 
+### 2026-12-13-001 | Gemini (Antigravity) | behavior, API, docs
+
+**Work dates: 2026-12-12 to 2026-12-13 (America/Chicago).** Completed Pre-FSK Item 4 Phase A Starcom core sublayers and conformance updates across `9be635cd`, `72411d3d`, `63d19714`, and `bde78698`. Split `cop1` into `fop1`/`farm1`, added bounded `SpacePacketEndpoint<MaxPaths>` (`space_packet_service.{h,cpp}`, integrated by Rocket-Chip `prox_link_session.cpp`, closing `T1-F`), extracted Proximity-1 `spdu.{h,cpp}` and `frame_sublayer.{h,cpp}` (`T1-H`), fixed monotonic Expedited FSN (`VE(S)` across U-frames, PLCWs, and MAC P-frames; `R-52` / `DLL-12` / `X101`), replaced the fixed 64 B RX drop queue with direct-delivery `CoppRxSink` (`R-47` / `DLL-140` / `X98`), enforced `CoppMib::max_packet_size` (`DLL-168` / `X56`), and refreshed `starcom/docs/CONFORMANCE.md` (`Supported 134, Not supported 6, Gap 56; Mandatory not Supported 53`), `GLOSSARY.md`, and `USER_GUIDE.md`. See root `CHANGELOG.md` `2026-12-13-001` for Rocket-Chip integration and bench verification.
+
+No version bump. No tag.
+
 ### 2026-12-09-002 | Orchestrator (Antigravity) | behavior, API, docs
 
 **Work date: 2026-12-09 (America/Chicago).** Closed out Pre-FSK Item 3 Starcom core and conformance work across `9d8db0f0`, `e7c49ed7`, `c8ed6437`, `2b1e8b44`, `c7bdb8e8`, `389dbdbc`, and this documentation close-out. Added the `MacChartEffects` contract and split RX/TX `COMM_CHANGE` with `S50 No_Frames_Pending`, wired reconnect and `PA1_S80` into the STARS chart, fixed `R-58` `CARRIER_LOSS_TIMER` (`211.0-B-6 §6.3.1.3.2`), removed `J26` and `J10 Dev 3`, extracted `macFifoSourceDataState` for `clang-tidy`/`lizard` compliance, and updated `starcom/docs/CONFORMANCE.md`, `starcom/docs/COVERAGE.md`, and navigator data (`Supported 131, Not supported 6, Gap 59; Mandatory not Supported 56`). See root `CHANGELOG.md` `2026-12-09-002` for integration and bench results.
