@@ -150,17 +150,17 @@ One row per finding. Add the IDs from other reviews. Fill "Decision" and "Fixed 
 
 | ID | Raised by | Same as | Decision | Fixed in |
 |---|---|---|---|---|
-| C-M1 | Claude | | | |
-| C-M2 | Claude | | | |
-| C-M3 | Claude | | | |
-| C-M4 | Claude | | | |
-| C-D1 | Claude | | | |
-| C-D2 | Claude | | | |
-| C-D3 | Claude | | | |
-| C-D4 | Claude | | | |
-| Time rule (proposed 1-4) | Claude | | | |
-| G-M1 | Grok | | | |
-| G-M2 | Grok | | | |
-| G-M3 | Grok | | | |
-| G-M4 | Grok | | | |
-| G-D1 | Grok | | | |
+| C-M1 | Claude | | Accepted (Nathan, 2026-12-12): defer D13/X38 to FSK (`T1-B`/`T1-E`, Rate Table = 0 per D2); leave LoRa cleanly modularized & functional with interim deviation documented. | Item 4 plan rev 2026-12-12 |
+| C-M2 | Claude | G-M4 | Accepted (Nathan, 2026-12-12): drop bare `ms_of_day` "CDS"; adopt Time Rule (CUC L2 monotonic + CUC L1 TAI when correlated); keep `TelemetryState` flash schema explicit. | Item 4 plan rev 2026-12-12 |
+| C-M3 | Claude | G-M3 | Accepted (Nathan, 2026-12-12): split Step 4.1 into `4.1a` (non-flight), `4.1b` (move-only), `4.1c` (behavior-only); keep Step 4.2 move-only. | Item 4 plan rev 2026-12-12 |
+| C-M4 | Claude | | Deferred (Nathan, 2026-12-12): no downstream Item 4 impact; `rc_sdu_codecs` preserves `cmd_seq`; fix in a dedicated post-Item-4 safety PR. | Item 4 plan rev 2026-12-12 |
+| C-D1 | Claude | | Accepted (Nathan, 2026-12-12): pin `yamcs-pymdb` + run real Yamcs instance in Step 4.4b as XTCE decode oracle in `ctest`; add optional Step 4.4c for live station bridge + `openmct-yamcs`. | Item 4 plan rev 2026-12-12 |
+| C-D2 | Claude | | Accepted (Nathan, 2026-12-12): move non-blocking surfaced fixes to separate follow-up commits; add lightweight `.map` size check + ESKF step-time check on Step 4.7. | Item 4 plan rev 2026-12-12 |
+| C-D3 | Claude | G-M2 | Accepted via zero-deviation decoupled design (Nathan, 2026-12-12): direct I/O-sublayer RX sink (`§7.3.3`) + decoupled `MaxWindow`/`MaxSduBytes` + MIB `Maximum_Packet_Size` (`DLL-168`). | Item 4 plan rev 2026-12-12 |
+| C-D4 | Claude | | Accepted (Nathan, 2026-12-12): require explicit hazard/tier/882E rows in `SAFETY_CRITICAL_FILES.md` for all new safety-relevant files. | Item 4 plan rev 2026-12-12 |
+| Time rule (proposed 1-4) | Claude | | Approved (Nathan, 2026-12-12): add permanent `standards/TIME_STANDARD.md` reference doc (for radio + logging refactor) and document scales in User Guide, Glossary, and `docs/gcs/README.md`. | Item 4 plan rev 2026-12-12 |
+| G-M1 | Grok | Claude Minor #4 | Accepted (Nathan, 2026-12-12): explicitly reopen D14 and 2026-10-21 count ruling for directional APIDs; assign fresh APID `0x006` to `CmdAck` instead of reusing `0x004`. | Item 4 plan rev 2026-12-12 |
+| G-M2 | Grok | C-D3 | Accepted (Nathan, 2026-12-12): reject `kCoppHold = 256` (+26 KiB SRAM+Flash); adopt zero-deviation decoupled RX sink + `MaxWindow`/`MaxSduBytes` + MIB `Maximum_Packet_Size` (no non-book FARM-P busy deviation). | Item 4 plan rev 2026-12-12 |
+| G-M3 | Grok | C-M3 | Accepted (Nathan, 2026-12-12): isolate non-flight `cop1.cpp` split in `4.1a` (leaving COP-1 in a good state) from flight COP-P `R-47`/`R-52` in `4.1c`. | Item 4 plan rev 2026-12-12 |
+| G-M4 | Grok | C-M2 | Accepted (Nathan, 2026-12-12): define explicit typed ACK payloads for `QUERY_RADIO_CONFIG` vs. `T-minus` (`accepted` appointment + `vehicle_now` echo). | Item 4 plan rev 2026-12-12 |
+| G-D1 | Grok | | Accepted as gate (Nathan, 2026-12-12): keep Phase B in plan with an explicit Phase A -> Phase B Go/Defer decision gate at Checkpoint 4.4b using `G-D1`/`C-D2` as guidance. | Item 4 plan rev 2026-12-12 |
