@@ -369,6 +369,14 @@ src/logging/psram_init.cpp
 src/logging/psram_init.h
 src/cli/rc_os_commands.cpp
 src/cli/rc_os_commands.h
+src/cli/cli_hw_status.cpp
+src/cli/cli_hw_status.h
+src/cli/cli_sensor_eskf.cpp
+src/cli/cli_sensor_eskf.h
+src/cli/cli_flight_log.cpp
+src/cli/cli_flight_log.h
+src/cli/cli_radio_gps.cpp
+src/cli/cli_radio_gps.h
 # MCU temperature (H5, timing reach; audit 2026-12-02). mcu_temp_read_c does a
 # blocking adc_read (mcu_temp.cpp:56) in the Core 1 loop (sensor_core1.cpp:587).
 # health_monitor.cpp:242-256 and :491-494 use the result (kHealthCriticalMcu).

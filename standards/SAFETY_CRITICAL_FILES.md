@@ -355,8 +355,16 @@ Boot order, Core 1 launch, QF tick, QV scheduler, watchdog, build logic, and all
 | `src/drivers/spi_bus.h` | Companion header of `spi_bus.cpp` | H5 | safety-critical | 1 | interface of `spi_bus.cpp` |
 | `src/logging/psram_init.cpp` | H5 timing reach on Core 0 (eval F3): writes the shared QMI flash interface with interrupts off. Moved from "out" | H5 | safety-critical | 1 | eval doc F3 |
 | `src/logging/psram_init.h` | Companion header of `psram_init.cpp` | H5 | safety-critical | 1 | interface of `psram_init.cpp` |
-| `src/cli/rc_os_commands.cpp` | H5 timing reach on Core 0 (eval F3): log flush pauses Core 1 and runs `flash_safe_execute` with no phase check | H5 | safety-critical | 1 | `rc_os_commands.cpp:1238–1293` |
-| `src/cli/rc_os_commands.h` | Companion header of `rc_os_commands.cpp` | H5 | safety-critical | 1 | interface of `rc_os_commands.cpp` |
+| `src/cli/rc_os_commands.cpp` | H5 timing reach on Core 0 (eval F3): umbrella CLI command dispatch (`cmd_findme_beacon` + Stage T2 helper); domain screens/jobs moved to `cli_{hw_status,sensor_eskf,flight_log,radio_gps}` (Step 4.5a) | H5 | safety-critical | 1 | `rc_os_commands.cpp` |
+| `src/cli/rc_os_commands.h` | Umbrella header re-exporting split CLI display/command headers | H5 | safety-critical | 1 | interface of `rc_os_commands.cpp` and `cli_*.h` |
+| `src/cli/cli_flight_log.cpp` | H5 timing reach on Core 0: log flush/erase pause Core 1 and run `flash_safe_execute` (extracted from `rc_os_commands.cpp`, Step 4.5a) | H5 | safety-critical | 1 | `cli_flight_log.cpp` `cmd_flush_log_step`, `cmd_erase_flights_step` |
+| `src/cli/cli_flight_log.h` | Companion header of `cli_flight_log.cpp` | H5 | safety-critical | 1 | interface of `cli_flight_log.cpp` |
+| `src/cli/cli_hw_status.cpp` | H5 timing reach on Core 0 (I2C scan/probe) and H3 preflight Go/No-Go + `USB_ARM_INH` verdict display (extracted from `rc_os_commands.cpp`, Step 4.5a) | H5, H3 | safety-critical | 1 | `cli_hw_status.cpp` `cli_print_i2c_scan`, `cli_print_preflight` |
+| `src/cli/cli_hw_status.h` | Companion header of `cli_hw_status.cpp` | H5, H3 | safety-critical | 1 | interface of `cli_hw_status.cpp` |
+| `src/cli/cli_radio_gps.cpp` | H3 operator display (station vehicle-state + PA/OCP readout) and H5 Core 0 GPS distance/status display (extracted from `rc_os_commands.cpp`, Step 4.5a) | H3, H5 | safety-critical | 1 | `cli_radio_gps.cpp` `cli_print_station_status`, `cmd_radio_status` |
+| `src/cli/cli_radio_gps.h` | Companion header of `cli_radio_gps.cpp` | H3, H5 | safety-critical | 1 | interface of `cli_radio_gps.cpp` |
+| `src/cli/cli_sensor_eskf.cpp` | H5 timing reach on Core 0: sensor/ESKF status display and pre-Core-1 direct I2C read (extracted from `rc_os_commands.cpp`, Step 4.5a) | H5 | safety-critical | 1 | `cli_sensor_eskf.cpp` `cli_print_sensor_status`, `cli_print_eskf_live` |
+| `src/cli/cli_sensor_eskf.h` | Companion header of `cli_sensor_eskf.cpp` | H5 | safety-critical | 1 | interface of `cli_sensor_eskf.cpp` |
 | `src/drivers/mcu_temp.cpp` | Beyond the 2026-12-02 list (audit): `mcu_temp_read_c` does a blocking `adc_read` in the Core 1 loop (H5 timing reach); the result sets `kHealthCriticalMcu` | H5 | safety-critical | 1 | `mcu_temp.cpp:56`; `sensor_core1.cpp:587`; `health_monitor.cpp:242–256`, `:491–494` |
 | `src/drivers/mcu_temp.h` | Beyond the 2026-12-02 list (audit): companion header of `mcu_temp.cpp` | H5 | safety-critical | 1 | interface of `mcu_temp.cpp` |
 | `EXTERNAL/etl-20.47.1/` | Vendored ETL headers are compiled into `rc_log.cpp` and most flight files, so a change reaches the flight tick and shared RAM (same reason as the QP files in this tier). | H5 | safety-critical | 1 | eval doc G3 |

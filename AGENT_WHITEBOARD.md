@@ -76,7 +76,6 @@ Modules to rewrite from scratch rather than patch. Add rows as they turn up.
 
 ### Small firmware / script fixes (Buzz) (2026-10-19..21)
 
-- **Debug HW line always prints `20dBm`** (`rc_os_commands.cpp` about line 813, re-checked 2026-10-21).
 - **`pre_push_gate.py --help`** does not act as a help call (deferred from the 2026-10-21 wrap; details not written down, re-check first).
 - **`pre_push_gate.py` role table** (about line 125) still marks the vehicle as the SWD board; the station is never offered Path 2 (SWD) flash steps. Harmless (code-read 2026-10-19).
 

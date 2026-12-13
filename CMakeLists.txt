@@ -435,6 +435,10 @@ else()
         src/cli/cli_actions.cpp
         src/cli/rc_os_dashboard.cpp
         src/cli/rc_os_commands.cpp
+        src/cli/cli_hw_status.cpp
+        src/cli/cli_sensor_eskf.cpp
+        src/cli/cli_flight_log.cpp
+        src/cli/cli_radio_gps.cpp
         src/cli/rc_os_debug.cpp                 # R-25-exec step 2: migrated from src/dev/dev_cli.cpp; test-mode-gated
 
         # R-25-exec step 8 (2026-05-13, council Approach A): the parallel
@@ -651,6 +655,10 @@ else()
         src/cli/cli_actions.cpp
         src/cli/rc_os_dashboard.cpp
         src/cli/rc_os_commands.cpp
+        src/cli/cli_hw_status.cpp
+        src/cli/cli_sensor_eskf.cpp
+        src/cli/cli_flight_log.cpp
+        src/cli/cli_radio_gps.cpp
         src/cli/rc_os_debug.cpp                 # R-25-exec step 2: migrated from src/dev/dev_cli.cpp; test-mode-gated
         src/active_objects/ao_rcos.cpp          # target-only; not in host rc_flight_director (WN-290)
         src/active_objects/ao_flight_director.cpp
