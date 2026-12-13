@@ -12,6 +12,7 @@ add_executable(starcom_tests
   unit/test_fuzz.cpp
   unit/test_size.cpp
   unit/test_mac.cpp
+  unit/test_frame_sublayer.cpp
   unit/test_user_defined.cpp
   unit/test_host_io.cpp
   unit/test_radio_bus.cpp

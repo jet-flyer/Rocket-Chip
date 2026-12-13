@@ -11,6 +11,7 @@
 #include "rocketchip/job.h"
 #include "rocketchip/host_build.h"
 #include "starcom/error.h"
+#include "starcom/ccsds/frame_sublayer.h"
 
 #include <tl/expected.hpp>
 
@@ -161,19 +162,8 @@ starcom::ccsds::MacMib flight_mac_mib(starcom::ccsds::Scid local) noexcept {
 starcom::ccsds::Result<std::size_t> wrap_mac_p_frame(
     BytePump& p, std::span<std::byte> out,
     std::span<const std::byte> spdu) noexcept {
-  starcom::ccsds::V3Fields hdr{};
-  hdr.p_frame = true;
-  hdr.qos_expedited = true;
-  hdr.pcid = kSoakPcid;
-  hdr.scid = p.remote_scid;
-  hdr.destination = true;
-  std::array<std::byte, 5U + starcom::ccsds::kMacSpduWireCap> frame{};
-  const auto vn = starcom::ccsds::encodeV3(frame, hdr, spdu);
-  if (!vn) {
-    return vn;
-  }
-  return starcom::ccsds::encodePltu(
-      out, std::span<const std::byte>(frame.data(), *vn));
+  return starcom::ccsds::encodeMacPFramePltu(
+      out, p.remote_scid, kSoakPcid, spdu);
 }
 
 std::uint8_t catalog_from_pl(starcom::ccsds::MacPlExt const& pl) noexcept {
@@ -457,61 +447,9 @@ void on_comm_change_spdu(BytePump& p, starcom::ccsds::Tick now,
   }
 }
 
-// The 16-bit directives of a P-frame, in order. 211.0-B-6 3.2.4: each SPDU is
-// read by its Format ID (book bit 0) first. Only Type 1 SPDUs (3.2.4.4.2)
-// carry directives (B1.1.2). A PLCW (fixed SPDU, 3.2.4.3.1) and the other
-// SPDU types are for COP-P or reserved, so they add nothing here.
-// kMaxFrameDirectives is a local buffer size: four times a hail frame.
-constexpr std::size_t kMaxFrameDirectives = 16;
-
-struct FrameDirectives {
-  std::array<std::span<const std::byte>, kMaxFrameDirectives> d{};
-  std::size_t n = 0;
-};
-
-FrameDirectives frame_directives(std::span<const std::byte> data) noexcept {
-  FrameDirectives out{};
-  std::size_t pos = 0;
-  while (pos < data.size()) {
-    const auto s = starcom::ccsds::nextSpdu(data, pos);
-    if (!s) {
-      break;  // the SPDU runs past the data field; nothing after it is read
-    }
-    if (s->kind != starcom::ccsds::SpduKind::type1) {
-      continue;
-    }
-    const auto body = s->body;
-    for (std::size_t i = 0; i + starcom::ccsds::kSpduObjectOctets <= body.size() &&
-                            out.n < out.d.size();
-         i += starcom::ccsds::kSpduObjectOctets) {
-      out.d[out.n] = body.subspan(i, starcom::ccsds::kSpduObjectOctets);
-      ++out.n;
-    }
-  }
-  return out;
-}
-
-bool is_mac_directive(std::uint8_t type) noexcept {
-  return type == starcom::ccsds::kSetPlExtDirectiveType ||
-         type == starcom::ccsds::kSetControlDirectiveType ||
-         type == starcom::ccsds::kSetRxDirectiveType ||
-         type == starcom::ccsds::kSetTxDirectiveType;
-}
-
-// True when the frame carries a SET PL EXTENSIONS, SET CONTROL, SET RX or
-// SET TX directive. A PLCW cannot match: it is a fixed SPDU, not Type 1.
-bool p_frame_is_mac_spdu(std::span<const std::byte> data) noexcept {
-  const auto fd = frame_directives(data);
-  for (std::size_t i = 0; i < fd.n; ++i) {
-    if (is_mac_directive(starcom::ccsds::spduDirectiveType(fd.d[i]))) {
-      return true;
-    }
-  }
-  return false;
-}
-
 // The catalog idx of the first SET PL EXTENSIONS directive in the frame.
-std::uint8_t frame_catalog_idx(FrameDirectives const& fd) noexcept {
+std::uint8_t frame_catalog_idx(
+    starcom::ccsds::SpduDirectives const& fd) noexcept {
   for (std::size_t i = 0; i < fd.n; ++i) {
     const auto chunk = fd.d[i];
     if (starcom::ccsds::spduDirectiveType(chunk) ==
@@ -552,7 +490,7 @@ bool dispatch_p_frame_spdu(BytePump& p, std::span<const std::byte> data,
                            starcom::ccsds::Tick now) noexcept {
   bool consumed = false;
   bool state_accepted = false;
-  const auto fd = frame_directives(data);
+  const auto fd = starcom::ccsds::extractType1Directives(data);
   SpduPos at{};
   at.idx = frame_catalog_idx(fd);
   at.n = static_cast<std::uint8_t>(fd.n);
@@ -816,13 +754,8 @@ void handle_air_frame(BytePump& p, std::span<const std::byte> octets) noexcept {
     // SE3/SE4 before E84 hails.
     return;
   }
-  const auto pltu = starcom::ccsds::decodePltu(octets);
-  if (!pltu) {
-    starcom::ccsds::coppReceiveBytes(p.copp, octets);
-    return;
-  }
-  const auto v3 = starcom::ccsds::decodeV3(pltu->frame);
-  if (!v3) {
+  const auto rx = starcom::ccsds::decodeFrameSublayerRx(octets);
+  if (!rx) {
     starcom::ccsds::coppReceiveBytes(p.copp, octets);
     return;
   }
@@ -839,12 +772,12 @@ void handle_air_frame(BytePump& p, std::span<const std::byte> octets) noexcept {
     starcom::ccsds::macOnValidFrame(p.mac, now);
     valid_handled = true;
   }
-  if (v3->fields.p_frame && !v3->data.empty()) {
+  if (rx->v3.fields.p_frame && !rx->v3.data.empty()) {
     // 211.0 table 6-10 E30: hail is SET TX/RX/PL chunks, not a whole-P-frame type.
     const bool s2_hail = (p.mac.state == starcom::ccsds::MacState::s2);
-    if (s2_hail || p_frame_is_mac_spdu(v3->data)) {
+    if (s2_hail || rx->is_mac_spdu) {
       note_frame_evidence(p);
-      if (dispatch_p_frame_spdu(p, v3->data, now)) {
+      if (dispatch_p_frame_spdu(p, rx->v3.data, now)) {
         const auto st = p.mac.state;
         const bool session_rx = (st == starcom::ccsds::MacState::s60 ||
                                  st == starcom::ccsds::MacState::s61);
@@ -924,27 +857,8 @@ static void note_tick_turn(BytePump& p, starcom::ccsds::MacState before,
 
 void pump_check_no_frames_pending(BytePump& p, starcom::ccsds::Tick now,
                                   bool tx_busy) noexcept {
-  using starcom::ccsds::MacMode;
-  using starcom::ccsds::MacState;
-  if (tx_busy || p.spdu_on_air || !p.mac.fifo_empty) {
-    return;
-  }
-  if (p.mac.mode != MacMode::active || !p.mac.transmit_on || !p.mac.modulation) {
-    return;
-  }
-  const bool seq_busy =
-      p.copp.seq_n != 0 ||
-      starcom::ccsds::seqLt(p.copp.fop.nn_r, p.copp.fop.v_s);
-  starcom::ccsds::macSetSduPending(p.mac, p.copp.exp_full || seq_busy);
-  const bool data_finished =
-      p.mac.persistence || p.mac.state == MacState::s56 ||
-      p.mac.state == MacState::s54 ||
-      (p.mac.state == MacState::s50 && (p.mac.x == 1 || p.mac.x == 4));
-  if (!data_finished) {
-    return;
-  }
-  if (!starcom::ccsds::macHasSelectableFrame(p.mac)) {
-    starcom::ccsds::macOnNoFramesPending(p.mac, now);
+  if (starcom::ccsds::frameSublayerCheckNoFramesPending(
+          p.mac, p.copp, now, tx_busy || p.spdu_on_air)) {
     note_state(p);
   }
 }
@@ -1049,23 +963,7 @@ void pump_start_session(BytePump& p, bool caller,
 static bool pump_copp_blocked(BytePump& p,
                               starcom::ccsds::MacPhy const& phy,
                               starcom::ccsds::MacFifoSource src) noexcept {
-  if (p.mac.mode == starcom::ccsds::MacMode::connecting_l ||
-      p.mac.mode == starcom::ccsds::MacMode::connecting_t) {
-    return true;
-  }
-  if (p.mac.mode == starcom::ccsds::MacMode::active && !phy.transmit) {
-    return true;
-  }
-  // Table 6-10 E38 stops user data. An owed PLCW or queued SPDU still leaves.
-  if (src == starcom::ccsds::MacFifoSource::plcw ||
-      src == starcom::ccsds::MacFifoSource::spdu) {
-    return false;
-  }
-  const bool active = p.mac.mode == starcom::ccsds::MacMode::active;
-  return active && (p.mac.persistence ||
-                    src == starcom::ccsds::MacFifoSource::none ||
-                    src == starcom::ccsds::MacFifoSource::idle ||
-                    src == starcom::ccsds::MacFifoSource::carrier_only);
+  return starcom::ccsds::frameSublayerCoppBlocked(p.mac, phy, src);
 }
 
 static void finish_copp_air_send(
@@ -1120,11 +1018,7 @@ static starcom::ccsds::Result<std::size_t> air_to_send(
   // SDU Pending (table 6-14 note 3): a U-frame is available to send. That includes FOP-P resend demand, the test SE1
   // uses for Progressive Retransmission (NN(R) < V(S), which also covers VV(S) < V(S)): an unacked frame is a frame
   // to send, so it is not idle and pump_copp_blocked does not stop it.
-  const bool seq_busy =
-      p.copp.seq_n != 0 ||
-      starcom::ccsds::seqLt(p.copp.fop.nn_r, p.copp.fop.v_s);
-  const bool sdu_pending = p.copp.exp_full || seq_busy;
-  starcom::ccsds::macSetSduPending(p.mac, sdu_pending);
+  starcom::ccsds::frameSublayerSyncSduPending(p.mac, p.copp);
   const auto phy = starcom::ccsds::macPhy(p.mac);
   const auto src = starcom::ccsds::macFifoSource(p.mac);
   if (src == starcom::ccsds::MacFifoSource::spdu) {

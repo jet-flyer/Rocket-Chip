@@ -268,6 +268,10 @@ Every way to ARM, Go/No-Go, usb_arm_inhibit, backup deploy timer, pyro, health-m
 | `starcom/include/starcom/ccsds/crc.h` | CRC interface | H3, H4 | safety-critical | 2 | interface of `crc32.cpp` |
 | `starcom/src/ccsds/v3.cpp` | V3 frame header decode before FARM-P | H3, H4 | safety-critical | 2 | `copp.cpp:555` `decodeV3` |
 | `starcom/include/starcom/ccsds/v3.h` | Receive-path header of `v3.cpp` | H3, H4 | safety-critical | 2 | interface of `v3.cpp` |
+| `starcom/src/ccsds/spdu.cpp` | SPDU Format ID parser (`nextSpdu`) and Annex B1 directive codecs (including `SET V(R)` and MAC directives on the uplink receive path) | H4, H7 | safety-critical | 2 | `spdu.cpp` `nextSpdu`, `decodeSetVr`, `extractType1Directives`; called by `copp.cpp` and `frame_sublayer.cpp` |
+| `starcom/include/starcom/ccsds/spdu.h` | Receive-path and MAC SPDU header of `spdu.cpp` | H4, H7 | safety-critical | 2 | interface of `spdu.cpp` |
+| `starcom/src/ccsds/frame_sublayer.cpp` | Proximity-1 Frame Sublayer (`211.0-B-6 §4.1`): uplink PLTU/V-3/SPDU demux, TX frame selection (`macFifoSource`), MAC P-frame wrapping, and `No_Frames_Pending` (`§6.3.2.3`) | H3, H4, H7 | safety-critical | 2 | `frame_sublayer.cpp` `decodeFrameSublayerRx`, `macFifoSource`, `frameSublayerCheckNoFramesPending`; called by `byte_pump.cpp` |
+| `starcom/include/starcom/ccsds/frame_sublayer.h` | Frame Sublayer interface of `frame_sublayer.cpp` | H3, H4, H7 | safety-critical | 2 | interface of `frame_sublayer.cpp` |
 | `starcom/src/ccsds/space_packet.cpp` | space packet decode: telecommand bit and APID routing of a command | H3, H4 | safety-critical | 2 | `space_packet.cpp:35–39` |
 | `starcom/include/starcom/ccsds/space_packet.h` | Receive-path header of `space_packet.cpp` | H3, H4 | safety-critical | 2 | interface of `space_packet.cpp` |
 | `src/active_objects/ao_notify.cpp` | ARM-state display (H3 cause c, 882E Table IV category 2): the pad crew reads ARMED from it; also Core 0 timing (H5) | H3, H5 | safety-critical | 2 | eval doc section C cause c; F3 |

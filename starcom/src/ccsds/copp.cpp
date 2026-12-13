@@ -7,7 +7,7 @@
 #include "starcom/ccsds/pltu.h"
 #include "starcom/ccsds/uslp.h"
 #include "starcom/ccsds/v3.h"
-#include "starcom/ccsds/mac.h"
+#include "starcom/ccsds/spdu.h"
 
 #include <algorithm>
 #include <cstring>

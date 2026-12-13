@@ -40,7 +40,9 @@ add_library(starcom STATIC
   src/ccsds/farm1.cpp
   src/ccsds/fop1.cpp
   src/ccsds/cop1.cpp
+  src/ccsds/spdu.cpp
   src/ccsds/mac.cpp
+  src/ccsds/frame_sublayer.cpp
   src/ccsds/conv.cpp
   src/ccsds/ldpc.cpp
 )

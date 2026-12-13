@@ -255,7 +255,7 @@ src/cli/rc_os.cpp
 src/cli/rc_os.h
 src/cli/cli_engine.h
 src/cli/cli_catalog.h
-# Uplink receive path: byte pump, PLTU, CRC, V3 frame, space packet
+# Uplink receive path: byte pump, PLTU, CRC, V3 frame, SPDU, frame sublayer, space packet
 src/starcom_adapt/byte_pump.cpp
 src/starcom_adapt/byte_pump.h
 starcom/src/ccsds/pltu.cpp
@@ -264,6 +264,10 @@ starcom/src/ccsds/crc32.cpp
 starcom/include/starcom/ccsds/crc.h
 starcom/src/ccsds/v3.cpp
 starcom/include/starcom/ccsds/v3.h
+starcom/src/ccsds/spdu.cpp
+starcom/include/starcom/ccsds/spdu.h
+starcom/src/ccsds/frame_sublayer.cpp
+starcom/include/starcom/ccsds/frame_sublayer.h
 starcom/src/ccsds/space_packet.cpp
 starcom/include/starcom/ccsds/space_packet.h
 # ARM-state display (H3 cause c: the pad crew reads the vehicle state from
@@ -622,3 +626,5 @@ starcom/adapters/rp2350/
 [isolate:turnaround]
 starcom/src/ccsds/mac.cpp
 starcom/include/starcom/ccsds/mac.h
+starcom/src/ccsds/frame_sublayer.cpp
+starcom/include/starcom/ccsds/frame_sublayer.h
