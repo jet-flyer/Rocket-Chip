@@ -4,7 +4,7 @@
 
 #include <gtest/gtest.h>
 
-#include "starcom_adapt/byte_pump.h"
+#include "starcom_adapt/prox_link_session.h"
 #include "starcom_adapt/cmd_sdu.h"
 #include "starcom_adapt/nav_sdu.h"
 #include "rocketchip/radio_config_airtime.h"
@@ -2201,8 +2201,7 @@ std::uint16_t decoded_seq(std::span<const std::byte> pkt) {
 // 133.0-B-2 §4.1.3.4.3.3/.4: count starts at 0 and is continuous modulo 16384.
 TEST(StarcomBytePump, SpaceSeqCountIncrementsAndWraps) {
     static BytePump vehicle{};
-    vehicle.seq_nav = {};
-    vehicle.seq_cmd = {};
+    vehicle.sp = {};
     pump_init(vehicle, starcom::ccsds::Scid{1}, starcom::ccsds::Scid{2});
     rc::TelemetryState telem{};
     telem.q_w = 1;
@@ -2232,10 +2231,8 @@ TEST(StarcomBytePump, SpaceSeqCountIncrementsAndWraps) {
 TEST(StarcomBytePump, SpaceSeqNavCmdAckIndependent) {
     static BytePump vehicle{};
     static BytePump station{};
-    vehicle.seq_nav = {};
-    vehicle.seq_cmd = {};
-    station.seq_nav = {};
-    station.seq_cmd = {};
+    vehicle.sp = {};
+    station.sp = {};
     pump_init(vehicle, starcom::ccsds::Scid{1}, starcom::ccsds::Scid{2});
     pump_init(station, starcom::ccsds::Scid{2}, starcom::ccsds::Scid{1});
     rc::TelemetryState telem{};
@@ -2267,20 +2264,18 @@ TEST(StarcomBytePump, SpaceSeqNavCmdAckIndependent) {
     ASSERT_TRUE(pump_pack_ack_packet(vehicle, pkt, ack).has_value());
     EXPECT_EQ(decoded_seq(pkt), 2u);
 
-    EXPECT_EQ(vehicle.seq_nav.tx, 2u);
-    EXPECT_EQ(vehicle.seq_cmd.tx, 3u);
-    EXPECT_EQ(station.seq_cmd.tx, 2u);
-    EXPECT_EQ(station.seq_nav.tx, 0u);
+    EXPECT_EQ(vehicle.sp.txCount(kNavApid), 2u);
+    EXPECT_EQ(vehicle.sp.txCount(kCmdApid), 3u);
+    EXPECT_EQ(station.sp.txCount(kCmdApid), 2u);
+    EXPECT_EQ(station.sp.txCount(kNavApid), 0u);
 }
 
 // A skipped count adds (received - expected) mod 16384 to that APID's rx_lost.
 TEST(StarcomBytePump, SpaceSeqRxLostOnGap) {
     static BytePump vehicle{};
     static BytePump station{};
-    vehicle.seq_nav = {};
-    vehicle.seq_cmd = {};
-    station.seq_nav = {};
-    station.seq_cmd = {};
+    vehicle.sp = {};
+    station.sp = {};
     pump_init(vehicle, starcom::ccsds::Scid{1}, starcom::ccsds::Scid{2});
     pump_init(station, starcom::ccsds::Scid{2}, starcom::ccsds::Scid{1});
     rc::TelemetryState telem{};
@@ -2295,10 +2290,10 @@ TEST(StarcomBytePump, SpaceSeqRxLostOnGap) {
     pump_note_rx_seq(station, kNavApid, nav_seq[0]);
     pump_note_rx_seq(station, kNavApid, nav_seq[1]);
     pump_note_rx_seq(station, kNavApid, nav_seq[3]);
-    EXPECT_EQ(station.seq_nav.rx_lost, 1u);
-    EXPECT_EQ(station.seq_nav.rx_expect, 4u);
+    EXPECT_EQ(station.sp.rxLost(kNavApid), 1u);
+    EXPECT_EQ(station.sp.rxExpect(kNavApid), 4u);
     pump_note_rx_seq(station, kNavApid, nav_seq[4]);
-    EXPECT_EQ(station.seq_nav.rx_lost, 1u);
+    EXPECT_EQ(station.sp.rxLost(kNavApid), 1u);
 
     std::uint16_t cmd_seq[4] = {};
     for (int i = 0; i < 4; ++i) {
@@ -2309,50 +2304,53 @@ TEST(StarcomBytePump, SpaceSeqRxLostOnGap) {
     }
     pump_note_rx_seq(vehicle, kCmdApid, cmd_seq[0]);
     pump_note_rx_seq(vehicle, kCmdApid, cmd_seq[3]);
-    EXPECT_EQ(vehicle.seq_cmd.rx_lost, 2u);
-    EXPECT_EQ(vehicle.seq_cmd.rx_expect, 4u);
-    EXPECT_EQ(vehicle.seq_nav.rx_lost, 0u);
-    EXPECT_EQ(station.seq_nav.rx_lost, 1u);
+    EXPECT_EQ(vehicle.sp.rxLost(kCmdApid), 2u);
+    EXPECT_EQ(vehicle.sp.rxExpect(kCmdApid), 4u);
+    EXPECT_EQ(vehicle.sp.rxLost(kNavApid), 0u);
+    EXPECT_EQ(station.sp.rxLost(kNavApid), 1u);
 
     static BytePump rx{};
-    rx.seq_nav = {};
+    rx.sp = {};
     for (unsigned s = 0; s < 16384u; ++s) {
         pump_note_rx_seq(rx, kNavApid, static_cast<std::uint16_t>(s));
     }
-    EXPECT_EQ(rx.seq_nav.rx_lost, 0u);
-    EXPECT_EQ(rx.seq_nav.rx_expect, 0u);
+    EXPECT_EQ(rx.sp.rxLost(kNavApid), 0u);
+    EXPECT_EQ(rx.sp.rxExpect(kNavApid), 0u);
     pump_note_rx_seq(rx, kNavApid, 2);
-    EXPECT_EQ(rx.seq_nav.rx_lost, 2u);
-    EXPECT_EQ(rx.seq_nav.rx_expect, 3u);
+    EXPECT_EQ(rx.sp.rxLost(kNavApid), 2u);
+    EXPECT_EQ(rx.sp.rxExpect(kNavApid), 3u);
 }
 
 // Backward modulo-16384 jump (>= half range, e.g. peer reboot resetting seq to 0)
 // resyncs rx_expect without counting ~16384 false missing packets.
 TEST(StarcomBytePump, RxSeqPeerRebootResyncsWithoutWrapLoss) {
     static BytePump rx{};
-    rx.seq_cmd = {};
+    rx.sp = {};
     pump_note_rx_seq(rx, kCmdApid, 0);
     pump_note_rx_seq(rx, kCmdApid, 1);
     pump_note_rx_seq(rx, kCmdApid, 3);
-    EXPECT_EQ(rx.seq_cmd.rx_lost, 1u);
-    EXPECT_EQ(rx.seq_cmd.rx_expect, 4u);
+    EXPECT_EQ(rx.sp.rxLost(kCmdApid), 1u);
+    EXPECT_EQ(rx.sp.rxExpect(kCmdApid), 4u);
 
     // Peer reboots and starts again at seq 0, 1, 2:
     pump_note_rx_seq(rx, kCmdApid, 0);
-    EXPECT_EQ(rx.seq_cmd.rx_lost, 1u);
-    EXPECT_EQ(rx.seq_cmd.rx_expect, 1u);
+    EXPECT_EQ(rx.sp.rxLost(kCmdApid), 1u);
+    EXPECT_EQ(rx.sp.rxExpect(kCmdApid), 1u);
     pump_note_rx_seq(rx, kCmdApid, 1);
     pump_note_rx_seq(rx, kCmdApid, 2);
-    EXPECT_EQ(rx.seq_cmd.rx_lost, 1u);
-    EXPECT_EQ(rx.seq_cmd.rx_expect, 3u);
+    EXPECT_EQ(rx.sp.rxLost(kCmdApid), 1u);
+    EXPECT_EQ(rx.sp.rxExpect(kCmdApid), 3u);
 
     // Normal forward modulo-16384 wrap still counts missed packets:
-    rx.seq_cmd = {};
-    rx.seq_cmd.rx_expect = 16383u;
+    rx.sp = {};
+    ASSERT_TRUE(rx.sp.registerPath(kCmdApid));
+    starcom::ccsds::spPathFind(
+        std::span<starcom::ccsds::SpacePacketPath>(rx.sp.paths), kCmdApid)
+        ->rx_expect = 16383u;
     pump_note_rx_seq(rx, kCmdApid, 16383u);
     pump_note_rx_seq(rx, kCmdApid, 2u);
-    EXPECT_EQ(rx.seq_cmd.rx_lost, 2u);
-    EXPECT_EQ(rx.seq_cmd.rx_expect, 3u);
+    EXPECT_EQ(rx.sp.rxLost(kCmdApid), 2u);
+    EXPECT_EQ(rx.sp.rxExpect(kCmdApid), 3u);
 }
 
 // 133.0-B-2 §4.1.3.3.3.4: APID 0x7FF forces the secondary header flag off.

@@ -163,7 +163,11 @@ if(BUILD_TESTS)
         src/station/cmd_latch.cpp
         src/starcom_adapt/nav_sdu.cpp
         src/starcom_adapt/cmd_sdu.cpp
-        src/starcom_adapt/byte_pump.cpp
+        src/starcom_adapt/bearer_timing.cpp
+        src/starcom_adapt/phy_signal_bridge.cpp
+        src/starcom_adapt/comm_catalog_map.cpp
+        src/starcom_adapt/starcom_diag_events.cpp
+        src/starcom_adapt/prox_link_session.cpp
         src/drivers/rfm95w_airtime.cpp
         ${RC_PROX_C_SOURCES}
         ${RC_PROX_CXX_SOURCES}
@@ -515,7 +519,11 @@ else()
         src/station/cmd_latch.cpp
         src/starcom_adapt/nav_sdu.cpp
         src/starcom_adapt/cmd_sdu.cpp
-        src/starcom_adapt/byte_pump.cpp
+        src/starcom_adapt/bearer_timing.cpp
+        src/starcom_adapt/phy_signal_bridge.cpp
+        src/starcom_adapt/comm_catalog_map.cpp
+        src/starcom_adapt/starcom_diag_events.cpp
+        src/starcom_adapt/prox_link_session.cpp
         # Prox half-duplex machine (STARS-generated prox_gen/, hand-written prox/ hooks)
         src/starcom_adapt/prox_gen/Prox.c
         src/starcom_adapt/prox_gen/prox_trace.c
@@ -683,7 +691,11 @@ else()
         src/station/cmd_latch.cpp
         src/starcom_adapt/nav_sdu.cpp
         src/starcom_adapt/cmd_sdu.cpp
-        src/starcom_adapt/byte_pump.cpp
+        src/starcom_adapt/bearer_timing.cpp
+        src/starcom_adapt/phy_signal_bridge.cpp
+        src/starcom_adapt/comm_catalog_map.cpp
+        src/starcom_adapt/starcom_diag_events.cpp
+        src/starcom_adapt/prox_link_session.cpp
         src/starcom_adapt/prox/prox_comm.cpp
         src/starcom_adapt/prox/prox_guards_impl.cpp
         src/starcom_adapt/prox/prox_comm_change_impl.cpp

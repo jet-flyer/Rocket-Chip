@@ -102,7 +102,7 @@ def test_parse_and_match() -> None:
     check('readme is not in radio',
           not ft.in_section('src/starcom_adapt/README.md', sections, 'radio'))
     check('radio cpp still matches',
-          ft.in_section('src/starcom_adapt/byte_pump.cpp', sections, 'radio'))
+          ft.in_section('src/starcom_adapt/prox_link_session.cpp', sections, 'radio'))
     check('prefix* still matches a cpp name',
           ft.in_section('src/cli/rc_os_dashboard.cpp', sections, 'station-only'))
     check('prefix* does not keep an excluded md',
@@ -275,12 +275,12 @@ def test_this_repo() -> None:
     check('src markdown is not radio',
           not ft.in_section('src/starcom_adapt/README.md', sections, 'radio'))
     check('radio cpp stays in elf and radio',
-          ft.in_section('src/starcom_adapt/byte_pump.cpp', sections, 'elf')
-          and ft.in_section('src/starcom_adapt/byte_pump.cpp', sections, 'radio'))
+          ft.in_section('src/starcom_adapt/prox_link_session.cpp', sections, 'elf')
+          and ft.in_section('src/starcom_adapt/prox_link_session.cpp', sections, 'radio'))
     check('markdown has no isolate class',
           ft.classes('src/starcom_adapt/README.md', sections) == [])
     check('cpp keeps the radio-adapter class',
-          'radio-adapter' in ft.classes('src/starcom_adapt/byte_pump.cpp', sections))
+          'radio-adapter' in ft.classes('src/starcom_adapt/prox_link_session.cpp', sections))
     assert_ids(ROOT, 'this repo: cmake tree id equals python')
 
 

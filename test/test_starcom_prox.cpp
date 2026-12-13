@@ -16,7 +16,7 @@
 #include <vector>
 
 #include "starcom/ccsds/mac.h"
-#include "starcom_adapt/byte_pump.h"
+#include "starcom_adapt/prox_link_session.h"
 #include "starcom_adapt/prox/prox_comm.h"
 
 extern "C" {

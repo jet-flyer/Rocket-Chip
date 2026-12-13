@@ -13,7 +13,7 @@
 #include <span>
 
 #include "rocketchip/ao_signals.h"
-#include "starcom_adapt/byte_pump.h"
+#include "starcom_adapt/prox_link_session.h"
 
 namespace rc {
 

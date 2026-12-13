@@ -30,7 +30,7 @@
 #include "rocketchip/radio_config_table.h"          // SET_RADIO_CONFIG whitelist
 #include "rocketchip/job.h"
 #include "starcom_adapt/sc_air.h"
-#include "starcom_adapt/byte_pump.h"
+#include "starcom_adapt/prox_link_session.h"
 #include "starcom_adapt/nav_sdu.h"
 #include "starcom_adapt/cmd_sdu.h"
 #include "station/gcs_mavlink.h"

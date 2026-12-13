@@ -19,7 +19,7 @@
 #include "starcom/ccsds/copp.h"
 #include "starcom/ccsds/pltu.h"
 #include "starcom/ccsds/v3.h"
-#include "starcom_adapt/byte_pump.h"
+#include "starcom_adapt/prox_link_session.h"
 #include "starcom_adapt/cmd_sdu.h"
 #include "starcom_enter_s50.h"
 

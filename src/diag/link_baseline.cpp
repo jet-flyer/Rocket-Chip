@@ -8,7 +8,7 @@
 
 #include "rocketchip/rc_log.h"
 #include "starcom/ccsds/copp.h"
-#include "starcom_adapt/byte_pump.h"
+#include "starcom_adapt/prox_link_session.h"
 
 LinkBaselineCounters g_linkBaseline = {};
 
@@ -105,7 +105,7 @@ size_t link_baseline_format(char* buf, size_t n, uint32_t copp_rtx,
         static_cast<unsigned long>(plcw_tx));
 }
 
-void link_baseline_dump(rc::starcom_adapt::BytePump const& p) {
+void link_baseline_dump(rc::starcom_adapt::ProxLinkSession const& p) {
     char line[160];
     (void)link_baseline_format(line, sizeof(line),
                                starcom::ccsds::coppRetransmitCount(p.copp),

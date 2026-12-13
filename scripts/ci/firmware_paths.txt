@@ -255,9 +255,9 @@ src/cli/rc_os.cpp
 src/cli/rc_os.h
 src/cli/cli_engine.h
 src/cli/cli_catalog.h
-# Uplink receive path: byte pump, PLTU, CRC, V3 frame, SPDU, frame sublayer, space packet
-src/starcom_adapt/byte_pump.cpp
-src/starcom_adapt/byte_pump.h
+# Uplink receive path: prox link session, PLTU, CRC, V3 frame, SPDU, frame sublayer, space packet & service
+src/starcom_adapt/prox_link_session.cpp
+src/starcom_adapt/prox_link_session.h
 starcom/src/ccsds/pltu.cpp
 starcom/include/starcom/ccsds/pltu.h
 starcom/src/ccsds/crc32.cpp
@@ -270,6 +270,8 @@ starcom/src/ccsds/frame_sublayer.cpp
 starcom/include/starcom/ccsds/frame_sublayer.h
 starcom/src/ccsds/space_packet.cpp
 starcom/include/starcom/ccsds/space_packet.h
+starcom/src/ccsds/space_packet_service.cpp
+starcom/include/starcom/ccsds/space_packet_service.h
 # ARM-state display (H3 cause c: the pad crew reads the vehicle state from
 # these; MIL-STD-882E Table IV category 2)
 src/active_objects/ao_notify.cpp
@@ -397,8 +399,14 @@ src/safety/qp_module_id.h
 # Tier 6: radio timeouts and lost-link failsafe
 src/drivers/rfm95w.cpp
 src/drivers/rfm95w.h
-# radio_top_edge.h: radio top-edge types shared by rfm95w.h and byte_pump.h.
+# radio_top_edge.h: radio top-edge types shared by rfm95w.h and prox_link_session.h / phy_signal_bridge.h.
 include/rocketchip/radio_top_edge.h
+src/starcom_adapt/bearer_timing.cpp
+src/starcom_adapt/bearer_timing.h
+src/starcom_adapt/phy_signal_bridge.cpp
+src/starcom_adapt/phy_signal_bridge.h
+src/starcom_adapt/comm_catalog_map.cpp
+src/starcom_adapt/comm_catalog_map.h
 src/active_objects/ao_radio.cpp
 # rfm95w_airtime.cpp sets the TX timeout (ao_radio.cpp:408-412) and the
 # ACK-retry timeout (ao_radio.cpp:418-426).
@@ -529,6 +537,8 @@ src/active_objects/radio_post_tx_lock.h
 # Link state and Prox-1 (Starcom link layer): bookkeeping that does not command.
 src/starcom_adapt/nav_sdu.cpp
 src/starcom_adapt/nav_sdu.h
+src/starcom_adapt/starcom_diag_events.cpp
+src/starcom_adapt/starcom_diag_events.h
 src/starcom_adapt/prox/ProxImpl.h
 src/starcom_adapt/prox/compat/qassert.h
 src/starcom_adapt/prox/compat/qf_port.h
@@ -550,12 +560,11 @@ src/starcom_adapt/sc_air.h
 
 # COP-P/USLP framing, FEC, Starcom adapters and the vendored expected<> header:
 # framing and coding that do not command. The receive-path files that feed a
-# command to ARM (pltu, crc, v3, space_packet, byte_pump) are in Tier 2.
-# uslp.cpp IS compiled into the uplink path (copp.cpp:597-599: if (e.uslp)
+# command to ARM (pltu, crc, v3, space_packet, space_packet_service, prox_link_session)
+# are in Tier 2. uslp.cpp IS compiled into the uplink path (copp.cpp: if (e.uslp)
 # coppReceiveUslp). It is off only because firmware never sets e.uslp: it calls
-# coppInit (byte_pump.cpp:554) and never coppInitUslp (copp.cpp:325). Enabling it
-# needs an edit to byte_pump.cpp (Tier 2), and uslp.cpp then joins Tier 2.
-# space_packet_service.* is included by no firmware file.
+# coppInit (prox_link_session.cpp) and never coppInitUslp. Enabling it needs an
+# edit to prox_link_session.cpp (Tier 2), and uslp.cpp then joins Tier 2.
 starcom/adapters/rp2350/phy.cpp
 starcom/adapters/rp2350/pio_port.cpp
 starcom/adapters/rp2350/radio_bus.cpp
@@ -571,7 +580,6 @@ starcom/include/starcom/ccsds/farm1.h
 starcom/include/starcom/ccsds/fop1.h
 starcom/include/starcom/ccsds/ldpc.h
 starcom/include/starcom/ccsds/plcw.h
-starcom/include/starcom/ccsds/space_packet_service.h
 starcom/include/starcom/ccsds/types.h
 starcom/include/starcom/ccsds/uslp.h
 starcom/include/starcom/error.h
@@ -583,7 +591,6 @@ starcom/src/ccsds/farm1.cpp
 starcom/src/ccsds/fop1.cpp
 starcom/src/ccsds/ldpc.cpp
 starcom/src/ccsds/plcw.cpp
-starcom/src/ccsds/space_packet_service.cpp
 starcom/src/ccsds/uslp.cpp
 starcom/third_party/tl/expected.hpp
 

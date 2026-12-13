@@ -165,7 +165,7 @@ FIXTURES = [
     ('radio driver (radio push)',
      ['src/drivers/rfm95w.cpp'], True, True),
     ('starcom adapter (radio push)',
-     ['src/starcom_adapt/byte_pump.cpp'], True, True),
+     ['src/starcom_adapt/prox_link_session.cpp'], True, True),
     # Starcom docs do not reach the image.
     ('starcom docs only',
      ['starcom/docs/research/x.md'], False, False),
@@ -173,7 +173,7 @@ FIXTURES = [
     ('markdown under a firmware path',
      ['src/starcom_adapt/README.md'], False, False),
     ('markdown plus a firmware edit still benches',
-     ['src/starcom_adapt/README.md', 'src/starcom_adapt/byte_pump.cpp'], True, True),
+     ['src/starcom_adapt/README.md', 'src/starcom_adapt/prox_link_session.cpp'], True, True),
     ('firmware path list is gate machinery',
      ['scripts/ci/firmware_paths.txt'], True, True),
 

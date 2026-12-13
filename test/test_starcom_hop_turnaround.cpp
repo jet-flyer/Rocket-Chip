@@ -14,7 +14,7 @@
 
 #include <gtest/gtest.h>
 
-#include "starcom_adapt/byte_pump.h"
+#include "starcom_adapt/prox_link_session.h"
 #include "starcom_adapt/nav_sdu.h"
 #include "starcom/ccsds/mac.h"
 #include "rocketchip/radio_config_table.h"

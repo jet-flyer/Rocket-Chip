@@ -179,12 +179,31 @@ target_include_directories(test_cmd_sdu PRIVATE
 )
 gtest_discover_tests(test_cmd_sdu)
 
-add_executable(test_starcom_byte_pump
-    test_starcom_byte_pump.cpp
+set(RC_STARCOM_ADAPT_SESSION_SOURCES
     ${CMAKE_SOURCE_DIR}/src/starcom_adapt/nav_sdu.cpp
     ${CMAKE_SOURCE_DIR}/src/starcom_adapt/cmd_sdu.cpp
-    ${CMAKE_SOURCE_DIR}/src/starcom_adapt/byte_pump.cpp
+    ${CMAKE_SOURCE_DIR}/src/starcom_adapt/bearer_timing.cpp
+    ${CMAKE_SOURCE_DIR}/src/starcom_adapt/phy_signal_bridge.cpp
+    ${CMAKE_SOURCE_DIR}/src/starcom_adapt/comm_catalog_map.cpp
+    ${CMAKE_SOURCE_DIR}/src/starcom_adapt/starcom_diag_events.cpp
+    ${CMAKE_SOURCE_DIR}/src/starcom_adapt/prox_link_session.cpp
     ${CMAKE_SOURCE_DIR}/src/drivers/rfm95w_airtime.cpp
+)
+
+add_executable(test_bearer_timing_t1a
+    test_bearer_timing_t1a.cpp
+    ${CMAKE_SOURCE_DIR}/src/starcom_adapt/bearer_timing.cpp
+)
+target_link_libraries(test_bearer_timing_t1a PRIVATE Starcom::starcom GTest::gtest_main)
+target_include_directories(test_bearer_timing_t1a PRIVATE
+    ${CMAKE_SOURCE_DIR}/include
+    ${CMAKE_SOURCE_DIR}/src
+)
+gtest_discover_tests(test_bearer_timing_t1a)
+
+add_executable(test_starcom_byte_pump
+    test_starcom_byte_pump.cpp
+    ${RC_STARCOM_ADAPT_SESSION_SOURCES}
     ${RC_PROX_C_SOURCES}
     ${RC_PROX_CXX_SOURCES}
 )
@@ -199,10 +218,7 @@ gtest_discover_tests(test_starcom_byte_pump)
 
 add_executable(test_starcom_comm_change
     test_starcom_comm_change.cpp
-    ${CMAKE_SOURCE_DIR}/src/starcom_adapt/nav_sdu.cpp
-    ${CMAKE_SOURCE_DIR}/src/starcom_adapt/cmd_sdu.cpp
-    ${CMAKE_SOURCE_DIR}/src/starcom_adapt/byte_pump.cpp
-    ${CMAKE_SOURCE_DIR}/src/drivers/rfm95w_airtime.cpp
+    ${RC_STARCOM_ADAPT_SESSION_SOURCES}
     ${RC_PROX_C_SOURCES}
     ${RC_PROX_CXX_SOURCES}
 )
@@ -217,10 +233,7 @@ gtest_discover_tests(test_starcom_comm_change)
 
 add_executable(test_ao_telemetry_tx
     test_ao_telemetry_tx.cpp
-    ${CMAKE_SOURCE_DIR}/src/starcom_adapt/nav_sdu.cpp
-    ${CMAKE_SOURCE_DIR}/src/starcom_adapt/cmd_sdu.cpp
-    ${CMAKE_SOURCE_DIR}/src/starcom_adapt/byte_pump.cpp
-    ${CMAKE_SOURCE_DIR}/src/drivers/rfm95w_airtime.cpp
+    ${RC_STARCOM_ADAPT_SESSION_SOURCES}
     ${RC_PROX_C_SOURCES}
     ${RC_PROX_CXX_SOURCES}
 )
@@ -235,10 +248,7 @@ gtest_discover_tests(test_ao_telemetry_tx)
 
 add_executable(test_starcom_hop_turnaround
     test_starcom_hop_turnaround.cpp
-    ${CMAKE_SOURCE_DIR}/src/starcom_adapt/nav_sdu.cpp
-    ${CMAKE_SOURCE_DIR}/src/starcom_adapt/cmd_sdu.cpp
-    ${CMAKE_SOURCE_DIR}/src/starcom_adapt/byte_pump.cpp
-    ${CMAKE_SOURCE_DIR}/src/drivers/rfm95w_airtime.cpp
+    ${RC_STARCOM_ADAPT_SESSION_SOURCES}
     ${RC_PROX_C_SOURCES}
     ${RC_PROX_CXX_SOURCES}
 )
@@ -253,10 +263,7 @@ gtest_discover_tests(test_starcom_hop_turnaround)
 
 add_executable(test_starcom_hail_reply
     test_starcom_hail_reply.cpp
-    ${CMAKE_SOURCE_DIR}/src/starcom_adapt/nav_sdu.cpp
-    ${CMAKE_SOURCE_DIR}/src/starcom_adapt/cmd_sdu.cpp
-    ${CMAKE_SOURCE_DIR}/src/starcom_adapt/byte_pump.cpp
-    ${CMAKE_SOURCE_DIR}/src/drivers/rfm95w_airtime.cpp
+    ${RC_STARCOM_ADAPT_SESSION_SOURCES}
     ${RC_PROX_C_SOURCES}
     ${RC_PROX_CXX_SOURCES}
 )
@@ -602,10 +609,7 @@ gtest_discover_tests(test_rfm95w_top_edge)
 # 3.1 MAC half: the byte pump consumes the two signals (E47, E45, E50; X31).
 add_executable(test_starcom_top_edge_signals
     test_starcom_top_edge_signals.cpp
-    ${CMAKE_SOURCE_DIR}/src/starcom_adapt/nav_sdu.cpp
-    ${CMAKE_SOURCE_DIR}/src/starcom_adapt/cmd_sdu.cpp
-    ${CMAKE_SOURCE_DIR}/src/starcom_adapt/byte_pump.cpp
-    ${CMAKE_SOURCE_DIR}/src/drivers/rfm95w_airtime.cpp
+    ${RC_STARCOM_ADAPT_SESSION_SOURCES}
     ${RC_PROX_C_SOURCES}
     ${RC_PROX_CXX_SOURCES}
 )
@@ -997,8 +1001,7 @@ if(Python3_FOUND)
     # The real hooks on a real MacSession, compared with the same case table.
     add_executable(test_starcom_prox test_starcom_prox.cpp)
     target_sources(test_starcom_prox PRIVATE ${RC_PROX_C_SOURCES} ${RC_PROX_CXX_SOURCES}
-        ${CMAKE_SOURCE_DIR}/src/starcom_adapt/nav_sdu.cpp ${CMAKE_SOURCE_DIR}/src/starcom_adapt/cmd_sdu.cpp
-        ${CMAKE_SOURCE_DIR}/src/starcom_adapt/byte_pump.cpp ${CMAKE_SOURCE_DIR}/src/drivers/rfm95w_airtime.cpp
+        ${RC_STARCOM_ADAPT_SESSION_SOURCES}
         ${PROX_TGEN}/cases.inc)
     target_compile_definitions(test_starcom_prox PRIVATE PROX_CASES_INC="${PROX_TGEN}/cases.inc")
     target_include_directories(test_starcom_prox PRIVATE ${RC_PROX_INCLUDE_DIRS}

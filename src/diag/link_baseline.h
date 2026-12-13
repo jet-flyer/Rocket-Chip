@@ -13,13 +13,13 @@
 #include <stdint.h>
 
 namespace rc::starcom_adapt {
-struct BytePump;
+struct ProxLinkSession;
 }
 
-// 14-bit mask. Same modulus as byte_pump.h kSpaceSeqMask.
+// 14-bit mask. Same modulus as prox_link_session.h kSpaceSeqMask.
 constexpr uint16_t kLinkSeqMask = 0x3FFFu;
 
-// Two air APIDs: nav 0x001 and command 0x003 (byte_pump.h).
+// Two air APIDs: nav 0x001 and command 0x003 (prox_link_session.h).
 constexpr uint8_t kLinkSeqLanes = 2;
 
 // Missed counts strictly between two accepted sequence counts.
@@ -54,7 +54,7 @@ void link_baseline_note_air(uint32_t add_us, uint32_t bytes);
 size_t link_baseline_format(char* buf, size_t n, uint32_t copp_rtx,
                             uint32_t copp_sync_loss, uint32_t plcw_tx);
 // Counts are p.copp. The no-arg form is this board's pump.
-void link_baseline_dump(rc::starcom_adapt::BytePump const& p);
+void link_baseline_dump(rc::starcom_adapt::ProxLinkSession const& p);
 void link_baseline_dump(void);
 
 #endif  // ROCKETCHIP_DIAG_LINK_BASELINE_H

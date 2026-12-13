@@ -7,7 +7,7 @@
 
 #include <gtest/gtest.h>
 
-#include "starcom_adapt/byte_pump.h"
+#include "starcom_adapt/prox_link_session.h"
 #include "starcom/ccsds/mac.h"
 
 // A send contact for the host loop: start the session and take the hail as the responder (responder-only), and tick in

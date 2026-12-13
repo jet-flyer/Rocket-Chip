@@ -8,7 +8,7 @@
 
 #include <array>
 
-#include "starcom_adapt/byte_pump.h"
+#include "starcom_adapt/prox_link_session.h"
 #include "starcom/ccsds/mac.h"
 #include "starcom_enter_s50.h"
 
