@@ -6,20 +6,20 @@
       "parts": {
         "imu": "required",
         "baro": "required",
-        "radio": "optional",
-        "gps": "optional"
+        "radio": "expected",
+        "gps": "expected"
       },
-      "_note": "IMU and baro are required but sit on separate STEMMA breakouts for now and may change (Nathan, 2026-11-23). GPS: PA1010D on the STEMMA chain is the usual setup (HARDWARE.md, Qwiic chain order Board, GPS, Baro, IMU) but optional."
+      "_note": "IMU and baro are required (on separate STEMMA breakouts for now and may become integral, Nathan 2026-11-23). Radio and PA1010D GPS are normally fitted on the vehicle bench rig (Nathan 2026-12-13); temporary removals use a branch not-fitted entry in scripts/ci/gate_inhibits.json."
     },
     "fruit_jam": {
       "role": "station",
       "parts": {
         "imu": "absent",
         "baro": "absent",
-        "radio": "optional",
-        "gps": "optional"
+        "radio": "expected",
+        "gps": "expected"
       },
-      "_note": "GPS optional: a spare PA1010D is sometimes fitted for range and extra sensor tests; the station is built to work without it (Nathan, 2026-11-23)."
+      "_note": "Radio and PA1010D GPS are normally fitted on the station bench rig (Nathan 2026-12-13); temporary removals use a branch not-fitted entry in scripts/ci/gate_inhibits.json."
     }
   }
 }

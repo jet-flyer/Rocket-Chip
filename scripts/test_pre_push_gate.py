@@ -950,12 +950,12 @@ def hw_expect_tests(pg) -> None:
     fe = profiles['feather_rp2350']
     fj = profiles['fruit_jam']
     check('tracked profiles load', fe.role == 'vehicle' and fj.role == 'station')
-    check('vehicle: IMU and baro required, radio and GPS optional',
+    check('vehicle: IMU and baro required, radio and GPS expected',
           fe.parts == {'imu': 'required', 'baro': 'required',
-                       'radio': 'optional', 'gps': 'optional'}, str(fe.parts))
-    check('station: radio and GPS optional, no IMU or baro expected',
+                       'radio': 'expected', 'gps': 'expected'}, str(fe.parts))
+    check('station: radio and GPS expected, no IMU or baro expected',
           fj.parts == {'imu': 'absent', 'baro': 'absent',
-                       'radio': 'optional', 'gps': 'optional'}, str(fj.parts))
+                       'radio': 'expected', 'gps': 'expected'}, str(fj.parts))
 
     def bad_profile(obj) -> bool:
         try:
@@ -1010,9 +1010,14 @@ def hw_expect_tests(pg) -> None:
 
     print('test_expectations (profile + not-fitted entries)')
     e = bc.expectations(fj, 'station', act)
-    check('station: GPS not fitted by entry, radio optional, IMU absent',
-          e == {'imu': 'absent', 'baro': 'absent', 'radio': 'optional',
+    check('station: GPS not fitted by entry, radio fitted, IMU absent',
+          e == {'imu': 'absent', 'baro': 'absent', 'radio': 'fitted',
                 'gps': 'not-fitted'}, str(e))
+    opt_fj = bc.Profile('opt', 'station', {
+        'imu': 'absent', 'baro': 'absent', 'radio': 'optional', 'gps': 'optional'})
+    check('optional part maps to optional in expectations',
+          bc.expectations(opt_fj, 'station', []) == {
+              'imu': 'absent', 'baro': 'absent', 'radio': 'optional', 'gps': 'optional'})
     check('expect round-trips through --expect',
           bc.parse_expect(bc.format_expect(e)) == e)
     req = bc.parse_inhibits(_json.dumps({'inhibits': [
@@ -1224,38 +1229,66 @@ def vehicle_radio_table(vb) -> None:
                   got is want and bool(warns) == warn_want, f'{got} {detail} {warns}')
     veh = {'imu': 'fitted', 'baro': 'fitted', 'radio': 'optional', 'gps': 'optional'}
     res, na, _ = vb.judge_preflight_hw(preflight_text('NO-GO NOT INIT'), veh)
-    check('optional radio NO-GO -> N/A by name, GPS optional not judged',
+    check('optional radio NO-GO -> N/A by name, GPS optional not judged without hw_out',
           [(n, ok) for n, ok, _ in res] == [(vb.PREFLIGHT_RADIO_CHECK, None)]
           and na == [(vb.PREFLIGHT_RADIO_CHECK, 'radio')], f'{res} {na}')
     res, _, _ = vb.judge_preflight_hw(preflight_text('GO'), dict(veh, gps='fitted'))
-    check('GPS expected fitted on the vehicle -> fail (preflight GPS is lock, '
-          'not presence)', (vb.PREFLIGHT_GPS_CHECK, False) in
-          [(n, ok) for n, ok, _ in res], str(res))
+    check('GPS expected fitted without Hardware Status output -> fail',
+          (vb.HW_GPS_CHECK, False) in [(n, ok) for n, ok, _ in res], str(res))
+    gps_pass = '[PASS] GPS init (I2C at 0x10, 500us settling delay)\n'
+    gps_na = '[N/A ] GPS not installed\n'
+    gps_fail = '[FAIL] GPS init failed\n'
+    res, na, warns = vb.judge_preflight_hw(
+        preflight_text('GO'), dict(veh, gps='fitted'), hw_out=gps_pass)
+    check('GPS expected fitted + [PASS] GPS init -> pass',
+          (vb.HW_GPS_CHECK, True) in [(n, ok) for n, ok, _ in res]
+          and not na and not warns, f'{res} {na} {warns}')
+    res, _, _ = vb.judge_preflight_hw(
+        preflight_text('GO'), dict(veh, gps='fitted'), hw_out=gps_na)
+    check('GPS expected fitted + [N/A ] GPS not installed -> fail',
+          (vb.HW_GPS_CHECK, False) in [(n, ok) for n, ok, _ in res], str(res))
+    res, _, _ = vb.judge_preflight_hw(
+        preflight_text('GO'), dict(veh, gps='not-fitted'), hw_out=gps_fail)
+    check('GPS [FAIL] under not-fitted inhibit -> still fail',
+          (vb.HW_GPS_CHECK, False) in [(n, ok) for n, ok, _ in res], str(res))
+    res, na, _ = vb.judge_preflight_hw(
+        preflight_text('GO'), dict(veh, gps='optional'), hw_out=gps_na)
+    check('GPS optional + [N/A ] -> N/A by name (hw_na)',
+          (vb.HW_GPS_CHECK, None) in [(n, ok) for n, ok, _ in res]
+          and (vb.HW_GPS_CHECK, 'gps') in na, f'{res} {na}')
+    res, _, warns = vb.judge_preflight_hw(
+        preflight_text('GO'), dict(veh, gps='not-fitted'), hw_out=gps_pass)
+    check('GPS [PASS] under not-fitted inhibit -> pass with hw_warn',
+          (vb.HW_GPS_CHECK, True) in [(n, ok) for n, ok, _ in res]
+          and any(p == 'gps' for p, _ in warns), f'{res} {warns}')
     check('no --expect -> vehicle Tier 2 not judged (legacy)',
           vb.judge_preflight_hw(preflight_text('NO-GO NOT INIT'), None) == ([], [], []))
 
 
 class FakeVehicle:
     """Serial stand-in for _bench_sim_run_inner: answers each key once."""
-    def __init__(self, preflight: str):
-        self.preflight, self.pending = preflight, ''
+    def __init__(self, preflight: str,
+                 hw_status: str = '[PASS] GPS init (I2C at 0x10, 500us settling delay)\r\n[debug] '):
+        self.preflight, self.hw_status, self.pending = preflight, hw_status, ''
     def write(self, b: bytes) -> None:
         k = b.decode()
-        self.pending = {'p': self.preflight, 'v': 'DEV_MODE on\r\n[main] ',
+        self.pending = {'p': self.preflight, 'q': '[debug] ',
+                        'b': self.hw_status, 'v': 'DEV_MODE on\r\n[main] ',
                         's': '  Phase:       IDLE\r\n[flight] '}.get(k, '[main] ')
     def read(self, n: int) -> bytes:
         out, self.pending = self.pending, ''
         return out.encode()
 
 
-def run_vehicle_bench(vb, preflight: str, expect) -> tuple:
+def run_vehicle_bench(vb, preflight: str, expect,
+                      hw_status: str = '[PASS] GPS init (I2C at 0x10, 500us settling delay)\r\n[debug] ') -> tuple:
     from types import SimpleNamespace
     from unittest.mock import patch
     args = SimpleNamespace(_expect=expect, verbose=False, max_runtime=60.0)
     meta = SimpleNamespace(short_summary=lambda: 'fake vehicle')
     buf = io.StringIO()
     with patch.object(vb.time, 'sleep', lambda s: None), contextlib.redirect_stdout(buf):
-        rc = vb._bench_sim_run_inner(FakeVehicle(preflight), 'FAKE', meta, args)
+        rc = vb._bench_sim_run_inner(FakeVehicle(preflight, hw_status), 'FAKE', meta, args)
     return rc, buf.getvalue()
 
 
@@ -1269,6 +1302,12 @@ def statechart_replay(pg, bc, sb, vb) -> None:
     import hashlib as _hl
     print('test_statechart_replay (GatePush.tla paths on the real code)')
     prof = bc.parse_profiles((HERE / 'ci' / 'board_profiles.json').read_text(encoding='utf-8'))
+    opt_prof = bc.parse_profiles(_json.dumps({'profiles': {
+        'feather_rp2350': {'role': 'vehicle', 'parts': {
+            'imu': 'required', 'baro': 'required', 'radio': 'optional', 'gps': 'optional'}},
+        'fruit_jam': {'role': 'station', 'parts': {
+            'imu': 'absent', 'baro': 'absent', 'radio': 'optional', 'gps': 'optional'}},
+    }}))
     today = _dt.date(2026, 11, 23)
     exp = pg.radio_needs_radio({
         'vehicle': bc.expectations(prof['feather_rp2350'], 'vehicle', []),
@@ -1281,9 +1320,19 @@ def statechart_replay(pg, bc, sb, vb) -> None:
           'bench fails', rc == 1 and '[FAIL]  Radio HW (preflight)' in out, out[-600:])
     rc, out = run_vehicle_bench(vb, preflight_text('GO'), exp['vehicle'])
     check('R2: same push, radio fitted (T2 Radio HW GO) -> radio check passes',
-          '[PASS]  Radio HW (preflight)' in out, out[-600:])
+          '[PASS]  Radio HW (preflight)' in out and '[PASS]  GPS (Hardware Status)' in out,
+          out[-600:])
+    rc, out = run_vehicle_bench(
+        vb, preflight_text('GO'), exp['vehicle'],
+        hw_status='[N/A ] GPS not installed\r\n[debug] ')
+    check('expected vehicle GPS missing -> bench fails',
+          rc == 1 and '[FAIL]  GPS (Hardware Status)' in out, out[-600:])
     vexp = bc.expectations(prof['feather_rp2350'], 'vehicle', [])
     rc, out = run_vehicle_bench(vb, bare, vexp)
+    check('expected vehicle radio missing -> bench fails even on non-radio push',
+          rc == 1 and '[FAIL]  Radio HW (preflight)' in out, out[-600:])
+    vopt = bc.expectations(opt_prof['feather_rp2350'], 'vehicle', [])
+    rc, out = run_vehicle_bench(vb, bare, vopt)
     check('R4: non-radio push, optional vehicle radio missing -> N/A by name '
           '(hw_na line for the gate)', '[N/A ]  Radio HW (preflight)' in out
           and bc.hw_na_line(vb.PREFLIGHT_RADIO_CHECK, 'radio') in out
@@ -1294,7 +1343,7 @@ def statechart_replay(pg, bc, sb, vb) -> None:
         'part': 'radio', 'reason': 'replay'}]}))
     act, _ = bc.active_inhibits(inh, 'grok/x', today)
     sexp = bc.expectations(prof['fruit_jam'], 'station', act)
-    check('R6: not-fitted inhibit accepted on the optional station radio',
+    check('R6: not-fitted inhibit accepted on expected station radio',
           sexp['radio'] == bc.NOT_FITTED, str(sexp))
     rv, d, _ = sb.judge_radio_version('  RegVersion=0x22 (expect 0x12)\n', sexp['radio'])
     check('R6: wrong chip 0x22 under a not-fitted inhibit still fails', rv is False, d)
@@ -1314,7 +1363,7 @@ def statechart_replay(pg, bc, sb, vb) -> None:
     check('R6 (vehicle): radio marked not fitted but GO -> pass with a warning',
           rv is True and w, f'{rv} {d} {w}')
 
-    sopt = bc.expectations(prof['fruit_jam'], 'station', [])
+    sopt = bc.expectations(opt_prof['fruit_jam'], 'station', [])
     rv, d, _ = sb.judge_radio_version('RegVersion=0xff\n', 'optional')
     check('R4: optional station radio reading 0xff -> N/A, not a fail', rv is None, d)
     rv, d, _ = sb.judge_radio_version('RegVersion=0xff\n', exp['station']['radio'])
@@ -1336,7 +1385,7 @@ def statechart_replay(pg, bc, sb, vb) -> None:
     check('R3/R6: a required IMU cannot be marked not fitted', req)
     check('R3/R9: vehicle NO-GO with IMU and baro required -> FAIL',
           vb.preflight_nogo_message(vexp).startswith('FAIL'))
-    lines = {'station': sopt, 'vehicle': vexp}
+    lines = {'station': sopt, 'vehicle': vopt}
     na_note = ('result: PASS\nroles: vehicle station\nboards: station=S vehicle=V\n'
                + pg.note_expect_line(lines)
                + '\nna: station bench: Radio RegVersion (radio not fitted)\n')
@@ -1451,10 +1500,10 @@ def statechart_replay(pg, bc, sb, vb) -> None:
         except Exception:  # noqa: BLE001
             pass
         pg.subprocess.Popen = saved_popen
-        check('no config file: the vehicle bench is run with --expect (radio fitted)',
+        check('no config file: the vehicle bench is run with --expect (radio and GPS fitted)',
               seen and '--expect' in seen[0]
               and seen[0][seen[0].index('--expect') + 1]
-              == 'imu=fitted,baro=fitted,radio=fitted,gps=optional', repr(seen))
+              == 'imu=fitted,baro=fitted,radio=fitted,gps=fitted', repr(seen))
 
         # No way to find the profile: a radio push fails, never skips --expect.
         try:

@@ -116,7 +116,7 @@ RE_PHASE = re.compile(r'Phase:\s+(\w+)')
 # Firmware: "  Phase:       %s\n" at src/active_objects/ao_flight_director.cpp:303
 # Verified 2026-04-11.
 
-RE_PROMPT = re.compile(r'\[(main|flight)\]\s*')
+RE_PROMPT = re.compile(r'\[(main|flight|debug)\]\s*')
 
 # =============================================================================
 # Test case definitions
@@ -410,7 +410,7 @@ def preflight_nogo_message(expect):
 # src/flight_director/go_nogo_checks.cpp). Verified 2026-11-23.
 RE_PREFLIGHT_RADIO = re.compile(r'^T2 Radio HW\s+(GO|NO-GO)\b(.*?)\s*$', re.MULTILINE)
 PREFLIGHT_RADIO_CHECK = 'Radio HW (preflight)'
-PREFLIGHT_GPS_CHECK = 'GPS (preflight)'
+HW_GPS_CHECK = 'GPS (Hardware Status)'
 
 
 def judge_preflight_radio(out, radio_state):
@@ -452,21 +452,52 @@ def judge_preflight_radio(out, radio_state):
     return None, f'optional radio not detected ({seen})', []
 
 
-def judge_preflight_gps(gps_state):
-    """(ok or None, detail). The preflight GPS line is lock (fix >= 2D and
-    >= 4 sats, go_nogo_checks.h), not presence: a fitted GPS reads NO-GO NO
-    LOCK indoors. So the vehicle bench cannot confirm a GPS is fitted, and
-    an expected-fitted GPS fails rather than passing unchecked. Today both
-    profiles mark GPS optional, which the vehicle bench does not judge."""
+def judge_hw_status_gps(hw_out, gps_state):
+    """Hardware Status text ('q' -> 'b') -> (ok or None, detail, warns). Pure, host-tested.
+
+    The preflight GPS line is lock (fix >= 2D and >= 4 sats, go_nogo_checks.h),
+    not presence: a fitted GPS reads NO-GO NO LOCK indoors. Vehicle Hardware
+    Status (cli_print_hw_status -> print_gps_status in src/cli/cli_hw_status.cpp)
+    reports actual GPS presence/init:
+      [PASS] GPS init ...         (present, healthy)
+      [FAIL] GPS init failed      (failed in any state)
+      [N/A ] GPS not installed    (absent)
+    Rules mirror station_bench_sim.py:judge_hw_status:
+      fitted:      present passes; absent/not-shown fails.
+      optional:    present passes; absent is N/A by name.
+      not-fitted:  absent is N/A by name; present warns (unexpected) and passes.
+      absent:      absent passes; present warns and passes.
+    """
+    if hw_out is None:
+        if gps_state == board_config.FITTED:
+            return False, 'GPS expected fitted, but no Hardware Status output was captured', []
+        return None, 'not judged without Hardware Status', []
+    failed = re.search(r'\[FAIL\]\s*GPS', hw_out) is not None
+    present = re.search(r'\[(?:PASS|WARN)\s*\]\s*GPS', hw_out) is not None
+    na_shown = re.search(r'\[N/A\s*\]\s*GPS\s+not installed', hw_out) is not None
+    if failed:
+        return False, f'GPS shown [FAIL] (gps {gps_state})', []
     if gps_state == board_config.FITTED:
-        return False, ('GPS expected fitted, but the vehicle bench cannot check '
-                       'GPS presence (the preflight GPS line is lock, not '
-                       'presence). Mark GPS optional in the profile or add a '
-                       'vehicle Hardware Status check.')
-    return None, 'not judged on the vehicle bench'
+        if present:
+            return True, 'OK GPS init PASS', []
+        return False, ('GPS expected fitted, but '
+                       + ('shown [N/A]' if na_shown else 'not shown in Hardware Status')), []
+    if gps_state == board_config.OPTIONAL:
+        if present:
+            return True, 'OK GPS init PASS', []
+        return None, 'optional GPS not detected', []
+    if gps_state == board_config.NOT_FITTED:
+        if present:
+            return True, 'GPS detected but marked not fitted', [
+                ('gps', 'GPS detected but marked not fitted')]
+        return None, 'GPS not fitted', []
+    if present:  # ABSENT
+        return True, 'GPS detected but not expected', [
+            ('gps', 'GPS detected but not expected on this board')]
+    return True, 'no GPS expected', []
 
 
-def judge_preflight_hw(out, expect):
+def judge_preflight_hw(out, expect, hw_out=None):
     """(results, na, warns) for the Tier 2 parts in --expect. results:
     [(check name, ok or None, detail)]; na: [(check, part)] for hw_na:;
     warns: [(part, message)] for hw_warn:. No --expect: nothing judged."""
@@ -477,9 +508,14 @@ def judge_preflight_hw(out, expect):
     results.append((PREFLIGHT_RADIO_CHECK, ok, detail))
     if ok is None:
         na.append((PREFLIGHT_RADIO_CHECK, 'radio'))
-    ok, detail = judge_preflight_gps(expect['gps'])
-    if ok is not None:
-        results.append((PREFLIGHT_GPS_CHECK, ok, detail))
+    g_ok, g_detail, g_warns = judge_hw_status_gps(hw_out, expect['gps'])
+    warns.extend(g_warns)
+    if hw_out is not None:
+        results.append((HW_GPS_CHECK, g_ok, g_detail))
+        if g_ok is None:
+            na.append((HW_GPS_CHECK, 'gps'))
+    elif g_ok is not None:
+        results.append((HW_GPS_CHECK, g_ok, g_detail))
     return results, na, warns
 
 def _bench_sim_run_inner(ser, port_name: str, meta: Banner, args):
@@ -517,9 +553,26 @@ def _bench_sim_run_inner(ser, port_name: str, meta: Banner, args):
         print(msg)
 
     # The VERDICT covers Tier 1 only; the radio and GPS are Tier 2 lines that
-    # never change it (go_nogo_checks.cpp). Judge them here against --expect.
+    # never change it (go_nogo_checks.cpp). Judge radio against preflight
+    # and GPS against Hardware Status ('q' -> 'b') when --expect is set.
+    expect = getattr(args, '_expect', None)
+    hw_out = None
+    if expect is not None:
+        send_key(ser, 'z', 1.0)
+        time.sleep(0.2)
+        ser.read(4096)
+        send_key(ser, 'q', 1.5)
+        time.sleep(0.2)
+        ser.read(4096)
+        hw_out = send_key(ser, 'b', 4.0)
+        if 'GPS' not in hw_out:
+            time.sleep(0.5)
+            hw_out += ser.read(4096).decode('utf-8', errors='replace')
+        send_key(ser, 'z', 1.0)
+        time.sleep(0.2)
+        ser.read(4096)
     hw_results, hw_na, hw_warn = judge_preflight_hw(
-        preflight_out, getattr(args, '_expect', None))
+        preflight_out, expect, hw_out=hw_out)
 
     # Inject keys are compile-time ROCKETCHIP_DEV_MODE + runtime toggle.
     # Toggle needs USB + IDLE (ABORT leftover from a prior run refuses).
