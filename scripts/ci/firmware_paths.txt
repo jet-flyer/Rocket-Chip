@@ -377,6 +377,8 @@ src/cli/cli_flight_log.cpp
 src/cli/cli_flight_log.h
 src/cli/cli_radio_gps.cpp
 src/cli/cli_radio_gps.h
+src/cli/cal_ui_wizard.cpp
+src/cli/cal_ui_wizard.h
 # MCU temperature (H5, timing reach; audit 2026-12-02). mcu_temp_read_c does a
 # blocking adc_read (mcu_temp.cpp:56) in the Core 1 loop (sensor_core1.cpp:587).
 # health_monitor.cpp:242-256 and :491-494 use the result (kHealthCriticalMcu).
