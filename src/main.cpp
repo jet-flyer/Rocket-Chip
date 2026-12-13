@@ -358,7 +358,7 @@ static void init_baro_auto_zero() {
     if (!g_baroContinuous) { return; }
     const rc::BootVerdict boot_verdict = rc::anomalous_boot_verdict();
     if (boot_verdict == rc::BootVerdict::kProbablyOnPad) {
-        // kBaroCalSamples = 50 at ~31 Hz ≈ 1.6 s (calibration_manager.cpp).
+        // kBaroCalSamples = 50 at ~31 Hz ≈ 1.6 s (cal_solvers_imu_baro.cpp).
         static constexpr uint32_t kBaroAutoZeroMaxMs = 5000;  // ~3× that window
         calibration_start_baro();
         uint32_t waited_ms = 0;
@@ -367,7 +367,7 @@ static void init_baro_auto_zero() {
             waited_ms += 50;
         }
         if (calibration_is_active()) {
-            calibration_reset_state();
+            calibration_cancel();
             DBG_PRINT("BOOT: auto-zero-baro TIMEOUT after %lu ms — skipped",
                       static_cast<unsigned long>(waited_ms));
             return;
