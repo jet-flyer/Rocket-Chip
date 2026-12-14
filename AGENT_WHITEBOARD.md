@@ -403,6 +403,19 @@ Audit all bench-gate and debug console prints we added across firmware and repla
 
 Desk Open MCT hello-world is on Espresso with stacked RSSI/SNR/Baro + radio overlay. **LCARS skin** (louh/lcars or frame-wrapper) is the next aesthetic pass after more field testing / layout tweaks. Do not start unprompted; themes after ingest was the prior lock and ingest is now desk-proven. Background research: `docs/reports/2026-09-04_chat_gcs-ui-aesthetic-research.md` (added 2026-12-11 from a loose file).
 
+### RCOS / CLI polish pass (LATER) (Nathan, 2026-12-14)
+
+Non-blocking UX and CLI items surfaced during Pre-FSK Item 4 physical walkthrough (Item 6) to address in a dedicated RCOS polish pass:
+
+- **Mainstream terminal compatibility (VS Code Serial Monitor, PuTTY, TeraTerm, screen/minicom):** VS Code Serial Monitor is line-buffered / intercepts `ESC` by default. Add explicit printable cancel keys (e.g. `n`/`x`/`q`) alongside `ESC` on all prompts and menus, and test across mainstream terminal programs.
+- **Go/No-Go preflight TUI (`cli_hw_status.cpp`, `go_nogo_checks.cpp`):** Separate `Mandatory (T1)` vs `Advisory (T2)` sections clearly, label `T2` rows `WARN` instead of `NO-GO`, and show `VERDICT: GO (N T2 warnings)` when `T1` passes with `T2` warnings.
+- **Health / ESKF brake UX (`health_monitor.h/.cpp`, `cal_hooks.cpp`):** Rename misleading `Watchdog` ESKF-brake label (`kHealthWatchdogOk` -> `ESKF Brake`, distinct from `PIO`), and have `cal_post_hook()` clear/re-enable the ESKF brake after saving calibration.
+- **Menu & prompt consistency (`cli_menus.h`, `cal_ui_wizard.cpp`):** Standardize submenu back key (`z` everywhere instead of `x` in `[cal]`), fix prompt order on `d`/`x`/`c -> r` (currently prints `[main]`/`[cal]` before user input and omits prompt on cancel), add beacon (`b`) toggle-off, and populate or remove `IMU temp=0.00C` in `q -> d`.
+- **Calibration wizard (`cal_ui_wizard.cpp`, `cal_solvers_imu_baro.cpp`):** Drop redundant Level step before 6-pos Accel (or separate ArduPilot-style attitude trim) and fix `Level: --` appearing after `Passed: 4`.
+- **`q -> e` ESKF live dashboard:** Upgrade raw text stream to a live ANSI dashboard inspired by the Station pad.
+- **Station bugs & staleness (`R-76`, `R-77`, `R-75`):** Fix `m` output-mode cycle (`R-76`, coordinated with GCS refresh pass MAVLink toggle-only), send vehicle clear on `c -> c` `clear T-` (`R-77`), and add staleness timeout so Station Pad does not display 17-min-old `Stn GPS: 3D 9 sat` when NMEA stops (`R-75`).
+- **Sensor temperature check:** Follow up on RP2350 MCU die temp (`~34 °C` Feather vs `21.5 °C` Fruit Jam) and open DPS310 temperature-bias errata (`docs/hardware/PERIPHERAL_ERRATA.md` §3 `0x0E`/`0x0F`/`0x62`).
+
 ### RC_OS / station pad UX (WANTED) (2026-09-18)
 
 Station pad is the Fruit Jam ANSI dashboard (`src/cli/rc_os_dashboard.cpp`); console after `x` is `cli_menus.h`. Not Open MCT.
