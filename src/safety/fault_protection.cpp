@@ -85,14 +85,18 @@ __attribute__((always_inline)) static inline void fault_begin() {
     g_inFaultHandler = true;
 }
 
-__attribute__((always_inline)) static inline void fault_store_record(
-    uint32_t cfsr, uint32_t hfsr, uint32_t stacked_pc, uint32_t stacked_lr,
+__attribute__((always_inline)) static inline void fault_store_regs(
+    uint32_t cfsr, uint32_t hfsr, uint32_t stacked_pc, uint32_t stacked_lr) {
+    volatile rc::CrashRecord* const rec = &rc::g_crash_record;
+    rec->cfsr       = cfsr;
+    rec->hfsr       = hfsr;
+    rec->stacked_pc = stacked_pc;
+    rec->stacked_lr = stacked_lr;
+}
+
+__attribute__((always_inline)) static inline void fault_commit_record(
     uint32_t reason, uint32_t aux0 = 0U, uint32_t aux1 = 0U) {
     volatile rc::CrashRecord* const rec = &rc::g_crash_record;
-    rec->cfsr        = cfsr;
-    rec->hfsr        = hfsr;
-    rec->stacked_pc  = stacked_pc;
-    rec->stacked_lr  = stacked_lr;
     rec->reason      = reason;
     rec->reserved[0] = aux0;
     rec->reserved[1] = aux1;
@@ -134,8 +138,8 @@ void memmanage_fault_handler(void) {
         stacked_lr = *reinterpret_cast<volatile uint32_t*>(msp + 20U);
         stacked_pc = *reinterpret_cast<volatile uint32_t*>(msp + 24U);
     }
-    fault_store_record(cfsr, hfsr, stacked_pc, stacked_lr,
-                       static_cast<uint32_t>(rc::kCrashReasonMemManage));
+    fault_store_regs(cfsr, hfsr, stacked_pc, stacked_lr);
+    fault_commit_record(static_cast<uint32_t>(rc::kCrashReasonMemManage));
     fault_dispatch_by_phase();
 }
 
@@ -164,9 +168,9 @@ extern "C" Q_NORETURN Q_onError(
     // QV idle), so keep the assert identity in the crash record.
     const uint32_t aux0 = (static_cast<uint32_t>(id) & rc::kCrashQpIdMask) |
                           (qp_full_queue_mask() << rc::kCrashQpFullShift);
-    fault_store_record(0U, 0U, 0U, 0U,
-                       static_cast<uint32_t>(rc::kCrashReasonQpAssert),
-                       aux0, rc::qp_module_index(module));
+    fault_store_regs(0U, 0U, 0U, 0U);
+    fault_commit_record(static_cast<uint32_t>(rc::kCrashReasonQpAssert),
+                        aux0, rc::qp_module_index(module));
     rc::rc_log("[QP ASSERT] module=%s, id=%d\n", module, id);
     fault_dispatch_by_phase();
 }
