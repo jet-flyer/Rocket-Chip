@@ -1,0 +1,8004 @@
+{
+  "nodes": 3818,
+  "edges": 7678,
+  "communities_count": 331,
+  "cohesion": {
+    "0": 0.05663474692202462,
+    "1": 0.038577291381668946,
+    "2": 0.05864197530864197,
+    "3": 0.059720869847452125,
+    "4": 0.05087719298245614,
+    "5": 0.10528846153846154,
+    "6": 0.05952380952380952,
+    "7": 0.10153358011634056,
+    "8": 0.0965166908563135,
+    "9": 0.08489795918367347,
+    "10": 0.13031914893617022,
+    "11": 0.09725158562367865,
+    "12": 0.0743321718931475,
+    "13": 0.05,
+    "14": 0.13630229419703105,
+    "15": 0.10526315789473684,
+    "16": 0.07681365576102418,
+    "17": 0.09815078236130868,
+    "18": 0.05714285714285714,
+    "19": 0.11229946524064172,
+    "20": 0.1265597147950089,
+    "21": 0.10227272727272728,
+    "22": 0.06060606060606061,
+    "23": 0.0846774193548387,
+    "24": 0.14193548387096774,
+    "25": 0.08817204301075268,
+    "26": 0.12043010752688173,
+    "27": 0.135632183908046,
+    "28": 0.12413793103448276,
+    "29": 0.11494252873563218,
+    "30": 0.14482758620689656,
+    "31": 0.09852216748768473,
+    "32": 0.23891625615763548,
+    "33": 0.21674876847290642,
+    "34": 0.10837438423645321,
+    "35": 0.1349206349206349,
+    "36": 0.245014245014245,
+    "37": 0.12,
+    "38": 0.12,
+    "39": 0.12,
+    "40": 0.13405797101449277,
+    "41": 0.14855072463768115,
+    "42": 0.14130434782608695,
+    "43": 0.17391304347826086,
+    "44": 0.14624505928853754,
+    "45": 0.16996047430830039,
+    "46": 0.16205533596837945,
+    "47": 0.13852813852813853,
+    "48": 0.13852813852813853,
+    "49": 0.1645021645021645,
+    "50": 0.2077922077922078,
+    "51": 0.17316017316017315,
+    "52": 0.15584415584415584,
+    "53": 0.11255411255411256,
+    "54": 0.16666666666666666,
+    "55": 0.1761904761904762,
+    "56": 0.20476190476190476,
+    "57": 0.19523809523809524,
+    "58": 0.13333333333333333,
+    "59": 0.12380952380952381,
+    "60": 0.10952380952380952,
+    "61": 0.1619047619047619,
+    "62": 0.11052631578947368,
+    "63": 0.17894736842105263,
+    "64": 0.11578947368421053,
+    "65": 0.2222222222222222,
+    "66": 0.15204678362573099,
+    "67": 0.23391812865497075,
+    "68": 0.16339869281045752,
+    "69": 0.13725490196078433,
+    "70": 0.20915032679738563,
+    "71": 0.1111111111111111,
+    "72": 0.26143790849673204,
+    "73": 0.12418300653594772,
+    "74": 0.19117647058823528,
+    "75": 0.16176470588235295,
+    "76": 0.20588235294117646,
+    "77": 0.11764705882352941,
+    "78": 0.23333333333333334,
+    "79": 0.15833333333333333,
+    "80": 0.15833333333333333,
+    "81": 0.2833333333333333,
+    "82": 0.21904761904761905,
+    "83": 0.21904761904761905,
+    "84": 0.14285714285714285,
+    "85": 0.26666666666666666,
+    "86": 0.13333333333333333,
+    "87": 0.19047619047619047,
+    "88": 0.1523809523809524,
+    "89": 0.16483516483516483,
+    "90": 0.21978021978021978,
+    "91": 0.2564102564102564,
+    "92": 0.19230769230769232,
+    "93": 0.3076923076923077,
+    "94": 0.38461538461538464,
+    "95": 0.24358974358974358,
+    "96": 0.20512820512820512,
+    "97": 0.19230769230769232,
+    "98": 0.22727272727272727,
+    "99": 0.21212121212121213,
+    "100": 0.3333333333333333,
+    "101": 0.16666666666666666,
+    "102": 0.19696969696969696,
+    "103": 0.16666666666666666,
+    "104": 0.18181818181818182,
+    "105": 0.2727272727272727,
+    "106": 0.21212121212121213,
+    "107": 0.3333333333333333,
+    "108": 0.21818181818181817,
+    "109": 0.23636363636363636,
+    "110": 0.2909090909090909,
+    "111": 0.2909090909090909,
+    "112": 0.18181818181818182,
+    "113": 0.18181818181818182,
+    "114": 0.2727272727272727,
+    "115": 0.2727272727272727,
+    "116": 0.36363636363636365,
+    "117": 0.2,
+    "118": 0.2,
+    "119": 0.28888888888888886,
+    "120": 0.35555555555555557,
+    "121": 0.24444444444444444,
+    "122": 0.24444444444444444,
+    "123": 0.28888888888888886,
+    "124": 0.2,
+    "125": 0.26666666666666666,
+    "126": 0.25,
+    "127": 0.2777777777777778,
+    "128": 0.3333333333333333,
+    "129": 0.2222222222222222,
+    "130": 0.3055555555555556,
+    "131": 0.2222222222222222,
+    "132": 0.3888888888888889,
+    "133": 0.2777777777777778,
+    "134": 0.3333333333333333,
+    "135": 0.2777777777777778,
+    "136": 0.3055555555555556,
+    "137": 0.2222222222222222,
+    "138": 0.25,
+    "139": 0.25,
+    "140": 0.5,
+    "141": 0.35714285714285715,
+    "142": 0.5,
+    "143": 0.32142857142857145,
+    "144": 0.2857142857142857,
+    "145": 0.25,
+    "146": 0.25,
+    "147": 0.25,
+    "148": 0.35714285714285715,
+    "149": 0.2857142857142857,
+    "150": 0.3333333333333333,
+    "151": 0.3333333333333333,
+    "152": 0.2857142857142857,
+    "153": 0.2857142857142857,
+    "154": 0.3333333333333333,
+    "155": 0.2857142857142857,
+    "156": 0.5714285714285714,
+    "157": 0.2857142857142857,
+    "158": 0.2857142857142857,
+    "159": 0.3333333333333333,
+    "160": 0.2857142857142857,
+    "161": 0.2857142857142857,
+    "162": 0.5714285714285714,
+    "163": 0.2857142857142857,
+    "164": 0.2857142857142857,
+    "165": 0.2857142857142857,
+    "166": 0.2857142857142857,
+    "167": 0.2857142857142857,
+    "168": 0.2857142857142857,
+    "169": 0.47619047619047616,
+    "170": 0.2857142857142857,
+    "171": 0.2857142857142857,
+    "172": 0.3333333333333333,
+    "173": 0.3333333333333333,
+    "174": 0.3333333333333333,
+    "175": 0.4666666666666667,
+    "176": 0.3333333333333333,
+    "177": 0.3333333333333333,
+    "178": 0.5333333333333333,
+    "179": 0.4,
+    "180": 0.4,
+    "181": 0.3333333333333333,
+    "182": 0.3333333333333333,
+    "183": 0.4,
+    "184": 0.4,
+    "185": 0.6,
+    "186": 0.6,
+    "187": 0.4,
+    "188": 0.4,
+    "189": 0.5,
+    "190": 0.4,
+    "191": 0.4,
+    "192": 0.5,
+    "193": 0.4,
+    "194": 0.6,
+    "195": 0.5,
+    "196": 0.4,
+    "197": 0.6666666666666666,
+    "198": 0.5,
+    "199": 0.5,
+    "200": 0.6666666666666666,
+    "201": 0.8333333333333334,
+    "202": 0.5,
+    "203": 0.5,
+    "204": 1.0,
+    "205": 0.6666666666666666,
+    "206": 0.5,
+    "207": 0.5,
+    "208": 0.6666666666666666,
+    "209": 0.6666666666666666,
+    "210": 0.6666666666666666,
+    "211": 1.0,
+    "212": 0.6666666666666666,
+    "213": 0.6666666666666666,
+    "214": 0.6666666666666666,
+    "215": 1.0,
+    "216": 1.0,
+    "217": 1.0,
+    "218": 1.0,
+    "219": 1.0,
+    "220": 1.0,
+    "221": 1.0,
+    "222": 1.0,
+    "223": 1.0,
+    "224": 1.0,
+    "225": 1.0,
+    "226": 1.0,
+    "227": 1.0,
+    "228": 1.0,
+    "229": 1.0,
+    "230": 1.0,
+    "231": 1.0,
+    "232": 1.0,
+    "233": 1.0,
+    "234": 1.0,
+    "235": 1.0,
+    "236": 1.0,
+    "237": 1.0,
+    "238": 1.0,
+    "239": 1.0,
+    "240": 1.0,
+    "241": 1.0,
+    "242": 1.0,
+    "243": 1.0,
+    "244": 1.0,
+    "245": 1.0,
+    "246": 1.0,
+    "247": 1.0,
+    "248": 1.0,
+    "249": 1.0,
+    "250": 1.0,
+    "251": 1.0,
+    "252": 1.0,
+    "253": 1.0,
+    "254": 1.0,
+    "255": 1.0,
+    "256": 1.0,
+    "257": 1.0,
+    "258": 1.0,
+    "259": 1.0,
+    "260": 1.0,
+    "261": 1.0,
+    "262": 1.0,
+    "263": 1.0,
+    "264": 1.0,
+    "265": 1.0,
+    "266": 1.0,
+    "267": 1.0,
+    "268": 1.0,
+    "269": 1.0,
+    "270": 1.0,
+    "271": 1.0,
+    "272": 1.0,
+    "273": 1.0,
+    "274": 1.0,
+    "275": 1.0,
+    "276": 1.0,
+    "277": 1.0,
+    "278": 1.0,
+    "279": 1.0,
+    "280": 1.0,
+    "281": 1.0,
+    "282": 1.0,
+    "283": 1.0,
+    "284": 1.0,
+    "285": 1.0,
+    "286": 1.0,
+    "287": 1.0,
+    "288": 1.0,
+    "289": 1.0,
+    "290": 1.0,
+    "291": 1.0,
+    "292": 1.0,
+    "293": 1.0,
+    "294": 1.0,
+    "295": 1.0,
+    "296": 1.0,
+    "297": 1.0,
+    "298": 1.0,
+    "299": 1.0,
+    "300": 1.0,
+    "301": 1.0,
+    "302": 1.0,
+    "303": 1.0,
+    "304": 1.0,
+    "305": 1.0,
+    "306": 1.0,
+    "307": 1.0,
+    "308": 1.0,
+    "309": 1.0,
+    "310": 1.0,
+    "311": 1.0,
+    "312": 1.0,
+    "313": 1.0,
+    "314": 1.0,
+    "315": 1.0,
+    "316": 1.0,
+    "317": 1.0,
+    "318": 1.0,
+    "319": 1.0,
+    "320": 1.0,
+    "321": 1.0,
+    "322": 1.0,
+    "323": 1.0,
+    "324": 1.0,
+    "325": 1.0,
+    "326": 1.0,
+    "327": 1.0,
+    "328": 1.0,
+    "329": 1.0,
+    "330": 1.0
+  },
+  "god_nodes": [
+    {
+      "id": "prox_prox_other_rows_impl_request",
+      "label": "request()",
+      "degree": 58
+    },
+    {
+      "id": "cli_cli_actions_run_action",
+      "label": "run_action()",
+      "degree": 48
+    },
+    {
+      "id": "cli_rc_os_dashboard_displayfields",
+      "label": "DisplayFields",
+      "degree": 45
+    },
+    {
+      "id": "fusion_eskf_runner_time_us_32",
+      "label": "time_us_32()",
+      "degree": 27
+    },
+    {
+      "id": "active_objects_ao_led_engine_ledengine",
+      "label": "LedEngine",
+      "degree": 26
+    },
+    {
+      "id": "active_objects_ao_telemetry_telemao",
+      "label": "TelemAo",
+      "degree": 26
+    },
+    {
+      "id": "log_rc_log_rc_log",
+      "label": "rc_log()",
+      "degree": 26
+    },
+    {
+      "id": "active_objects_ao_radio_radioao",
+      "label": "RadioAo",
+      "degree": 25
+    },
+    {
+      "id": "drivers_spi_bus_spi_bus_read_reg",
+      "label": "spi_bus_read_reg()",
+      "degree": 23
+    },
+    {
+      "id": "log_rc_log_parsedspec",
+      "label": "ParsedSpec",
+      "degree": 21
+    }
+  ],
+  "surprising_connections": [
+    {
+      "source": "JSF AV Rule 22 (no stdio.h)",
+      "target": "TelemAo",
+      "source_files": [
+        "docs/decisions/STDIO_REPLACEMENT_PLAN.md",
+        "src/active_objects/ao_telemetry.cpp"
+      ],
+      "confidence": "INFERRED",
+      "relation": "references",
+      "why": "inferred connection - not explicitly stated in source; crosses file types (code \u2194 doc); connects across different repos/directories; bridges separate communities; peripheral node `JSF AV Rule 22 (no stdio.h)` unexpectedly reaches hub `TelemAo`"
+    },
+    {
+      "source": "Two-Tier Pre-Arm Checks",
+      "target": "build_safety_lockout()",
+      "source_files": [
+        "docs/flight_director/FLIGHT_DIRECTOR_DESIGN.md",
+        "src/flight_director/flight_director.cpp"
+      ],
+      "confidence": "INFERRED",
+      "relation": "conceptually_related_to",
+      "why": "inferred connection - not explicitly stated in source; crosses file types (code \u2194 doc); connects across different repos/directories; bridges separate communities; peripheral node `Two-Tier Pre-Arm Checks` unexpectedly reaches hub `build_safety_lockout()`"
+    },
+    {
+      "source": "Condition Evaluator (16 guard functions)",
+      "target": "evaluate_guard_conditions()",
+      "source_files": [
+        "docs/flight_director/FLIGHT_DIRECTOR_DESIGN.md",
+        "src/flight_director/guard_evaluator.cpp"
+      ],
+      "confidence": "INFERRED",
+      "relation": "describes",
+      "why": "inferred connection - not explicitly stated in source; crosses file types (code \u2194 doc); connects across different repos/directories; bridges separate communities; peripheral node `Condition Evaluator (16 guard functions)` unexpectedly reaches hub `evaluate_guard_conditions()`"
+    },
+    {
+      "source": "SRAM/Flash Memory Budget",
+      "target": "flight_table_init()",
+      "source_files": [
+        "docs/HARDWARE_BUDGETS.md",
+        "src/logging/flight_table.cpp"
+      ],
+      "confidence": "INFERRED",
+      "relation": "references",
+      "why": "inferred connection - not explicitly stated in source; crosses file types (code \u2194 doc); connects across different repos/directories; bridges separate communities; peripheral node `SRAM/Flash Memory Budget` unexpectedly reaches hub `flight_table_init()`"
+    },
+    {
+      "source": "Logging Fidelity Tiers (Economy/Standard/Research decimation slider)",
+      "target": "decimator_push()",
+      "source_files": [
+        "docs/decisions/Telem+logging/council_data_logging.md",
+        "src/logging/log_decimator.cpp"
+      ],
+      "confidence": "INFERRED",
+      "relation": "conceptually_related_to",
+      "why": "inferred connection - not explicitly stated in source; crosses file types (code \u2194 doc); connects across different repos/directories; bridges separate communities; peripheral node `Logging Fidelity Tiers (Economy/Standard/Research decimation slider)` unexpectedly reaches hub `decimator_push()`"
+    }
+  ],
+  "communities_detail": {
+    "0": {
+      "size": 86,
+      "cohesion": 0.05663474692202462,
+      "top_sources": [
+        [
+          "src/station/station_cmd_coordinator.cpp",
+          27
+        ],
+        [
+          "src/starcom_adapt/rc_sdu_codecs.cpp",
+          25
+        ],
+        [
+          "src/telemetry/vehicle_cmd_dispatch.cpp",
+          11
+        ],
+        [
+          "src/station/cmd_latch.cpp",
+          4
+        ],
+        [
+          "src/log/rc_log.cpp",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "AckPayloadKind",
+        "CivilUtcFields",
+        "CmdClass",
+        "CmdLatch",
+        "CmdLatchFopView",
+        "CmdLatchStep",
+        "CmdSduFields",
+        "CommandAckPayload",
+        "CucLevel1Tai",
+        "CucLevel2Time",
+        "rc_log()",
+        "SetRadioConfigRequest"
+      ]
+    },
+    "1": {
+      "size": 86,
+      "cohesion": 0.038577291381668946,
+      "top_sources": [
+        [
+          "src/starcom_adapt/prox/prox_other_rows_impl.cpp",
+          86
+        ]
+      ],
+      "sample_labels": [
+        "prox_other_rows_impl.cpp",
+        "ProxImpl_E29_NEED_PLCW_set_true()",
+        "ProxImpl_E30_NOTIFY_Hail_Notification_C_DH()",
+        "ProxImpl_E30_SET_RECEIVER_AND_TRANSMITTER_VALUES_PER_HAIL()",
+        "ProxImpl_E30_TRANSMIT_set_on()",
+        "ProxImpl_E30_WT_set_Carrier_Only_Duration()",
+        "ProxImpl_E31_CVB_set_HAIL_directives()",
+        "ProxImpl_E31_PERSISTENCE_set_true()",
+        "ProxImpl_E31_SET_RECEIVER_VALUES_PER_HAIL()",
+        "ProxImpl_E31_WT_set_Carrier_Only_Duration()",
+        "ProxImpl_E32_MODULATION_set_on()",
+        "ProxImpl_E32_WT_set_Acquisition_Idle_Duration()"
+      ]
+    },
+    "2": {
+      "size": 81,
+      "cohesion": 0.05864197530864197,
+      "top_sources": [
+        [
+          "src/drivers/i2c_master.cpp",
+          76
+        ],
+        [
+          "src/core1/sensor_core1.h",
+          1
+        ],
+        [
+          "src/drivers/spi_bus.h",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "absolute_time_t",
+        "atomic",
+        "sensor_core1.h",
+        "spi_bus.h",
+        "abort_controller()",
+        "arm_target()",
+        "async_disarm_hw()",
+        "async_drain()",
+        "async_fail()",
+        "async_fill()",
+        "async_finish()",
+        "async_mask()"
+      ]
+    },
+    "3": {
+      "size": 79,
+      "cohesion": 0.059720869847452125,
+      "top_sources": [
+        [
+          "src/drivers/icm20948.cpp",
+          28
+        ],
+        [
+          "src/drivers/baro_dps310.cpp",
+          19
+        ],
+        [
+          "docs/AP_CAL.md",
+          9
+        ],
+        [
+          "standards/VENDOR_GUIDELINES.md",
+          6
+        ],
+        [
+          "src/drivers/i2c_master.cpp",
+          3
+        ]
+      ],
+      "sample_labels": [
+        "6-Position Accel Calibration",
+        "Accelerometer Level Calibration",
+        "Barometer Ground Reference",
+        "AP_Cal Calibration System",
+        "Dual-Sector Flash Wear Leveling",
+        "Gyro Bias Calibration",
+        "Magnetometer Calibration",
+        "baro_dps310_data_t",
+        "BaroSampleStatus",
+        "baro_dps310_init()",
+        "baro_dps310_poll()",
+        "baro_dps310_pressure_to_altitude()"
+      ]
+    },
+    "4": {
+      "size": 76,
+      "cohesion": 0.05087719298245614,
+      "top_sources": [
+        [
+          "src/log/rc_log.cpp",
+          40
+        ],
+        [
+          "src/diag/diag_stats.cpp",
+          13
+        ],
+        [
+          "docs/STDIO_TO_RC_LOG_MIGRATION_GUIDE.md",
+          7
+        ],
+        [
+          "docs/decisions/STDIO_REPLACEMENT_PLAN.md",
+          5
+        ],
+        [
+          "src/active_objects/ao_telemetry.cpp",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "AO_Telemetry_get_retry_stats()",
+        "AO_Telemetry_is_cmd_pending()",
+        "diag_radio_precondition.cpp",
+        "diag_stats.cpp",
+        "rc_log.cpp",
+        "CmdRetryStatsLine",
+        "ETL (Embedded Template Library) Formatting Backend",
+        "JSF AV Rule 22 (no stdio.h)",
+        "rc_log Bounded Log Channel",
+        "stdio_allowlist Pre-Commit Gate",
+        "stdio.h Replacement Plan",
+        "diag_log_radio_precondition()"
+      ]
+    },
+    "5": {
+      "size": 65,
+      "cohesion": 0.10528846153846154,
+      "top_sources": [
+        [
+          "src/drivers/rfm95w.cpp",
+          59
+        ],
+        [
+          "src/active_objects/ao_radio.cpp",
+          1
+        ],
+        [
+          "src/drivers/spi_bus.cpp",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "AO_Radio_set_controls()",
+        "apply_ldro()",
+        "assign_modem_set()",
+        "assign_modem_set_at()",
+        "begin_writes()",
+        "clamp_modem_fields()",
+        "configure_modem()",
+        "device_freq_hz()",
+        "fail_config_readback()",
+        "fill_errata()",
+        "finish_tx()",
+        "fold_rx_counts()"
+      ]
+    },
+    "6": {
+      "size": 64,
+      "cohesion": 0.05952380952380952,
+      "top_sources": [
+        [
+          "src/safety/health_monitor.cpp",
+          31
+        ],
+        [
+          "src/drivers/mcu_temp.cpp",
+          6
+        ],
+        [
+          "src/flight_director/go_nogo_checks.cpp",
+          5
+        ],
+        [
+          "docs/decisions/HEALTH_CONTRACT.md",
+          5
+        ],
+        [
+          "src/flight_director/command_handler.cpp",
+          4
+        ]
+      ],
+      "sample_labels": [
+        "mcu_temp.cpp",
+        "command_handler.cpp",
+        "command_handler.h",
+        "go_nogo_checks.cpp",
+        "go_nogo_checks.h",
+        "health_monitor.cpp",
+        "CommandResult",
+        "CrashRecord",
+        "mcu_temp_available()",
+        "mcu_temp_init()",
+        "mcu_temp_is_stuck()",
+        "mcu_temp_read_c()"
+      ]
+    },
+    "7": {
+      "size": 62,
+      "cohesion": 0.10153358011634056,
+      "top_sources": [
+        [
+          "src/station/gcs_mavlink.cpp",
+          22
+        ],
+        [
+          "src/telemetry/mavlink_rx.cpp",
+          16
+        ],
+        [
+          "src/station/usb_gcs_bridge.cpp",
+          14
+        ]
+      ],
+      "sample_labels": [
+        "GcsMavlink",
+        "GcsMavlinkSink",
+        "GcsStationGps",
+        "mavlink_command_long_t",
+        "mavlink_message_t",
+        "MavlinkEncoder",
+        "MavlinkRxResult",
+        "MavlinkRxState",
+        "MavParam",
+        "gcs_mavlink.cpp",
+        "usb_gcs_bridge.cpp",
+        "emit_autopilot_version()"
+      ]
+    },
+    "8": {
+      "size": 53,
+      "cohesion": 0.0965166908563135,
+      "top_sources": [
+        [
+          "src/flight_director/flight_director.cpp",
+          41
+        ],
+        [
+          "src/safety/crash_record.cpp",
+          4
+        ],
+        [
+          "src/fusion/wmm_persist.h",
+          2
+        ],
+        [
+          "docs/decisions/FAULT_RECOVERY_2026-05-14.md",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "flight_director.cpp",
+        "wmm_persist.h",
+        "crash_record.cpp",
+        "g_phase_observable_pair Checksummed Byte-Pair",
+        "build_safety_lockout()",
+        "enter_phase()",
+        "fd_effect_beacon()",
+        "fd_effect_host_last_led()",
+        "fd_effect_host_led_calls()",
+        "fd_effect_host_pyro_calls()",
+        "fd_effect_host_reset()",
+        "fd_effect_host_reset_calls()"
+      ]
+    },
+    "9": {
+      "size": 50,
+      "cohesion": 0.08489795918367347,
+      "top_sources": [
+        [
+          "src/active_objects/ao_telemetry.cpp",
+          46
+        ],
+        [
+          "src/active_objects/ao_radio.cpp",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "AO_Radio_tx_active()",
+        "AO_Radio_tx_high_power_enabled()",
+        "AO_Telemetry_cycle_rate()",
+        "AO_Telemetry_drain_after_tx()",
+        "AO_Telemetry_get_pending_cmd_status()",
+        "AO_Telemetry_notify_gcs_heartbeat()",
+        "AO_Telemetry_on_radio_phy_applied()",
+        "AO_Telemetry_request_comm_change()",
+        "AO_Telemetry_set_ack_retry_timeout_ms()",
+        "AO_Telemetry_set_rate()",
+        "AO_Telemetry_start()",
+        "cmd_latch_fop_view()"
+      ]
+    },
+    "10": {
+      "size": 48,
+      "cohesion": 0.13031914893617022,
+      "top_sources": [
+        [
+          "src/active_objects/ao_radio.cpp",
+          41
+        ],
+        [
+          "src/drivers/rfm95w.cpp",
+          2
+        ],
+        [
+          "src/active_objects/ao_telemetry.cpp",
+          1
+        ],
+        [
+          "src/diag/link_baseline.cpp",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "ao_radio_apply_runtime_config()",
+        "ao_radio_boot_seed_runtime_config()",
+        "AO_Radio_consume_just_changed()",
+        "AO_Radio_restore_lora_rx()",
+        "ao_radio_rx_allowed()",
+        "ao_radio_tx_allowed()",
+        "commit_requested_config()",
+        "enter_receive()",
+        "handle_link_quality()",
+        "handle_relay_forward()",
+        "handle_rssi_bar()",
+        "handle_rx_poll()"
+      ]
+    },
+    "11": {
+      "size": 44,
+      "cohesion": 0.09725158562367865,
+      "top_sources": [
+        [
+          "src/drivers/gps_pa1010d.cpp",
+          33
+        ],
+        [
+          "src/drivers/i2c_master.cpp",
+          3
+        ],
+        [
+          "src/station/station_idle_tick.cpp",
+          3
+        ],
+        [
+          "src/cli/cli_hw_status.cpp",
+          1
+        ],
+        [
+          "src/cli/cli_radio_gps.cpp",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "print_gps_status()",
+        "cmd_station_gps()",
+        "filter_nmea()",
+        "find_nmea()",
+        "gps_pa1010d_get_debug_status()",
+        "gps_pa1010d_get_last_raw()",
+        "gps_pa1010d_has_fix()",
+        "gps_pa1010d_init()",
+        "gps_pa1010d_init_probe_acked()",
+        "gps_pa1010d_init_service()",
+        "gps_pa1010d_init_start()",
+        "gps_pa1010d_ready()"
+      ]
+    },
+    "12": {
+      "size": 42,
+      "cohesion": 0.0743321718931475,
+      "top_sources": [
+        [
+          "src/active_objects/ao_rcos.cpp",
+          26
+        ],
+        [
+          "src/cli/cal_ui_wizard.cpp",
+          7
+        ],
+        [
+          "src/cli/rc_os.cpp",
+          4
+        ],
+        [
+          "src/active_objects/ao_radio.cpp",
+          1
+        ],
+        [
+          "src/active_objects/ao_telemetry.cpp",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "ActionId",
+        "AO_Radio_force_next_tx_timeout()",
+        "ao_rcos.cpp",
+        "ansi_render_tick()",
+        "AO_RCOS_cycle_output_mode()",
+        "AO_RCOS_resume_tick()",
+        "AO_RCOS_set_output_mode()",
+        "AO_RCOS_start_cal_6pos()",
+        "AO_RCOS_start_cal_baro()",
+        "AO_RCOS_start_cal_gyro()",
+        "AO_RCOS_start_cal_level()",
+        "AO_RCOS_start_cal_mag()"
+      ]
+    },
+    "13": {
+      "size": 40,
+      "cohesion": 0.05,
+      "top_sources": [
+        [
+          "src/cli/rc_os_dashboard.cpp",
+          40
+        ]
+      ],
+      "sample_labels": [
+        "DisplayFields",
+        "age_ds",
+        "age_ms",
+        "age_s",
+        "alt_m",
+        "bar",
+        "baro_m",
+        "batt_v",
+        "cfg_just_changed",
+        "cfg_mismatch",
+        "eskf_ok",
+        "fix"
+      ]
+    },
+    "14": {
+      "size": 39,
+      "cohesion": 0.13630229419703105,
+      "top_sources": [
+        [
+          "src/core1/sensor_core1.cpp",
+          22
+        ],
+        [
+          "src/calibration/cal_apply.cpp",
+          3
+        ],
+        [
+          "src/drivers/gps_pa1010d.cpp",
+          2
+        ],
+        [
+          "src/drivers/i2c_master.cpp",
+          2
+        ],
+        [
+          "src/calibration/cal_solvers_imu_baro.cpp",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "sensor_core1.cpp",
+        "cal_state_t",
+        "cal_vec3_t",
+        "calibration_apply_accel_with()",
+        "calibration_apply_gyro_with()",
+        "calibration_apply_mag_with()",
+        "calibration_manager_get_state()",
+        "calibration_load_into()",
+        "calibration_store_t",
+        "apply_gps_nmea_utc()",
+        "commit_gps_sample()",
+        "copy_gps_diag()"
+      ]
+    },
+    "15": {
+      "size": 39,
+      "cohesion": 0.10526315789473684,
+      "top_sources": [
+        [
+          "tools/stars_prox/book_model.py",
+          39
+        ]
+      ],
+      "sample_labels": [
+        "book_model.py",
+        "Atom",
+        ".holds()",
+        ".__init__()",
+        ".key()",
+        ".text()",
+        "cexpr()",
+        "fail()",
+        "md_tables()",
+        "Model",
+        ".all_vars()",
+        ".applicable()"
+      ]
+    },
+    "16": {
+      "size": 38,
+      "cohesion": 0.07681365576102418,
+      "top_sources": [
+        [
+          "src/logging/radio_config_storage.cpp",
+          32
+        ],
+        [
+          "src/logging/crc16_ccitt.h",
+          4
+        ],
+        [
+          "src/logging/radio_config_storage.h",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "crc16_ccitt.h",
+        "radio_config_storage.cpp",
+        "radio_config_storage.h",
+        "Crc16Table",
+        "crc16_ccitt()",
+        "kCrc16Table()",
+        "rc()",
+        "alternate_of()",
+        "compute_crc()",
+        "do_flash_erase()",
+        "do_flash_write()",
+        "Entry"
+      ]
+    },
+    "17": {
+      "size": 38,
+      "cohesion": 0.09815078236130868,
+      "top_sources": [
+        [
+          "src/calibration/cal_solvers_imu_baro.cpp",
+          33
+        ],
+        [
+          "src/cli/cal_ui_wizard.cpp",
+          2
+        ],
+        [
+          "src/cli/rc_os.cpp",
+          1
+        ],
+        [
+          "src/main.cpp",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "cal_result_t",
+        "cal_solvers_imu_baro.cpp",
+        "accumulate_normal_equations()",
+        "calc_jacobian_6pos()",
+        "calc_mean_sq_residuals()",
+        "calc_residual_6pos()",
+        "calibration_6pos_position_done()",
+        "calibration_6pos_position_sample_count()",
+        "calibration_cancel()",
+        "calibration_compute_6pos()",
+        "calibration_feed_accel()",
+        "calibration_feed_gyro()"
+      ]
+    },
+    "18": {
+      "size": 35,
+      "cohesion": 0.05714285714285714,
+      "top_sources": [
+        [
+          "src/active_objects/ao_flight_director.h",
+          2
+        ],
+        [
+          "include/rocketchip/fused_state.h",
+          2
+        ],
+        [
+          "include/rocketchip/prearm_fail_ticks.h",
+          2
+        ],
+        [
+          "include/rocketchip/radio_config_airtime.h",
+          2
+        ],
+        [
+          "include/rocketchip/shared_state.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "rc()",
+        "fused_state.h",
+        "prearm_fail_ticks.h",
+        "radio_config_airtime.h",
+        "shared_state.h",
+        "telemetry_state.h",
+        "vehicle_met.h",
+        "ao_flight_director.h",
+        "tick_skip.h",
+        "phase_qr.h",
+        "flight_download.h",
+        "pyro_edge_logger.h"
+      ]
+    },
+    "19": {
+      "size": 34,
+      "cohesion": 0.11229946524064172,
+      "top_sources": [
+        [
+          "src/flight_director/guard_combinator.cpp",
+          17
+        ],
+        [
+          "src/flight_director/guard_evaluator.cpp",
+          7
+        ],
+        [
+          "src/flight_director/flight_director.cpp",
+          1
+        ],
+        [
+          "src/fusion/eskf_runner.cpp",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "guard_combinator.cpp",
+        "guard_evaluator.cpp",
+        "CombinatorSet",
+        "CombinatorType",
+        "flight_director_ctor()",
+        "combinator_set_evaluate()",
+        "combinator_set_init()",
+        "combinator_set_reset()",
+        "CombinatorSpec",
+        "backup_ms",
+        "ids",
+        "n"
+      ]
+    },
+    "20": {
+      "size": 34,
+      "cohesion": 0.1265597147950089,
+      "top_sources": [
+        [
+          "src/logging/flash_job_plan.cpp",
+          13
+        ],
+        [
+          "src/logging/flight_download.cpp",
+          12
+        ],
+        [
+          "src/log/rc_log.cpp",
+          2
+        ],
+        [
+          "src/logging/flash_flush.cpp",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "flash_job_plan.cpp",
+        "flight_download.cpp",
+        "DownloadBegin",
+        "DownloadChunk",
+        "DownloadEnd",
+        "DownloadPlan",
+        "DownloadProgress",
+        "rc_log_hold_cdc_binary()",
+        "rc_snprintf()",
+        "erase_job_active()",
+        "flush_job_active()",
+        "cal_ui_owns_keys()"
+      ]
+    },
+    "21": {
+      "size": 33,
+      "cohesion": 0.10227272727272728,
+      "top_sources": [
+        [
+          "src/cli/cli_hw_status.cpp",
+          19
+        ],
+        [
+          "src/drivers/i2c_master.cpp",
+          2
+        ],
+        [
+          "src/drivers/rfm95w.cpp",
+          2
+        ],
+        [
+          "src/active_objects/ao_radio.cpp",
+          1
+        ],
+        [
+          "src/active_objects/ao_telemetry.cpp",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "radio_ao_log_init_idle()",
+        "AO_Telemetry_get_mavlink_output()",
+        "cli_print_boot_status()",
+        "cli_print_boot_summary()",
+        "cli_print_hw_status()",
+        "cli_print_i2c_scan()",
+        "cli_print_preflight()",
+        "count_hw_checks()",
+        "get_device_name()",
+        "health_level_str()",
+        "hw_validate_i2c_devices()",
+        "hw_validate_sensors()"
+      ]
+    },
+    "22": {
+      "size": 33,
+      "cohesion": 0.06060606060606061,
+      "top_sources": [
+        [
+          "src/fusion/eskf.h",
+          32
+        ]
+      ],
+      "sample_labels": [
+        "eskf.h",
+        "baro_bias_()",
+        "baro_total_accepts_()",
+        "baro_total_rejects_()",
+        "cos_origin_lat_()",
+        "current_phase_()",
+        "gps_pos_total_accepts_()",
+        "gps_pos_total_rejects_()",
+        "gps_vel_total_accepts_()",
+        "gps_vel_total_rejects_()",
+        "has_origin_()",
+        "healthy()"
+      ]
+    },
+    "23": {
+      "size": 32,
+      "cohesion": 0.0846774193548387,
+      "top_sources": [
+        [
+          "src/logging/flash_scratch.cpp",
+          30
+        ],
+        [
+          "src/diag/flash_stall_stats.cpp",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "flash_scratch.cpp",
+        "flash_stall_span_us()",
+        "do_scratch_erase()",
+        "do_scratch_program()",
+        "EraseParams",
+        "len",
+        "offset",
+        "flash_scratch_dump()",
+        "flash_scratch_tick()",
+        "flash_scratch_toggle()",
+        "ProgramParams",
+        "data"
+      ]
+    },
+    "24": {
+      "size": 31,
+      "cohesion": 0.14193548387096774,
+      "top_sources": [
+        [
+          "src/drivers/gps_uart.cpp",
+          28
+        ],
+        [
+          "src/drivers/gps.h",
+          1
+        ],
+        [
+          "src/drivers/gps_uart.h",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "gps.h",
+        "gps_uart.cpp",
+        "gps_uart.h",
+        "acquire_at_target_baud()",
+        "arm_presence()",
+        "begin_reinit()",
+        "clear_rx_ring()",
+        "detect_gps_presence()",
+        "disable_uart_irq()",
+        "dollar_found()",
+        "enable_uart_irq()",
+        "fail_reinit()"
+      ]
+    },
+    "25": {
+      "size": 31,
+      "cohesion": 0.08817204301075268,
+      "top_sources": [
+        [
+          "src/logging/flash_flush.cpp",
+          23
+        ],
+        [
+          "src/logging/flash_job_plan.cpp",
+          2
+        ],
+        [
+          "src/logging/flight_download.cpp",
+          1
+        ],
+        [
+          "src/logging/flight_table.cpp",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "flash_flush.cpp",
+        "FlightMetadata",
+        "FlightSummary",
+        "FlushResult",
+        "FlushStep",
+        "do_flash_erase()",
+        "do_flash_write()",
+        "erase_job_begin()",
+        "erase_job_step()",
+        "flash_erase_params",
+        "len",
+        "offset"
+      ]
+    },
+    "26": {
+      "size": 31,
+      "cohesion": 0.12043010752688173,
+      "top_sources": [
+        [
+          "src/starcom_adapt/prox/prox_guards_impl.cpp",
+          27
+        ],
+        [
+          "src/starcom_adapt/prox/ProxImpl.h",
+          2
+        ],
+        [
+          "src/starcom_adapt/prox_gen/Prox.h",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "prox_guards_impl.cpp",
+        "ProxImpl_E39_guard()",
+        "ProxImpl_E42_guard()",
+        "ProxImpl_E43_guard()",
+        "ProxImpl_E44_guard()",
+        "ProxImpl_E45_guard()",
+        "ProxImpl_E46_guard()",
+        "ProxImpl_E48_guard()",
+        "ProxImpl_E50_guard()",
+        "ProxImpl_E51_guard()",
+        "ProxImpl_E52_guard()",
+        "ProxImpl_E53_guard()"
+      ]
+    },
+    "27": {
+      "size": 30,
+      "cohesion": 0.135632183908046,
+      "top_sources": [
+        [
+          "src/cli/rc_os.cpp",
+          23
+        ],
+        [
+          "src/active_objects/ao_telemetry.cpp",
+          2
+        ],
+        [
+          "src/cli/rc_os_dashboard.cpp",
+          2
+        ],
+        [
+          "src/cli/rc_os_dashboard.h",
+          1
+        ],
+        [
+          "src/cli/rc_os.h",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "AO_Telemetry_feed_usb_byte()",
+        "AO_Telemetry_is_gcs_connected()",
+        "rc_os.cpp",
+        "rc_os_dashboard.h",
+        "rc_os.h",
+        "cli_terminal_connected()",
+        "commit_tminus_line()",
+        "ansi_dashboard_resume()",
+        "ansi_dashboard_set_tminus_minutes()",
+        "dispatch_key()",
+        "drain_gcs_exclusive()",
+        "enter_gcs_exclusive()"
+      ]
+    },
+    "28": {
+      "size": 30,
+      "cohesion": 0.12413793103448276,
+      "top_sources": [
+        [
+          "src/calibration/calibration_storage.cpp",
+          14
+        ],
+        [
+          "src/calibration/calibration_data.cpp",
+          6
+        ],
+        [
+          "src/calibration/cal_storage.cpp",
+          5
+        ],
+        [
+          "src/calibration/calibration_data.h",
+          1
+        ],
+        [
+          "src/calibration/calibration_manager.h",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "calibration_data.cpp",
+        "calibration_data.h",
+        "calibration_manager.h",
+        "calibration_storage.cpp",
+        "calibration_storage.h",
+        "cal_status_flags_t",
+        "calibration_feed_baro()",
+        "cal_storage.cpp",
+        "calibration_load()",
+        "calibration_manager_init()",
+        "calibration_reset()",
+        "calibration_save()"
+      ]
+    },
+    "29": {
+      "size": 30,
+      "cohesion": 0.11494252873563218,
+      "top_sources": [
+        [
+          "src/logging/flash_gate.cpp",
+          15
+        ],
+        [
+          "src/diag/flash_stall_stats.cpp",
+          6
+        ],
+        [
+          "src/logging/flash_flush.cpp",
+          4
+        ],
+        [
+          "src/logging/flash_job_plan.cpp",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "flash_stall_stats.cpp",
+        "flash_gate.cpp",
+        "flash_op_type_name()",
+        "flash_part_from_jedec()",
+        "flash_stall_bin()",
+        "flash_stall_note()",
+        "poll_gap_note()",
+        "FlashOpType",
+        "FlashPart",
+        "FlashStallStats",
+        "flush_one_sector()",
+        "safe_flash_erase()"
+      ]
+    },
+    "30": {
+      "size": 30,
+      "cohesion": 0.14482758620689656,
+      "top_sources": [
+        [
+          "src/fusion/eskf_runner.cpp",
+          25
+        ],
+        [
+          "src/calibration/cal_apply.cpp",
+          2
+        ],
+        [
+          "src/cli/cli_sensor_eskf.cpp",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "eskf_runner.cpp",
+        "calibration_manager_get()",
+        "calibration_set_wmm_position()",
+        "cli_print_sensor_status()",
+        "print_cal_params()",
+        "adopt_gps_wmm()",
+        "eskf_run_predict()",
+        "eskf_runner_fusion_cycle()",
+        "eskf_runner_get_buffer_count()",
+        "eskf_runner_get_eskf()",
+        "eskf_runner_get_wmm_position()",
+        "eskf_runner_get_wmm_source()"
+      ]
+    },
+    "31": {
+      "size": 29,
+      "cohesion": 0.09852216748768473,
+      "top_sources": [
+        [
+          "src/cli/cal_ui_wizard.cpp",
+          11
+        ],
+        [
+          "src/cli/cli_flight_log.cpp",
+          9
+        ],
+        [
+          "src/active_objects/ao_logger.cpp",
+          4
+        ],
+        [
+          "src/active_objects/ao_rcos.cpp",
+          2
+        ],
+        [
+          "src/calibration/cal_hooks.cpp",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "AO_Logger_get_flight_table()",
+        "AO_Logger_get_flight_table_mut()",
+        "AO_Logger_get_ring_mut()",
+        "AO_Logger_set_ring_hold()",
+        "AO_RCOS_cal_active()",
+        "AO_RCOS_start_flush_log()",
+        "cal_post_hook()",
+        "cal_save_to_flash()",
+        "cal_ui_handle_erase_confirm()",
+        "cal_ui_handle_erase_flights()",
+        "cal_ui_handle_flight_num()",
+        "cal_ui_handle_reset_confirm()"
+      ]
+    },
+    "32": {
+      "size": 29,
+      "cohesion": 0.23891625615763548,
+      "top_sources": [
+        [
+          "src/starcom_adapt/prox_link_session.cpp",
+          19
+        ],
+        [
+          "src/active_objects/ao_telemetry.cpp",
+          6
+        ],
+        [
+          "src/drivers/i2c_master.cpp",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "capture_rx_sdu()",
+        "DirectRxCapture",
+        "received",
+        "sdu",
+        "note_starcom_pltu_crc()",
+        "starcom_handle_nav_sdu()",
+        "byte",
+        "result",
+        "size_t",
+        "span",
+        "prox_link_session.cpp",
+        "air_to_send()"
+      ]
+    },
+    "33": {
+      "size": 29,
+      "cohesion": 0.21674876847290642,
+      "top_sources": [
+        [
+          "src/cli/cal_ui_wizard.cpp",
+          26
+        ],
+        [
+          "src/calibration/cal_solvers_imu_baro.cpp",
+          2
+        ],
+        [
+          "src/calibration/cal_solver_mag.cpp",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "calibration_reset_mag_cal()",
+        "calibration_get_6pos_name()",
+        "calibration_reset_6pos()",
+        "cal_neo()",
+        "cal_ui_begin_mag_collection()",
+        "cal_ui_handle_6pos_prompt()",
+        "cal_ui_handle_6pos_sampling()",
+        "cal_ui_handle_6pos_validating()",
+        "cal_ui_handle_async_prompt()",
+        "cal_ui_handle_computing()",
+        "cal_ui_handle_download()",
+        "cal_ui_handle_flush_log()"
+      ]
+    },
+    "34": {
+      "size": 29,
+      "cohesion": 0.10837438423645321,
+      "top_sources": [
+        [
+          "src/starcom_adapt/prox/prox_comm_change_impl.cpp",
+          29
+        ]
+      ],
+      "sample_labels": [
+        "prox_comm_change_impl.cpp",
+        "loadCvbFromRequest()",
+        "paNotify()",
+        "ProxImpl_E62_CVB_set_SET_TRANSMITTER_AND_RECEIVER_PARAMETERS()",
+        "ProxImpl_E62_Y_set_1()",
+        "ProxImpl_E63_PERSISTENCE_set_true()",
+        "ProxImpl_E63_SET_RECEIVER_PARAMETERS_FROM_CVB()",
+        "ProxImpl_E63_Y_set_2()",
+        "ProxImpl_E64_entry()",
+        "ProxImpl_E65_CVB_set_COMM_CHANGE_directives()",
+        "ProxImpl_E66_WT_set_Tail_Idle_Duration()",
+        "ProxImpl_E67_SWITCH_TRANSMIT_TO_RECEIVE()"
+      ]
+    },
+    "35": {
+      "size": 28,
+      "cohesion": 0.1349206349206349,
+      "top_sources": [
+        [
+          "src/math/quat.cpp",
+          12
+        ],
+        [
+          "src/fusion/mahony_ahrs.cpp",
+          7
+        ],
+        [
+          "src/math/vec3.cpp",
+          4
+        ],
+        [
+          "src/fusion/mahony_ahrs.h",
+          2
+        ],
+        [
+          "src/math/quat.h",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "mahony_ahrs.cpp",
+        "mahony_ahrs.h",
+        "quat.cpp",
+        "quat.h",
+        "vec3.cpp",
+        "compute_accel_error()",
+        "compute_mag_error()",
+        "divergence_rad()",
+        "healthy()",
+        "init()",
+        "rc()",
+        "update()"
+      ]
+    },
+    "36": {
+      "size": 27,
+      "cohesion": 0.245014245014245,
+      "top_sources": [
+        [
+          "src/starcom_adapt/prox_gen/Prox.c",
+          23
+        ]
+      ],
+      "sample_labels": [
+        "Prox",
+        "Prox_getCurrentState()",
+        "Prox_getImpl()",
+        "Prox_HalfDuplex()",
+        "Prox_HalfDuplex_S11_StartHailAction()",
+        "Prox_HalfDuplex_S12_SendHailAcquisition()",
+        "Prox_HalfDuplex_S13_SendHailDirectives()",
+        "Prox_HalfDuplex_S14_SendHailTail()",
+        "Prox_HalfDuplex_S1_Inactive()",
+        "Prox_HalfDuplex_S2_WaitingForHail()",
+        "Prox_HalfDuplex_S36_WaitForHailResponse()",
+        "Prox_HalfDuplex_S50_DataServicesSend()"
+      ]
+    },
+    "37": {
+      "size": 26,
+      "cohesion": 0.12,
+      "top_sources": [
+        [
+          "src/active_objects/ao_logger.cpp",
+          10
+        ],
+        [
+          "src/calibration/cal_apply.cpp",
+          5
+        ],
+        [
+          "src/fusion/eskf_runner.cpp",
+          5
+        ],
+        [
+          "src/active_objects/ao_flight_director.cpp",
+          2
+        ],
+        [
+          "src/active_objects/ao_telemetry.cpp",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "AO_FlightDirector_get_director()",
+        "AO_FlightDirector_is_initialized()",
+        "AO_Logger_get_ring()",
+        "AO_Logger_is_initialized()",
+        "AO_Logger_populate_fused_state()",
+        "AO_Logger_start()",
+        "fused_copy_eskf_state()",
+        "init_logging_ring()",
+        "logging_tick()",
+        "populate_baro_fields()",
+        "stamp_telem_clock()",
+        "AO_Telemetry_set_telem_snapshot()"
+      ]
+    },
+    "38": {
+      "size": 26,
+      "cohesion": 0.12,
+      "top_sources": [
+        [
+          "docs/decisions/SEQLOCK_DESIGN.md",
+          7
+        ],
+        [
+          "docs/decisions/ESKF/FUSION_ARCHITECTURE.md",
+          5
+        ],
+        [
+          "include/rocketchip/sensor_seqlock.h",
+          4
+        ],
+        [
+          "docs/decisions/SENSOR_FUSION_TIERS.md",
+          4
+        ],
+        [
+          "docs/decisions/ESKF/FUSION_ARCHITECTURE_DECISION.md",
+          3
+        ]
+      ],
+      "sample_labels": [
+        "sensor_seqlock.h",
+        "Agent Decisions & Reference Architecture README",
+        "ESKF + MMAE Sensor Fusion Architecture",
+        "Confidence Gate (Platform Safety Layer)",
+        "Fusion Architecture Decision: ESKF + MMAE",
+        "AP_HAL_RP2350 (Calibration/Math/Storage Only)",
+        "ArduPilot EKF3 Extraction Rejected",
+        "15-State Error-State Vector",
+        "Independent Mahony AHRS Cross-Check",
+        "Three-Layer Architecture (Mission/Hypothesis/Safety)",
+        "__dmb()",
+        "seqlock_read()"
+      ]
+    },
+    "39": {
+      "size": 25,
+      "cohesion": 0.12,
+      "top_sources": [
+        [
+          "src/active_objects/ao_led_engine.cpp",
+          24
+        ],
+        [
+          "src/active_objects/ao_led_engine.h",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "AO_LedEngine_dev_force_fault_layer()",
+        "AO_LedEngine_post_pattern()",
+        "led_apply_compositor()",
+        "led_apply_pattern()",
+        "led_check_core1_vitality()",
+        "led_engine_initial()",
+        "led_engine_running()",
+        "led_is_station()",
+        "led_set_if_changed()",
+        "LedEngine",
+        "core1_stall_ticks",
+        "last_alt_color"
+      ]
+    },
+    "40": {
+      "size": 24,
+      "cohesion": 0.13405797101449277,
+      "top_sources": [
+        [
+          "src/main.cpp",
+          16
+        ],
+        [
+          "src/active_objects/ao_health_monitor.cpp",
+          1
+        ],
+        [
+          "src/active_objects/ao_led_engine.cpp",
+          1
+        ],
+        [
+          "src/active_objects/ao_notify.cpp",
+          1
+        ],
+        [
+          "src/active_objects/ao_radio.cpp",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "AO_HealthMonitor_start()",
+        "AO_LedEngine_start()",
+        "AO_Notify_start()",
+        "AO_Radio_start()",
+        "AO_RCOS_start()",
+        "rc_os_init()",
+        "spi_bus_init()",
+        "status_led_ws2812_ready()",
+        "main.cpp",
+        "bind_gps_i2c_backend()",
+        "bind_gps_uart_backend()",
+        "init_application()"
+      ]
+    },
+    "41": {
+      "size": 24,
+      "cohesion": 0.14855072463768115,
+      "top_sources": [
+        [
+          "src/logging/flight_table.cpp",
+          12
+        ],
+        [
+          "src/logging/crc32.h",
+          5
+        ],
+        [
+          "src/logging/flash_flush.cpp",
+          3
+        ]
+      ],
+      "sample_labels": [
+        "crc32.h",
+        "flight_table.cpp",
+        "Crc32Table",
+        "FlightLogEntry",
+        "FlightLogTable",
+        "FlightTableState",
+        "crc32()",
+        "crc32_update()",
+        "kCrc32Table()",
+        "rc()",
+        "flash_read()",
+        "flight_table_load()"
+      ]
+    },
+    "42": {
+      "size": 24,
+      "cohesion": 0.14130434782608695,
+      "top_sources": [
+        [
+          "src/fusion/eskf_health.cpp",
+          17
+        ],
+        [
+          "src/fusion/eskf_meas.cpp",
+          4
+        ],
+        [
+          "src/fusion/eskf_core.cpp",
+          3
+        ]
+      ],
+      "sample_labels": [
+        "ensure_dense()",
+        "ensure_ud()",
+        "sync_dense_covariance()",
+        "eskf_health.cpp",
+        "check_p_growth()",
+        "clamp_core_covariance()",
+        "clamp_covariance()",
+        "clamp_extended_covariance()",
+        "covariance_diagonals_healthy()",
+        "dense_diags_positive()",
+        "diags_positive_finite()",
+        "healthy()"
+      ]
+    },
+    "43": {
+      "size": 23,
+      "cohesion": 0.17391304347826086,
+      "top_sources": [
+        [
+          "src/cli/rc_os_dashboard.cpp",
+          21
+        ],
+        [
+          "src/active_objects/ao_telemetry.cpp",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "env_note_tminus_latency()",
+        "env_retarget_tminus_sod()",
+        "rc_os_dashboard.cpp",
+        "ansi_dashboard_clear_tminus()",
+        "ansi_dashboard_note_latency()",
+        "ansi_dashboard_render()",
+        "ansi_dashboard_render_waiting()",
+        "ansi_dashboard_retarget_tminus_sod()",
+        "ansi_dashboard_set_tminus_zulu()",
+        "build_frame()",
+        "cmd_id_short_name()",
+        "current_zulu_sod()"
+      ]
+    },
+    "44": {
+      "size": 23,
+      "cohesion": 0.14624505928853754,
+      "top_sources": [
+        [
+          "src/logging/sensor_page_log.h",
+          14
+        ],
+        [
+          "src/drivers/baro_sample.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "BaroSample",
+        "baro_sample.h",
+        "class",
+        "BaroSampleWatch()",
+        "ImuRaw",
+        "sensor_page_log.h",
+        "encode_baro()",
+        "encode_imu()",
+        "encode_mag()",
+        "encode_session()",
+        "encode_status()",
+        "encode_trigger()"
+      ]
+    },
+    "45": {
+      "size": 23,
+      "cohesion": 0.16996047430830039,
+      "top_sources": [
+        [
+          "src/drivers/ws2812_status.cpp",
+          21
+        ],
+        [
+          "src/drivers/ws2812_status.h",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "ws2812_status.cpp",
+        "ws2812_status.h",
+        "apply_brightness()",
+        "send_pixel()",
+        "update_alternate()",
+        "update_blink()",
+        "update_breathe()",
+        "update_double_flash()",
+        "update_rainbow()",
+        "ws2812_hsv_to_rgb()",
+        "ws2812_off()",
+        "ws2812_set_blink_timing()"
+      ]
+    },
+    "46": {
+      "size": 23,
+      "cohesion": 0.16205533596837945,
+      "top_sources": [
+        [
+          "src/fusion/eskf_core.cpp",
+          18
+        ]
+      ],
+      "sample_labels": [
+        "eskf_core.cpp",
+        "apply_phase_q_delta()",
+        "build_F()",
+        "build_Qc()",
+        "dense_fpft_add()",
+        "init()",
+        "inject_error_state()",
+        "invalidate_ud_factors()",
+        "notify_phase_change()",
+        "predict()",
+        "predict_dense()",
+        "propagate_nominal()"
+      ]
+    },
+    "47": {
+      "size": 22,
+      "cohesion": 0.13852813852813853,
+      "top_sources": [
+        [
+          "src/flight_director/action_executor.cpp",
+          4
+        ],
+        [
+          "src/flight_director/action_executor.h",
+          2
+        ],
+        [
+          "src/flight_director/flight_actions.h",
+          2
+        ],
+        [
+          "src/flight_director/flight_director.h",
+          2
+        ],
+        [
+          "src/flight_director/flight_state.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "ActionContext",
+        "ActionEntry",
+        "action_executor.cpp",
+        "action_executor.h",
+        "flight_actions.h",
+        "flight_director.h",
+        "flight_state.h",
+        "guard_combinator.h",
+        "guard_evaluator.h",
+        "action_execute()",
+        "action_execute_list()",
+        "PyroChannel()"
+      ]
+    },
+    "48": {
+      "size": 22,
+      "cohesion": 0.13852813852813853,
+      "top_sources": [
+        [
+          "src/active_objects/ao_health_monitor.cpp",
+          8
+        ],
+        [
+          "src/active_objects/ao_logger.cpp",
+          4
+        ],
+        [
+          "src/starcom_adapt/prox/prox_run.c",
+          4
+        ],
+        [
+          "src/active_objects/ao_health_monitor.h",
+          1
+        ],
+        [
+          "src/starcom_adapt/prox_gen/Prox.c",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "HealthMonitor",
+        "republish_count",
+        "super",
+        "timer",
+        "hm_initial()",
+        "hm_publish()",
+        "hm_running()",
+        "logger_ao_initial()",
+        "LoggerAo",
+        "super",
+        "tick_timer",
+        "ao_health_monitor.cpp"
+      ]
+    },
+    "49": {
+      "size": 22,
+      "cohesion": 0.1645021645021645,
+      "top_sources": [
+        [
+          "src/starcom_adapt/prox_link_session.cpp",
+          10
+        ],
+        [
+          "src/starcom_adapt/comm_catalog_map.cpp",
+          6
+        ]
+      ],
+      "sample_labels": [
+        "CommChangeDrop",
+        "DirectiveRole",
+        "MacPlExt",
+        "SpduDirectives",
+        "SpduPos",
+        "comm_catalog_map.cpp",
+        "catalog_idx_fits_nav_rate()",
+        "catalog_idx_from_pl_ext()",
+        "comm_value_for_catalog_idx()",
+        "first_catalog_idx_in_directives()",
+        "pl_ext_from_catalog_idx()",
+        "classify_directive()"
+      ]
+    },
+    "50": {
+      "size": 22,
+      "cohesion": 0.2077922077922078,
+      "top_sources": [
+        [
+          "src/starcom_adapt/prox_link_session.cpp",
+          17
+        ]
+      ],
+      "sample_labels": [
+        "CoppRxSink",
+        "MacFifoSource",
+        "MacPhy",
+        "ProxLinkSession",
+        "dispatch_local_comm_change()",
+        "dispatch_set_control()",
+        "note_state()",
+        "pump_begin_comm_change()",
+        "pump_check_no_frames_pending()",
+        "pump_fifo_source()",
+        "pump_mac_phy()",
+        "pump_note_modem_sample()"
+      ]
+    },
+    "51": {
+      "size": 22,
+      "cohesion": 0.17316017316017315,
+      "top_sources": [
+        [
+          "src/diag/station_dio_bench.cpp",
+          17
+        ]
+      ],
+      "sample_labels": [
+        "DepthVerdict",
+        "clear_fifo()",
+        "dio_bench_blocks_tx()",
+        "dio_bench_fifo_depth()",
+        "dio_bench_pending_tick()",
+        "dio_bench_toggle_check()",
+        "enter_fsk_standby()",
+        "init_dio_inputs()",
+        "log_refuse()",
+        "print_depth()",
+        "print_sample()",
+        "print_toggle()"
+      ]
+    },
+    "52": {
+      "size": 22,
+      "cohesion": 0.15584415584415584,
+      "top_sources": [
+        [
+          "src/telemetry/starcom_log_printer.cpp",
+          9
+        ],
+        [
+          "src/starcom_adapt/starcom_diag_events.cpp",
+          6
+        ],
+        [
+          "src/starcom_adapt/prox_link_session.cpp",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "DiagRingRef",
+        "DiagStateRef",
+        "kPumpEventCap",
+        "PumpEvent",
+        "starcom_diag_events.cpp",
+        "starcom_log_printer.cpp",
+        "pump_take_event()",
+        "diag_note_state()",
+        "diag_note_tick_turn()",
+        "diag_push_event()",
+        "diag_push_turn()",
+        "diag_take_event()"
+      ]
+    },
+    "53": {
+      "size": 22,
+      "cohesion": 0.11255411255411256,
+      "top_sources": [
+        [
+          "docs/hardware/HARDWARE.md",
+          12
+        ],
+        [
+          "docs/hardware/PERIPHERAL_ERRATA.md",
+          5
+        ],
+        [
+          "docs/hardware/TELSTAR_BOOSTER_PACK.md",
+          4
+        ],
+        [
+          "docs/hardware/AETHER_BOOSTER_PACK.md",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "air_data_t",
+        "DPS310 Barometer (#4494, 0x76/0x77)",
+        "src/fusion/eskf.h & src/drivers/baro_dps310.h",
+        "Feather RP2350 HSTX (#6130, Vehicle MCU)",
+        "Adafruit Fruit Jam (#6200, Station GCS)",
+        "Gemini Carrier Board Hardware Voting & SpaceWire-Lite",
+        "RocketChip Hardware Reference",
+        "ICM-20948 9-DoF IMU & AK09916 Magnetometer (DS-000189)",
+        "PA1010D I2C GPS & Matek u-blox M8Q/M9N UART Migration",
+        "RCC 106 / RCC 319-25 & NASA/TP-20230006855 Sounding Rocket Umbilical",
+        "madflight FC3v2, OpenFC Lite Mini, RPI_UAVFC Reference Designs",
+        "RFM95W / SX1276 915 MHz LoRa Radio & Radio_RFM95W.cpp"
+      ]
+    },
+    "54": {
+      "size": 21,
+      "cohesion": 0.16666666666666666,
+      "top_sources": [
+        [
+          "src/active_objects/ao_notify.cpp",
+          18
+        ],
+        [
+          "src/fusion/eskf_runner.cpp",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "ao_notify.cpp",
+        "AO_Notify_post_station_link()",
+        "handle_notify_tick()",
+        "handle_phase_change()",
+        "handle_simple_flag_sig()",
+        "notify_evaluate_sensor_status()",
+        "notify_initial()",
+        "notify_running()",
+        "NotifyAo",
+        "init_min_ticks",
+        "prearm_fail_ticks",
+        "sensor_phase_start_ms"
+      ]
+    },
+    "55": {
+      "size": 21,
+      "cohesion": 0.1761904761904762,
+      "top_sources": [
+        [
+          "src/active_objects/ao_rf_manager.cpp",
+          20
+        ]
+      ],
+      "sample_labels": [
+        "AO_RfManager_get_state()",
+        "AO_RfManager_start()",
+        "handle_tick()",
+        "handle_valid_rx()",
+        "lq_window_push()",
+        "now_ms_impl()",
+        "now_us_impl()",
+        "rf_initial()",
+        "rf_running()",
+        "RfManager",
+        "alpha_scaled",
+        "lq_window"
+      ]
+    },
+    "56": {
+      "size": 21,
+      "cohesion": 0.20476190476190476,
+      "top_sources": [
+        [
+          "src/fusion/eskf_meas.cpp",
+          16
+        ],
+        [
+          "src/fusion/innovation_monitor.cpp",
+          4
+        ]
+      ],
+      "sample_labels": [
+        "innovation_monitor.cpp",
+        "eskf_meas.cpp",
+        "bierman_kalman_update()",
+        "compute_mag_r()",
+        "fuse_mag_axes()",
+        "geodetic_to_ned()",
+        "mag_interference_r()",
+        "mag_magnitude_ok()",
+        "reset_origin()",
+        "scalar_innovation_s()",
+        "update_baro()",
+        "update_gps_position()"
+      ]
+    },
+    "57": {
+      "size": 21,
+      "cohesion": 0.19523809523809524,
+      "top_sources": [
+        [
+          "tools/recency_audit.py",
+          18
+        ],
+        [
+          "tools/spin/run_hd_book_spin.sh",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "recency_audit.py",
+        "date",
+        "datetime",
+        "PATH",
+        "age_days()",
+        "bucket_label()",
+        "build_rows()",
+        "dir_key()",
+        "fill_missing()",
+        "find_repo_root()",
+        "git_ls_files()",
+        "last_touch_map()"
+      ]
+    },
+    "58": {
+      "size": 21,
+      "cohesion": 0.13333333333333333,
+      "top_sources": [
+        [
+          "src/calibration/cal_solver_mag.cpp",
+          18
+        ],
+        [
+          "src/calibration/cal_internal.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "cal_internal.h",
+        "rc()",
+        "cal_solver_mag.cpp",
+        "cal_uniform_u32()",
+        "calc_jacobian_mag()",
+        "calc_residual_mag()",
+        "calc_sphere_jacobian()",
+        "calc_sphere_residual()",
+        "calibration_compute_mag_cal()",
+        "calibration_feed_mag_sample()",
+        "calibration_get_mag_coverage_pct()",
+        "calibration_get_mag_fitness()"
+      ]
+    },
+    "59": {
+      "size": 21,
+      "cohesion": 0.12380952380952381,
+      "top_sources": [
+        [
+          "docs/decisions/Telem+logging/council_data_logging.md",
+          7
+        ],
+        [
+          "docs/decisions/Telem+logging/council_telemetry_protocol.md",
+          5
+        ],
+        [
+          "docs/decisions/Telem+logging/revised_ivp_stages.md",
+          4
+        ],
+        [
+          "docs/decisions/Telem+logging/telemetry_comparison.md",
+          4
+        ],
+        [
+          "docs/decisions/prompts/telem+logging_prompt.md",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "IVP Resequencing & Stage Updates Prompt",
+        "Data Logging Architecture Council Review",
+        "Logging Fidelity Tiers (Economy/Standard/Research decimation slider)",
+        "MET Timestamp in Frame Header",
+        "PCM Fixed Frame Format",
+        "PSRAM Ring Buffer (in-flight) + Flash (post-flight)",
+        "Three-Struct Data Model (FusedState / TelemetryState / SensorSnapshot)",
+        "Triggered Burst Recording",
+        "APID Multiplexing",
+        "CCSDS Space Packet (pruned, primary wire protocol)",
+        "CCSDS on Wire, RX Translates to MAVLink for QGC",
+        "TelemetryEncoder Strategy Interface"
+      ]
+    },
+    "60": {
+      "size": 21,
+      "cohesion": 0.10952380952380952,
+      "top_sources": [
+        [
+          "docs/FLASHING.md",
+          6
+        ],
+        [
+          "docs/PIO/PIO_WATCHDOG.md",
+          4
+        ],
+        [
+          "docs/BENCH_TEST_PROCEDURE.md",
+          3
+        ],
+        [
+          "docs/FAULT_INJECTION.md",
+          3
+        ],
+        [
+          "docs/PRE_FLIGHT_CHECKLIST.md",
+          3
+        ]
+      ],
+      "sample_labels": [
+        "docs/BENCH_TEST_PROCEDURE.md",
+        "T=0 Subsystem Liveness Preconditions",
+        "Two-Tier Hardware Soak (5-min USB & 30-min LiPo)",
+        "docs/FAULT_INJECTION.md",
+        "PIO2 Backup Timer Hardware (0x50400000, GPIO 12/13)",
+        "Probe-Only T2b Runbook (Windows CDC Race Bypass)",
+        "board_profiles.json & gate_inhibits.json",
+        "docs/FLASHING.md",
+        "Tier 1 Physical vs Tier 2 Binary Board Verification",
+        "USB picotool load -f (Station / No-SWD Path)",
+        "scripts/flash_elf_halt_write.py (CLI u Park + Halt-Write)",
+        "STEMMA 3V3 Live-Bus Reset Latch Hazard"
+      ]
+    },
+    "61": {
+      "size": 21,
+      "cohesion": 0.1619047619047619,
+      "top_sources": [
+        [
+          "tools/stars_prox/prox_check.py",
+          16
+        ],
+        [
+          "tools/stars_prox/harness/gen_harness.py",
+          5
+        ]
+      ],
+      "sample_labels": [
+        "gen_harness.py",
+        "cond_c()",
+        "cs()",
+        "tok()",
+        "vidx()",
+        "prox_check.py",
+        "cells_of()",
+        "check_rulings_report()",
+        "check_tags()",
+        "check_topology()",
+        "expected_rows()",
+        "hook_key()"
+      ]
+    },
+    "62": {
+      "size": 20,
+      "cohesion": 0.11052631578947368,
+      "top_sources": [
+        [
+          "src/logging/psram_init.cpp",
+          12
+        ],
+        [
+          "docs/HARDWARE_BUDGETS.md",
+          6
+        ],
+        [
+          "src/logging/psram_init.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "psram_init.cpp",
+        "psram_init.h",
+        "Hardware Budgets",
+        "SRAM/Flash Memory Budget",
+        "PA1010D GPS",
+        "Power Budget (LiPo)",
+        "PSRAM Ring Buffer (8MB logger)",
+        "RFM95W LoRa Radio (SX1276)",
+        "do_flash_erase()",
+        "flash_erase_params",
+        "len",
+        "offset"
+      ]
+    },
+    "63": {
+      "size": 20,
+      "cohesion": 0.17894736842105263,
+      "top_sources": [
+        [
+          "src/starcom_adapt/prox/prox_comm.cpp",
+          13
+        ]
+      ],
+      "sample_labels": [
+        "MacChartEvent",
+        "MacChartOutcome",
+        "MacCommValue",
+        "MacState",
+        "EffectBit",
+        "bit",
+        "name",
+        "macChartDispatch()",
+        "Pair",
+        "leaf",
+        "state",
+        "proxDispatch()"
+      ]
+    },
+    "64": {
+      "size": 20,
+      "cohesion": 0.11578947368421053,
+      "top_sources": [
+        [
+          "standards/CODING_STANDARDS.md",
+          10
+        ],
+        [
+          "standards/protocols/SPACEWIRE_LITE.md",
+          4
+        ],
+        [
+          "standards/SAFETY_CRITICAL_FILES.md",
+          3
+        ],
+        [
+          "standards/JSF_101_106_TEMPLATE_REVIEW_CHECKLIST.md",
+          2
+        ],
+        [
+          "tools/spin/README.md",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "SpaceWire-Lite Protocol Specification (Draft)",
+        "Data-Strobe (DS) Encoding & RP2350 PIO Implementation",
+        "ECSS-E-ST-50-12C SpaceWire Basis & Deviations",
+        "SpaceWire Link FSM & Credit Flow Control",
+        "rocketchip_ao.pml (Active Object Topology Model)",
+        "Comment Density Target Band (15-25%)",
+        "RocketChip Coding Standards",
+        "Flight Director & Mission Profile Architecture",
+        "Hardware-Agnostic Domain Code Rule",
+        "JPL-C Institutional Coding Standard (D-60411)",
+        "JSF AV C++ Standards (Rev C)",
+        "MISRA-C (LOC-5/LOC-6 Deferred)"
+      ]
+    },
+    "65": {
+      "size": 19,
+      "cohesion": 0.2222222222222222,
+      "top_sources": [
+        [
+          "src/drivers/status_led.cpp",
+          13
+        ],
+        [
+          "src/active_objects/ao_led_engine.cpp",
+          1
+        ],
+        [
+          "src/drivers/status_led.h",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "led_render_station()",
+        "status_led.cpp",
+        "status_led.h",
+        "kind()",
+        "rgb_apply_now()",
+        "rgb_init_pins()",
+        "rgb_write()",
+        "status_led_init()",
+        "status_led_set_flash_bar()",
+        "status_led_set_mode()",
+        "status_led_set_rssi_bar()",
+        "status_led_set_sweep_bar()"
+      ]
+    },
+    "66": {
+      "size": 19,
+      "cohesion": 0.15204678362573099,
+      "top_sources": [
+        [
+          "src/cli/cli_sensor_eskf.cpp",
+          8
+        ],
+        [
+          "src/fusion/eskf_runner.cpp",
+          4
+        ],
+        [
+          "src/cli/rc_os_debug.cpp",
+          3
+        ],
+        [
+          "src/core1/sensor_core1.cpp",
+          2
+        ],
+        [
+          "src/drivers/gps_uart.cpp",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "rc_os_debug.cpp",
+        "cli_print_eskf_live()",
+        "print_eskf_gates_and_diags()",
+        "print_eskf_status()",
+        "print_gps_status()",
+        "print_imu_status()",
+        "print_sensor_counts()",
+        "print_seqlock_sensors()",
+        "cli_debug_start_eskf_live()",
+        "debug_eskf_live_poll()",
+        "core1_imu_reinit_count()",
+        "core1_imu_zero_reject_count()"
+      ]
+    },
+    "67": {
+      "size": 19,
+      "cohesion": 0.23391812865497075,
+      "top_sources": [
+        [
+          "docs/gcs/openmct/launcher/rc_gcs_core.py",
+          18
+        ]
+      ],
+      "sample_labels": [
+        "_adopt()",
+        "Controller",
+        ".ensure_web()",
+        ".fac_cmd()",
+        ".fac_status()",
+        ".feed_running()",
+        ".__init__()",
+        "._pump()",
+        ".say()",
+        ".shutdown()",
+        "._spawn()",
+        ".start_feed()"
+      ]
+    },
+    "68": {
+      "size": 18,
+      "cohesion": 0.16339869281045752,
+      "top_sources": [
+        [
+          "src/active_objects/ao_flight_director.cpp",
+          18
+        ]
+      ],
+      "sample_labels": [
+        "ao_flight_director.cpp",
+        "AO_FlightDirector_dispatch_signal()",
+        "AO_FlightDirector_print_status()",
+        "AO_FlightDirector_start()",
+        "fd_ao_initial()",
+        "fd_ao_running()",
+        "fd_check_pio_backup()",
+        "fd_effect_beacon()",
+        "fd_effect_reset_subsystems()",
+        "fd_effect_set_led()",
+        "fd_note_inject_arm_phase()",
+        "fd_tick()"
+      ]
+    },
+    "69": {
+      "size": 18,
+      "cohesion": 0.13725490196078433,
+      "top_sources": [
+        [
+          "docs/gcs/openmct/launcher/rc_gcs_core.py",
+          17
+        ]
+      ],
+      "sample_labels": [
+        "rc_gcs_core.py",
+        "_host_of()",
+        "kill_port_owner()",
+        "kill_profile_procs()",
+        "kill_stray()",
+        "list_ports()",
+        "make_control_server()",
+        "_make_job()",
+        "profile_procs()",
+        "_ps()",
+        "Windows job object: children die with this process even if it is killed hard.",
+        "127.0.0.1-only JSON API used by launcher/app_shell.html."
+      ]
+    },
+    "70": {
+      "size": 18,
+      "cohesion": 0.20915032679738563,
+      "top_sources": [
+        [
+          "docs/gcs/openmct/realtime/stream_station.py",
+          14
+        ],
+        [
+          "docs/gcs/openmct/realtime/feed_facsimile.py",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "stream_station.py",
+        ".handle_text()",
+        ".register()",
+        "LinkHub",
+        ".handle_text()",
+        ".__init__()",
+        ".publish()",
+        ".record_and_flush()",
+        ".register()",
+        ".unregister()",
+        "main()",
+        "main_async()"
+      ]
+    },
+    "71": {
+      "size": 18,
+      "cohesion": 0.1111111111111111,
+      "top_sources": [
+        [
+          "src/cli/cal_ui_wizard.cpp",
+          18
+        ]
+      ],
+      "sample_labels": [
+        "CalUiContext",
+        "cal_6pos_position",
+        "cal_async_type",
+        "cal_is_6pos",
+        "cal_last_progress",
+        "cal_ui_state",
+        "cal_wizard_active",
+        "cal_wizard_step",
+        "confirm_buf",
+        "confirm_idx",
+        "confirm_timeout_ticks",
+        "mag_last_printed_count"
+      ]
+    },
+    "72": {
+      "size": 18,
+      "cohesion": 0.26143790849673204,
+      "top_sources": [
+        [
+          "src/telemetry/mavlink_encoder.cpp",
+          16
+        ]
+      ],
+      "sample_labels": [
+        "EncodeResult",
+        "mavlink_encoder.cpp",
+        "encode_attitude()",
+        "encode_global_pos()",
+        "encode_gps_raw()",
+        "encode_heartbeat()",
+        "encode_nav()",
+        "encode_sys_status()",
+        "flight_state_to_mav_state()",
+        "gps_fix_nibble()",
+        "gps_has_position()",
+        "gps_sats_nibble()"
+      ]
+    },
+    "73": {
+      "size": 18,
+      "cohesion": 0.12418300653594772,
+      "top_sources": [
+        [
+          "standards/HW_GATE_DISCIPLINE.md",
+          6
+        ],
+        [
+          "standards/SAFETY_CRITICAL_FILES_EVAL.md",
+          5
+        ],
+        [
+          "standards/GIT_WORKFLOW.md",
+          4
+        ],
+        [
+          "standards/VERSIONING.md",
+          3
+        ]
+      ],
+      "sample_labels": [
+        "Branch & Worktree Lifecycle",
+        "Git Workflow Standards",
+        "Local History & No-Bypass Push Discipline",
+        "Main-Only Project Logs & Governance Docs",
+        "Hardware Gate Discipline",
+        "Rule 8 & 9: Flight Release & Board Image Confirmation",
+        "Rule 5: Pre-Push Hardware Bench Gate",
+        "Rule 7: Surfaced Bugs In-Scope for Triggering PR",
+        "Rule 2: 3-Boot Repeatability Protocol",
+        "Rule 6: Local-Commit vs Audit-Suite Regression Credit",
+        "Safety-Critical File List Evaluation Log",
+        "Four-Step Classification & Grading Method (A3)"
+      ]
+    },
+    "74": {
+      "size": 17,
+      "cohesion": 0.19117647058823528,
+      "top_sources": [
+        [
+          "src/diag/radio_rate_counters.cpp",
+          15
+        ],
+        [
+          "src/active_objects/ao_rf_manager.cpp",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "AO_RfManager_set_nav_period_ms()",
+        "dump_hz_field()",
+        "radio_rate_counters()",
+        "radio_rate_counters_dump()",
+        "radio_rate_rx_window_hz10()",
+        "radio_rate_rx_window_reset()",
+        "rx_window_anchor()",
+        "rx_window_clear()",
+        "rx_window_drop_front()",
+        "rx_window_hz10()",
+        "rx_window_push()",
+        "RxSample"
+      ]
+    },
+    "75": {
+      "size": 17,
+      "cohesion": 0.16176470588235295,
+      "top_sources": [
+        [
+          "src/safety/pio_backup_timer.cpp",
+          7
+        ],
+        [
+          "docs/decisions/WATCHDOG_SAFETY_ARCHITECTURE.md",
+          4
+        ],
+        [
+          "docs/decisions/WATCHDOG_SAFETY_SOURCES.md",
+          1
+        ],
+        [
+          "docs/decisions/FAULT_RECOVERY_2026-05-14.md",
+          1
+        ],
+        [
+          "src/main.cpp",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "BackupTimerId",
+        "PIO Dead Man's Switch (backup deployment timer)",
+        "Three-Layer Safety Architecture",
+        "Watchdog & Flight Safety Architecture Decision",
+        "Windowed Watchdog (cross-core heartbeat)",
+        "Watchdog Safety Architecture Research Sources",
+        "PIO Beacon + SPI Last-Gasp Beacon (B.5 Deferred)",
+        "OptionalParam",
+        "pio_backup_timer_arm()",
+        "pio_backup_timer_armed()",
+        "pio_backup_timer_cancel()",
+        "pio_backup_timer_disarm()"
+      ]
+    },
+    "76": {
+      "size": 17,
+      "cohesion": 0.20588235294117646,
+      "top_sources": [
+        [
+          "src/notify/notify_backend_led.cpp",
+          10
+        ],
+        [
+          "src/notify/notify_backend_audio.cpp",
+          2
+        ],
+        [
+          "src/notify/notify_resolver.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "notify_backend_audio.cpp",
+        "notify_backend_led.cpp",
+        "notify_resolver.h",
+        "FaultIntent",
+        "notify_backend_audio_update()",
+        "apply_beacon_overlay()",
+        "cal_to_pattern()",
+        "fault_to_pattern()",
+        "notify_backend_led_update()",
+        "phase_to_pattern()",
+        "radio_to_pattern()",
+        "resolve_led_pattern()"
+      ]
+    },
+    "77": {
+      "size": 17,
+      "cohesion": 0.11764705882352941,
+      "top_sources": [
+        [
+          "COUNCIL_PROCESS.md",
+          9
+        ],
+        [
+          "docs/CC_HANDOFF.md",
+          3
+        ],
+        [
+          "CROSS_AGENT_REVIEW.md",
+          3
+        ],
+        [
+          "README.md",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "MATLAB .mat v5 Export Compatibility",
+        "Sensor Fusion Tiers (Core/Titan/Gemini)",
+        "CC Session Handoff (Sensor Fusion Tiers)",
+        "Advanced Hobbyist Rocketeer (auxiliary persona)",
+        "ArduPilot Core Contributor (persona)",
+        "Council Review Process",
+        "Cubesat Startup Engineer (auxiliary persona)",
+        "Embedded Systems Professor (persona)",
+        "Main Council Panel",
+        "Retired NASA/JPL Avionics Lead (persona)",
+        "Senior Aerospace Student (persona)",
+        "STEM Educator / Space Camp Counselor (auxiliary persona)"
+      ]
+    },
+    "78": {
+      "size": 16,
+      "cohesion": 0.23333333333333334,
+      "top_sources": [
+        [
+          "docs/gcs/openmct/realtime/feed_facsimile.py",
+          15
+        ]
+      ],
+      "sample_labels": [
+        "feed_facsimile.py",
+        "Event",
+        "control_loop()",
+        "Hub",
+        ".__init__()",
+        ".publish()",
+        ".record_row()",
+        ".submit()",
+        ".unregister()",
+        "load_rows()",
+        "main()",
+        "main_async()"
+      ]
+    },
+    "79": {
+      "size": 16,
+      "cohesion": 0.15833333333333333,
+      "top_sources": [
+        [
+          "src/diag/link_baseline.cpp",
+          14
+        ],
+        [
+          "src/starcom_adapt/prox_link_session.cpp",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "lane_for()",
+        "link_baseline_dump()",
+        "link_baseline_format()",
+        "link_baseline_note_air()",
+        "link_baseline_note_delivered()",
+        "link_baseline_note_seq()",
+        "link_baseline_reset()",
+        "link_seq_missing()",
+        "SeqLane",
+        "apid",
+        "have",
+        "last"
+      ]
+    },
+    "80": {
+      "size": 16,
+      "cohesion": 0.15833333333333333,
+      "top_sources": [
+        [
+          "standards/ACCEPTED_STANDARDS_DEVIATIONS.md",
+          5
+        ],
+        [
+          "src/starcom_adapt/README.md",
+          4
+        ],
+        [
+          "docs/tools/STARS_CODEGEN_APPROACH.md",
+          4
+        ],
+        [
+          "standards/AUDIT_GUIDANCE.md",
+          1
+        ],
+        [
+          "standards/AUTO_GENERATED_SOURCE.md",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "CAST-1 (mpu_setup_stack_guard) & CAST-2 (evt_cast<E>) JSF AV 182 Deviations",
+        "CG-1: eskf_codegen.cpp codegen_fpft() Size Deviation (JSF AV Rule 1)",
+        "CG-2: Prox.c Four STARS State Handler Lengths (P10 Rule 4)",
+        "Accepted Standards Deviations Log",
+        "Adopted-Code Register TP-1 (spi_set_format) & TP-2 (__StackBottom)",
+        "Appendix A & B: Power of 10, Koopman 5-Rule Review, NASA SWE \u00a78.05 FMEA-lite",
+        "Auto-Generated Source Code Standard (NPR 7150.2D \u00a73.8.1 / SWE-146)",
+        "src/starcom_adapt/ Rocket-Chip Starcom Consumer Layer",
+        "Half-Duplex Turn Sizing & kRadioConfigTable Gate",
+        "Item 4 Pre-FSK Modules (prox_link_session, bearer_timing, phy_signal_bridge, rc_sdu_codecs)",
+        "src/starcom_adapt/prox_gen/ (Prox.c) & prox/ (prox_comm.cpp, prox_other_rows_impl.cpp)",
+        "Decision B: Hand-Written STARS Chart + Book-Text Code Tags"
+      ]
+    },
+    "81": {
+      "size": 16,
+      "cohesion": 0.2833333333333333,
+      "top_sources": [
+        [
+          "tools/stars_prox/regenerate.py",
+          16
+        ]
+      ],
+      "sample_labels": [
+        "regenerate.py",
+        "check_counts()",
+        "collect()",
+        "main()",
+        "normalise()",
+        "parser_guard_selftest()",
+        "pins()",
+        "Silent-truncation guard: the generated code must contain exactly the hook calls,",
+        "Problem 3 guard: patch 03 (parseAll=True) must make STARS refuse a chart line it",
+        "shutil.rmtree that also removes read-only files (a git clone on Windows has them",
+        "record()",
+        "rmtree()"
+      ]
+    },
+    "82": {
+      "size": 15,
+      "cohesion": 0.21904761904761905,
+      "top_sources": [
+        [
+          "src/safety/fault_inject.cpp",
+          12
+        ],
+        [
+          "src/active_objects/ao_flight_director.cpp",
+          1
+        ],
+        [
+          "src/active_objects/ao_telemetry.cpp",
+          1
+        ],
+        [
+          "src/cli/rc_os.cpp",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "AO_FlightDirector_is_ground_state()",
+        "env_is_ground_state()",
+        "rc_os_dev_mode_toggle()",
+        "fault_inject.cpp",
+        "fault_force_ao_queue_flood()",
+        "fault_force_core0_stall()",
+        "fault_force_core0_stall_clear()",
+        "fault_force_eskf_unhealthy()",
+        "fault_force_hardfault()",
+        "fault_force_health_fail()",
+        "fault_force_launch_abort()",
+        "fault_force_pio_sm_halt()"
+      ]
+    },
+    "83": {
+      "size": 15,
+      "cohesion": 0.21904761904761905,
+      "top_sources": [
+        [
+          "src/cli/cli_radio_gps.cpp",
+          7
+        ],
+        [
+          "src/cli/rc_os_dashboard.cpp",
+          3
+        ],
+        [
+          "src/active_objects/ao_telemetry.cpp",
+          2
+        ],
+        [
+          "src/active_objects/ao_radio.cpp",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "AO_Radio_get_state()",
+        "AO_Telemetry_get_rx_state()",
+        "AO_Telemetry_get_starcom_link()",
+        "bearing_deg()",
+        "cli_print_station_status()",
+        "cmd_radio_status()",
+        "cmd_station_distance()",
+        "haversine_m()",
+        "print_station_rx_fields()",
+        "ansi_dashboard_latency()",
+        "format_rf_link_row()",
+        "format_starcom_row()"
+      ]
+    },
+    "84": {
+      "size": 15,
+      "cohesion": 0.14285714285714285,
+      "top_sources": [
+        [
+          "src/safety/rf_link_health.h",
+          10
+        ],
+        [
+          "src/active_objects/ao_rf_manager.cpp",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "link_state_name()",
+        "LinkState",
+        "RfMacLinkInput",
+        "RfMacStepResult",
+        "RfTransitionInput",
+        "rf_link_health.h",
+        "rf_anchor_correction_us()",
+        "rf_charge_miss_slot()",
+        "rf_deadman_fired()",
+        "rf_lq_compute_pct()",
+        "rf_lq_window_push()",
+        "rf_mac_data_active()"
+      ]
+    },
+    "85": {
+      "size": 15,
+      "cohesion": 0.26666666666666666,
+      "top_sources": [
+        [
+          "src/safety/fault_protection.cpp",
+          12
+        ],
+        [
+          "docs/decisions/FAULT_RECOVERY_2026-05-14.md",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "Phase-Aware Fault Dispatch (Zero In-Flight Reset)",
+        "int_t",
+        "Q_NORETURN",
+        "fault_protection.cpp",
+        "fault_begin()",
+        "fault_commit_record()",
+        "fault_degrade_in_place()",
+        "fault_dispatch_by_phase()",
+        "fault_emit_visible_signal()",
+        "fault_reset_with_visible_signal()",
+        "fault_store_regs()",
+        "fault_trigger_reset()"
+      ]
+    },
+    "86": {
+      "size": 15,
+      "cohesion": 0.13333333333333333,
+      "top_sources": [
+        [
+          "src/logging/flash_flush.cpp",
+          13
+        ],
+        [
+          "src/logging/pcm_frame.cpp",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "FlightLogHeader",
+        "FlushJob",
+        "active",
+        "frame_size",
+        "header",
+        "log_rate_hz",
+        "metadata",
+        "next_sector",
+        "rb",
+        "sectors_needed",
+        "start_sector",
+        "stored"
+      ]
+    },
+    "87": {
+      "size": 15,
+      "cohesion": 0.19047619047619047,
+      "top_sources": [
+        [
+          "docs/hardware/GEMINI_CARRIER_BOARD.md",
+          7
+        ],
+        [
+          "docs/icd/GEMINI_PROTOCOL_ICD.md",
+          5
+        ],
+        [
+          "docs/icd/EXPANSION_CONNECTOR_ICD.md",
+          3
+        ]
+      ],
+      "sample_labels": [
+        "Gemini Carrier Board",
+        "Cross-Board Watchdog Handoff",
+        "Dedicated ELRS Communications Core",
+        "Dual-IMU Fusion / EKF Lane Switching",
+        "Redundancy and Failover (1.5s window)",
+        "Hardware Voting Logic (discrete-gate pyro safety)",
+        "SpaceWire-Lite Inter-MCU Link",
+        "Expansion Connector ICD (RC-ICD-001)",
+        "Booster Pack Expansion Modules",
+        "Adafruit Feather Standard Connector",
+        "Gemini Inter-MCU Protocol ICD (RC-ICD-002)",
+        "Failover Protocol & Role Arbitration"
+      ]
+    },
+    "88": {
+      "size": 15,
+      "cohesion": 0.1523809523809524,
+      "top_sources": [
+        [
+          "tools/spin/README.md",
+          5
+        ],
+        [
+          "standards/RF_COMPLIANCE.md",
+          4
+        ],
+        [
+          "standards/SCF_GRAPH_SCRIPT_EVAL.md",
+          4
+        ],
+        [
+          "standards/HW_GATE_DISCIPLINE.md",
+          1
+        ],
+        [
+          "standards/SAFETY_CRITICAL_FILES.md",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "RocketChip SPIN Formal Verification Guide",
+        "proximity1_hd.pml (CCSDS 211.0-B-6 Table 6-10 Model)",
+        "rocketchip_fd.pml (Flight Director HSM Model)",
+        "rocketchip_rf_manager.pml (AO_RfManager Link-Health Model)",
+        "rocketchip_station.pml (Station Command Delivery Model)",
+        "Rule 1 & 4: Positive-Control Signal vs Soft Gate",
+        "RF Compliance Reference",
+        "FCC Part 15.247 (902-928 MHz ISM)",
+        "LoRa 915 MHz Link Budget & Duty Cycle",
+        "RFM95W / SX1276 TX Power & Module Grant",
+        "Tier 6: Radio Timeouts & Lost-Link Failsafe",
+        "SCF Graph Script Evaluation Log"
+      ]
+    },
+    "89": {
+      "size": 14,
+      "cohesion": 0.16483516483516483,
+      "top_sources": [
+        [
+          "src/active_objects/ao_telemetry.cpp",
+          4
+        ],
+        [
+          "src/cli/rc_os_commands.cpp",
+          4
+        ],
+        [
+          "docs/decisions/CURRENT_COMMAND_RETRY_ACK_DATA_FLOW.md",
+          4
+        ],
+        [
+          "src/cli/cli_radio_gps.cpp",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "AO_Telemetry_cmd_retry_tick()",
+        "AO_Telemetry_send_command()",
+        "AO_Telemetry_send_tracked_command()",
+        "make_station_cmd_env()",
+        "cmd_station_gps_push()",
+        "cmd_findme_beacon()",
+        "stage_t2_fire_pending_if_any()",
+        "stage_t2_queue_command()",
+        "Current Command/Retry/ACK Data Flow (Pre-CCSDS)",
+        "CCSDS APID 0x003 ACK Return Packet",
+        "AO_RfManager ok_to_retry() / Anchor Timing",
+        "Tracked-Command Retry State Machine (AO_Telemetry)"
+      ]
+    },
+    "90": {
+      "size": 14,
+      "cohesion": 0.21978021978021978,
+      "top_sources": [
+        [
+          "docs/agents/LESSONS_LEARNED.md",
+          4
+        ],
+        [
+          "docs/agents/SESSION_CHECKLIST.md",
+          4
+        ],
+        [
+          "docs/agents/DEBUG_PROBE_NOTES.md",
+          3
+        ],
+        [
+          "docs/agents/PROTECTED_FILES.md",
+          1
+        ],
+        [
+          "docs/agents/README.md",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "scripts/flash_elf_halt_write.py",
+        "scripts/start_openocd_pico_sdk.ps1",
+        "SWD Debug Probe & OpenOCD Workflow",
+        "Lessons Learned Debugging Journal (Entries 1-50)",
+        "LL-36/40/43/48: Gate Integrity & Positive-Control Discipline",
+        "LL-42: PIO Program & Pin Lifecycle Asymmetry",
+        "LL-44: AST-Based Mass Rename via clang-refactor",
+        "Protected Files Policy (Hard-Protected / Historical / Checklist-Cadence)",
+        "docs/agents/ Operational Discipline Index",
+        "scripts/audit/full_tree_clang_tidy.sh",
+        "scripts/ci/pre_push_gate.py & Radio Push Gate",
+        "Session Checklist (Commit / Push / Wrap / Milestone)"
+      ]
+    },
+    "91": {
+      "size": 13,
+      "cohesion": 0.2564102564102564,
+      "top_sources": [
+        [
+          "src/active_objects/ao_telemetry.cpp",
+          6
+        ],
+        [
+          "src/active_objects/ao_radio.cpp",
+          3
+        ],
+        [
+          "src/cli/cli_actions.cpp",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "AO_Radio_get_runtime_config()",
+        "AO_Radio_load_rx_config()",
+        "AO_Radio_request_config()",
+        "env_get_runtime_config()",
+        "env_request_radio_config()",
+        "radio_from_catalog()",
+        "starcom_back_to_hail()",
+        "starcom_end_hop()",
+        "starcom_handle_mac_notify()",
+        "catalog_nav_next()",
+        "catalog_set_vehicle_radio()",
+        "MacNotify"
+      ]
+    },
+    "92": {
+      "size": 13,
+      "cohesion": 0.19230769230769232,
+      "top_sources": [
+        [
+          "src/diag/rx_quality_stats.cpp",
+          4
+        ],
+        [
+          "src/drivers/rfm95w.cpp",
+          3
+        ],
+        [
+          "src/active_objects/ao_radio.cpp",
+          2
+        ],
+        [
+          "src/cli/cli_hw_status.cpp",
+          1
+        ],
+        [
+          "src/cli/cli_radio_gps.cpp",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "AO_Radio_rx_quality_dump()",
+        "print_rxq()",
+        "rx_quality_stats.cpp",
+        "print_radio_boot_line()",
+        "print_pa_ocp()",
+        "rx_qual_add()",
+        "rx_qual_mean()",
+        "rx_quality_note()",
+        "rfm95w_carrier_hz()",
+        "rfm95w_read_ocp_reg()",
+        "rfm95w_read_tx_power_dbm()",
+        "RxQuality"
+      ]
+    },
+    "93": {
+      "size": 13,
+      "cohesion": 0.3076923076923077,
+      "top_sources": [
+        [
+          "src/starcom_adapt/phy_signal_bridge.cpp",
+          7
+        ],
+        [
+          "src/active_objects/ao_radio.cpp",
+          1
+        ],
+        [
+          "src/starcom_adapt/prox_link_session.cpp",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "AO_Radio_take_modem_sample()",
+        "Controls",
+        "MacSession",
+        "ModemSample",
+        "SignalTracker",
+        "phy_signal_bridge.cpp",
+        "phy_bridge_advance_clock()",
+        "phy_bridge_controls()",
+        "phy_bridge_follow_transmit()",
+        "phy_bridge_note_evidence()",
+        "phy_bridge_note_frame_evidence()",
+        "phy_bridge_tick()"
+      ]
+    },
+    "94": {
+      "size": 13,
+      "cohesion": 0.38461538461538464,
+      "top_sources": [
+        [
+          "src/logging/ring_buffer.cpp",
+          12
+        ]
+      ],
+      "sample_labels": [
+        "ring_buffer.cpp",
+        "data_ptr()",
+        "ring_capacity_frames()",
+        "ring_frame_count()",
+        "ring_init()",
+        "ring_push()",
+        "ring_read()",
+        "ring_read_sequential()",
+        "ring_recover()",
+        "ring_reset()",
+        "ring_stored_count()",
+        "sync_header()"
+      ]
+    },
+    "95": {
+      "size": 13,
+      "cohesion": 0.24358974358974358,
+      "top_sources": [
+        [
+          "docs/gcs/openmct/realtime/README.md",
+          4
+        ],
+        [
+          "docs/gcs/openmct/fixtures/README.md",
+          2
+        ],
+        [
+          "docs/gcs/openmct/plugins/README.md",
+          2
+        ],
+        [
+          "docs/gcs/openmct/dict/README.md",
+          1
+        ],
+        [
+          "docs/gcs/README.md",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "Open MCT Telemetry Dictionary Skeleton",
+        "omct_big_daddy_glance.csv & omct_big_daddy_fidelity.csv",
+        "Open MCT Synthetic & Replay Fixtures",
+        "RP400 Field Host & Ground Computer Roles",
+        "Open MCT Master Dashboard Bootloader (index.html)",
+        "Master Dashboard Layout & G1000 Status Legend",
+        "Open MCT Operator Glass Overview",
+        "rc-csv-dictionary.js & rc-csv-historical.js",
+        "Open MCT RocketChip Plugins",
+        "Open MCT Realtime WebSocket Feed Scripts",
+        "feed_facsimile.py (Fidelity CSV WS Replay)",
+        "stream_mavlink_station.py (Live USB MAVLink v2)"
+      ]
+    },
+    "96": {
+      "size": 13,
+      "cohesion": 0.20512820512820512,
+      "top_sources": [
+        [
+          "docs/decisions/prompts/SEQ_COUNT_FIX_PROMPT.md",
+          7
+        ],
+        [
+          "docs/decisions/prompts/SPACE_PACKET_SERVICE_PROMPT.md",
+          4
+        ],
+        [
+          "docs/gcs/README.md",
+          1
+        ],
+        [
+          "docs/gcs/yamcs/README.md",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "Yamcs Mission-Control Server (Adopted Target)",
+        "src/starcom_adapt/byte_pump.cpp (pump_pack_nav_packet / cmd / ack)",
+        "CCSDS 131.0-B-6 Telemetry Coding (replacing 131.0-B-5)",
+        "CCSDS 133.0-B-2 Space Packet Protocol",
+        "starcom/docs/CONFORMANCE.md",
+        "Per-APID Per-Direction Sequence Count Fix (133.0-B-2)",
+        "Idle Packet Secondary Header Flag Rule (APID 0x7FF)",
+        "Receive-Side Sequence Gap Detection (rx_lost)",
+        "Dual-Sender APID 0x003 Open Question",
+        "CCSDS 133.0-B-2 Space Packet Service Layer Task",
+        "SPP Octet String Service (Packet.request / Packet.indication)",
+        "Packet Assembly/Transfer & Extraction/Reception (4.2.2-4.3.3)"
+      ]
+    },
+    "97": {
+      "size": 13,
+      "cohesion": 0.19230769230769232,
+      "top_sources": [
+        [
+          "standards/SAFETY_CRITICAL_FILES.md",
+          10
+        ],
+        [
+          "standards/TIME_STANDARD.md",
+          3
+        ]
+      ],
+      "sample_labels": [
+        "Resolved Bug: ARM Bypass & cmd_seq Duplicate Guard",
+        "DEV_MODE Inject Files (Pending Link-Time Strip)",
+        "Safety-Critical File List (PRELIMINARY)",
+        "Preliminary Hazard List (H1-H7)",
+        "Open Bug R-39: PIO Backup Deploy Timer",
+        "Resolved: q-Menu Debug Gating (ROCKETCHIP_DEV_MODE)",
+        "Tier 2: ARM Path, Uplink Decode & ARM Display",
+        "Tier 3: Timing, Scheduling & Build Logic",
+        "Tier 5: Reset Cause & Fault Handling",
+        "Tier 7: Board & Role Selection",
+        "CCSDS 301.0-B-4 CUC Time Scales (Level 1 & Level 2)",
+        "Rocket-Chip Time Standard"
+      ]
+    },
+    "98": {
+      "size": 12,
+      "cohesion": 0.22727272727272727,
+      "top_sources": [
+        [
+          "src/cli/cli_actions.cpp",
+          7
+        ],
+        [
+          "src/active_objects/ao_rcos.cpp",
+          1
+        ],
+        [
+          "src/cli/rc_os.cpp",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "AO_RCOS_get_output_mode()",
+        "cli_actions.cpp",
+        "catalog_list()",
+        "catalog_query_vehicle_radio()",
+        "inject_allowed()",
+        "print_help()",
+        "print_prompt()",
+        "stn_out_name()",
+        "rc_os_dev_mode_runtime()",
+        "Item",
+        "MenuId",
+        "StationOutputMode"
+      ]
+    },
+    "99": {
+      "size": 12,
+      "cohesion": 0.21212121212121213,
+      "top_sources": [
+        [
+          "docs/RBM/RUNTIME_BEHAVIOR_MAP.md",
+          7
+        ],
+        [
+          "docs/agents/LESSONS_LEARNED.md",
+          2
+        ],
+        [
+          "docs/SAD.md",
+          1
+        ],
+        [
+          "docs/SEQLOCK_STRUCT_LAYOUT.md",
+          1
+        ],
+        [
+          "docs/RBM/README.md",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "LL-32: Blocking Peripheral Drivers Violate QV Contract",
+        "LL-39: rc_log Idle Drain vs Core 1 I2C",
+        "Custom 24-State ESKF Core (eskf_core.cpp / mat.h)",
+        "shared_sensor_data_t (168-Byte Seqlock Struct)",
+        "Runtime Behavior Map Index",
+        "9-AO Priority & Event Spine Topology",
+        "Cross-Core Boot Handshake (init_core1_role / core1_entry)",
+        "Core 0 QP/C QV Cooperative Scheduler",
+        "core1_sensor_loop() (1 kHz Sensor Polling)",
+        "Runtime Behavior Map (2026-08-24)",
+        "qv_idle_bridge() (src/main.cpp)",
+        "SPIN Master Gate (SPIN_OK_31, 6 Promela Models)"
+      ]
+    },
+    "100": {
+      "size": 12,
+      "cohesion": 0.3333333333333333,
+      "top_sources": [
+        [
+          "docs/gcs/openmct/realtime/stream_mavlink_station.py",
+          12
+        ]
+      ],
+      "sample_labels": [
+        "stream_mavlink_station.py",
+        "Hub",
+        ".handle_text()",
+        ".__init__()",
+        ".publish()",
+        ".register()",
+        ".unregister()",
+        "main()",
+        "main_async()",
+        "mav_pump()",
+        "_ts()",
+        "ws_handler()"
+      ]
+    },
+    "101": {
+      "size": 12,
+      "cohesion": 0.16666666666666666,
+      "top_sources": [
+        [
+          "src/cli/rc_os_dashboard.cpp",
+          12
+        ]
+      ],
+      "sample_labels": [
+        "VehClock",
+        "date_ok",
+        "day",
+        "hour",
+        "lat_1e7",
+        "lon_1e7",
+        "minute",
+        "month",
+        "pos_ok",
+        "second",
+        "time_ok",
+        "year"
+      ]
+    },
+    "102": {
+      "size": 12,
+      "cohesion": 0.19696969696969696,
+      "top_sources": [
+        [
+          "docs/decisions/EXTERNAL_TOOL_AND_FRAMEWORK_POLICY_2026-12-10.md",
+          4
+        ],
+        [
+          "docs/decisions/flight_director/council_state_machine_formalism.md",
+          3
+        ],
+        [
+          "docs/decisions/QP_C_VS_QP_CPP_2026-09-07.md",
+          2
+        ],
+        [
+          "docs/SCAFFOLDING.md",
+          2
+        ],
+        [
+          "docs/decisions/HD_HITCH_COUNCIL_2026-09-29.md",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "Explicit Big-Endian Wire SDU Rule (writeBe16 / writeBe32)",
+        "External Frameworks, Codegens, and Endianness Policy",
+        "JPL STARS Offline Statechart Autocoder (fprime-community/STARS)",
+        "yamcs-pymdb Offline 660.0-B-2 XTCE Generator",
+        "Half-Duplex Hitch Council Record (CCSDS 211.0-B-6 Table 6-10)",
+        "QP/C vs QP/C++ \u2014 Stay on QP/C Decision",
+        "evt_cast<E> Containment Helper (ao_signals.h)",
+        "src/flight_director/ HSM Subsystem",
+        "src/starcom_adapt/ CCSDS Adapter Layer",
+        "Apogee as Momentary Event (EVT_APOGEE)",
+        "Council Review: Flight Director HSM Formalism & QP Adoption",
+        "Transition-Gated Irreversible Pyro Actions"
+      ]
+    },
+    "103": {
+      "size": 12,
+      "cohesion": 0.16666666666666666,
+      "top_sources": [
+        [
+          "docs/MULTICORE_RULES.md",
+          12
+        ]
+      ],
+      "sample_labels": [
+        "RP2350 Platform Notes (MULTICORE_RULES)",
+        "Atomics Required for Cross-Core (volatile insufficient)",
+        "Core 0: Main Loop + USB",
+        "Core 1: Sensor Sampling",
+        "Cross-Core Communication Primitives",
+        "Double-Buffer Atomic-Swap Pattern",
+        "flash_safe_execute() Coordination",
+        "Large Local Variables Cause Stack Overflow",
+        "MPU Stack Guard and Fault Handling",
+        "PIO Pin Function Lifecycle Rule",
+        "PIO Program Lifecycle Rule",
+        "PIO State Machines (3 blocks, 4 SM each)"
+      ]
+    },
+    "104": {
+      "size": 12,
+      "cohesion": 0.18181818181818182,
+      "top_sources": [
+        [
+          "src/logging/flash_job_plan.cpp",
+          5
+        ],
+        [
+          "src/logging/flash_flush.cpp",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "EraseBegin",
+        "EraseLayout",
+        "EraseOp",
+        "ErasePlan",
+        "EraseProgress",
+        "erase_job_abort()",
+        "erase_job_progress()",
+        "erase_plan_abort()",
+        "erase_plan_begin()",
+        "erase_plan_done()",
+        "erase_plan_op()",
+        "erase_plan_progress_due()"
+      ]
+    },
+    "105": {
+      "size": 12,
+      "cohesion": 0.2727272727272727,
+      "top_sources": [
+        [
+          "tools/stars_prox/experiments/choice_points.py",
+          12
+        ]
+      ],
+      "sample_labels": [
+        "choice_points.py",
+        "build_and_run()",
+        "chain()",
+        "length_note()",
+        "lengths()",
+        "main()",
+        "parse()",
+        "-> (function count, [(length, name)] longest first). The length is lizard's: fir",
+        "-> (lines, rows). A row = dict(src, trig, guard, acts, target or None, idx of it",
+        "One choice chain for rows (in order). Internal rows branch back to their own sta",
+        "states_of()",
+        "variant()"
+      ]
+    },
+    "106": {
+      "size": 12,
+      "cohesion": 0.21212121212121213,
+      "top_sources": [
+        [
+          "docs/flight_director/RESEARCH.md",
+          6
+        ],
+        [
+          "docs/mission_profiles/MISSION_PROFILES.md",
+          4
+        ],
+        [
+          "docs/flight_director/STATE_MACHINE_FORMALISM_RESEARCH.md",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "Single ABORT State, Profile-Driven Behavior",
+        "FEMA Profile Approach (least things to break)",
+        "Lightweight HSM (not full QP)",
+        "Mission Engine (Profiles vs State Machine)",
+        "Mission Profile (configurable what)",
+        "State Machine Engine (profile-agnostic how)",
+        "Apogee Is an Event, Not a State",
+        "Corrected Flight Phase Topology",
+        "Mission Profiles (stub doc)",
+        "Balloon Profile (platform flexibility example)",
+        "Baked-In Rocket Profile (Phase 5)",
+        "MissionProfile const struct (position-independent)"
+      ]
+    },
+    "107": {
+      "size": 12,
+      "cohesion": 0.3333333333333333,
+      "top_sources": [
+        [
+          "docs/gcs/openmct/plugins/rc-csv-dictionary.js",
+          12
+        ]
+      ],
+      "sample_labels": [
+        "rc-csv-dictionary.js",
+        "alphaItem()",
+        "alphaStyle()",
+        "conditionSet()",
+        "frame()",
+        "gauge()",
+        "idFor()",
+        "layoutItem()",
+        "RcCsvDictionaryPlugin()",
+        "statusSet()",
+        "statusWidget()",
+        "styleBlock()"
+      ]
+    },
+    "108": {
+      "size": 11,
+      "cohesion": 0.21818181818181817,
+      "top_sources": [
+        [
+          "docs/benchmarks/UD_BENCHMARK_RESULTS.md",
+          4
+        ],
+        [
+          "docs/SCAFFOLDING.md",
+          3
+        ],
+        [
+          "docs/decisions/ESKF/ESKF_RESEARCH_SUMMARY.md",
+          3
+        ],
+        [
+          "docs/agents/LESSONS_LEARNED.md",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "LL-30: RP2350 XIP Cache Thrashing & .time_critical",
+        "RP2350 DCP Float64 7.8x Overhead Finding",
+        "Hybrid Codegen FPFT + Bierman UD Path (486 us/epoch)",
+        "UD Factorization + DCP Float64 Benchmark Results",
+        "RP2350 4KB SCRATCH_Y Hardware Stack Limit",
+        "CMakePresets.json 4-Build Matrix & Host ctest",
+        "src/fusion/ ESKF & AHRS Subsystem",
+        "RocketChip Directory & Module Structure (SCAFFOLDING)",
+        "ESKF Research Summary: MMAE Pivot to Phase-Scheduled Q/R",
+        "Navigation Engineering ROI Hierarchy",
+        "Off-Board GCS RTS Fixed-Interval Smoother"
+      ]
+    },
+    "109": {
+      "size": 11,
+      "cohesion": 0.23636363636363636,
+      "top_sources": [
+        [
+          "docs/decisions/BENCH_TIER_DEPRECATION_2026-05-13.md",
+          6
+        ],
+        [
+          "docs/decisions/OPENROCKET_INTEGRATION_EVALUATION_2026-05-22.md",
+          5
+        ]
+      ],
+      "sample_labels": [
+        "Bench-Tier Deprecation Evaluation (R-25, 2026-05-13)",
+        "Dual-Binary Failure Mode (R-23/F-004/R-22)",
+        "PX4 SYS_FAILURE_EN Failure-Injection Pattern",
+        "Approach A: Single-Binary Runtime Test-Mode (Probe-Only Gated)",
+        "NASA SWEHB \u00a78.19 Dead/Dormant Code Guidance",
+        "g_test_mode_enabled Three-Condition AND Gate",
+        "OpenRocket Integration Evaluation (2026-05-22)",
+        "C6.a Mission-Profile Threshold Cross-Check (Advisory)",
+        "R(q) Lateral-Motion Converter Gap (C3 Prerequisite)",
+        "C6.b/C8 Flight-Critical Auto-Tuning Rejected",
+        "trajectory_to_sensors.py (OR CSV \u2192 Sensor CSV)"
+      ]
+    },
+    "110": {
+      "size": 11,
+      "cohesion": 0.2909090909090909,
+      "top_sources": [
+        [
+          "src/flight_director/guard_functions.cpp",
+          8
+        ],
+        [
+          "src/flight_director/guard_functions.h",
+          2
+        ],
+        [
+          "src/flight_director/guard_evaluator.cpp",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "guard_functions.cpp",
+        "guard_functions.h",
+        "evaluate_guard_conditions()",
+        "guard_apogee_velocity()",
+        "guard_baro_peak()",
+        "guard_baro_stationary()",
+        "guard_burnout_accel()",
+        "guard_launch_accel()",
+        "guard_main_deploy_altitude()",
+        "guard_stationary()",
+        "rc()"
+      ]
+    },
+    "111": {
+      "size": 11,
+      "cohesion": 0.2909090909090909,
+      "top_sources": [
+        [
+          "docs/decisions/FAULT_HANDLER_DESIGN.md",
+          6
+        ],
+        [
+          "docs/decisions/CORE1_PSM_RESET_BEFORE_LAUNCH.md",
+          3
+        ],
+        [
+          "src/core1/sensor_core1.cpp",
+          1
+        ],
+        [
+          "src/safety/fault_protection.cpp",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "Core 1 PSM Reset Before multicore_launch_core1 (R-19)",
+        "multicore_reset_core1 (PSM_FRCE_OFF_PROC1 toggle)",
+        "SIO_FIFO_IRQ Core 1 Wedge After AIRCR Reset",
+        "core1_entry()",
+        "Fault Handler Design \u2014 Capture-Then-Reset Pattern (R-3)",
+        "crash_record (.uninitialized_data Preserved-SRAM)",
+        "FH-1 Function-Size Accepted Deviation",
+        "memmanage_fault_handler (Inline Capture-Reset)",
+        "MPU Stack Guard",
+        "No-Function-Calls-In-Handler Constraint (Fault-on-Fault Lockup)",
+        "mpu_setup_stack_guard()"
+      ]
+    },
+    "112": {
+      "size": 11,
+      "cohesion": 0.18181818181818182,
+      "top_sources": [
+        [
+          "src/diag/radio_rate_counters.h",
+          11
+        ]
+      ],
+      "sample_labels": [
+        "radio_rate_inc_nav_submit()",
+        "radio_rate_inc_pltu_post()",
+        "radio_rate_inc_rx_crc_fail()",
+        "radio_rate_inc_rx_crc_ok()",
+        "radio_rate_inc_station_tx()",
+        "radio_rate_inc_tx_busy_drop()",
+        "radio_rate_inc_tx_done()",
+        "radio_rate_inc_tx_hold_replace()",
+        "radio_rate_inc_tx_start()",
+        "radio_rate_inc_tx_start_fail()",
+        "radio_rate_counters.h"
+      ]
+    },
+    "113": {
+      "size": 11,
+      "cohesion": 0.18181818181818182,
+      "top_sources": [
+        [
+          "docs/AO_ARCHITECTURE.md",
+          7
+        ],
+        [
+          "docs/CCSDS_REWORK_REGISTER.md",
+          2
+        ],
+        [
+          "docs/PROBLEM_REPORTS.md",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "AO_FlightDirector (ao_flight_director.cpp)",
+        "AO_Logger (ao_logger.cpp)",
+        "AO_RCOS (cli/ao_rcos.cpp)",
+        "eskf_runner (src/fusion/eskf_runner.cpp)",
+        "qv_idle_bridge() (src/main.cpp)",
+        "sensor_core1 (src/core1/sensor_core1.cpp)",
+        "sensor_seqlock (include/rocketchip/sensor_seqlock.h)",
+        "Post-Item-4 Graphify Semantic Rebuild Milestone",
+        "Item 4 Monolith Splits (byte_pump, ao_telemetry, rc_os_commands, ao_rcos, cal_mgr, eskf, radio_link_bench)",
+        "docs/PROBLEM_REPORTS.md",
+        "PR R-33: ESKF ~116 Hz Idle Wake Rate vs 200 Hz Target"
+      ]
+    },
+    "114": {
+      "size": 11,
+      "cohesion": 0.2727272727272727,
+      "top_sources": [
+        [
+          "docs/flight_director/QP_APPLICATION_GUIDE.md",
+          7
+        ],
+        [
+          "docs/flight_director/TOOLCHAIN_EVALUATION.md",
+          4
+        ]
+      ],
+      "sample_labels": [
+        "AO_FlightDirector",
+        "AO_LedEngine",
+        "Core 1 Sensor Loop & Seqlock Boundary",
+        "QP/C Application Guide for RocketChip",
+        "JSF House Naming Convention vs Samek/QP",
+        "QEP Hierarchical State Machine Dispatcher (lib/qep/)",
+        "QF Active Objects & QV Cooperative Kernel",
+        "IVP-67 Flight Director Toolchain Evaluation",
+        "QP/C QEP 8.1.3 Vendored Engine (lib/qep/)",
+        "QM (QP Modeler)",
+        "SPIN Model Checker (Promela)"
+      ]
+    },
+    "115": {
+      "size": 11,
+      "cohesion": 0.2727272727272727,
+      "top_sources": [
+        [
+          "docs/hardware/FPGA/README.md",
+          7
+        ],
+        [
+          "docs/hardware/FPGA/standards/README.md",
+          2
+        ],
+        [
+          "docs/hardware/FPGA.md",
+          1
+        ],
+        [
+          "docs/hardware/FPGA/standards/PMOD.md",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "AT86RF215 LVDS I/Q Port FPGA Compatibility",
+        "Efinix Trion T8 (T8F49) FPGA",
+        "Forgix Eval Board (RP2354 + T8F49)",
+        "FPGA and PIO Architecture Hub",
+        "Galaxia (Certus-NX) & snickerdoodle one (Zynq-7010)",
+        "Lattice iCE40UP5K & pico2-ice / UPduino v3.1",
+        "Oak Lattice FeatherWing (iCE5LP4K)",
+        "FPGA and PIO Stub",
+        "Digilent Pmod Interface Specification 1.3.1",
+        "FPGA / Space-Electronics Standards Index",
+        "NASA-HDBK-4008/4011, ESA-ASIC-001, GSFC-500-PG-8700.2.7, ECSS-20-40"
+      ]
+    },
+    "116": {
+      "size": 11,
+      "cohesion": 0.36363636363636365,
+      "top_sources": [
+        [
+          "tools/stars_prox/test_prox_check.py",
+          11
+        ]
+      ],
+      "sample_labels": [
+        "test_prox_check.py",
+        "case()",
+        "main()",
+        "Edit the tag line of a hook: fn(line) -> new line, or None to delete the line.",
+        "Scratch",
+        ".chart_sub()",
+        ".close()",
+        ".__init__()",
+        ".run()",
+        ".sub()",
+        ".tag()"
+      ]
+    },
+    "117": {
+      "size": 10,
+      "cohesion": 0.2,
+      "top_sources": [
+        [
+          "docs/ESKF_TESTING_GUIDE.md",
+          5
+        ],
+        [
+          "THIRD_PARTY_LICENSES.md",
+          3
+        ],
+        [
+          "AGENT_WHITEBOARD.md",
+          1
+        ],
+        [
+          "docs/PROBLEM_REPORTS.md",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "ESKF 3-Axis Mag & Multi-Column Bierman Eval",
+        "docs/ESKF_TESTING_GUIDE.md",
+        "Hardware-Free Algorithm Rule (src/math/, src/fusion/)",
+        "Joseph Form Covariance Update Stability",
+        "NIS, NEES & Innovation Whiteness Diagnostics",
+        "test/replay/replay_harness.cpp & Reference CSV Regression",
+        "PR R-59: banked_turn_10s Replay Divergence & Euler Mag Feedback",
+        "ArduPilot Algorithmic Reference",
+        "Mahony et al. (2008) Nonlinear Complementary Filters on SO(3)",
+        "Sol\u00e0 (2017) Quaternion Kinematics for ESKF"
+      ]
+    },
+    "118": {
+      "size": 10,
+      "cohesion": 0.2,
+      "top_sources": [
+        [
+          "src/diag/qf_tick.cpp",
+          4
+        ],
+        [
+          "src/diag/tick_skip.cpp",
+          3
+        ]
+      ],
+      "sample_labels": [
+        "alarm_id_t",
+        "qf_tick.cpp",
+        "tick_skip.cpp",
+        "qf_tick_alarm_cb()",
+        "qf_tick_start()",
+        "qf_tick_stats()",
+        "tick_skip_note()",
+        "tick_skip_step()",
+        "TickSkipStats",
+        "TickSkipStep"
+      ]
+    },
+    "119": {
+      "size": 10,
+      "cohesion": 0.28888888888888886,
+      "top_sources": [
+        [
+          "src/starcom_adapt/bearer_timing.cpp",
+          3
+        ],
+        [
+          "src/starcom_adapt/prox_link_session.cpp",
+          3
+        ],
+        [
+          "src/starcom_adapt/prox/prox_comm.cpp",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "BearerTimingProfile",
+        "MacMib",
+        "proxBindMacChart()",
+        "Scid",
+        "bearer_timing.cpp",
+        "build_prox_mib()",
+        "flight_mac_mib()",
+        "pump_init()",
+        "pump_init_for_this_job()",
+        "pump_synch_timeout_ms()"
+      ]
+    },
+    "120": {
+      "size": 10,
+      "cohesion": 0.35555555555555557,
+      "top_sources": [
+        [
+          "src/logging/log_decimator.cpp",
+          6
+        ],
+        [
+          "src/logging/log_decimator.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "log_decimator.cpp",
+        "log_decimator.h",
+        "FusedState",
+        "LogDecimator",
+        "accumulate_floats()",
+        "average_floats()",
+        "copy_discrete_fields()",
+        "decimator_init()",
+        "decimator_push()",
+        "rc()"
+      ]
+    },
+    "121": {
+      "size": 10,
+      "cohesion": 0.24444444444444444,
+      "top_sources": [
+        [
+          "src/safety/pio_watchdog.cpp",
+          5
+        ],
+        [
+          "src/safety/pio_watchdog.h",
+          2
+        ],
+        [
+          "docs/benchmarks/STAGE11_PIO_WATCHDOG.md",
+          2
+        ],
+        [
+          "docs/benchmarks/STAGE10_BASELINE.md",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "pio_watchdog.cpp",
+        "pio_watchdog.h",
+        "pio_watchdog_deinit()",
+        "pio_watchdog_fault_detected()",
+        "pio_watchdog_feed()",
+        "pio_watchdog_init()",
+        "rc()",
+        "Stage 10 Baseline Performance Benchmark (IVP-87)",
+        "Stage 11 PIO Safety Architecture Benchmark (IVP-91)",
+        "PIO Heartbeat Watchdog State Machine"
+      ]
+    },
+    "122": {
+      "size": 10,
+      "cohesion": 0.24444444444444444,
+      "top_sources": [
+        [
+          "docs/SAD.md",
+          8
+        ],
+        [
+          "docs/REPLUG_LOG.md",
+          1
+        ],
+        [
+          "docs/USER_GUIDE.md",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "USB VBUS POR Replug Log",
+        "RP2350 Dual-Core AMP Execution Architecture",
+        "RocketChip Software Architecture Document (SAD v2.0)",
+        "Gemini Dual-MCU Redundant Architecture",
+        "Fault Handling & PIO Heartbeat Watchdog",
+        "PCM Frame & PSRAM Pre-Launch Ring Buffer",
+        "RP2350 PIO State Machine Allocation",
+        "Cross-Core Seqlock Double-Buffer Pattern",
+        "Multi-Tier Flash Storage (Dual-Sector + LittleFS)",
+        "Three-Posture Safety State Model (Hold / Safe / Launch Abort)"
+      ]
+    },
+    "123": {
+      "size": 10,
+      "cohesion": 0.28888888888888886,
+      "top_sources": [
+        [
+          "docs/hardware/BOARD_COMPARISON.md",
+          5
+        ],
+        [
+          "docs/hardware/ESP32_S3_PIVOT_ANALYSIS.md",
+          3
+        ],
+        [
+          "include/rocketchip/board_fruit_jam.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "RP2350 Board Comparison",
+        "Board Abstraction Layer (Stage G, board.h)",
+        "Feather RP2350 HSTX (#6130, RP2350A)",
+        "Fruit Jam (#6200, RP2350B GCS)",
+        "RP2350B GPIO Pad Isolation at Reset",
+        "ESP32-S3 Pivot Analysis",
+        "Adafruit ESP32-S3 Reverse TFT Feather (#5691)",
+        "ESP-IDF + FreeRTOS Framework",
+        "board_fruit_jam.h",
+        "board()"
+      ]
+    },
+    "124": {
+      "size": 10,
+      "cohesion": 0.2,
+      "top_sources": [
+        [
+          "standards/DEBUG_OUTPUT.md",
+          7
+        ],
+        [
+          "standards/CODING_STANDARDS.md",
+          2
+        ],
+        [
+          "standards/SAFETY_CRITICAL_FILES.md",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "R-25-exec Test-Mode Audit Invariant",
+        "Single-Binary Flight Code Policy",
+        "Debug Output Standards",
+        "Monotonic build iteration tag",
+        "DBG_PRINT / DBG_STATE / DBG_ERROR macros",
+        "picotool (preferred flashing)",
+        "Python serial CLI testing (pyserial)",
+        "rc::rc_log bounded log channel",
+        "USB CDC connection-handling pattern",
+        "Single Memory Domain Limit (Unpartitioned RP2350)"
+      ]
+    },
+    "125": {
+      "size": 10,
+      "cohesion": 0.26666666666666666,
+      "top_sources": [
+        [
+          "docs/WSL_SETUP.md",
+          5
+        ],
+        [
+          "docs/WSL_ROLLBACK_CHECKLIST.md",
+          3
+        ],
+        [
+          "docs/WSL_QUICKSTART.md",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "On-Demand WSL Invocation Pattern",
+        "WSL Quickstart (Daily Usage)",
+        "Dual-Toolchain Exercise (item 17c)",
+        "Try-Until-It-Breaks Steady-State Policy",
+        "WSL Rollback Checklist",
+        "Stable /dev/serial/by-id Device Naming",
+        "udev Rules for Non-Root Serial Access",
+        "USBDEV / STATION_USBDEV Env Vars",
+        "usbipd-win USB Passthrough",
+        "WSL2 Development Environment Setup"
+      ]
+    },
+    "126": {
+      "size": 9,
+      "cohesion": 0.25,
+      "top_sources": [
+        [
+          "src/active_objects/ao_telemetry.cpp",
+          3
+        ],
+        [
+          "src/active_objects/ao_flight_director.cpp",
+          1
+        ],
+        [
+          "src/active_objects/ao_notify.cpp",
+          1
+        ],
+        [
+          "src/cli/cli_actions.cpp",
+          1
+        ],
+        [
+          "src/fusion/eskf_runner.cpp",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "AO_FlightDirector_process_command()",
+        "AO_Notify_post_prearm_fail()",
+        "env_notify_prearm_fail()",
+        "env_process_fd_command()",
+        "vehicle_on_usb_cmd()",
+        "flight_command()",
+        "CommandType",
+        "eskf_runner_end_mahony_startup()",
+        "VehicleFdCmd"
+      ]
+    },
+    "127": {
+      "size": 9,
+      "cohesion": 0.2777777777777778,
+      "top_sources": [
+        [
+          "src/safety/inject_arm_gate.cpp",
+          8
+        ],
+        [
+          "src/active_objects/ao_flight_director.cpp",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "fd_effect_phase_change()",
+        "inject_arm_gate.cpp",
+        "test_mode_boot_ms()",
+        "test_mode_clear_on_idle_exit()",
+        "test_mode_evaluate()",
+        "test_mode_init()",
+        "test_mode_magic_observed_at_boot()",
+        "test_mode_note_phase()",
+        "test_mode_status_string()"
+      ]
+    },
+    "128": {
+      "size": 9,
+      "cohesion": 0.3333333333333333,
+      "top_sources": [
+        [
+          "src/drivers/ws2812_status.cpp",
+          5
+        ],
+        [
+          "src/active_objects/ao_led_engine.cpp",
+          2
+        ],
+        [
+          "src/drivers/status_led.cpp",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "led_set_alternate_if_changed()",
+        "rgb_eq()",
+        "status_led_set_mode_alternate()",
+        "ws2812_set_flash_bar()",
+        "ws2812_set_mode_alternate()",
+        "ws2812_set_rssi_bar()",
+        "ws2812_set_sweep_bar()",
+        "ws2812_show()",
+        "ws2812_rgb_t"
+      ]
+    },
+    "129": {
+      "size": 9,
+      "cohesion": 0.2222222222222222,
+      "top_sources": [
+        [
+          "THIRD_PARTY_LICENSES.md",
+          4
+        ],
+        [
+          "AGENT_WHITEBOARD.md",
+          2
+        ],
+        [
+          "docs/AO_ARCHITECTURE.md",
+          2
+        ],
+        [
+          "docs/PROJECT_STATUS.md",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "RP2350 Spatial & Temporal Partitioning Eval",
+        "STARS PlantUML Statechart Codegen",
+        "docs/AO_ARCHITECTURE.md",
+        "QP/C QV Cooperative Scheduler (100 Hz Base Tick)",
+        "R-5 Full <stdio.h> Removal (include/rocketchip/rc_log.h)",
+        "THIRD_PARTY_LICENSES.md",
+        "Embedded Template Library (ETL) v20.47.1",
+        "Raspberry Pi Pico SDK v2.2.0",
+        "QP/C Real-Time Event Framework v8.1.3"
+      ]
+    },
+    "130": {
+      "size": 9,
+      "cohesion": 0.3055555555555556,
+      "top_sources": [
+        [
+          "src/safety/anomalous_boot.cpp",
+          7
+        ]
+      ],
+      "sample_labels": [
+        "BootSignals",
+        "BootVerdict",
+        "anomalous_boot.cpp",
+        "anomalous_boot_brownout_detected()",
+        "anomalous_boot_init()",
+        "anomalous_boot_verdict()",
+        "anomalous_boot_verdict_name()",
+        "compute_verdict()",
+        "read_prior_uptime_ms()"
+      ]
+    },
+    "131": {
+      "size": 9,
+      "cohesion": 0.2222222222222222,
+      "top_sources": [
+        [
+          "include/rocketchip/job.h",
+          3
+        ],
+        [
+          "include/rocketchip/job_relay.h",
+          2
+        ],
+        [
+          "include/rocketchip/job_station.h",
+          2
+        ],
+        [
+          "include/rocketchip/job_vehicle.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "job.h",
+        "job_relay.h",
+        "job_station.h",
+        "job_vehicle.h",
+        "DeviceRole()",
+        "job()",
+        "job()",
+        "job()",
+        "job()"
+      ]
+    },
+    "132": {
+      "size": 9,
+      "cohesion": 0.3888888888888889,
+      "top_sources": [
+        [
+          "src/fusion/confidence_gate.cpp",
+          5
+        ],
+        [
+          "src/fusion/confidence_gate.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "confidence_gate.cpp",
+        "confidence_gate.h",
+        "ConfidenceInput",
+        "ConfidenceState",
+        "confidence_apply_hysteresis()",
+        "confidence_gate_evaluate()",
+        "confidence_gate_init()",
+        "confidence_raw_ok()",
+        "rc()"
+      ]
+    },
+    "133": {
+      "size": 9,
+      "cohesion": 0.2777777777777778,
+      "top_sources": [
+        [
+          "docs/decisions/prompts/ud_benchmark_prompt.md",
+          4
+        ],
+        [
+          "docs/decisions/prompts/MMAE_PIVOT_IMPLEMENTATION_PROMPT.md",
+          3
+        ],
+        [
+          "src/fusion/eskf_codegen.cpp",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "eskf_codegen.cpp",
+        "Bierman Scalar Measurement Update",
+        "Confidence Gate (pyro/action gating)",
+        "24-State ESKF (Error-State Kalman Filter)",
+        "Codegen FPFT (SymPy-generated covariance propagation)",
+        "RP2350 DCP (Double-precision Coprocessor)",
+        "UD Factorization + DCP Float64 Benchmark Prompt",
+        "UD Factorization (Thornton temporal update)",
+        "codegen_fpft()"
+      ]
+    },
+    "134": {
+      "size": 9,
+      "cohesion": 0.3333333333333333,
+      "top_sources": [
+        [
+          "src/logging/data_convert.cpp",
+          7
+        ],
+        [
+          "src/logging/data_convert.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "data_convert.cpp",
+        "data_convert.h",
+        "clamp_round_i16()",
+        "clamp_round_i32()",
+        "clamp_round_i8()",
+        "clamp_round_u16()",
+        "fused_to_telemetry()",
+        "rc()",
+        "telemetry_to_fused_approx()"
+      ]
+    },
+    "135": {
+      "size": 9,
+      "cohesion": 0.2777777777777778,
+      "top_sources": [
+        [
+          "src/safety/station_phy_scan.h",
+          6
+        ]
+      ],
+      "sample_labels": [
+        "station_phy_scan.h",
+        "PhyScan",
+        "PhyScanKey",
+        "RadioConfigEntry",
+        "phy_scan_count()",
+        "phy_scan_entry_eq()",
+        "phy_scan_same()",
+        "phy_scan_slowest_nav_hz()",
+        "phy_scan_tick()"
+      ]
+    },
+    "136": {
+      "size": 9,
+      "cohesion": 0.3055555555555556,
+      "top_sources": [
+        [
+          "docs/design/ITEM3_P33_AO_RADIO_STATE_CHART_2026-11-29.md",
+          8
+        ],
+        [
+          "docs/flight_director/TOOLCHAIN_EVALUATION.md",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "AO_Radio (idle / tx / rx / retune-in-progress)",
+        "ao_telemetry.cpp (starcom_poll_mac_radio)",
+        "CCSDS 211.0-B-6 Proximity-1 Tables 6-10..6-12",
+        "COMM_CHANGE Echo Gate & Project Additions (PA1-PA7)",
+        "Item 3 Phase 3.3 AO_Radio State Chart (D-STATES)",
+        "MacSession (starcom/src/ccsds/mac.cpp)",
+        "rfm95w Driver (split rx_set / tx_set / chip_set)",
+        "STARS ProxHalfDuplex Codegen (src/starcom_adapt/prox_gen)",
+        "STARS Autocoder (JPL / fprime-community)"
+      ]
+    },
+    "137": {
+      "size": 9,
+      "cohesion": 0.2222222222222222,
+      "top_sources": [
+        [
+          "docs/tools/LOCAL_LLM_COMPANION_RESEARCH.md",
+          4
+        ],
+        [
+          "docs/tools/GRAPHIFY_USAGE.md",
+          3
+        ],
+        [
+          "standards/AUDIT_GUIDANCE.md",
+          1
+        ],
+        [
+          "docs/tools/STARS_CODEGEN_APPROACH.md",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "Tier 1 Gate Integrity & Bidirectional bench_sim Audit",
+        "graphify-out/claude-build-2026-06-28 Curated Baseline",
+        "scripts/graphify_curate.py & scripts/graphify_verify.py",
+        "Graphify Usage Guide",
+        "Local LLM Companion Research Collection",
+        "MoE CPU/GPU Offload (llama.cpp) & Quantization / KV-Cache Dial",
+        "Odysseus Workspace & Companion Model Shortlist (Qwen3.6-35B-A3B, Devstral, Gemma 4, Nemotron)",
+        "Verifiability Principle & Inverted Error Economics",
+        "79,488-Case Table Test & Mutation Check (test_prox_table.c)"
+      ]
+    },
+    "138": {
+      "size": 9,
+      "cohesion": 0.25,
+      "top_sources": [
+        [
+          "docs/tools/OPENROCKET_USAGE.md",
+          9
+        ]
+      ],
+      "sample_labels": [
+        "OpenRocket Usage Guide",
+        "Estes Big Daddy .rkt vehicle model",
+        "CONTENT_VALIDATION evidence discipline",
+        "test_flight_director_replay.cpp",
+        "OpenRocket (OR)",
+        "R-28 Pivot (phase-window event assertions)",
+        "test_replay_regression.cpp",
+        "R(q) lateral-motion converter limitation",
+        "trajectory_to_sensors.py converter"
+      ]
+    },
+    "139": {
+      "size": 8,
+      "cohesion": 0.25,
+      "top_sources": [
+        [
+          "docs/CCSDS_REWORK_REGISTER.md",
+          4
+        ],
+        [
+          "docs/PROBLEM_REPORTS.md",
+          2
+        ],
+        [
+          "AGENT_WHITEBOARD.md",
+          1
+        ],
+        [
+          "docs/EXTERNAL_RESOURCES.md",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "CCSDS EDS (876.0-B-1) to XTCE (660.0-B-2) Pipeline",
+        "docs/CCSDS_REWORK_REGISTER.md",
+        "Pre-FSK Item 4 Book Sublayers (spdu, frame_sublayer, SpacePacketEndpoint)",
+        "rc_sdu_codecs.{h,cpp} (301.0-B-4 CUC & Directional APIDs)",
+        "docs/gcs/yamcs/mdb/generate_mdb.py (XTCE 660.0-B-2)",
+        "yamcs/pymdb & lasp/space_packet_parser",
+        "Closed Pre-FSK Item 3 PRs (R-35..R-74, R-47, R-52)",
+        "PR R-49 / R-51 / R-53: Starcom Full-Duplex & FOP-P State Gaps"
+      ]
+    },
+    "140": {
+      "size": 8,
+      "cohesion": 0.5,
+      "top_sources": [
+        [
+          "src/fusion/ud_factor.cpp",
+          6
+        ],
+        [
+          "src/fusion/eskf_core.cpp",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "ud_factor.cpp",
+        "factorize_from_dense()",
+        "bierman_compute_fg()",
+        "bierman_forward_pass()",
+        "bierman_scalar_update()",
+        "ud_factorize()",
+        "ud_to_dense()",
+        "UD24"
+      ]
+    },
+    "141": {
+      "size": 8,
+      "cohesion": 0.35714285714285715,
+      "top_sources": [
+        [
+          "src/fusion/wmm_tables.cpp",
+          5
+        ],
+        [
+          "src/fusion/wmm_tables.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "wmm_tables.cpp",
+        "wmm_tables.h",
+        "interp()",
+        "rc()",
+        "wmm_get_declination()",
+        "wmm_get_earth_field_ned()",
+        "wmm_get_field()",
+        "WmmField"
+      ]
+    },
+    "142": {
+      "size": 8,
+      "cohesion": 0.5,
+      "top_sources": [
+        [
+          "src/logging/flight_log_layout.h",
+          8
+        ]
+      ],
+      "sample_labels": [
+        "flight_log_layout.h",
+        "flight_log_first_frame_in_sector()",
+        "flight_log_frame_offset()",
+        "flight_log_frame_size_valid()",
+        "flight_log_frames_in_sector()",
+        "flight_log_sector_data_start()",
+        "flight_log_sector_of_frame()",
+        "flight_log_sectors_needed()"
+      ]
+    },
+    "143": {
+      "size": 8,
+      "cohesion": 0.32142857142857145,
+      "top_sources": [
+        [
+          "src/logging/pcm_frame.cpp",
+          6
+        ]
+      ],
+      "sample_labels": [
+        "pcm_frame.cpp",
+        "pcm_decode_standard()",
+        "pcm_encode_event()",
+        "pcm_encode_standard()",
+        "pcm_find_sync()",
+        "pcm_pack_event_slot()",
+        "PcmFrameEvent",
+        "PcmFrameStandard"
+      ]
+    },
+    "144": {
+      "size": 8,
+      "cohesion": 0.2857142857142857,
+      "top_sources": [
+        [
+          "docs/decisions/FAULT_RECOVERY_2026-05-14.md",
+          4
+        ],
+        [
+          "src/safety/anomalous_boot.h",
+          2
+        ],
+        [
+          "src/safety/crash_record.cpp",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "anomalous_boot.h",
+        "CrashReason",
+        "In-Flight Fault Recovery Architecture \u2014 Phase-Aware Dispatch",
+        "Anomalous-Boot Confidence Gate",
+        "flight_in_progress Sentinel (kAbort Invariant)",
+        "FlightPhase::kFault Explicit Value + LED Pattern",
+        "BootVerdict()",
+        "crash_record_capture()"
+      ]
+    },
+    "145": {
+      "size": 8,
+      "cohesion": 0.25,
+      "top_sources": [
+        [
+          "src/safety/pyro_edge_logger.cpp",
+          6
+        ]
+      ],
+      "sample_labels": [
+        "pyro_edge_logger.cpp",
+        "PyroEdgeEvent",
+        "gpio_edge_callback()",
+        "pyro_edge_logger_count()",
+        "pyro_edge_logger_dump_cli()",
+        "pyro_edge_logger_get()",
+        "pyro_edge_logger_init()",
+        "uint"
+      ]
+    },
+    "146": {
+      "size": 8,
+      "cohesion": 0.25,
+      "top_sources": [
+        [
+          "docs/ROCKETCHIP_OS.md",
+          4
+        ],
+        [
+          "docs/USER_GUIDE.md",
+          4
+        ]
+      ],
+      "sample_labels": [
+        "src/cli/cli_menus.h (Role Menu Tables & Gates)",
+        "RocketChip OS (RC_OS) CLI",
+        "StationOutputMode (kAnsi/kCsv/kMavlink/kMenu)",
+        "Terminal-Connected Guard (stdio_usb_connected)",
+        "Two-Tier Go/No-Go Pre-Arm Poll (go_nogo_evaluate)",
+        "Vehicle & Station LED State Vocabulary",
+        "RocketChip Quick Reference Card (USER_GUIDE)",
+        "Private SCID Caveat (CCSDS 320.0-M-7)"
+      ]
+    },
+    "147": {
+      "size": 8,
+      "cohesion": 0.25,
+      "top_sources": [
+        [
+          "docs/flight_director/STATE_MACHINE_FORMALISM_RESEARCH.md",
+          8
+        ]
+      ],
+      "sample_labels": [
+        "State Machine Formalism Research",
+        "Pure Mealy Machine",
+        "Pure Moore Machine",
+        "NASA Perseverance FSW (~40 HSMs)",
+        "QEP (Quantum Event Processor)",
+        "QF+QV Active Object Framework",
+        "Transition-Gated Irreversible Actions",
+        "UML Statecharts (Harel hybrid formalism)"
+      ]
+    },
+    "148": {
+      "size": 8,
+      "cohesion": 0.35714285714285715,
+      "top_sources": [
+        [
+          "tools/stars_prox/README.md",
+          4
+        ],
+        [
+          "standards/CODING_STANDARDS.md",
+          2
+        ],
+        [
+          "tools/stars_prox/requirements.txt",
+          1
+        ],
+        [
+          "tools/stars_prox/STARS_PIN.txt",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "Adopted (Third-Party/Vendored) Code Policy",
+        "Auto-Generated Code Policy",
+        "tools/stars_prox: STARS Codegen Tooling",
+        "prox_check.py & book_model.py Independent Oracle",
+        "ProxHalfDuplex.plantuml (STARS Chart)",
+        "regenerate.py & check_committed.py",
+        "Hash-Pinned Python Dependencies (requirements.txt)",
+        "STARS Pin Configuration (STARS_PIN.txt)"
+      ]
+    },
+    "149": {
+      "size": 7,
+      "cohesion": 0.2857142857142857,
+      "top_sources": [
+        [
+          "src/active_objects/ao_logger.cpp",
+          2
+        ],
+        [
+          "src/flight_director/flight_director.cpp",
+          2
+        ],
+        [
+          "src/active_objects/ao_flight_director.cpp",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "fd_effect_log_pyro()",
+        "AO_Logger_log_event()",
+        "logger_ao_running()",
+        "fd_effect_host_last_pyro()",
+        "fd_effect_log_pyro()",
+        "LogEventId",
+        "PyroChannel"
+      ]
+    },
+    "150": {
+      "size": 7,
+      "cohesion": 0.3333333333333333,
+      "top_sources": [
+        [
+          "src/active_objects/ao_rf_manager.cpp",
+          3
+        ],
+        [
+          "src/active_objects/ao_notify.cpp",
+          2
+        ],
+        [
+          "src/safety/rf_link_health.h",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "AO_Notify_post_vehicle_found()",
+        "AO_Notify_post_vehicle_lost()",
+        "AO_RfManager_on_mac_link_loss()",
+        "AO_RfManager_sync_mac_link()",
+        "apply_mac_step()",
+        "RfMacLossReason",
+        "rf_mac_loss_reason_name()"
+      ]
+    },
+    "151": {
+      "size": 7,
+      "cohesion": 0.3333333333333333,
+      "top_sources": [
+        [
+          "src/active_objects/ao_radio_qstate.h",
+          4
+        ],
+        [
+          "src/active_objects/ao_radio.cpp",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "AO_Radio_qstate()",
+        "ao_radio_qstate.h",
+        "radio_ao_gate_rx_allowed()",
+        "radio_ao_gate_tx_allowed()",
+        "radio_ao_next_qstate()",
+        "RadioAoQState",
+        "rc"
+      ]
+    },
+    "152": {
+      "size": 7,
+      "cohesion": 0.2857142857142857,
+      "top_sources": [
+        [
+          "docs/ADVANCED_SETTINGS.md",
+          4
+        ],
+        [
+          "docs/PROBLEM_REPORTS.md",
+          2
+        ],
+        [
+          "AGENT_WHITEBOARD.md",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "AGENT_WHITEBOARD.md",
+        "Bierman UD Sole ESKF Measurement Path",
+        "docs/ADVANCED_SETTINGS.md",
+        "Opt-In Mission Profile Wizard Gate",
+        "Zero-Delay (0 s) Event Pyro Rule",
+        "PR R-34: Fruit Jam Station ~10-Min Live-Link Freeze",
+        "PR R-39: PIO Backup Deploy Timer WIP Gating & OptionalParam"
+      ]
+    },
+    "153": {
+      "size": 7,
+      "cohesion": 0.2857142857142857,
+      "top_sources": [
+        [
+          "AGENTS.md",
+          3
+        ],
+        [
+          "docs/PROJECT_STATUS.md",
+          3
+        ],
+        [
+          "AGENT_WHITEBOARD.md",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "ROCKETCHIP_DEV_MODE Field Build Gating",
+        "AGENTS.md",
+        "ASD-STE100 Simplified Technical English",
+        "CCSDS Blue Books First Rule",
+        "docs/PROJECT_STATUS.md",
+        "Post-Item-4 Safety PRs (53fff8be C-M4 ARM-Bypass, c8d60583 Debug Gating)",
+        "Tiny 2350 (PIM721) Phase 1 Bring-Up"
+      ]
+    },
+    "154": {
+      "size": 7,
+      "cohesion": 0.3333333333333333,
+      "top_sources": [
+        [
+          "docs/RADIO_TELEMETRY_STATUS.md",
+          5
+        ],
+        [
+          "AGENT_WHITEBOARD.md",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "Pre-FSK AO/QEP & Driver Rewrite Sequence",
+        "src/drivers/rfm95w.* Rewrite",
+        "docs/RADIO_TELEMETRY_STATUS.md",
+        "IVP-63 FSK Continuous Bitstream (Separate Driver from LoRa)",
+        "DeviceRole Three-Job Architecture (Vehicle, Station, Relay)",
+        "Three-Layer Telemetry Model (PSRAM Log, Live LoRa, Post-Flight Replay)",
+        "RFM95W TX Power Policy (2-17 dBm Continuous, +20 dBm Opt-In)"
+      ]
+    },
+    "155": {
+      "size": 7,
+      "cohesion": 0.2857142857142857,
+      "top_sources": [
+        [
+          "docs/decisions/NOTIFY_CONTRACT.md",
+          4
+        ],
+        [
+          "docs/agents/LESSONS_LEARNED.md",
+          2
+        ],
+        [
+          "docs/SCAFFOLDING.md",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "LL-35: Stack-Local QEvt Use-After-Free (Use static)",
+        "LL-37: Rule-Citation & Standards-Precedence Discipline",
+        "Stage L Beacon Overlay Composition (beacon_auto / beacon_manual)",
+        "Three-Layer Core 1 Vitality Defense-in-Depth",
+        "Direct Notify Backend Calls (P10 Rule 9 Compliance)",
+        "Notification Engine Contract (AO_Notify)",
+        "src/active_objects/ QP/C AO Modules"
+      ]
+    },
+    "156": {
+      "size": 7,
+      "cohesion": 0.5714285714285714,
+      "top_sources": [
+        [
+          "src/drivers/spi_bus.cpp",
+          7
+        ]
+      ],
+      "sample_labels": [
+        "spi_bus.cpp",
+        "count_error_if()",
+        "count_not_ready()",
+        "spi_bus_read_burst()",
+        "spi_bus_ready()",
+        "spi_bus_write_burst()",
+        "spi_bus_write_reg()"
+      ]
+    },
+    "157": {
+      "size": 7,
+      "cohesion": 0.2857142857142857,
+      "top_sources": [
+        [
+          "src/core1/sensor_core1.cpp",
+          7
+        ]
+      ],
+      "sample_labels": [
+        "Core1SensorCycle",
+        "baroCycle",
+        "calFeedCycle",
+        "gpsCycle",
+        "imuConsecFail",
+        "lastGpsReadUs",
+        "mcuTempCycle"
+      ]
+    },
+    "158": {
+      "size": 7,
+      "cohesion": 0.2857142857142857,
+      "top_sources": [
+        [
+          "docs/decisions/STAGE_T_CONTINUATION_COUNCIL.md",
+          6
+        ],
+        [
+          "docs/decisions/Telem+logging/council_telemetry_protocol.md",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "COP-1 Not Pursued",
+        "MAV_CMD Dedupe (newest-wins)",
+        "RP2350 XOSC Clock Drift (\u00b130 ppm)",
+        "Stage T Continuation Council Review",
+        "T13 LQ-Adaptive Retry",
+        "T14 RxDone-Anchored TX (ACQ to TRACK State Machine)",
+        "MAVLink v2 (secondary encoder)"
+      ]
+    },
+    "159": {
+      "size": 7,
+      "cohesion": 0.3333333333333333,
+      "top_sources": [
+        [
+          "docs/decisions/TITAN_BOARD_ANALYSIS.md",
+          7
+        ]
+      ],
+      "sample_labels": [
+        "ADXL375 High-G Accelerometer",
+        "F' (F Prime) Flight Software Framework",
+        "F' Multicore Limitation (single-core on MCU)",
+        "Gemini Hardware-Voted Pyro Safety (discrete AND gates)",
+        "Hybrid Architecture (Pi Zero 2 W + RP2350)",
+        "Titan Board Path & Market Value Analysis",
+        "Titan Tier (Pro Flight Computer)"
+      ]
+    },
+    "160": {
+      "size": 7,
+      "cohesion": 0.2857142857142857,
+      "top_sources": [
+        [
+          "docs/PROJECT_OVERVIEW.md",
+          4
+        ],
+        [
+          "docs/EXTERNAL_RESOURCES.md",
+          3
+        ]
+      ],
+      "sample_labels": [
+        "esa/asn1scc & SpaceCreator EDS-to-ASN.1 Chain",
+        "docs/EXTERNAL_RESOURCES.md",
+        "nasa/CF (CFDP 727.0-B-5) & nasa/CryptoLib (SDLS 355.0-B-2)",
+        "Booster Packs & Telstar RC/Video Module",
+        "docs/PROJECT_OVERVIEW.md",
+        "Gemini Dual-MCU Redundant Carrier Board",
+        "Product Tiers (Core, Main, Titan, Nova)"
+      ]
+    },
+    "161": {
+      "size": 7,
+      "cohesion": 0.2857142857142857,
+      "top_sources": [
+        [
+          "docs/DYNAMIC_VALIDATION.md",
+          7
+        ]
+      ],
+      "sample_labels": [
+        "Allan Variance Static Characterization",
+        "Elevator Test (baro altitude fusion)",
+        "Vehicle GPS-vs-INS Comparison",
+        "Dynamic Validation Methods (Physical ESKF Verification)",
+        "Pendulum Test",
+        "Data Logging + Replay Infrastructure",
+        "Turntable / Known-Rotation Test"
+      ]
+    },
+    "162": {
+      "size": 7,
+      "cohesion": 0.5714285714285714,
+      "top_sources": [
+        [
+          "docs/gcs/yamcs/README.md",
+          3
+        ],
+        [
+          "docs/gcs/yamcs/etc/yamcs.rocketchip.yaml",
+          2
+        ],
+        [
+          "docs/gcs/yamcs/etc/yamcs.yaml",
+          1
+        ],
+        [
+          "docs/gcs/yamcs/docker-compose.yml",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "Yamcs rocketchip Instance Config",
+        "UdpTmDataLink (udp-tm-in on port 10015)",
+        "Yamcs Global Server Config (HTTP :8090)",
+        "rocketchip-yamcs Docker Service (5.14.0)",
+        "Yamcs Mission Server & XTCE MDB",
+        "mdb/generate_mdb.py -> mdb/rocketchip.xml (XTCE 1.2)",
+        "tests/verify_xtce_parity.py (ctest XTCE Oracle)"
+      ]
+    },
+    "163": {
+      "size": 7,
+      "cohesion": 0.2857142857142857,
+      "top_sources": [
+        [
+          "docs/flight_director/ACTIVE_OBJECT_MIGRATION.md",
+          5
+        ],
+        [
+          "include/rocketchip/ao_signals.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "Active Object Migration Plan (Stage 9)",
+        "Active Objects (FlightDirector/LedEngine/Logger/Telemetry/ErrorHandler)",
+        "Event Catalog (publish-subscribe signals)",
+        "QV Cooperative Scheduler (replaces superloop)",
+        "Static Event Allocation (QF_MAX_EPOOL=0)",
+        "ao_signals.h",
+        "rc()"
+      ]
+    },
+    "164": {
+      "size": 7,
+      "cohesion": 0.2857142857142857,
+      "top_sources": [
+        [
+          "docs/flight_director/FLIGHT_DIRECTOR_DESIGN.md",
+          7
+        ]
+      ],
+      "sample_labels": [
+        "Abort Behavior Matrix (profile-defined per source phase)",
+        "Action Executor (fire_pyro/set_led/start_log)",
+        "Command Handler (validates commands to events)",
+        "Condition Evaluator (16 guard functions)",
+        "Flight Director Runtime Engine",
+        "Flight Director Design Specification (DEPRECATED)",
+        "Two-Tier Pre-Arm Checks"
+      ]
+    },
+    "165": {
+      "size": 7,
+      "cohesion": 0.2857142857142857,
+      "top_sources": [
+        [
+          "src/flight_director/mission_profile.h",
+          2
+        ],
+        [
+          "src/flight_director/mission_profile_data.h",
+          2
+        ],
+        [
+          "docs/UNIQUE_COMMENT_ITEMS.md",
+          2
+        ],
+        [
+          "docs/flight_director/FLIGHT_DIRECTOR_DESIGN.md",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "Mission Profile (configuration data)",
+        "mission_profile.h",
+        "mission_profile_data.h",
+        "rc()",
+        "ProfileId()",
+        "Unique Comment Items Audit Artifact",
+        "VALIDATE Values (Need Flight Testing)"
+      ]
+    },
+    "166": {
+      "size": 7,
+      "cohesion": 0.2857142857142857,
+      "top_sources": [
+        [
+          "docs/flight_director/RESEARCH.md",
+          7
+        ]
+      ],
+      "sample_labels": [
+        "Action Executor",
+        "Command/Event/State Separation",
+        "Command Handler (pre-arm validation)",
+        "Condition Evaluator",
+        "Guard Function Inventory",
+        "Multi-Method Voting (AND/OR/PRIMARY+TIMEOUT)",
+        "Two-Tier Pre-Arm Checks"
+      ]
+    },
+    "167": {
+      "size": 7,
+      "cohesion": 0.2857142857142857,
+      "top_sources": [
+        [
+          "docs/hardware/PIO_BUDGET.md",
+          4
+        ],
+        [
+          "docs/hardware/STATUS_INDICATORS.md",
+          2
+        ],
+        [
+          "docs/hardware/FPGA/README.md",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "Dissimilar FPGA Hardware Monitor & Analog UVLO",
+        "RP2350 PIO Budget and Claim Map",
+        "pio/backup_timer.pio & src/safety/pio_backup_timer.*",
+        "pio/heartbeat_watchdog.pio & src/safety/pio_watchdog.*",
+        "src/drivers/ws2812_status.cpp (PIO0 WS2812)",
+        "Status Indicators and Messages",
+        "ao_led_engine.cpp & include/rocketchip/led_patterns.h"
+      ]
+    },
+    "168": {
+      "size": 7,
+      "cohesion": 0.2857142857142857,
+      "top_sources": [
+        [
+          "profiles/README.md",
+          3
+        ],
+        [
+          "docs/tools/RECENCY_AUDIT.md",
+          3
+        ],
+        [
+          "standards/AO_COMMANDMENTS.md",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "Flight Director Thresholds & Safety Lockouts (DEPLOY_LOCKOUT_MPS, APOGEE_LOCKOUT_MS)",
+        "scripts/generate_profile.py & rocket.cfg / hab.cfg",
+        "Mission Profiles (.cfg -> generate_profile.py -> C++ Header)",
+        "AO_HealthMonitor, AO_RfManager, AO_FlightDirector",
+        "scripts/audit/find_dead_code.py & survey_test_subjects.py",
+        "Recency Audit Tool Documentation",
+        "tools/recency_audit.py"
+      ]
+    },
+    "169": {
+      "size": 7,
+      "cohesion": 0.47619047619047616,
+      "top_sources": [
+        [
+          "tools/stars_prox/spec/book_tables.md",
+          2
+        ],
+        [
+          "tools/stars_prox/spec/project_rulings_2026-11-28_duke_addendum.md",
+          1
+        ],
+        [
+          "tools/stars_prox/spec/project_rulings_2026-11-28_hailing_default.md",
+          1
+        ],
+        [
+          "tools/stars_prox/spec/project_rulings_2026-11-28_token_pass_limit.md",
+          1
+        ],
+        [
+          "tools/stars_prox/spec/project_rulings_2026-12-09_step3_reconnect.md",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "CCSDS 211.0-B-6 Prox-1 Book Tables (6-10, 6-11, 6-12)",
+        "Duke D-STATES Rulings (1-10b, N1-N3)",
+        "Project Rulings Addendum: Duke Review (2026-11-28)",
+        "Project Rulings Addendum: Hailing Default HC1 (2026-11-28)",
+        "Project Rulings Addendum: Token Pass Limit & Reboot Recovery (2026-11-28)",
+        "Project Rulings Addendum: Step 3 Reconnect (2026-12-09)",
+        "Prox-1 Project Rulings Base Spec"
+      ]
+    },
+    "170": {
+      "size": 7,
+      "cohesion": 0.2857142857142857,
+      "top_sources": [
+        [
+          "standards/AUDIT_GUIDANCE.md",
+          4
+        ],
+        [
+          "standards/AO_COMMANDMENTS.md",
+          2
+        ],
+        [
+          "standards/AK_GUIDELINES.md",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "AK Behavioral Guidelines (Think Before Coding, Simplicity, Surgical Changes, Goal-Driven Execution)",
+        "AO Commandments I-XII (Active Object Design Rules)",
+        "Samek PSiCC2 & QP/C Active Object Specifications",
+        "RocketChip Master Audit Guidance (7-Tier Procedure)",
+        "JSF AV C++, Power of 10, JPL C Standard, IEEE 1028-2008, NASA SWEHB",
+        "Audit Integrity Rules (Hand-Read Evidence, Two-Count Derivation, Second Reader)",
+        "Appendix C: DO-178C PR Lifecycle & Cat 1-4 Remediation Ordering"
+      ]
+    },
+    "171": {
+      "size": 7,
+      "cohesion": 0.2857142857142857,
+      "top_sources": [
+        [
+          "docs/VERIFICATION_OVERVIEW.md",
+          7
+        ]
+      ],
+      "sample_labels": [
+        "Bench Flight Simulation",
+        "Dynamic Validation (Physical Tests)",
+        "Five-Layer Verification Strategy",
+        "Hardware Soak Tests",
+        "Host Unit Tests (GoogleTest)",
+        "SPIN Formal Verification",
+        "RocketChip Verification Overview"
+      ]
+    },
+    "172": {
+      "size": 6,
+      "cohesion": 0.3333333333333333,
+      "top_sources": [
+        [
+          "docs/gcs/README.md",
+          4
+        ],
+        [
+          "docs/gcs/ait/README.md",
+          1
+        ],
+        [
+          "docs/gcs/qgcs/README.md",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "NASA-AMMOS AIT Placeholder Config",
+        "Host Ground-Station Configs Overview",
+        "src/station/gcs_mavlink.{h,cpp}",
+        "OpenC3 COSMOS (Reference Only, Not Adopted)",
+        "standards/TIME_STANDARD.md (CUC/TAI/UTC)",
+        "QGroundControl Placeholder Config"
+      ]
+    },
+    "173": {
+      "size": 6,
+      "cohesion": 0.3333333333333333,
+      "top_sources": [
+        [
+          "src/starcom_adapt/prox_link_session.h",
+          2
+        ],
+        [
+          "src/starcom_adapt/starcom_diag_events.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "array",
+        "prox_link_session.h",
+        "starcom_diag_events.h",
+        "starcom",
+        "kCmdAckApid()",
+        "TurnEvent()"
+      ]
+    },
+    "174": {
+      "size": 6,
+      "cohesion": 0.3333333333333333,
+      "top_sources": [
+        [
+          "docs/gcs/openmct/hello-world/package.json",
+          6
+        ]
+      ],
+      "sample_labels": [
+        "package.json",
+        "dependencies",
+        "openmct",
+        "description",
+        "name",
+        "private"
+      ]
+    },
+    "175": {
+      "size": 6,
+      "cohesion": 0.4666666666666667,
+      "top_sources": [
+        [
+          "src/calibration/lm_solver.cpp",
+          5
+        ],
+        [
+          "src/calibration/lm_solver.h",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "lm_solver.cpp",
+        "lm_solver.h",
+        "back_substitute()",
+        "forward_eliminate()",
+        "lm_compute_step()",
+        "mat_inverse()"
+      ]
+    },
+    "176": {
+      "size": 6,
+      "cohesion": 0.3333333333333333,
+      "top_sources": [
+        [
+          "src/fusion/eskf_runner.h",
+          6
+        ]
+      ],
+      "sample_labels": [
+        "eskf_runner.h",
+        "eskf_brake_state()",
+        "eskf_is_disabled()",
+        "eskf_note_divergence()",
+        "eskf_reenable()",
+        "rc()"
+      ]
+    },
+    "177": {
+      "size": 6,
+      "cohesion": 0.3333333333333333,
+      "top_sources": [
+        [
+          "src/logging/flash_flush.h",
+          2
+        ],
+        [
+          "src/logging/flight_table.h",
+          2
+        ],
+        [
+          "src/logging/ring_buffer.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "flash_flush.h",
+        "flight_table.h",
+        "ring_buffer.h",
+        "FlushResult()",
+        "rc()",
+        "rc()"
+      ]
+    },
+    "178": {
+      "size": 6,
+      "cohesion": 0.5333333333333333,
+      "top_sources": [
+        [
+          "src/safety/station_fault_inject.cpp",
+          6
+        ]
+      ],
+      "sample_labels": [
+        "station_fault_inject.cpp",
+        "fault_force_station_ack_suppress()",
+        "fault_force_station_gps_loss()",
+        "fault_force_station_gps_restore()",
+        "fault_force_station_rx_drop()",
+        "fis_test_mode_gate()"
+      ]
+    },
+    "179": {
+      "size": 6,
+      "cohesion": 0.4,
+      "top_sources": [
+        [
+          "docs/AO_ARCHITECTURE.md",
+          5
+        ],
+        [
+          "docs/PROJECT_STATUS.md",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "AO_HealthMonitor (ao_health_monitor.cpp)",
+        "AO_LedEngine (ao_led_engine.cpp)",
+        "AO_Notify (ao_notify.cpp)",
+        "AO_RfManager (ao_rf_manager.cpp)",
+        "2-Layer Core 1 Vitality Model",
+        "Stage T AO_RfManager & RP2350-E2 Spinlock Fix"
+      ]
+    },
+    "180": {
+      "size": 6,
+      "cohesion": 0.4,
+      "top_sources": [
+        [
+          "docs/AO_ARCHITECTURE.md",
+          2
+        ],
+        [
+          "docs/RADIO_RATE_ROOTCAUSE_PLAN_2026-09-04.md",
+          2
+        ],
+        [
+          "docs/RADIO_SOAK_PASS_AB_2026-09-03.md",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "AO_Radio (ao_radio.cpp)",
+        "AO_Telemetry (ao_telemetry.cpp)",
+        "docs/RADIO_RATE_ROOTCAUSE_PLAN_2026-09-04.md",
+        "R-32 Rate Ceiling Hypotheses H1-H6",
+        "docs/RADIO_SOAK_PASS_AB_2026-09-03.md",
+        "Two-Board LoRa Soak Pass A (Seq) vs Pass B (Expedited)"
+      ]
+    },
+    "181": {
+      "size": 6,
+      "cohesion": 0.3333333333333333,
+      "top_sources": [
+        [
+          "docs/hardware/AETHER_BOOSTER_PACK.md",
+          6
+        ]
+      ],
+      "sample_labels": [
+        "Aether Booster Pack Air Data Sensing System",
+        "Aether-R (Flush Rocket Air Data FADS)",
+        "Aether-U (Multi-Hole Probe for UAS)",
+        "arXiv:2505.03331 9-Hole Miniature Multihole Airflow Sensor",
+        "NASA TP-1999-209012 & Space Shuttle SEADS FADS Heritage",
+        "SDP31 / MS5611 Differential & Absolute Pressure Sensors"
+      ]
+    },
+    "182": {
+      "size": 6,
+      "cohesion": 0.3333333333333333,
+      "top_sources": [
+        [
+          "standards/RP2350_ERRATA.md",
+          5
+        ],
+        [
+          "standards/SAFETY_CRITICAL_FILES.md",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "RP2350 Silicon Errata Compliance Matrix",
+        "RP2350 E11: XIP Cache Clean Tag Modification",
+        "RP2350 E12: USB Status Signal Sync",
+        "RP2350 E2: SIO Spinlock Mirror Writes",
+        "RP2350 E9: Bank 0 GPIO Pad Leakage (A2)",
+        "Tier 4: Flash Writers & Crash Record"
+      ]
+    },
+    "183": {
+      "size": 5,
+      "cohesion": 0.4,
+      "top_sources": [
+        [
+          "src/active_objects/ao_notify.cpp",
+          4
+        ]
+      ],
+      "sample_labels": [
+        "AO_Notify_post_cal_intent()",
+        "CalIntentEvt",
+        "intent",
+        "super",
+        "CalIntent"
+      ]
+    },
+    "184": {
+      "size": 5,
+      "cohesion": 0.4,
+      "top_sources": [
+        [
+          "src/active_objects/ao_notify.cpp",
+          5
+        ]
+      ],
+      "sample_labels": [
+        "StationLinkEvt",
+        "apply",
+        "mode",
+        "rssi",
+        "super"
+      ]
+    },
+    "185": {
+      "size": 5,
+      "cohesion": 0.6,
+      "top_sources": [
+        [
+          "src/active_objects/radio_post_tx_lock.h",
+          4
+        ]
+      ],
+      "sample_labels": [
+        "radio_post_tx_lock.h",
+        "post_tx_lock_format()",
+        "post_tx_lock_note_poll()",
+        "post_tx_lock_note_tx_done()",
+        "PostTxLockStats"
+      ]
+    },
+    "186": {
+      "size": 5,
+      "cohesion": 0.6,
+      "top_sources": [
+        [
+          "src/active_objects/radio_tx_force.h",
+          4
+        ]
+      ],
+      "sample_labels": [
+        "radio_tx_force_arm()",
+        "radio_tx_force_on_start()",
+        "radio_tx_timeout_counts()",
+        "radio_tx_force.h",
+        "RadioTxForceLatch"
+      ]
+    },
+    "187": {
+      "size": 5,
+      "cohesion": 0.4,
+      "top_sources": [
+        [
+          "include/rocketchip/rgb_led_animate.h",
+          4
+        ]
+      ],
+      "sample_labels": [
+        "rgb_led_animate.h",
+        "ch",
+        "rgb_hsv_to_rgb()",
+        "rgb_pwm_level()",
+        "v()"
+      ]
+    },
+    "188": {
+      "size": 5,
+      "cohesion": 0.4,
+      "top_sources": [
+        [
+          "src/shared_state.cpp",
+          5
+        ]
+      ],
+      "sample_labels": [
+        "shared_state.cpp",
+        "core1_i2c_pause()",
+        "core1_i2c_resume()",
+        "i2c_master_after_abort()",
+        "i2c_master_on_quiesce()"
+      ]
+    },
+    "189": {
+      "size": 5,
+      "cohesion": 0.5,
+      "top_sources": [
+        [
+          "docs/decisions/prompts/MMAE_PIVOT_IMPLEMENTATION_PROMPT.md",
+          3
+        ],
+        [
+          "docs/decisions/WATCHDOG_SAFETY_ARCHITECTURE.md",
+          1
+        ],
+        [
+          "docs/flight_director/FLIGHT_DIRECTOR_DESIGN.md",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "MMAE/IMM Multi-Model Estimation (rejected)",
+        "MMAE Pivot + Bierman Adoption Implementation Prompt",
+        "Phase-Scheduled Q/R + Innovation Adaptation",
+        "Phase-Dependent Watchdog Policy (no reboot mid-flight)",
+        "Flight Phase Topology (IDLE/ARMED/BOOST/COAST/DESCENT/LANDED/ABORT)"
+      ]
+    },
+    "190": {
+      "size": 5,
+      "cohesion": 0.4,
+      "top_sources": [
+        [
+          "docs/CONFIG_TEST_MATRIX.md",
+          4
+        ],
+        [
+          "docs/FAULT_INJECTION.md",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "docs/CONFIG_TEST_MATRIX.md",
+        "scripts/ci/firmware_paths.txt & pre_commit_matrix.py",
+        "scripts/_rc_test_common.py (@rc_test & Banner Classification)",
+        "rc::test_mode_active() 3-Condition AND Gate",
+        "fault_force_* Hooks (fault_inject.cpp, station_fault_inject.cpp)"
+      ]
+    },
+    "191": {
+      "size": 5,
+      "cohesion": 0.4,
+      "top_sources": [
+        [
+          "docs/IVP.md",
+          5
+        ]
+      ],
+      "sample_labels": [
+        "docs/IVP.md",
+        "IVP Stage 17 Tapered Field Buildup (IVP-134 to IVP-147)",
+        "IVP Stages 1-8 & Phase M (Foundation to Flight Director)",
+        "IVP Stages 9-14 & 3D (AO Arch, Adaptive ESKF, PIO Safety, Health, Notify)",
+        "IVP Stages P7, 15, 16A-C, L, T (Liveness, ACK, Bench, Station Decoupling, Stage L/T)"
+      ]
+    },
+    "192": {
+      "size": 5,
+      "cohesion": 0.5,
+      "top_sources": [
+        [
+          "docs/RADIO_TESTING_RESULTS.md",
+          5
+        ]
+      ],
+      "sample_labels": [
+        "Radio Testing Results",
+        "B-500 (BW500/10Hz) Primary Fix",
+        "T6 LoRa Bandwidth Sweep",
+        "First-Try ACK Rate Metric",
+        "Window Geometry Collision Diagnosis"
+      ]
+    },
+    "193": {
+      "size": 5,
+      "cohesion": 0.4,
+      "top_sources": [
+        [
+          "src/drivers/rfm95w.h",
+          4
+        ]
+      ],
+      "sample_labels": [
+        "rfm95w()",
+        "rfm95w_decode_tx_power_dbm()",
+        "rfm95w_plan_tx_power()",
+        "rfm95w_tx_power_prog",
+        "rfm95w.h"
+      ]
+    },
+    "194": {
+      "size": 5,
+      "cohesion": 0.6,
+      "top_sources": [
+        [
+          "docs/gcs/yamcs/mdb/generate_mdb.py",
+          4
+        ]
+      ],
+      "sample_labels": [
+        "generate_mdb.py",
+        "build_system()",
+        "main()",
+        "render_xml()",
+        "System"
+      ]
+    },
+    "195": {
+      "size": 5,
+      "cohesion": 0.5,
+      "top_sources": [
+        [
+          "docs/gcs/openmct/plugins/rc-csv-historical.js",
+          5
+        ]
+      ],
+      "sample_labels": [
+        "rc-csv-historical.js",
+        "applyFixedBounds()",
+        "num()",
+        "parseCsv()",
+        "RcCsvHistoricalPlugin()"
+      ]
+    },
+    "196": {
+      "size": 5,
+      "cohesion": 0.4,
+      "top_sources": [
+        [
+          "standards/STANDARDS_AUDIT.md",
+          3
+        ],
+        [
+          "standards/AUDIT_REMEDIATION.md",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "Audit Remediation Log (Legacy)",
+        "Clang-Tidy Automated Audit Remediation 2026-02-09",
+        "Standards Audit Template",
+        "Standards hierarchy (chronological precedence)",
+        "Scope-language rule (name population walked)"
+      ]
+    },
+    "197": {
+      "size": 4,
+      "cohesion": 0.6666666666666666,
+      "top_sources": [
+        [
+          "src/drivers/rfm95w_airtime.cpp",
+          3
+        ],
+        [
+          "src/active_objects/ao_radio.cpp",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "note_completed_air()",
+        "rfm95w_airtime.cpp",
+        "radio_preset_airtime_us()",
+        "rfm95w_airtime_us()"
+      ]
+    },
+    "198": {
+      "size": 4,
+      "cohesion": 0.5,
+      "top_sources": [
+        [
+          "src/active_objects/ao_radio_tx_hold.h",
+          4
+        ]
+      ],
+      "sample_labels": [
+        "ao_radio_tx_hold.h",
+        "commit_started()",
+        "note_start_failed()",
+        "rc()"
+      ]
+    },
+    "199": {
+      "size": 4,
+      "cohesion": 0.5,
+      "top_sources": [
+        [
+          "docs/SENSOR_ARCHITECTURE.md",
+          3
+        ],
+        [
+          "docs/agents/LESSONS_LEARNED.md",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "LL-47: STEMMA 4-Core FPV-Twist I2C Freeze",
+        "src/drivers/gps.h (gps_data_t Contract)",
+        "UART-First GPS Detection & Bus Physics Rule",
+        "Transport-Neutral Sensor Backend Pattern"
+      ]
+    },
+    "200": {
+      "size": 4,
+      "cohesion": 0.6666666666666666,
+      "top_sources": [
+        [
+          "docs/BOARD_FIRMWARE_VERIFICATION.md",
+          4
+        ]
+      ],
+      "sample_labels": [
+        "Board / Firmware Verification Checklist",
+        "Frankenstein Build Anti-Pattern",
+        "Tier 1 Physical Observables",
+        "Tier 2 Binary-Serial Consistency"
+      ]
+    },
+    "201": {
+      "size": 4,
+      "cohesion": 0.8333333333333334,
+      "top_sources": [
+        [
+          "docs/gcs/openmct/realtime/enrich_big_daddy_fidelity.py",
+          4
+        ]
+      ],
+      "sample_labels": [
+        "enrich_big_daddy_fidelity.py",
+        "load_rows()",
+        "main()",
+        "quat_for_phase()"
+      ]
+    },
+    "202": {
+      "size": 4,
+      "cohesion": 0.5,
+      "top_sources": [
+        [
+          "src/calibration/cal_hooks.cpp",
+          3
+        ],
+        [
+          "src/calibration/cal_hooks.h",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "cal_hooks.cpp",
+        "cal_hooks.h",
+        "cal_read_mag()",
+        "cal_reset_mag_staleness()"
+      ]
+    },
+    "203": {
+      "size": 4,
+      "cohesion": 0.5,
+      "top_sources": [
+        [
+          "docs/decisions/Telem+logging/telemetry_comparison.md",
+          3
+        ],
+        [
+          "docs/decisions/STAGE_T_CONTINUATION_COUNCIL.md",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "Dual-Mode Radio (in-flight vs post-landing beacon)",
+        "SX1276 FSK Continuous Mode (IRIG/PCM bitstream)",
+        "LoRa SF7/BW125 (default radio mode)",
+        "RFM95W (SX1276) Radio"
+      ]
+    },
+    "204": {
+      "size": 4,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "tools/stars_prox/evidence/false_guard_experiment.py",
+          4
+        ]
+      ],
+      "sample_labels": [
+        "false_guard_experiment.py",
+        "clone()",
+        "main()",
+        "sh()"
+      ]
+    },
+    "205": {
+      "size": 4,
+      "cohesion": 0.6666666666666666,
+      "top_sources": [
+        [
+          "docs/decisions/FPRIME_HARDWARE_EVALUATION.md",
+          4
+        ]
+      ],
+      "sample_labels": [
+        "F' Hardware Evaluation: Boards On Hand",
+        "BeagleBone Black (F' Dev/Test Station)",
+        "F' (F Prime) Flight-Software Framework",
+        "Matek H743-SLIM V3 (Titan Candidate)"
+      ]
+    },
+    "206": {
+      "size": 4,
+      "cohesion": 0.5,
+      "top_sources": [
+        [
+          "docs/council/HOST_SCRIPT_HARDENING_REVIEW_AND_ROADMAP.md",
+          4
+        ]
+      ],
+      "sample_labels": [
+        "Host Script Hardening Council Review & Roadmap",
+        "open_classified_port Choke Point",
+        "pre_commit_matrix.py / Tracked Pre-Commit Hook",
+        "_rc_test_common.py Serial-Classification Stack"
+      ]
+    },
+    "207": {
+      "size": 4,
+      "cohesion": 0.5,
+      "top_sources": [
+        [
+          "docs/gcs/openmct/launcher/README.md",
+          3
+        ],
+        [
+          "docs/gcs/openmct/launcher/app_shell.html",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "Rocket Chip GCS App Shell (app_shell.html)",
+        "Open MCT Launcher Entry Points",
+        "rc_gcs_app.pyw & rc_gcs_core.py",
+        "rc_gcs.pyw (Tk Web Launcher)"
+      ]
+    },
+    "208": {
+      "size": 3,
+      "cohesion": 0.6666666666666666,
+      "top_sources": [
+        [
+          "src/active_objects/station_bar_mode.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "station_bar_mode()",
+        "station_bar_mode.h",
+        "StationBarMode"
+      ]
+    },
+    "209": {
+      "size": 3,
+      "cohesion": 0.6666666666666666,
+      "top_sources": [
+        [
+          "src/cli/rc_os_dashboard_format.h",
+          3
+        ]
+      ],
+      "sample_labels": [
+        "rc_os_dashboard_format.h",
+        "TimePick()",
+        "utc_plus_minutes()"
+      ]
+    },
+    "210": {
+      "size": 3,
+      "cohesion": 0.6666666666666666,
+      "top_sources": [
+        [
+          "src/drivers/dps310_poll.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "dps310_poll.h",
+        "Dps310PollPlan",
+        "dps310_poll_plan()"
+      ]
+    },
+    "211": {
+      "size": 3,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "tools/spin/run_hd_book_spin.sh",
+          3
+        ]
+      ],
+      "sample_labels": [
+        "run_hd_book_spin.sh",
+        "run_hd_book_spin.sh script",
+        "run_one()"
+      ]
+    },
+    "212": {
+      "size": 3,
+      "cohesion": 0.6666666666666666,
+      "top_sources": [
+        [
+          "docs/flight_director/STATE_MACHINE_FORMALISM_RESEARCH.md",
+          3
+        ]
+      ],
+      "sample_labels": [
+        "QM (Quantum Modeler)",
+        "SPIN Model Checker (Promela)",
+        "STARS Autocoder Toolchain"
+      ]
+    },
+    "213": {
+      "size": 3,
+      "cohesion": 0.6666666666666666,
+      "top_sources": [
+        [
+          "PHASE0_BASELINE_2026-05-27.md",
+          3
+        ]
+      ],
+      "sample_labels": [
+        "picotool v2.2.0-a4 Baseline",
+        "Phase 0 Baseline (WSL Soft Pivot)",
+        "WSL Soft Pivot"
+      ]
+    },
+    "214": {
+      "size": 3,
+      "cohesion": 0.6666666666666666,
+      "top_sources": [
+        [
+          "tools/stars_prox/spec/gen_book_tables.py",
+          3
+        ]
+      ],
+      "sample_labels": [
+        "gen_book_tables.py",
+        "esc()",
+        "tok()"
+      ]
+    },
+    "215": {
+      "size": 3,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "tools/stars_prox/check_committed.py",
+          3
+        ]
+      ],
+      "sample_labels": [
+        "check_committed.py",
+        "main()",
+        "sha()"
+      ]
+    },
+    "216": {
+      "size": 3,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "tools/stars_prox/make_pins.py",
+          3
+        ]
+      ],
+      "sample_labels": [
+        "make_pins.py",
+        "main()",
+        "wanted()"
+      ]
+    },
+    "217": {
+      "size": 2,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/active_objects/ao_logger.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "rc()",
+        "ao_logger.h"
+      ]
+    },
+    "218": {
+      "size": 2,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/active_objects/ao_rf_manager.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "rc()",
+        "ao_rf_manager.h"
+      ]
+    },
+    "219": {
+      "size": 2,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/active_objects/ao_telemetry_tx.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "ao_telemetry_tx.h",
+        "rc()"
+      ]
+    },
+    "220": {
+      "size": 2,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "docs/gcs/openmct/launcher/make_shortcut.ps1",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "make_shortcut.ps1",
+        "New-RcLink()"
+      ]
+    },
+    "221": {
+      "size": 2,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "include/rocketchip/flash_layout.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "flash_layout.h",
+        "rc()"
+      ]
+    },
+    "222": {
+      "size": 2,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "include/rocketchip/isa_atmosphere.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "isa_atmosphere.h",
+        "rc()"
+      ]
+    },
+    "223": {
+      "size": 2,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "include/rocketchip/led_patterns.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "led_patterns.h",
+        "rc()"
+      ]
+    },
+    "224": {
+      "size": 2,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "include/rocketchip/mavlink_rx.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "mavlink_rx.h",
+        "rc()"
+      ]
+    },
+    "225": {
+      "size": 2,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "include/rocketchip/notify_intents.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "notify_intents.h",
+        "SensorIntent()"
+      ]
+    },
+    "226": {
+      "size": 2,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "include/rocketchip/pcm_frame.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "pcm_frame.h",
+        "LogEventId()"
+      ]
+    },
+    "227": {
+      "size": 2,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "include/rocketchip/psram_check_policy.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "psram_check_policy.h",
+        "PsramCheck()"
+      ]
+    },
+    "228": {
+      "size": 2,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "include/rocketchip/rc_debug.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "rc_debug.h",
+        "rc()"
+      ]
+    },
+    "229": {
+      "size": 2,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "include/rocketchip/rc_log.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "rc_log.h",
+        "rc()"
+      ]
+    },
+    "230": {
+      "size": 2,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "include/rocketchip/status_led_policy.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "status_led_policy.h",
+        "StatusLedKind()"
+      ]
+    },
+    "231": {
+      "size": 2,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "include/rocketchip/time_sync.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "time_sync.h",
+        "rc()"
+      ]
+    },
+    "232": {
+      "size": 2,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/calibration/cal_persist_gate.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "cal_persist_gate.h",
+        "rc()"
+      ]
+    },
+    "233": {
+      "size": 2,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/cli/cli_actions.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "cli_actions.h",
+        "rc()"
+      ]
+    },
+    "234": {
+      "size": 2,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/core1/imu_recover_policy.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "imu_recover_policy.h",
+        "Action()"
+      ]
+    },
+    "235": {
+      "size": 2,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/diag/flash_stall_stats.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "flash_stall_stats.h",
+        "FlashOpType()"
+      ]
+    },
+    "236": {
+      "size": 2,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/diag/qf_tick.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "qf_tick.h",
+        "rc()"
+      ]
+    },
+    "237": {
+      "size": 2,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/diag/rx_quality_stats.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "rx_quality_stats.h",
+        "rc()"
+      ]
+    },
+    "238": {
+      "size": 2,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/drivers/i2c_timing.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "i2c_timing.h",
+        "i2c_bytes_time_us()"
+      ]
+    },
+    "239": {
+      "size": 2,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/drivers/icm20948_fs.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "icm20948_fs.h",
+        "icm20948_fs()"
+      ]
+    },
+    "240": {
+      "size": 2,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/drivers/mcu_temp.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "mcu_temp.h",
+        "rc()"
+      ]
+    },
+    "241": {
+      "size": 2,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/fusion/eskf_codegen.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "eskf_codegen.h",
+        "codegen()"
+      ]
+    },
+    "242": {
+      "size": 2,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/fusion/eskf_state.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "eskf_state.h",
+        "eskf()"
+      ]
+    },
+    "243": {
+      "size": 2,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/fusion/innovation_monitor.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "innovation_monitor.h",
+        "rc()"
+      ]
+    },
+    "244": {
+      "size": 2,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/fusion/ud_factor.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "ud_factor.h",
+        "rc()"
+      ]
+    },
+    "245": {
+      "size": 2,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/logging/flash_gate.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "flash_gate.h",
+        "rc()"
+      ]
+    },
+    "246": {
+      "size": 2,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/logging/flash_job_plan.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "flash_job_plan.h",
+        "DownloadBegin()"
+      ]
+    },
+    "247": {
+      "size": 2,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/logging/flash_scratch.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "flash_scratch.h",
+        "rc()"
+      ]
+    },
+    "248": {
+      "size": 2,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/math/mat.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "mat.h",
+        "rc()"
+      ]
+    },
+    "249": {
+      "size": 2,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/math/vec3.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "vec3.h",
+        "rc()"
+      ]
+    },
+    "250": {
+      "size": 2,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/safety/crash_record.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "crash_record.h",
+        "rc()"
+      ]
+    },
+    "251": {
+      "size": 2,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/safety/health_monitor.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "health_monitor.h",
+        "rc()"
+      ]
+    },
+    "252": {
+      "size": 2,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/safety/inject_arm_gate.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "inject_arm_gate.h",
+        "rc()"
+      ]
+    },
+    "253": {
+      "size": 2,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/starcom_adapt/sc_air.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "sc_air.h",
+        "rc()"
+      ]
+    },
+    "254": {
+      "size": 2,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/station/station_idle_tick.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "station_idle_tick.h",
+        "rc()"
+      ]
+    },
+    "255": {
+      "size": 2,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "tools/spin/run_stage_o_ao_spin.sh",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "run_stage_o_ao_spin.sh",
+        "run_stage_o_ao_spin.sh script"
+      ]
+    },
+    "256": {
+      "size": 2,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "tools/state_to_dot.py",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "state_to_dot.py",
+        "state_to_dot()"
+      ]
+    },
+    "257": {
+      "size": 2,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "CLAUDE.md",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "Graphify Knowledge Graph",
+        "Graphify Query Workflow"
+      ]
+    },
+    "258": {
+      "size": 2,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/cli/cli_engine.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "cli_engine.h",
+        "Gate()"
+      ]
+    },
+    "259": {
+      "size": 2,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/cli/cli_keymap.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "cli_keymap.h",
+        "Gate()"
+      ]
+    },
+    "260": {
+      "size": 2,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/cli/cli_menus.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "cli_menus.h",
+        "rc()"
+      ]
+    },
+    "261": {
+      "size": 2,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "docs/decisions/WSL_STEADY_STATE_POLICY_2026-05-28.md",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "Dual-Toolchain Exercise Gate (checklist item 17c)",
+        "WSL Steady-State Policy (Try Until It Breaks)"
+      ]
+    },
+    "262": {
+      "size": 2,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/diag/station_dio_eval.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "station_dio_eval.h",
+        "rc()"
+      ]
+    },
+    "263": {
+      "size": 2,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/diag/station_dio_pending.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "station_dio_pending.h",
+        "TickOutcome()"
+      ]
+    },
+    "264": {
+      "size": 2,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/drivers/baro_dps310_limits.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "baro_dps310_limits.h",
+        "baro_dps310_sample_plausible()"
+      ]
+    },
+    "265": {
+      "size": 2,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "docs/flight_director/RESEARCH.md",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "Mach-Immune Apogee Detection",
+        "SparkyVT HPR Flight Computer"
+      ]
+    },
+    "266": {
+      "size": 2,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/logging/launch_trigger.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "launch_trigger.h",
+        "spl()"
+      ]
+    },
+    "267": {
+      "size": 2,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/logging/log_region.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "log_region.h",
+        "spl()"
+      ]
+    },
+    "268": {
+      "size": 2,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/logging/record_ring.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "record_ring.h",
+        "spl()"
+      ]
+    },
+    "269": {
+      "size": 2,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/logging/sensor_page_store.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "sensor_page_store.h",
+        "StoreOp()"
+      ]
+    },
+    "270": {
+      "size": 2,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "docs/gcs/openmct/plugins/rc-realtime.js",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "rc-realtime.js",
+        "RcRealtimePlugin()"
+      ]
+    },
+    "271": {
+      "size": 2,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/starcom_adapt/prox/prox_config.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "prox_config.h",
+        "prox()"
+      ]
+    },
+    "272": {
+      "size": 2,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "include/rocketchip/board_tiny_2350.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "board_tiny_2350.h",
+        "board()"
+      ]
+    },
+    "273": {
+      "size": 2,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "include/rocketchip/command_ack.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "command_ack.h",
+        "ccsds()"
+      ]
+    },
+    "274": {
+      "size": 2,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "include/rocketchip/mavlink_encoder.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "mavlink_encoder.h",
+        "rc()"
+      ]
+    },
+    "275": {
+      "size": 2,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "include/rocketchip/radio_config.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "radio_config.h",
+        "EncoderType()"
+      ]
+    },
+    "276": {
+      "size": 2,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "include/rocketchip/radio_config_table.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "radio_config_table.h",
+        "rc()"
+      ]
+    },
+    "277": {
+      "size": 2,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "include/rocketchip/radio_top_edge.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "radio_top_edge.h",
+        "Duplex()"
+      ]
+    },
+    "278": {
+      "size": 2,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/safety/pio_backup_timer.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "BackupTimerId()",
+        "pio_backup_timer.h"
+      ]
+    },
+    "279": {
+      "size": 2,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/starcom_adapt/bearer_timing.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "bearer_timing.h",
+        "starcom_adapt()"
+      ]
+    },
+    "280": {
+      "size": 2,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/starcom_adapt/comm_catalog_map.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "comm_catalog_map.h",
+        "starcom_adapt()"
+      ]
+    },
+    "281": {
+      "size": 2,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/starcom_adapt/phy_signal_bridge.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "phy_signal_bridge.h",
+        "starcom_adapt()"
+      ]
+    },
+    "282": {
+      "size": 2,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/starcom_adapt/rc_sdu_codecs.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "rc_sdu_codecs.h",
+        "rc()"
+      ]
+    },
+    "283": {
+      "size": 2,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/station/cmd_latch.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "cmd_latch.h",
+        "rc()"
+      ]
+    },
+    "284": {
+      "size": 2,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/station/gcs_mavlink.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "gcs_mavlink.h",
+        "rc()"
+      ]
+    },
+    "285": {
+      "size": 2,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/station/station_cmd_coordinator.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "station_cmd_coordinator.h",
+        "rc()"
+      ]
+    },
+    "286": {
+      "size": 2,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/telemetry/starcom_log_printer.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "starcom_log_printer.h",
+        "rc()"
+      ]
+    },
+    "287": {
+      "size": 2,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/telemetry/vehicle_cmd_dispatch.h",
+          2
+        ]
+      ],
+      "sample_labels": [
+        "vehicle_cmd_dispatch.h",
+        "rc()"
+      ]
+    },
+    "288": {
+      "size": 1,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "AGENT_WHITEBOARD.md",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "RFM95 DIO1/DIO2 & KB2040 Logic Analyzer Wiring"
+      ]
+    },
+    "289": {
+      "size": 1,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "AGENT_WHITEBOARD.md",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "ICM-20948 IMU FIFO Evaluation"
+      ]
+    },
+    "290": {
+      "size": 1,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "include/rocketchip/board.h",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "board.h"
+      ]
+    },
+    "291": {
+      "size": 1,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "include/rocketchip/i2c_strap.h",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "i2c_strap.h"
+      ]
+    },
+    "292": {
+      "size": 1,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "include/rocketchip/linker_symbols.h",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "linker_symbols.h"
+      ]
+    },
+    "293": {
+      "size": 1,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "include/rocketchip/station_output_mode.h",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "station_output_mode.h"
+      ]
+    },
+    "294": {
+      "size": 1,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/active_objects/ao_notify.h",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "ao_notify.h"
+      ]
+    },
+    "295": {
+      "size": 1,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/active_objects/ao_rcos.h",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "ao_rcos.h"
+      ]
+    },
+    "296": {
+      "size": 1,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/cli/rc_os_debug.h",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "rc_os_debug.h"
+      ]
+    },
+    "297": {
+      "size": 1,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/diag/diag_radio_precondition.h",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "diag_radio_precondition.h"
+      ]
+    },
+    "298": {
+      "size": 1,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/diag/diag_stats.h",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "diag_stats.h"
+      ]
+    },
+    "299": {
+      "size": 1,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/drivers/lwgps_opts.h",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "lwgps_opts.h"
+      ]
+    },
+    "300": {
+      "size": 1,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/safety/fault_inject.h",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "fault_inject.h"
+      ]
+    },
+    "301": {
+      "size": 1,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/safety/fault_protection.h",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "fault_protection.h"
+      ]
+    },
+    "302": {
+      "size": 1,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/safety/station_fault_inject.h",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "station_fault_inject.h"
+      ]
+    },
+    "303": {
+      "size": 1,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/starcom_adapt/prox/compat/qassert.h",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "qassert.h"
+      ]
+    },
+    "304": {
+      "size": 1,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/starcom_adapt/prox/compat/qf_port.h",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "qf_port.h"
+      ]
+    },
+    "305": {
+      "size": 1,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "docs/BENCH_TEST_PROCEDURE.md",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "USB/GDB State-Mutation Fallback"
+      ]
+    },
+    "306": {
+      "size": 1,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "docs/flight_director/RESEARCH.md",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "NASA cFS Table Service"
+      ]
+    },
+    "307": {
+      "size": 1,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "docs/HARDWARE_BUDGETS.md",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "Adafruit Feather RP2350 HSTX (vehicle)"
+      ]
+    },
+    "308": {
+      "size": 1,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "tools/stars_prox/harness/mutate_prox.py",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "mutate_prox.py"
+      ]
+    },
+    "309": {
+      "size": 1,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/starcom_adapt/prox_gen/prox_hooks.h",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "prox_hooks.h"
+      ]
+    },
+    "310": {
+      "size": 1,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/starcom_adapt/prox_gen/StatechartSignals.h",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "StatechartSignals.h"
+      ]
+    },
+    "311": {
+      "size": 1,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/active_objects/ao_radio.h",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "ao_radio.h"
+      ]
+    },
+    "312": {
+      "size": 1,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/active_objects/ao_telemetry.h",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "ao_telemetry.h"
+      ]
+    },
+    "313": {
+      "size": 1,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/cli/cal_ui_wizard.h",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "cal_ui_wizard.h"
+      ]
+    },
+    "314": {
+      "size": 1,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/cli/cli_flight_log.h",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "cli_flight_log.h"
+      ]
+    },
+    "315": {
+      "size": 1,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/cli/cli_hw_status.h",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "cli_hw_status.h"
+      ]
+    },
+    "316": {
+      "size": 1,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/cli/cli_radio_gps.h",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "cli_radio_gps.h"
+      ]
+    },
+    "317": {
+      "size": 1,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/cli/cli_sensor_eskf.h",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "cli_sensor_eskf.h"
+      ]
+    },
+    "318": {
+      "size": 1,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/cli/rc_os_commands.h",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "rc_os_commands.h"
+      ]
+    },
+    "319": {
+      "size": 1,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/diag/station_dio_bench.h",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "station_dio_bench.h"
+      ]
+    },
+    "320": {
+      "size": 1,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/drivers/baro_dps310.h",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "baro_dps310.h"
+      ]
+    },
+    "321": {
+      "size": 1,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/drivers/gps_pa1010d.h",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "gps_pa1010d.h"
+      ]
+    },
+    "322": {
+      "size": 1,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/drivers/i2c_master.h",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "i2c_master.h"
+      ]
+    },
+    "323": {
+      "size": 1,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/drivers/icm20948.h",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "icm20948.h"
+      ]
+    },
+    "324": {
+      "size": 1,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/starcom_adapt/prox_gen/prox_trace.c",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "prox_trace.c"
+      ]
+    },
+    "325": {
+      "size": 1,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/starcom_adapt/prox_gen/prox_trace.h",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "prox_trace.h"
+      ]
+    },
+    "326": {
+      "size": 1,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "src/starcom_adapt/prox/prox_run.h",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "prox_run.h"
+      ]
+    },
+    "327": {
+      "size": 1,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "THIRD_PARTY_LICENSES.md",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "MAVLink 2.0 C Headers"
+      ]
+    },
+    "328": {
+      "size": 1,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "THIRD_PARTY_LICENSES.md",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "NXP UM10204 I2C-Bus Specification \u00a73.1.16"
+      ]
+    },
+    "329": {
+      "size": 1,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "THIRD_PARTY_LICENSES.md",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "NOAA/NCEI WMM2025 Magnetic Field Tables"
+      ]
+    },
+    "330": {
+      "size": 1,
+      "cohesion": 1.0,
+      "top_sources": [
+        [
+          "docs/tools/OPENROCKET_USAGE.md",
+          1
+        ]
+      ],
+      "sample_labels": [
+        "check_mission_profile_vs_or.py cross-check"
+      ]
+    }
+  }
+}

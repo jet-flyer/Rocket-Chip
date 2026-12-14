@@ -123,6 +123,7 @@ graphify-out/manifest.json
 graphify-out/.graphify_analysis.json
 graphify-out/.graphify_labels.json
 graphify-out/.graphify_root
+graphify-out/.graphify_python
 graphify-out/.curate_flag.json
 graphify-out/.curate_state.json
 # Auto-backup folders graphify writes on rebuild (bare YYYY-MM-DD/). The named

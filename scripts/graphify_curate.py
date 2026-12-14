@@ -94,7 +94,7 @@ ROOT_GRAPH = os.path.join(OUT_DIR, "graph.json")
 CACHE_SEM_DIR = os.path.join(OUT_DIR, "cache", "semantic")
 # Verification baseline: defines the curated source set + edge backstop.
 # Passive — it scopes restoration and reports drift, it does NOT drive it.
-BASELINE = os.path.join(OUT_DIR, "claude-build-2026-06-28", "graph.json")
+BASELINE = os.path.join(OUT_DIR, "gemini-build-2026-12-14", "graph.json")
 STATE_FILE = os.path.join(OUT_DIR, ".curate_state.json")
 FLAG_FILE = os.path.join(OUT_DIR, ".curate_flag.json")
 
@@ -128,27 +128,55 @@ def _load_cache(sem_dir: str):
     """Aggregate the per-source-file semantic cache.
 
     Returns (nodes_by_id, edges, src_hash) where src_hash maps source_file ->
-    the cache entry filename stem (graphify content-hashes each entry, so the
-    stem is effectively the doc's extraction hash; a changed doc gets a new
-    stem on the next /graphify, which is how we detect staleness)."""
+    the active cache entry filename stem (graphify content-hashes each entry, so
+    edits leave older hash files behind; select only the latest entry per
+    source_file by (mtime, stem) so superseded pre-edit nodes never return)."""
     nodes, edges, src_stub = {}, [], {}
     if not os.path.isdir(sem_dir):
         return nodes, edges, src_stub
+    latest_by_sf = {}  # sf -> ((mtime, stem), nodes_list, edges_list)
     for name in os.listdir(sem_dir):
         p = os.path.join(sem_dir, name)
-        if not os.path.isfile(p):
+        if not os.path.isfile(p) or not name.endswith(".json"):
             continue
         try:
-            d = json.load(open(p, encoding="utf-8"))
+            with open(p, encoding="utf-8") as fh:
+                d = json.load(fh)
+            mtime = os.path.getmtime(p)
         except (OSError, json.JSONDecodeError):
             continue
+        entry_nodes = d.get("nodes", [])
+        if not entry_nodes:
+            continue
         stem = os.path.splitext(name)[0]
-        for n in d.get("nodes", []):
+        sfs = {n.get("source_file") for n in entry_nodes if n.get("source_file")}
+        if not sfs:
+            # Fallback if node lacks source_file (rare)
+            for n in entry_nodes:
+                nodes[n["id"]] = n
+            edges.extend(d.get("edges", []))
+            continue
+        entry_edges = d.get("edges", [])
+        stamp = (mtime, stem)
+        for sf in sfs:
+            prior = latest_by_sf.get(sf)
+            if prior is None or stamp > prior[0]:
+                sf_nodes = [n for n in entry_nodes if n.get("source_file") == sf]
+                sf_edges = [e for e in entry_edges
+                            if not e.get("source_file") or e.get("source_file") == sf]
+                latest_by_sf[sf] = (stamp, sf_nodes, sf_edges)
+
+    seen_edge_keys = set()
+    for sf, (stamp, sf_nodes, sf_edges) in latest_by_sf.items():
+        _, stem = stamp
+        src_stub[sf] = stem
+        for n in sf_nodes:
             nodes[n["id"]] = n
-            sf = n.get("source_file")
-            if sf:
-                src_stub[sf] = stem
-        edges.extend(d.get("edges", []))
+        for e in sf_edges:
+            ek = _ekey(e)
+            if ek not in seen_edge_keys:
+                seen_edge_keys.add(ek)
+                edges.append(e)
     return nodes, edges, src_stub
 
 

@@ -51,6 +51,8 @@ Use `python starcom/standards/ccsds/navigator/query_ccsds.py` across active Blue
 
 Do **not** run an expensive full AI `/graphify` semantic rebuild during Item 3 firmware churn. Schedule the next full AI semantic rebuild immediately **after Item 4 splits these monoliths and before FSK proper begins**, so the semantic cache reflects the new module boundaries cleanly.
 
+- **Completed (`2026-12-14`, commit `c8b1f07b`):** Ran the post-Item-4 full AI `/graphify .` semantic rebuild (`503` files: `333` code AST + `170` docs semantic; `3,818` nodes, `7,678` edges, `331` communities, `21` hyperedges in `graph.json`), saved the verification baseline at `graphify-out/gemini-build-2026-12-14/`, and updated `scripts/graphify_curate.py` to track only the latest cache entry per `source_file` against that baseline.
+
 ---
 
 ## 4. Pre-FSK Item 3 & Item 4 handoff status
@@ -59,5 +61,6 @@ Do **not** run an expensive full AI `/graphify` semantic rebuild during Item 3 f
 - **`CG-2` (`Prox.c`) ceiling status:** within recorded limits (`Root 55 <= 69`, `S50 67 <= 71`, `S60 61 <= 61`, `S61 69 <= 70` K&R NLOC).
 - **Item 4 Phase A completed (Steps 4.0–4.4b):** `9be635cd` (4.1a), `72411d3d` (4.1b), `63d19714` (4.1c), `6a670582` (4.2, `33/33` 20-hop sweep), `326b6d39` (4.3, `12/12` gate bench), `72ee022e` (4.4a, `12/12` gate bench + live sensor/ACK verification), and Step 4.4b (`bde78698`, `0` firmware: Yamcs XTCE `660.0-B-2` oracle + `standards/TIME_STANDARD.md` + traceability).
 - **Item 4 Phase B & Wrap-Up completed (Steps 4.5a–4.8b + Items 1–6):** `1f5ce082..bcbd3476` (final firmware baseline `flight-f25eaafe`: `1,506/1,506` host `ctest`, `231/231` `radio_link_bench.py --self-check`, `full_tree_clang_tidy.sh` clean, 4 Pico builds + `check_elf_paths.py OK`, `4/4` Vehicle, `4/4` Station, `12/12` Radio Link `PASS`, bench key `7f5b14856a6f`; optional Step `4.4c` live Yamcs bridge deferred to the upcoming GCS refresh pass).
-- **Post-Item-4 Safety PRs completed (2026-12-14):** `53fff8be` (`C-M4` ARM-bypass + `cmd_seq` duplicate guard, `4/4` Vehicle, `4/4` Station, `12/12` Radio Link) and `c8d60583` (whole `[debug]` (`q`) submenu behind `ROCKETCHIP_DEV_MODE` + Vehicle `debug o` runtime `v` gate, `4/4` Vehicle, `4/4` Station, `12/12` standalone Radio Link).
-- **Next:** Scheduled `/graphify .` full AI semantic rebuild (pending user approval), then FSK pivot (`T1-0` / `T1-B`).
+- **Post-Item-4 Safety PRs completed (`2026-12-14`):** `53fff8be` (`C-M4` ARM-bypass + `cmd_seq` duplicate guard, `4/4` Vehicle, `4/4` Station, `12/12` Radio Link) and `c8d60583` (whole `[debug]` (`q`) submenu behind `ROCKETCHIP_DEV_MODE` + Vehicle `debug o` runtime `v` gate, `4/4` Vehicle, `4/4` Station, `12/12` standalone Radio Link).
+- **Post-Item-4 Graphify Semantic Rebuild completed (`2026-12-14`):** Built on `c8b1f07b` (`3,818` nodes, `7,678` undirected edges, `331` communities), baseline saved to `graphify-out/gemini-build-2026-12-14/`, and `scripts/graphify_curate.py` updated to match.
+- **Next:** FSK pivot (`T1-0` / `T1-B`) in the next session.

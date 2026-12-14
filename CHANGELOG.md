@@ -47,6 +47,16 @@ A note on reliability: brand and model are almost always in your context, but th
 
 <!-- ADD NEW ENTRIES BELOW THIS LINE - newest first, directly under this marker. -->
 
+### 2026-12-14-003 | Gemini (Antigravity) | tooling, documentation
+
+**Work date: 2026-12-14 (America/Chicago).** Completed the post-Item-4 full AI `/graphify .` semantic rebuild on commit `c8b1f07b` (`503` files: `333` code AST + `170` docs semantic via `62` cached and `108` newly extracted files across five Antigravity subagents, zero external API keys) and updated `scripts/graphify_curate.py` and `docs/CCSDS_REWORK_REGISTER.md` ahead of the FSK pivot (`T1-0`/`T1-B`). Report and baseline live in `graphify-out/GRAPH_REPORT.md` and `graphify-out/gemini-build-2026-12-14/`.
+
+- **Graphify rebuild & baseline:** Built `3,818` nodes, `7,678` undirected edges (`88% EXTRACTED`, `12% INFERRED`, `0% AMBIGUOUS`), `331` labeled communities, and `21` hyperedges in `graphify-out/graph.json`, exported `graphify-out/graph.html`, and saved the verification snapshot to `graphify-out/gemini-build-2026-12-14/`. Top god nodes: `request()` (`58`), `run_action()` (`48`), `DisplayFields` (`45`), `time_us_32()` (`27`), and `LedEngine` (`26`).
+- **Curate hardening (`scripts/graphify_curate.py`):** Updated `BASELINE` from `claude-build-2026-06-28` to `gemini-build-2026-12-14`, pruned `52` superseded pre-edit cache hash files in `graphify-out/cache/semantic/`, and hardened `_load_cache()` to select only the latest entry per `source_file` so prior doc versions do not re-inject stale nodes.
+- **Close-out status (`docs/CCSDS_REWORK_REGISTER.md`):** Recorded completion of the post-Item-4 semantic rebuild milestone (§3/§4); Item 4 wrap-up is complete and ready for FSK (`T1-0`/`T1-B`).
+
+Verified: Step 4.5 extraction diagnostic (`3,818` nodes, `9,502` raw edges -> `7,678` undirected edges, `1,450` unresolved AST type refs, `0` missing endpoints, `45` exact duplicates), `python scripts/graphify_curate.py` (`0` drops, `0` restores, `0` backstops, `0` DRIFT, exit `0` twice), host `ctest 1,508/1,508 PASS`, and `pre_push_gate.py --bench` (`0` firmware).
+
 ### 2026-12-14-002 | Gemini (Antigravity) | bugfix, architecture, tooling, documentation
 
 **Work date: 2026-12-14 (America/Chicago).** Completed **Post-Item-4 Safety PRs 1 & 2 (`53fff8be`, `c8d60583`)** plus this documentation close-out ahead of the `/graphify .` semantic rebuild and FSK bring-up (`T1-0`/`T1-B`), while keeping `R-39` PIO backup timer `HELD`. Details recorded in `standards/SAFETY_CRITICAL_FILES.md` and `docs/PROJECT_STATUS.md`.
