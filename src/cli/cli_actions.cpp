@@ -31,6 +31,7 @@
 #include "logging/flash_scratch.h"
 #if defined(ROCKETCHIP_DEV_MODE)
 #include "diag/station_dio_bench.h"
+#include "telemetry/starcom_log_printer.h"
 #endif
 #include "safety/pyro_edge_logger.h"
 #include "flight_director/command_handler.h"
@@ -440,6 +441,11 @@ void run_action(ActionId act) {
             AO_Radio_force_next_tx_timeout();
             rc::rc_log("RADIO: TX timeout armed\n");
             break;
+        case ActionId::kDebugScTrace: {
+            const bool on = rc::starcom_sc_trace_toggle();
+            rc::rc_log("[SC] trace %s\n", on ? "ON" : "OFF");
+            break;
+        }
 #endif
         case ActionId::kCatalogList:
             catalog_list();

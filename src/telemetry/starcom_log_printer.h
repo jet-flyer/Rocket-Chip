@@ -19,6 +19,13 @@ const char* starcom_spdu_text(uint8_t type) noexcept;
 
 const char* starcom_turn_event_text(starcom_adapt::TurnEvent t) noexcept;
 
+// Per-turnaround [SC] MAC/PLCW/dwell trace lines (R-37 / R-63).
+// Defaults OFF at boot so operator terminals stay quiet; bench tooling
+// enables via CLI debug 't' when running radio_link_bench.
+bool starcom_sc_trace_enabled() noexcept;
+void starcom_sc_trace_set(bool enabled) noexcept;
+bool starcom_sc_trace_toggle() noexcept;
+
 // R-37 / R-63 log of one pump event.
 void starcom_log_pump_event(const starcom_adapt::PumpEvent& e);
 

@@ -10,6 +10,21 @@
 
 namespace rc {
 
+static bool g_sc_trace_enabled = false;
+
+bool starcom_sc_trace_enabled() noexcept {
+    return g_sc_trace_enabled;
+}
+
+void starcom_sc_trace_set(bool enabled) noexcept {
+    g_sc_trace_enabled = enabled;
+}
+
+bool starcom_sc_trace_toggle() noexcept {
+    g_sc_trace_enabled = !g_sc_trace_enabled;
+    return g_sc_trace_enabled;
+}
+
 const char* starcom_turn_text(starcom_adapt::TurnCause c) noexcept {
     using starcom_adapt::TurnCause;
     switch (c) {
@@ -124,12 +139,16 @@ void starcom_log_comm_change_air(starcom_adapt::ProxLinkSession& pump,
         if (!starcom_adapt::pump_take_event(pump, e)) {
             break;
         }
-        starcom_log_pump_event(e);
+        if ((e.turn == starcom_adapt::TurnEvent::none) || g_sc_trace_enabled) {
+            starcom_log_pump_event(e);
+        }
     }
     if (pump.ev_lost != events_lost_logged) {
         events_lost_logged = pump.ev_lost;
-        rc_log("[SC] MAC events lost n=%lu\n",
-               static_cast<unsigned long>(events_lost_logged));
+        if (g_sc_trace_enabled) {
+            rc_log("[SC] MAC events lost n=%lu\n",
+                   static_cast<unsigned long>(events_lost_logged));
+        }
     }
 }
 

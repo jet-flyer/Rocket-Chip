@@ -92,6 +92,8 @@ inline constexpr Item kVehicleItems[] = {
 #if defined(ROCKETCHIP_DEV_MODE)
     {MenuId::kDebug, 'o', true,  "force 1 TX timeout", MenuId::kNone,
      ActionId::kForceTxTimeout, Gate::kDevRuntime},
+    {MenuId::kDebug, 't', true,  "SC trace",           MenuId::kNone,
+     ActionId::kDebugScTrace},
 #endif
     {MenuId::kDebug, 'h', true,  "help",       MenuId::kNone, ActionId::kHelp},
     {MenuId::kDebug, '?', false, "help",       MenuId::kNone, ActionId::kHelp},
@@ -159,6 +161,8 @@ inline constexpr Item kStationItems[] = {
     // on the station's next TX start (a pad D DISARM starts one).
     {MenuId::kDebug, 'o', true,  "force 1 TX timeout", MenuId::kNone,
      ActionId::kForceTxTimeout, Gate::kDevRuntime},
+    {MenuId::kDebug, 't', true,  "SC trace",           MenuId::kNone,
+     ActionId::kDebugScTrace},
 #endif
     {MenuId::kDebug, 'h', true,  "help",       MenuId::kNone, ActionId::kHelp},
     {MenuId::kDebug, '?', false, "help",       MenuId::kNone, ActionId::kHelp},

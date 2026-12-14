@@ -12,6 +12,64 @@ from radio_link_bench.parsers import *  # noqa: F403
 from radio_link_bench.transport import Bench
 
 
+SC_TRACE_ON_LINE = "[SC] trace ON"
+SC_TRACE_OFF_LINE = "[SC] trace OFF"
+
+
+def _set_sc_trace(bench: "Bench", role: str, want_on: bool) -> bool:
+    """Toggle CLI debug 't' (SC trace) on vehicle or station until it
+    matches want_on. Returns True on confirmed state."""
+    want_line = SC_TRACE_ON_LINE if want_on else SC_TRACE_OFF_LINE
+    if role == "vehicle":
+        if not bench.vehicle_to_main():
+            return False
+        send = bench.send_veh
+        port = bench.veh
+    else:
+        if not bench.return_station_main():
+            return False
+        send = bench.send_stn
+        port = bench.stn
+
+    mark_q = port.mark()
+    send("q")
+    if not bench.wait(4.0, lambda: "[debug]" in port.snapshot_from(mark_q),
+                      f"{role} [debug] prompt"):
+        return False
+
+    ok = False
+    for _ in range(2):
+        mark_t = port.mark()
+        send("t", after=0.1)
+        got = bench.wait(
+            3.0,
+            lambda: (
+                SC_TRACE_ON_LINE in port.snapshot_from(mark_t)
+                or SC_TRACE_OFF_LINE in port.snapshot_from(mark_t)
+            ),
+            f"{role} [SC] trace line",
+        )
+        if not got:
+            break
+        if want_line in port.snapshot_from(mark_t):
+            ok = True
+            break
+
+    mark_z = port.mark()
+    send("z")
+    bench.wait(4.0, lambda: "[main]" in port.snapshot_from(mark_z),
+               f"{role} [main] after z")
+    return ok
+
+
+def _set_sc_trace_both(bench: "Bench", want_on: bool) -> bool:
+    v_ok = _set_sc_trace(bench, "vehicle", want_on)
+    s_ok = _set_sc_trace(bench, "station", want_on)
+    state = "ON" if want_on else "OFF"
+    bench.log(f"  SC trace {state}: vehicle={v_ok} station={s_ok}")
+    return v_ok and s_ok
+
+
 def step_power(bench: "Bench", name: str) -> bool:
     """Hard check of the desk power rule on both boards (CLI t)."""
     if not bench.vehicle_to_main():
@@ -240,14 +298,23 @@ def run_bench(bench: Bench, args: argparse.Namespace) -> int:
             print("hardware check: " + line, flush=True)
         return finish(bench, 2)
 
+    def _end_fail(code: int) -> int:
+        _set_sc_trace_both(bench, False)
+        _return_to_pad(bench)
+        return finish(bench, code)
+
+    # Turn on per-turnaround [SC] trace for the R-63 log audit, then turn
+    # it back off on exit so interactive operator terminals stay quiet.
+    _set_sc_trace_both(bench, True)
+
     # Desk power rule on both boards. A wrong or unread value fails the run.
     # CLI t takes the station off the pad, so go back before link-up.
     if not step_power(bench, "power-2dBm"):
-        return finish(bench, 1)
+        return _end_fail(1)
     if not _return_to_pad(bench):
         bench.record("link-up", False,
                      "station did not return to the ANSI pad after CLI t")
-        return finish(bench, 1)
+        return _end_fail(1)
 
     # Baseline dashboard pkts, then wait for increment and/or COP-P lock.
     time.sleep(min(1.0, bench.cap(1.0)))
@@ -283,7 +350,7 @@ def run_bench(bench: Bench, args: argparse.Namespace) -> int:
             f"station Pkts={fmt_pkts(last_pkts(s))} (start {fmt_pkts(pkts0)}), "
             f"COP-P lock={has_copp_lock(s)}, vehicle TX={tx}",
         )
-        return finish(bench, 1)
+        return _end_fail(1)
 
     # Confirm vehicle TX as the other end of the link (second t if needed).
     time.sleep(min(2.0, bench.cap(2.0)))
@@ -303,7 +370,7 @@ def run_bench(bench: Bench, args: argparse.Namespace) -> int:
             f"vehicle TX={tx1} (start {tx0}), COP-P lock={v_lock}; "
             f"station Pkts={fmt_pkts(pkts1)} COP-P lock={stn_lock}",
         )
-        return finish(bench, 1)
+        return _end_fail(1)
     bench.record(
         "link-up",
         True,
@@ -325,7 +392,7 @@ def run_bench(bench: Bench, args: argparse.Namespace) -> int:
                 "station is not on the ANSI pad; cannot send D (DISARM) "
                 "without using menu X, which this script will not send",
             )
-            return finish(bench, 1)
+            return _end_fail(1)
 
     pkts_a = last_pkts(bench.stn.snapshot_text())
     time.sleep(min(OBSERVE_S, bench.cap(OBSERVE_S)))
@@ -342,7 +409,7 @@ def run_bench(bench: Bench, args: argparse.Namespace) -> int:
             f"station telemetry did not advance in the listen window "
             f"(Pkts {fmt_pkts(pkts_a)} -> {fmt_pkts(pkts_b)})",
         )
-        return finish(bench, 1)
+        return _end_fail(1)
 
     mark_ack = bench.stn.mark()
     # Capital D only, and only while the pad owns keys (poll_dashboard_keys).
@@ -360,7 +427,7 @@ def run_bench(bench: Bench, args: argparse.Namespace) -> int:
             "telemetry advanced, but no uplink ACK after pad D (DISARM). "
             f"Pkts {fmt_pkts(pkts_a)} -> {fmt_pkts(pkts_b)}. QUERY_RADIO_CONFIG has no CLI key.",
         )
-        return finish(bench, 1)
+        return _end_fail(1)
     ack_seq = disarm_ack_seq(tail, None)
     bench.last_ack_seq = ack_seq
     detail = f"station Pkts {fmt_pkts(pkts_a)} -> {fmt_pkts(pkts_b)}"
@@ -372,7 +439,7 @@ def run_bench(bench: Bench, args: argparse.Namespace) -> int:
     # Step: forced radio HW TX timeout on the vehicle (debug o)
     # ------------------------------------------------------------------
     if not step_forced_tx_timeout(bench):
-        return finish(bench, 1)
+        return _end_fail(1)
 
     # ------------------------------------------------------------------
     # Step: hop 250/10 -> 500/10, then hop back to 250/10
@@ -380,7 +447,7 @@ def run_bench(bench: Bench, args: argparse.Namespace) -> int:
     current = _read_vehicle_preset(bench) or (cfg0[:2] if cfg0 else None)
     if current is None:
         bench.record("hop-500/10", False, "could not read vehicle CFG via CLI t")
-        return finish(bench, 1)
+        return _end_fail(1)
     if current != DEFAULT_PRESET:
         bench.log(
             f"  start preset is BW{current[0]} {current[1]}Hz, not 250/10; "
@@ -388,11 +455,11 @@ def run_bench(bench: Bench, args: argparse.Namespace) -> int:
         )
         if not _hop_until(bench, current, DEFAULT_PRESET, "setup-250/10",
                           name_125=args.include_125, setup=True):
-            return finish(bench, 1)
+            return _end_fail(1)
         current = DEFAULT_PRESET
 
     if not _one_hop(bench, current, TARGET_HOP, "hop-500/10"):
-        return finish(bench, 1)
+        return _end_fail(1)
     current = TARGET_HOP
 
     back_path = hop_path(TARGET_HOP, DEFAULT_PRESET)
@@ -404,7 +471,7 @@ def run_bench(bench: Bench, args: argparse.Namespace) -> int:
         step_name="hop-back-250/10",
         name_125=args.include_125,
     ):
-        return finish(bench, 1)
+        return _end_fail(1)
 
     # Power again after the hops: a hop applies a new radio config.
     step_power(bench, "power-2dBm-after-hop")
@@ -421,6 +488,8 @@ def run_bench(bench: Bench, args: argparse.Namespace) -> int:
             f"is not complete",
         )
 
+    _set_sc_trace_both(bench, False)
+    _return_to_pad(bench)
     return finish_run(bench, 0 if all(s.ok for s in bench.steps) else 1)
 
 
@@ -1062,6 +1131,10 @@ def run_checks(bench: Bench, args: argparse.Namespace) -> int:
             oks = []
             for end in args.reboot_ends:
                 oks.append(step_reboot_one_end(bench, end))
+                if oks[-1]:
+                    _set_sc_trace(bench, end, True)
+                    if end == "station":
+                        _return_to_pad(bench)
                 if not oks[-1] and not link_is_active(bench)[0]:
                     break
         if not all(oks) and not link_is_active(bench)[0]:
@@ -1072,6 +1145,8 @@ def run_checks(bench: Bench, args: argparse.Namespace) -> int:
         bench.record("deadline", False,
                      f"overall deadline ({args.max_runtime:.0f}s) was reached; "
                      f"the run is not complete")
+    _set_sc_trace_both(bench, False)
+    _return_to_pad(bench)
     return finish_run(bench, 0 if all(s.ok for s in bench.steps) else 1)
 
 

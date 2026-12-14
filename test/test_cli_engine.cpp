@@ -199,7 +199,7 @@ TEST(CliEngine, VehicleDebugHasI2cKeysNoStationCalOrFlight) {
 
 #if defined(ROCKETCHIP_DEV_MODE)
 TEST(CliEngine, DebugOForcesOneTxTimeout) {
-    EXPECT_EQ(kVehicleItemCount, 63u);
+    EXPECT_EQ(kVehicleItemCount, 64u);
     Engine e{};
     init(e);
     on_key(e, kVehicleItems, kVehicleItemCount, 'q');
@@ -303,3 +303,43 @@ TEST(CliEngine, StationSettingsHasQueryAndSetRadioKeys) {
     EXPECT_EQ(on_key(v, kVehicleItems, kVehicleItemCount, 'q').ev, Event::kUnknown);
     EXPECT_EQ(on_key(v, kVehicleItems, kVehicleItemCount, 'r').ev, Event::kUnknown);
 }
+
+#if defined(ROCKETCHIP_DEV_MODE)
+TEST(CliEngine, DebugTControlsScTraceBothRoles) {
+    Engine v{};
+    init(v);
+    on_key(v, kVehicleItems, kVehicleItemCount, 'q');
+    const Item* vt = find(kVehicleItems, kVehicleItemCount, MenuId::kDebug, 't');
+    ASSERT_NE(vt, nullptr);
+    EXPECT_EQ(vt->act, ActionId::kDebugScTrace);
+    EXPECT_EQ(vt->gate, Gate::kNone);
+    const auto vr = on_key(v, kVehicleItems, kVehicleItemCount, 't');
+    EXPECT_EQ(vr.ev, Event::kAction);
+    EXPECT_EQ(vr.act, ActionId::kDebugScTrace);
+
+    Engine s{};
+    init(s);
+    on_key(s, kStationItems, kStationItemCount, 'q');
+    const Item* st = find(kStationItems, kStationItemCount, MenuId::kDebug, 't');
+    ASSERT_NE(st, nullptr);
+    EXPECT_EQ(st->act, ActionId::kDebugScTrace);
+    EXPECT_EQ(st->gate, Gate::kNone);
+    const auto sr = on_key(s, kStationItems, kStationItemCount, 't');
+    EXPECT_EQ(sr.ev, Event::kAction);
+    EXPECT_EQ(sr.act, ActionId::kDebugScTrace);
+}
+#else
+TEST(CliEngine, FieldDebugHasNoScTrace) {
+    Engine v{};
+    init(v);
+    on_key(v, kVehicleItems, kVehicleItemCount, 'q');
+    EXPECT_EQ(find(kVehicleItems, kVehicleItemCount, MenuId::kDebug, 't'), nullptr);
+    EXPECT_EQ(on_key(v, kVehicleItems, kVehicleItemCount, 't').ev, Event::kUnknown);
+
+    Engine s{};
+    init(s);
+    on_key(s, kStationItems, kStationItemCount, 'q');
+    EXPECT_EQ(find(kStationItems, kStationItemCount, MenuId::kDebug, 't'), nullptr);
+    EXPECT_EQ(on_key(s, kStationItems, kStationItemCount, 't').ev, Event::kUnknown);
+}
+#endif

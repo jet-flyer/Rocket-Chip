@@ -94,6 +94,7 @@ enum class ActionId : uint8_t {
     kSetVehicleRadio,
 #if defined(ROCKETCHIP_DEV_MODE)
     kForceTxTimeout,
+    kDebugScTrace,
 #endif
 };
 

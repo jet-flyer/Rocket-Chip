@@ -897,53 +897,17 @@ bool rfm95w_tx_write_pending(const rfm95w_t* dev) {
     return dev->tx_set.held && !modem_sets_equal(dev->tx_set, dev->chip_set);
 }
 
-#if defined(ROCKETCHIP_DEV_MODE)
-// Raw RegRxHeaderCnt / RegRxPacketCnt (0x14-0x17), no wait. Compiled
-// out of field images. Used only around an actual RX entry.
-static void read_rx_cnt_raw(const rfm95w_t* dev, uint8_t out[4]) {
-    const uint8_t cs = dev->cs_pin;
-    out[0] = spi_bus_read_reg(cs, rfm95w::reg::kRxHeaderCntMsb);
-    out[1] = spi_bus_read_reg(cs, rfm95w::reg::kRxHeaderCntLsb);
-    out[2] = spi_bus_read_reg(cs, rfm95w::reg::kRxPacketCntMsb);
-    out[3] = spi_bus_read_reg(cs, rfm95w::reg::kRxPacketCntLsb);
-}
-
-static void log_rx_entry_counts(const uint8_t before[4], const uint8_t after[4]) {
-    rc::rc_log("RADIO: rx-entry 0x14-0x17 before=%02x %02x %02x %02x "
-               "after=%02x %02x %02x %02x\n",
-               before[0], before[1], before[2], before[3],
-               after[0], after[1], after[2], after[3]);
-}
-#endif
-
 static bool start_rx_core(rfm95w_t* dev) {
-#if defined(ROCKETCHIP_DEV_MODE)
-    uint8_t before[4] = {};
-    uint8_t after[4] = {};
-    read_rx_cnt_raw(dev, before);
-#endif
     write_irq_flags(dev->cs_pin, rfm95w::irq::kAll);
 
     uint8_t rx_base = spi_bus_read_reg(dev->cs_pin, rfm95w::reg::kFifoRxBase);
     if (!write_reg(dev, rfm95w::reg::kFifoAddrPtr, rx_base)) {
-#if defined(ROCKETCHIP_DEV_MODE)
-        read_rx_cnt_raw(dev, after);
-        log_rx_entry_counts(before, after);
-#endif
         return false;
     }
 
     if (!set_mode(dev, rfm95w::mode::kRxContinuous)) {
-#if defined(ROCKETCHIP_DEV_MODE)
-        read_rx_cnt_raw(dev, after);
-        log_rx_entry_counts(before, after);
-#endif
         return false;
     }
-#if defined(ROCKETCHIP_DEV_MODE)
-    read_rx_cnt_raw(dev, after);
-    log_rx_entry_counts(before, after);
-#endif
     return dev->reg_write_ok;
 }
 
