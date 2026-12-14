@@ -84,25 +84,15 @@ Severity (Inference, eval B1): code that names and enables a pyro output is grad
 - All `lib/qep` QP files are in Tier 3. There is no repo linker script; that row is removed.
 - `src/safety/qp_module_id.h` is in Tier 5 (runs in the fault handler).
 - `src/safety/station_phy_scan.h` is out (station-only PHY scan).
-- `rc_os_debug` ESKF readout is out. q-menu action items that can change the board remain listed until they move behind `ROCKETCHIP_DEV_MODE` (separate firmware step; order is Nathan's call).
+- `rc_os_debug` ESKF readout is out. Entire `[debug]` (`q`) submenu moved behind `ROCKETCHIP_DEV_MODE` in `c8d60583` (`2026-12-14`, Safety PR 2).
 
-## OPEN BUG: ARM bypass (not fixed yet)
+## RESOLVED BUG: ARM bypass & missing `cmd_seq` duplicate guard (fixed 2026-12-14, `53fff8be`)
 
-Radio and vehicle USB MAVLink ARM, DISARM, and flight termination call `AO_FlightDirector_dispatch_signal`, which skips `command_handler_validate` (phase, Go/No-Go, and test-mode). `ao_flight_director.h:25` says: "Posts a FlightSignal with no command_handler_validate." The CLI path at line 28 is the one that validates, then dispatches (`AO_FlightDirector_process_command`).
+Fixed in Post-Item-4 Safety PR 1 (`C-M4`, `53fff8be`):
 
-Verified lines in `src/active_objects/ao_telemetry.cpp`:
-
-- `dispatch_command` at 839–853: ARM/DISARM at 842–846 and `MAV_CMD_DO_FLIGHTTERMINATION` at 851–852 call `AO_FlightDirector_dispatch_signal`.
-- `starcom_handle_cmd_sdu` at 1150–1175 unpacks the command SDU and calls `dispatch_command` at 1173.
-- Vehicle USB MAVLink path at 1674–1686 (`if constexpr (!job::kRadioModeRx)`), same dispatch for ARM/DISARM and abort.
-
-`src/flight_director/flight_director.cpp`: the comment at 373 says "Accepts: SIG_ARM → ARMED". The actual transition is `case SIG_ARM: return Q_TRAN(&state_armed);` at **392–393** (IDLE).
-
-The command SDU unpack is `unpack_cmd_sdu_user` in `src/starcom_adapt/cmd_sdu.cpp:26`. It stores `f.seq = in[2]` at line 32. `starcom_handle_cmd_sdu` copies that into `cmd.confirmation` (1164) and dispatches. There is no last-sequence or duplicate guard on that receive path. FARM-P will discard an already-received Sequence Controlled frame (RE6 in `farmPOnFrame`, `copp.cpp:125`), but a COP-P resync can still deliver a duplicate (CCSDS 211.0-B-6, Proximity-1 Space Link Protocol, Data Link Layer, section 4.3.2.2). The application still needs its own guard.
-
-A proposed fix (a later firmware step) is to route radio and USB ARM/DISARM/abort through `command_handler_validate` and add a duplicate check on the command sequence number.
-
-Other effects of the same split (Fact, read 2026-12-02): the Mahony startup end (`eskf_runner_end_mahony_startup()`, `ao_flight_director.cpp:300`) runs only on a CLI ARM, so a radio or USB ARM leaves Mahony startup running. The vehicle USB ARM_DISARM command is answered UNSUPPORTED by `gcs_mavlink.cpp:241` while `ao_telemetry.cpp:1689` arms.
+- **Validated radio command dispatch (`src/telemetry/vehicle_cmd_dispatch.{h,cpp}`, `src/active_objects/ao_telemetry.cpp`):** Replaced `dispatch_fd_signal` (`AO_FlightDirector_dispatch_signal`) with `process_fd_command` + `notify_prearm_fail` calling `AO_FlightDirector_process_command()`. Radio `ARM`, `DISARM`, and `ABORT` now run `command_handler_validate()`, `eskf_runner_end_mahony_startup()`, `kAbortTriggered`, and `AO_Notify_post_prearm_fail()`, returning honest `CmdAckResult::kAccepted` or `kDenied`.
+- **Application-level duplicate guard (`src/telemetry/vehicle_cmd_dispatch.cpp`):** `vehicle_handle_cmd_sdu()` caches `last_cmd_raw` and its outcome (`last_ack_result`, `last_reject_reason`, `last_tminus_echo`), so a COP-P resync redelivery of the exact command SDU logs `[CMD] dup seq=... (re-ACK)` and re-stages the cached ACK without re-executing, while a changed payload at the same `seq` (such as post-station-reboot `DISARM`/`ABORT`) still executes.
+- **Vehicle USB MAVLink validation & ACK (`src/station/usb_gcs_bridge.{h,cpp}`, `src/station/gcs_mavlink.{h,cpp}`, `src/active_objects/ao_telemetry.cpp`):** Exposed `gcs_mavlink_emit_command_ack()`, intercepted vehicle USB `MAV_CMD_COMPONENT_ARM_DISARM` / `MAV_CMD_DO_FLIGHTTERMINATION` before `gcs_mavlink_handle_usb_frame()`, enforced `!ROCKETCHIP_DEV_MODE` `usb_arm_inhibit`, routed commands through `AO_FlightDirector_process_command()`, and replied `MAV_RESULT_ACCEPTED` / `MAV_RESULT_DENIED` instead of `MAV_RESULT_UNSUPPORTED`.
 
 ## OPEN BUG: PIO backup deploy timer (not fixed yet; fix HELD; `docs/PROBLEM_REPORTS.md` R-39)
 
@@ -245,7 +235,7 @@ Every way to ARM, Go/No-Go, usb_arm_inhibit, backup deploy timer, pyro, health-m
 | `src/active_objects/ao_telemetry.cpp` | Starcom AO orchestration, cmd SDU hand-off to `vehicle_cmd_dispatch`, vehicle USB MAVLink ARM callback | H3, H4, H6 | safety-critical | 2 | `starcom_handle_sdu`; `vehicle_on_usb_cmd` |
 | `src/telemetry/vehicle_cmd_dispatch.cpp` | vehicle radio command validation, dispatch (ARM/DISARM/ABORT/SET/QUERY/T-minus), and ACK staging (extracted from `ao_telemetry.cpp`, Step 4.3) | H3, H4, H6 | safety-critical | 2 | `vehicle_dispatch_command`; `vehicle_handle_cmd_sdu` |
 | `src/telemetry/vehicle_cmd_dispatch.h` | companion header of `vehicle_cmd_dispatch.cpp` | H3, H4, H6 | safety-critical | 2 | interface of `vehicle_cmd_dispatch.cpp` |
-| `src/starcom_adapt/rc_sdu_codecs.cpp` | explicit big-endian uplink telecommand (`0x003` TC), command ACK (`0x006` TM), and nav (`0x001` TM, CUC L2+L1) codecs; preserves `cmd_seq` (no duplicate guard on unpack — `C-M4` deferred) | H3, H4, H6 | safety-critical | 2 | `rc_sdu_codecs.cpp` `unpack_cmd_sdu_user`, `pack_ack_sdu_user`, `pack_nav_sdu_user` |
+| `src/starcom_adapt/rc_sdu_codecs.cpp` | explicit big-endian uplink telecommand (`0x003` TC), command ACK (`0x006` TM), and nav (`0x001` TM, CUC L2+L1) codecs; preserves `cmd_seq` (duplicate guard enforced in `vehicle_cmd_dispatch.cpp`, `53fff8be`) | H3, H4, H6 | safety-critical | 2 | `rc_sdu_codecs.cpp` `unpack_cmd_sdu_user`, `pack_ack_sdu_user`, `pack_nav_sdu_user` |
 | `src/starcom_adapt/rc_sdu_codecs.h` | telecommand, typed command ACK, and nav SDU codec interface (replaces `cmd_sdu.{h,cpp}` and `nav_sdu.{h,cpp}`, Step 4.4a) | H3, H4, H6 | safety-critical | 2 | `rc_sdu_codecs.h` `CmdSduFields`, `CucLevel2Time`, `CucLevel1Tai` |
 | `src/active_objects/ao_rcos.cpp` | station pad ARM operator key | H3, H6 | safety-critical | 2 | `src/active_objects/ao_rcos.cpp:286` |
 | `include/rocketchip/ao_signals.h` | signal ids incl. SIG_ARM | H3, H6 | safety-critical | 2 | `include/rocketchip/ao_signals.h:59` |
@@ -492,24 +482,17 @@ Pins (including pyro pins), board headers, and job (role) headers. Tag: safety-c
 
 `CMakeLists.txt:479–480` lists the inject sources unconditionally, and `ROCKETCHIP_DEV_MODE` guards nothing in them. This is why the six files stay on the list. No script or guard was built for it: that work resumes at `AGENT_WHITEBOARD.md` line 193, "First-flight prod strip of test/inject (2026-08-23)". Pre-commit now cross-compiles both roles with `ROCKETCHIP_DEV_MODE=OFF` (`build_flight_field/`, `build_station_flight_field/`).
 
-## q-menu action items listed until moved (pending firmware step)
+## q-menu debug gating (RESOLVED 2026-12-14, `c8d60583`)
 
-Nathan's rule: any debug readout that is not useful for a typical user, and every board-changing item, moves behind `ROCKETCHIP_DEV_MODE`. That change is a separate firmware step, not part of the commit that added this list. Order is Nathan's call (proposed: after the gate commit, paired with the ARM bypass fix, with its own bench).
+Resolved in Post-Item-4 Safety PR 2 (`c8d60583`):
 
-Until that move, these field-image mutators stay listed (the files are already in Tier 2 as `cli_actions.cpp` / `cli_menus.h` is the menu data; `cli_menus.h` is added here so the pending items have a home):
-
-| Item (key) | What it does now | Already under DEV_MODE? | Until moved |
-|---|---|---|---|
-| I2C quiesce+reboot (`k`) | `i2c_master_quiesce` then `watchdog_reboot` (`cli_actions.cpp:341–354`) | yes (2026-12-02) | moved |
-| I2C park (`u`) | `tud_disconnect` then `i2c_master_park` (WFI until reset) (`cli_actions.cpp:357–360`) | yes (2026-12-02) | moved |
-
-DIO1/DIO2 jumper (`j`), Q31 FIFO (`n`), and force TX timeout (`o`) are already under `ROCKETCHIP_DEV_MODE`. The scratch loop (`f`) is already under `ROCKETCHIP_FLASH_STALL_SCRATCH` (default OFF). The item labeled "flash stall" (`w`) is a read-only dump; it calls `flash_gate_dump` and `AO_Radio_rx_quality_dump` (`cli_actions.cpp:378–380`). It still should move as a debug readout, but it does not change the board. The full keep or move table for the debug menu goes in with that later firmware step.
-
-After the move, the debug menu drops off the safety list, because its action items will not be in field images.
+- `src/cli/cli_menus.h` wraps `[main] -> q` and the entire `MenuId::kDebug` submenu (for both Vehicle and Station) inside `#if defined(ROCKETCHIP_DEV_MODE)` (verified by `test_cli_engine_field`: `kVehicleItemCount == 38u`, zero `MenuId::kDebug` entries).
+- `src/cli/cli_actions.cpp` wraps all `kDebug*` action handlers and dev-only debug headers in `#if defined(ROCKETCHIP_DEV_MODE)`, and gates Vehicle `debug o` (`ActionId::kForceTxTimeout`) behind the runtime `v` toggle (`inject_allowed()`).
+- `src/cli/cli_menus.h` remains in `[isolate:safety-critical]` because it still defines the live field-image `MenuId::kFlight` (`ARM`/`DISARM`/`ABORT`/`RESET`) table.
 
 | File | Why | Hazard | Tag | 882E | Evidence |
 |---|---|---|---|---|---|
-| `src/cli/cli_menus.h` | live vehicle and station `kDebug` tables (q-menu items) | H5, H7 | safety-critical (until moved) | 1 | vehicle debug table starts at line 69; `k` at 76, `u` at 77 |
+| `src/cli/cli_menus.h` | vehicle and station CLI menu tables (defines live `MenuId::kFlight`; `MenuId::kDebug` gated behind `ROCKETCHIP_DEV_MODE`) | H3, H5, H7 | safety-critical | 1 | `src/cli/cli_menus.h` (`kFlight` lines 53–69; `kDebug` `#if ROCKETCHIP_DEV_MODE` lines 71–96) |
 
 `src/cli/rc_os_debug.cpp` (ESKF live readout only) is out. `src/cli/cli_keymap.h` is not the live table (only `test/test_cli_keymap.cpp` includes it).
 
