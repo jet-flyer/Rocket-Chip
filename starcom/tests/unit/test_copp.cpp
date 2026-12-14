@@ -20,6 +20,7 @@
 #include <span>
 
 using starcom::ccsds::coppClearQueue;
+using starcom::ccsds::coppHandleRequest;
 using starcom::ccsds::coppInitialize;
 using starcom::ccsds::coppPcid;
 using starcom::ccsds::CoppQueue;
@@ -66,11 +67,17 @@ using starcom::ccsds::farmPReport;
 using starcom::ccsds::farmPSetVr;
 using starcom::ccsds::FopP;
 using starcom::ccsds::FopPSend;
+using starcom::ccsds::FopPRequest;
+using starcom::ccsds::FopPRequestKind;
+using starcom::ccsds::FopPRequestResult;
 using starcom::ccsds::FopPState;
+using starcom::ccsds::fopPHandleRequest;
 using starcom::ccsds::fopPInit;
 using starcom::ccsds::fopPNeedFrame;
 using starcom::ccsds::fopPOnPlcw;
 using starcom::ccsds::fopPReset;
+using starcom::ccsds::fopPSetSynchTimeout;
+using starcom::ccsds::fopPSetTransmissionWindow;
 using starcom::ccsds::fopPTick;
 using starcom::ccsds::Pcid;
 using starcom::ccsds::Plcw16;
@@ -1323,6 +1330,200 @@ void test_dll168_maximum_packet_size_and_tx_window_decoupling()
   CHECK(e.fop.mib.maximum_packet_size == kCoppTxSduCap);
 }
 
+// R-51 / DLL-125 / DLL-133 (211.0-B-6 §7.2.3.3): SE2 in S2 Resync checks only
+// Resync_Response (R(R)=false and N(R)==NN(R)) and does not run S1 Store actions
+// (sentPopFront, VV(S), NN(R), RR(R), Clear SYNCH_TIMER). Also tests RR(R) (DLL-125).
+void test_r51_fop_p_s2_se2_no_s1_store_and_resync_response()
+{
+  CoppMib mib{};
+  mib.transmission_window = 4;
+  mib.synch_timeout = 5;
+  mib.resync_local = true;
+  FopP f{};
+  fopPInit(f, mib);
+
+  CHECK(fopPNeedFrame(f, false, true) == FopPSend::new_seq);
+  CHECK(fopPNeedFrame(f, false, true) == FopPSend::new_seq);
+  CHECK(f.v_s == 2U);
+  CHECK(f.vv_s == 2U);
+  CHECK(f.sent_n == 2U);
+  CHECK(f.nn_r == 0U);
+
+  // DLL-125: valid PLCW with R(R)=true sets RR(R)=true; subsequent R(R)=false with
+  // N(R)==NN(R) is invalid per note 5e and triggers SE3.
+  Plcw16 r_set{};
+  r_set.report_value = 0;
+  r_set.retransmit = true;
+  fopPOnPlcw(f, r_set, true);
+  CHECK(f.rr_r);
+  CHECK(f.vv_s == 0U);
+  CHECK(f.nn_r == 0U);
+  CHECK(f.sent_n == 2U);
+  CHECK(!f.synch_running);
+
+  Plcw16 r_cleared_no_ack{};
+  r_cleared_no_ack.report_value = 0;
+  r_cleared_no_ack.retransmit = false;
+  fopPOnPlcw(f, r_cleared_no_ack, true);
+  CHECK(f.synch_running);
+
+  CHECK(!fopPTick(f, 10));
+  CHECK(fopPTick(f, 15));
+  CHECK(f.state == FopPState::s2_resync);
+  CHECK(f.resync);
+  CHECK(!f.rr_r);
+  CHECK(f.sent_n == 2U);
+  CHECK(f.nn_r == 0U);
+  CHECK(f.vv_s == 0U);
+
+  // SE2 in S2 with N(R) > NN(R): not Resync_Response; S1 Store actions must not run.
+  Plcw16 ack_one{};
+  ack_one.report_value = 1;
+  ack_one.retransmit = false;
+  fopPOnPlcw(f, ack_one, true);
+  CHECK(f.state == FopPState::s2_resync);
+  CHECK(f.resync);
+  CHECK(f.sent_n == 2U);
+  CHECK(f.nn_r == 0U);
+  CHECK(!f.rr_r);
+  CHECK(f.vv_s == 0U);
+
+  // SE2 in S2 with R(R)=true and N(R)==NN(R): not Resync_Response.
+  Plcw16 r_true{};
+  r_true.report_value = 0;
+  r_true.retransmit = true;
+  fopPOnPlcw(f, r_true, true);
+  CHECK(f.state == FopPState::s2_resync);
+  CHECK(f.resync);
+  CHECK(!f.rr_r);
+  CHECK(f.nn_r == 0U);
+  CHECK(f.sent_n == 2U);
+
+  // SE3 in S2: invalid PLCW is ignored.
+  Plcw16 bad{};
+  bad.report_value = 9;
+  fopPOnPlcw(f, bad, true);
+  CHECK(f.state == FopPState::s2_resync);
+  CHECK(!f.synch_running);
+
+  // SE2 in S2 with R(R)=false and N(R)==NN(R): Resync_Response -> S1.
+  Plcw16 resync_ok{};
+  resync_ok.report_value = 0;
+  resync_ok.retransmit = false;
+  fopPOnPlcw(f, resync_ok, true);
+  CHECK(f.state == FopPState::s1_active);
+  CHECK(!f.resync);
+  CHECK(f.sent_n == 2U);
+  CHECK(f.nn_r == 0U);
+}
+
+// R-53 / DLL-133 (211.0-B-6 §7.2.3.3): SE5 (Set Transmission_Window), SE6 (Set
+// Synch_Timeout), SE7 (Reset Request), and SE8 (Invalid Request) in S1 and S2.
+void test_r53_fop_p_se5_se6_se7_se8_requests()
+{
+  CoppMib mib{};
+  mib.transmission_window = 2;
+  mib.synch_timeout = 10;
+  mib.resync_local = true;
+  FopP f{};
+  fopPInit(f, mib);
+
+  // SE5 in S1: valid bounds [1, kCoppTxWindowCap].
+  CHECK(fopPSetTransmissionWindow(f, 1U) == FopPRequestResult::accepted);
+  CHECK(f.mib.transmission_window == 1U);
+  const std::uint8_t max_win = static_cast<std::uint8_t>(
+      kCoppTxWindowCap < kFopPSentCap ? kCoppTxWindowCap : kFopPSentCap);
+  FopPRequest se5_max{};
+  se5_max.kind = FopPRequestKind::set_transmission_window;
+  se5_max.transmission_window = max_win;
+  CHECK(fopPHandleRequest(f, se5_max) == FopPRequestResult::accepted);
+  CHECK(f.mib.transmission_window == max_win);
+
+  // SE8 in S1: invalid window values (0, > kCoppTxWindowCap, > 127) and invalid kind.
+  CHECK(fopPSetTransmissionWindow(f, 0U) == FopPRequestResult::rejected);
+  if (max_win < 255U)
+  {
+    CHECK(fopPSetTransmissionWindow(f, static_cast<std::uint8_t>(max_win + 1U)) ==
+          FopPRequestResult::rejected);
+  }
+  CHECK(fopPSetTransmissionWindow(f, 128U) == FopPRequestResult::rejected);
+  CHECK(f.mib.transmission_window == max_win);
+  FopPRequest se8_req{};
+  se8_req.kind = FopPRequestKind::invalid;
+  CHECK(fopPHandleRequest(f, se8_req) == FopPRequestResult::rejected);
+
+  // SE6 in S1: update synch_timeout; 0 clears running SYNCH_TIMER.
+  FopPRequest se6_set{};
+  se6_set.kind = FopPRequestKind::set_synch_timeout;
+  se6_set.synch_timeout = 25U;
+  CHECK(fopPHandleRequest(f, se6_set) == FopPRequestResult::accepted);
+  CHECK(f.mib.synch_timeout == 25U);
+
+  CHECK(fopPNeedFrame(f, false, true) == FopPSend::new_seq);
+  Plcw16 bad{};
+  bad.report_value = 9;
+  fopPOnPlcw(f, bad, true);
+  CHECK(f.synch_running);
+  CHECK(fopPSetSynchTimeout(f, 0U) == FopPRequestResult::accepted);
+  CHECK(f.mib.synch_timeout == 0U);
+  CHECK(!f.synch_running);
+
+  // Enter S2 Resync and test SE5, SE6, SE8, SE7 in S2.
+  CHECK(fopPSetSynchTimeout(f, 5U) == FopPRequestResult::accepted);
+  fopPOnPlcw(f, bad, true);
+  CHECK(!fopPTick(f, 0));
+  CHECK(fopPTick(f, 5));
+  CHECK(f.state == FopPState::s2_resync);
+  CHECK(f.resync);
+
+  FopPRequest se5_s2{};
+  se5_s2.kind = FopPRequestKind::set_transmission_window;
+  se5_s2.transmission_window = (max_win >= 3U) ? 3U : 1U;
+  CHECK(fopPHandleRequest(f, se5_s2) == FopPRequestResult::accepted);
+  CHECK(f.mib.transmission_window == se5_s2.transmission_window);
+  CHECK(f.state == FopPState::s2_resync);
+
+  CHECK(fopPSetTransmissionWindow(f, 0U) == FopPRequestResult::rejected);
+  CHECK(fopPHandleRequest(f, se8_req) == FopPRequestResult::rejected);
+  CHECK(f.mib.transmission_window == se5_s2.transmission_window);
+  CHECK(f.state == FopPState::s2_resync);
+
+  FopPRequest se6_s2{};
+  se6_s2.kind = FopPRequestKind::set_synch_timeout;
+  se6_s2.synch_timeout = 12U;
+  CHECK(fopPHandleRequest(f, se6_s2) == FopPRequestResult::accepted);
+  CHECK(f.mib.synch_timeout == 12U);
+  CHECK(f.state == FopPState::s2_resync);
+
+  const std::uint32_t init_before = f.initialize_n;
+  FopPRequest se7_req{};
+  se7_req.kind = FopPRequestKind::reset;
+  CHECK(fopPHandleRequest(f, se7_req) == FopPRequestResult::accepted);
+  CHECK(f.state == FopPState::s1_active);
+  CHECK(!f.resync);
+  CHECK(f.sent_n == 0U);
+  CHECK(f.initialize_n == init_before + 1U);
+
+  // CoppEndpoint request dispatch: SE7 resets endpoint queues and sys flags.
+  CoppEndpoint e{};
+  coppInit(e, mib, Pcid{0}, Scid{1}, Scid{2}, PortId{1});
+  const std::array<std::byte, 4> sdu{std::byte{1}, std::byte{2}, std::byte{3}, std::byte{4}};
+  CHECK(coppSubmitSdu(e, std::span<const std::byte>(sdu.data(), sdu.size()), false).has_value());
+  e.sys.need_plcw = false;
+  e.sys.need_status_report = false;
+  CHECK(coppHandleRequest(e, se5_s2) == FopPRequestResult::accepted);
+  CHECK(e.fop.mib.transmission_window == se5_s2.transmission_window);
+  CHECK(coppHandleRequest(e, se6_s2) == FopPRequestResult::accepted);
+  CHECK(e.fop.mib.synch_timeout == 12U);
+  CHECK(coppHandleRequest(e, se8_req) == FopPRequestResult::rejected);
+  CHECK(e.seq_n == 1U);
+  CHECK(coppHandleRequest(e, se7_req) == FopPRequestResult::accepted);
+  CHECK(e.seq_n == 0U);
+  CHECK(e.fop.sent_n == 0U);
+  CHECK(e.sys.need_plcw);
+  CHECK(e.sys.need_status_report);
+}
+
 void test_heap()
 {
   CoppMib mib{};
@@ -1339,6 +1540,15 @@ void test_heap()
   w.report_value = 1;
   fopPOnPlcw(fop, w, true);
   fopPTick(fop, 1);
+  FopPRequest req{};
+  req.kind = FopPRequestKind::set_transmission_window;
+  req.transmission_window = 1U;
+  CHECK(fopPHandleRequest(fop, req) == FopPRequestResult::accepted);
+  req.kind = FopPRequestKind::set_synch_timeout;
+  req.synch_timeout = 5U;
+  CHECK(fopPHandleRequest(fop, req) == FopPRequestResult::accepted);
+  req.kind = FopPRequestKind::invalid;
+  CHECK(fopPHandleRequest(fop, req) == FopPRequestResult::rejected);
   starcom::test::heapTrapDisarm();
   CHECK(starcom::test::heapTrapCount() == 0);
 }
@@ -1371,6 +1581,8 @@ int run_copp_tests()
   test_r52_exp_fsn_monotonic_plcw_and_uframe();
   test_r47_direct_rx_sink_no_drops_and_full_v3_max();
   test_dll168_maximum_packet_size_and_tx_window_decoupling();
+  test_r51_fop_p_s2_se2_no_s1_store_and_resync_response();
+  test_r53_fop_p_se5_se6_se7_se8_requests();
   test_heap();
   return g_fails;
 }

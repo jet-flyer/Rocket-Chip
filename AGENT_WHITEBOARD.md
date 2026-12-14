@@ -306,6 +306,10 @@ Run a targeted inspection of existing `src/` templates under JSF AV Rules 101-10
 
 Build explicit hardware spec-sheet and MCU resource checks back into planning templates/reviews for large code changes (even HW-agnostic `starcom/` core changes, since Rocket-Chip is the target RP2350 consumer): check SRAM/Flash headroom (`520 KiB` SRAM, `.data` vs `.bss` placement), 4 KiB Core 0/1 stack frames, and peripheral/PIO/DMA budgets up front during planning. Keep runtime verification lightweight (print `.elf`/`.map` size deltas after existing builds rather than adding heavy standalone test suites).
 
+### Review Graphify Suggested Questions and Surprising Connections (Nathan, 2026-12-14)
+
+Review the 7 Suggested Questions and 5 Surprising Connections in `graphify-out/GRAPH_REPORT.md` (post-Item-4 rebuild on `c8b1f07b`). Evaluate whether each item points to a real coupling, module-split, or documentation gap that needs action, or is expected graph noise: high-betweenness bridges (`rc_log()`, `time_us_32()`, `eskf`), weakly-connected nodes (`546` nodes), and low-cohesion communities (`Station Command & SDU Codecs` `0.057`, `Prox-1 Protocol Table Handlers` `0.039`, `Core 1 I2C Master Bus` `0.059`). Log any real findings as PRs or WB items, then erase this row.
+
 ## Later
 
 ### Check Hackaday for posts that are relevant to Rocket Chip (LATER) (Nathan, 2026-12-08)

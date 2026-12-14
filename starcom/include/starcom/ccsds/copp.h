@@ -157,6 +157,39 @@ void fopPOnPlcw(FopP& f, Plcw16 const& plcw, bool format_ok) noexcept;
 bool fopPTick(FopP& f, Tick now) noexcept;
 void fopPReset(FopP& f) noexcept;  // SE7
 
+// CCSDS 211.0-B-6 §7.2.3.3 FOP-P management requests (SE5-SE8).
+enum class FopPRequestKind : std::uint8_t
+{
+  set_transmission_window = 0,  // SE5: Set Transmission_Window Request
+  set_synch_timeout,            // SE6: Set Synch_Timeout Request
+  reset,                        // SE7: Reset Request
+  invalid,                      // SE8: Invalid Request
+};
+
+enum class FopPRequestResult : std::uint8_t
+{
+  accepted = 0,
+  rejected,
+};
+
+struct FopPRequest
+{
+  FopPRequestKind kind = FopPRequestKind::invalid;
+  std::uint8_t transmission_window = 0;
+  Tick synch_timeout = 0;
+};
+
+// CCSDS 211.0-B-6 §7.2.3.3 SE5 / SE8: set Transmission_Window in S1 or S2.
+// Rejects (SE8) values outside [1, min(kFopPSentCap, kCoppTxWindowCap)].
+[[nodiscard]] FopPRequestResult fopPSetTransmissionWindow(
+    FopP& f, std::uint8_t window) noexcept;
+// CCSDS 211.0-B-6 §7.2.3.3 SE6: set Synch_Timeout in S1 or S2 (0 disables expiry).
+[[nodiscard]] FopPRequestResult fopPSetSynchTimeout(
+    FopP& f, Tick timeout) noexcept;
+// CCSDS 211.0-B-6 §7.2.3.3 SE5-SE8: dispatch a FOP-P request in S1 or S2.
+[[nodiscard]] FopPRequestResult fopPHandleRequest(
+    FopP& f, FopPRequest const& req) noexcept;
+
 enum class CoppEvent : std::uint8_t
 {
   none = 0,
@@ -255,6 +288,9 @@ void coppInit(CoppEndpoint& e, CoppMib const& mib, Pcid pcid, Scid local,
 // emptied. initialize_n adds one. FARM-P, setup and the I/O queues are not touched. The SE7
 // Reset Request runs Initialize only.
 void coppInitialize(CoppEndpoint& e) noexcept;
+// CCSDS 211.0-B-6 §7.2.3.3 SE5-SE8 on a CoppEndpoint (SE7 runs coppInitialize).
+[[nodiscard]] FopPRequestResult coppHandleRequest(
+    CoppEndpoint& e, FopPRequest const& req) noexcept;
 // Session startup: FARM-P RE0 (211.0-B-6 7.3.1), then Initialize (SE0, 7.2.3.3 note 1,
 // 7.2.3.1.1). Setup, the I/O queues and the counts are kept. coppReset and the MAC enterS1
 // (SET INITIALIZE MODE) are the same session startup.

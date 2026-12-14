@@ -161,6 +161,48 @@ void fopPReset(FopP& f) noexcept
   fopPInit(f, mib);
 }
 
+// CCSDS 211.0-B-6 §7.2.3.3 SE5 / SE8 (note 4: 1..127, bounded by kCoppTxWindowCap).
+FopPRequestResult fopPSetTransmissionWindow(FopP& f, std::uint8_t window) noexcept
+{
+  constexpr std::size_t kMaxWindow =
+      kCoppTxWindowCap < kFopPSentCap ? kCoppTxWindowCap : kFopPSentCap;
+  if (window == 0U || static_cast<std::size_t>(window) > kMaxWindow)
+  {
+    return FopPRequestResult::rejected;  // SE8 Invalid Request
+  }
+  f.mib.transmission_window = window;
+  return FopPRequestResult::accepted;
+}
+
+// CCSDS 211.0-B-6 §7.2.3.3 SE6; §7.2.3.1.3 note (0 disables expiry).
+FopPRequestResult fopPSetSynchTimeout(FopP& f, Tick timeout) noexcept
+{
+  f.mib.synch_timeout = timeout;
+  if (timeout == 0U)
+  {
+    clearSynch(f);
+  }
+  return FopPRequestResult::accepted;
+}
+
+// CCSDS 211.0-B-6 §7.2.3.3 SE5-SE8.
+FopPRequestResult fopPHandleRequest(FopP& f, FopPRequest const& req) noexcept
+{
+  switch (req.kind)
+  {
+    case FopPRequestKind::set_transmission_window:
+      return fopPSetTransmissionWindow(f, req.transmission_window);
+    case FopPRequestKind::set_synch_timeout:
+      return fopPSetSynchTimeout(f, req.synch_timeout);
+    case FopPRequestKind::reset:
+      fopPReset(f);
+      return FopPRequestResult::accepted;
+    case FopPRequestKind::invalid:
+      return FopPRequestResult::rejected;
+  }
+  return FopPRequestResult::rejected;
+}
+
 FopPSend fopPNeedFrame(FopP& f, bool exp_available, bool seq_available) noexcept
 {
   if (f.state != FopPState::s1_active)
@@ -199,6 +241,7 @@ FopPSend fopPNeedFrame(FopP& f, bool exp_available, bool seq_available) noexcept
   return FopPSend::none;
 }
 
+// CCSDS 211.0-B-6 §7.2.3.3 SE2 / SE3; §7.2.3.2.1 c.
 void fopPOnPlcw(FopP& f, Plcw16 const& plcw, bool format_ok) noexcept
 {
   if (!format_ok || !plcwValid(f, plcw))
@@ -213,7 +256,17 @@ void fopPOnPlcw(FopP& f, Plcw16 const& plcw, bool format_ok) noexcept
   f.plcw_heard = true;
   f.n_r = plcw.report_value;
   f.r_r = plcw.retransmit;
-  const std::uint8_t old_nn = f.nn_r;
+  if (f.state == FopPState::s2_resync)
+  {
+    // SE2 in S2 Resync: only Resync_Response (R(R)=false and N(R)=NN(R))
+    // clears Resync and returns to S1 (MAC clears Persistence on !resync).
+    if (!f.r_r && seqEq(f.n_r, f.nn_r))
+    {
+      f.resync = false;
+      f.state = FopPState::s1_active;
+    }
+    return;
+  }
   if (seqLt(f.nn_r, f.n_r))
   {
     sentPopFront(f, seqDelta(f.n_r, f.nn_r));
@@ -225,12 +278,6 @@ void fopPOnPlcw(FopP& f, Plcw16 const& plcw, bool format_ok) noexcept
   f.nn_r = f.n_r;
   f.rr_r = f.r_r;
   clearSynch(f);
-  // Resync_Response: N(R)==NN(R) *before* Store (7.2.3.2.1 c)
-  if (f.state == FopPState::s2_resync && !f.r_r && seqEq(f.n_r, old_nn))
-  {
-    f.resync = false;
-    f.state = FopPState::s1_active;
-  }
 }
 
 void coppOnPlcw(CoppEndpoint& e, Plcw16 const& plcw, bool format_ok) noexcept
@@ -256,6 +303,17 @@ void coppInitialize(CoppEndpoint& e) noexcept
   e.seq_n = 0;       // Seq queue (7.2.3.1.1 d)
   e.sys.need_plcw = true;  // 7.2.3.1.1 c: NEED_PLCW and NEED_STATUS_REPORT are set true
   e.sys.need_status_report = true;
+}
+
+// CCSDS 211.0-B-6 §7.2.3.3 SE5-SE8 on CoppEndpoint.
+FopPRequestResult coppHandleRequest(CoppEndpoint& e, FopPRequest const& req) noexcept
+{
+  if (req.kind == FopPRequestKind::reset)
+  {
+    coppInitialize(e);
+    return FopPRequestResult::accepted;
+  }
+  return fopPHandleRequest(e.fop, req);
 }
 
 void coppStartSession(CoppEndpoint& e) noexcept
