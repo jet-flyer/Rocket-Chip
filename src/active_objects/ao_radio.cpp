@@ -35,6 +35,7 @@
 #include "radio_tx_force.h"
 #include "radio_post_tx_lock.h"
 #include "diag/station_dio_bench.h"
+#include "telemetry/starcom_log_printer.h"
 #endif
 #include <string.h>
 
@@ -717,7 +718,8 @@ static void radio_ao_rx_sample_and_poll(RadioAo* me) {
 #if defined(ROCKETCHIP_DEV_MODE)
         if (post_tx_lock_note_poll(g_postTxLock, polled.carrier_seen,
                                    polled.lock_seen, polled.header_seen,
-                                   now_ms())) {
+                                   now_ms()) &&
+            rc::starcom_sc_trace_enabled()) {
             char line[160];
             (void)post_tx_lock_format(line, sizeof(line), g_postTxLock);
             rc::rc_log("%s", line);
