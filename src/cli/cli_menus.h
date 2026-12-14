@@ -2,8 +2,8 @@
 // Copyright (c) 2025-2026 Rocket Chip Project
 //
 // Shallow ops trees. Vehicle and station are different products.
-// Inject / cal-reset exist only when ROCKETCHIP_DEV_MODE is compiled in;
-// they still need the runtime `v` toggle (USB + idle to enable).
+// Debug / inject / cal-reset exist only when ROCKETCHIP_DEV_MODE is compiled
+// in; mutators and force-TX still need the runtime `v` toggle on vehicle.
 // Digit-RF / LED test stay omitted (probe test_mode, later sitting).
 #ifndef ROCKETCHIP_CLI_MENUS_H
 #define ROCKETCHIP_CLI_MENUS_H
@@ -21,7 +21,9 @@ inline constexpr Item kVehicleItems[] = {
     {MenuId::kMain, 'p', true,  "preflight",      MenuId::kNone,     ActionId::kPreflight},
     {MenuId::kMain, 'c', true,  "calibration",    MenuId::kCal,      ActionId::kNone},
     {MenuId::kMain, 'f', true,  "flight",         MenuId::kFlight,   ActionId::kNone},
+#if defined(ROCKETCHIP_DEV_MODE)
     {MenuId::kMain, 'q', true,  "debug",          MenuId::kDebug,    ActionId::kNone},
+#endif
     {MenuId::kMain, 's', true,  "settings",       MenuId::kSettings, ActionId::kNone},
     {MenuId::kMain, 'b', true,  "beacon",         MenuId::kNone,     ActionId::kBeacon},
     {MenuId::kMain, 't', true,  "radio status",   MenuId::kNone,     ActionId::kRadioStatus},
@@ -66,16 +68,13 @@ inline constexpr Item kVehicleItems[] = {
     {MenuId::kFlight, 'z', true,  "back",    MenuId::kNone, ActionId::kBack},
     {MenuId::kFlight, static_cast<char>(kEsc), false, "back", MenuId::kNone, ActionId::kBack},
 
-    // debug — mutators omitted
+#if defined(ROCKETCHIP_DEV_MODE)
+    // debug — DEV_MODE images only (whole-menu gated; SAFETY_CRITICAL_FILES.md)
     {MenuId::kDebug, 's', true,  "sensors",    MenuId::kNone, ActionId::kDebugSensors},
     {MenuId::kDebug, 'r', true,  "RF rates",   MenuId::kNone, ActionId::kDebugRfRates},
     {MenuId::kDebug, 'i', true,  "I2C scan",   MenuId::kNone, ActionId::kDebugI2cScan},
-#if defined(ROCKETCHIP_DEV_MODE)
-    // Board-changing items: DEV_MODE images only (SAFETY_CRITICAL_FILES.md,
-    // "q-menu action items listed until moved").
     {MenuId::kDebug, 'k', true,  "I2C quiesce+reboot", MenuId::kNone, ActionId::kDebugI2cQuiesce},
     {MenuId::kDebug, 'u', true,  "I2C park (probe flash)", MenuId::kNone, ActionId::kDebugI2cPark},
-#endif
     {MenuId::kDebug, 'b', true,  "boot/HW",    MenuId::kNone, ActionId::kDebugBootHw},
     {MenuId::kDebug, 'e', false, "ESKF live",  MenuId::kNone, ActionId::kDebugEskfLive},
     {MenuId::kDebug, 'y', true,  "pyro log",   MenuId::kNone, ActionId::kDebugPyroLog},
@@ -85,20 +84,17 @@ inline constexpr Item kVehicleItems[] = {
     {MenuId::kDebug, 'f', true,  "scratch loop", MenuId::kNone,
      ActionId::kDebugFlashScratch},
 #endif
-#if defined(ROCKETCHIP_DEV_MODE)
     {MenuId::kDebug, 'j', true,  "DIO1/DIO2 jumper", MenuId::kNone, ActionId::kDebugDioToggle},
     {MenuId::kDebug, 'n', true,  "Q31 FIFO depth",   MenuId::kNone, ActionId::kDebugFifoDepth},
-#endif
-#if defined(ROCKETCHIP_DEV_MODE)
     {MenuId::kDebug, 'o', true,  "force 1 TX timeout", MenuId::kNone,
      ActionId::kForceTxTimeout, Gate::kDevRuntime},
     {MenuId::kDebug, 't', true,  "SC trace",           MenuId::kNone,
      ActionId::kDebugScTrace},
-#endif
     {MenuId::kDebug, 'h', true,  "help",       MenuId::kNone, ActionId::kHelp},
     {MenuId::kDebug, '?', false, "help",       MenuId::kNone, ActionId::kHelp},
     {MenuId::kDebug, 'z', true,  "back",       MenuId::kNone, ActionId::kBack},
     {MenuId::kDebug, static_cast<char>(kEsc), false, "back", MenuId::kNone, ActionId::kBack},
+#endif
 
     {MenuId::kSettings, 'l', true,  "list catalog", MenuId::kNone, ActionId::kCatalogList},
     {MenuId::kSettings, 'n', true,  "next radio preset", MenuId::kNone, ActionId::kCatalogNavNext},
@@ -123,7 +119,9 @@ inline constexpr Item kStationItems[] = {
     {MenuId::kMain, 'a', false, "ARM confirm",  MenuId::kNone,     ActionId::kStationArmConfirm},
     {MenuId::kMain, 'X', false, "DISARM",       MenuId::kNone,     ActionId::kStationDisarm},
     {MenuId::kMain, 'm', true,  "output mode",  MenuId::kNone,     ActionId::kCycleOutputMode},
+#if defined(ROCKETCHIP_DEV_MODE)
     {MenuId::kMain, 'q', true,  "debug",        MenuId::kDebug,    ActionId::kNone},
+#endif
     {MenuId::kMain, 's', true,  "settings",     MenuId::kSettings, ActionId::kNone},
     {MenuId::kMain, 'z', true,  "pad",          MenuId::kNone,     ActionId::kReturnPad},
 
@@ -142,19 +140,15 @@ inline constexpr Item kStationItems[] = {
     {MenuId::kGps, 'z', true,  "back",        MenuId::kNone, ActionId::kBack},
     {MenuId::kGps, static_cast<char>(kEsc), false, "back", MenuId::kNone, ActionId::kBack},
 
+#if defined(ROCKETCHIP_DEV_MODE)
     {MenuId::kDebug, 's', true,  "RX status",  MenuId::kNone, ActionId::kDebugSensors},
     {MenuId::kDebug, 'r', true,  "RF rates",   MenuId::kNone, ActionId::kDebugRfRates},
     {MenuId::kDebug, 'i', true,  "I2C scan",   MenuId::kNone, ActionId::kDebugI2cScan},
-#if defined(ROCKETCHIP_DEV_MODE)
-    // Board-changing items: DEV_MODE images only (SAFETY_CRITICAL_FILES.md,
-    // "q-menu action items listed until moved").
     {MenuId::kDebug, 'k', true,  "I2C quiesce+reboot", MenuId::kNone, ActionId::kDebugI2cQuiesce},
     {MenuId::kDebug, 'u', true,  "I2C park (probe flash)", MenuId::kNone, ActionId::kDebugI2cPark},
-#endif
     {MenuId::kDebug, 'b', true,  "boot/HW",    MenuId::kNone, ActionId::kDebugBootHw},
     {MenuId::kDebug, 'd', true,  "diag",       MenuId::kNone, ActionId::kDebugDiag},
     {MenuId::kDebug, 'w', true,  "flash stall", MenuId::kNone, ActionId::kDebugFlashStall},
-#if defined(ROCKETCHIP_DEV_MODE)
     {MenuId::kDebug, 'j', true,  "DIO1/DIO2 jumper", MenuId::kNone, ActionId::kDebugDioToggle},
     {MenuId::kDebug, 'n', true,  "Q31 FIFO depth",   MenuId::kNone, ActionId::kDebugFifoDepth},
     // W2b (e): the same dev-only item as the vehicle debug menu. The latch fires
@@ -163,11 +157,11 @@ inline constexpr Item kStationItems[] = {
      ActionId::kForceTxTimeout, Gate::kDevRuntime},
     {MenuId::kDebug, 't', true,  "SC trace",           MenuId::kNone,
      ActionId::kDebugScTrace},
-#endif
     {MenuId::kDebug, 'h', true,  "help",       MenuId::kNone, ActionId::kHelp},
     {MenuId::kDebug, '?', false, "help",       MenuId::kNone, ActionId::kHelp},
     {MenuId::kDebug, 'z', true,  "back",       MenuId::kNone, ActionId::kBack},
     {MenuId::kDebug, static_cast<char>(kEsc), false, "back", MenuId::kNone, ActionId::kBack},
+#endif
 
     {MenuId::kSettings, 'l', true,  "list catalog", MenuId::kNone, ActionId::kCatalogList},
     {MenuId::kSettings, 'n', true,  "next radio preset", MenuId::kNone, ActionId::kCatalogNavNext},

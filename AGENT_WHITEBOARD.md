@@ -242,8 +242,6 @@ Does not reopen sitting 11. Does not strip on `main` until that sitting.
 
 **Concerns:** Probe residual power (E2) if the board looks dead after SWD.
 
-**Debug `o` (2026-10-08):** `f142a4db` force-one-TX-timeout is inside `#if ROCKETCHIP_DEV_MODE`, but that option defaults ON, and the case does not call `inject_allowed()`, so it runs with runtime DEV MODE off (help only hides it). Compile it out of field images or refuse it when DEV MODE is off. Needs Nathan.
-
 ### Per-board folder in the hardware section (TODO) (Nathan, 2026-11-21)
 
 Board-specific files are spread out today: board packs in `include/rocketchip/` (`board.h` selects `board_feather_rp2350.h`, `board_fruit_jam.h`, `board_pico2.h`, and `board_tiny_2350.h` (on main since the Phase 1 merge)), `PICO_BOARD` defaults in `CMakeLists.txt` (~227-239), presets in `CMakePresets.json` (`vehicle-tiny`), board docs in `docs/hardware/` (`HARDWARE.md` sections, `BOARD_COMPARISON.md`, carrier and booster-pack files), and CI board setup in `scripts/ci/board_config.py` + `boards.example.json`. To do: one hardware folder with a sub-folder per board, holding that board's config header, pinout and notes, plus anything else that applies only to that board. Open: exact path and how CMake finds the header (include path per `PICO_BOARD`). Shared code stays out of these folders.
@@ -415,6 +413,7 @@ Non-blocking UX and CLI items surfaced during Pre-FSK Item 4 physical walkthroug
 - **Go/No-Go preflight TUI (`cli_hw_status.cpp`, `go_nogo_checks.cpp`):** Separate `Mandatory (T1)` vs `Advisory (T2)` sections clearly, label `T2` rows `WARN` instead of `NO-GO`, and show `VERDICT: GO (N T2 warnings)` when `T1` passes with `T2` warnings.
 - **Health / ESKF brake UX (`health_monitor.h/.cpp`, `cal_hooks.cpp`):** Rename misleading `Watchdog` ESKF-brake label (`kHealthWatchdogOk` -> `ESKF Brake`, distinct from `PIO`), and have `cal_post_hook()` clear/re-enable the ESKF brake after saving calibration.
 - **Menu & prompt consistency (`cli_menus.h`, `cal_ui_wizard.cpp`):** Standardize submenu back key (`z` everywhere instead of `x` in `[cal]`), fix prompt order on `d`/`x`/`c -> r` (currently prints `[main]`/`[cal]` before user input and omits prompt on cancel), add beacon (`b`) toggle-off, and populate or remove `IMU temp=0.00C` in `q -> d`.
+- **Advanced Settings submenu (field images):** Entire `[debug]` (`q`) submenu is now `ROCKETCHIP_DEV_MODE`-only; expose regular-use readouts (e.g., `boot/HW`, `sensors` / `RX status`) under an Advanced Settings menu inside `[settings]` for field builds.
 - **Calibration wizard (`cal_ui_wizard.cpp`, `cal_solvers_imu_baro.cpp`):** Drop redundant Level step before 6-pos Accel (or separate ArduPilot-style attitude trim) and fix `Level: --` appearing after `Passed: 4`.
 - **`q -> e` ESKF live dashboard:** Upgrade raw text stream to a live ANSI dashboard inspired by the Station pad.
 - **Station bugs & staleness (`R-76`, `R-77`, `R-75`):** Fix `m` output-mode cycle (`R-76`, coordinated with GCS refresh pass MAVLink toggle-only), send vehicle clear on `c -> c` `clear T-` (`R-77`), and add staleness timeout so Station Pad does not display 17-min-old `Stn GPS: 3D 9 sat` when NMEA stops (`R-75`).

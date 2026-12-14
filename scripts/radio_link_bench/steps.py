@@ -87,6 +87,26 @@ def step_power(bench: "Bench", name: str) -> bool:
 
 
 
+def _set_vehicle_dev_mode(bench: "Bench", want_on: bool) -> bool:
+    """Toggle vehicle runtime DEV_MODE ('v' from [main]) until want_on matches."""
+    want = "DEV_MODE on" if want_on else "DEV_MODE off"
+    other = "DEV_MODE off" if want_on else "DEV_MODE on"
+    for _ in range(2):
+        mark_v = bench.veh.mark()
+        bench.send_veh("v", after=0.1)
+        seen = bench.wait(
+            3.0,
+            lambda: (want in bench.veh.snapshot_from(mark_v))
+            or (other in bench.veh.snapshot_from(mark_v)),
+            want,
+        )
+        if not seen:
+            return False
+        if want in bench.veh.snapshot_from(mark_v):
+            return True
+    return False
+
+
 def step_forced_tx_timeout(bench: "Bench") -> bool:
     """Force one radio HW TX timeout on the vehicle (debug o) and see it
     fire. Then prove the link still runs: the forced path returns early in
@@ -109,12 +129,14 @@ def step_forced_tx_timeout(bench: "Bench") -> bool:
     window = forced_tx_window_s(cfg[1])
     lock0 = has_copp_lock(vt0)
 
-    mark_q = bench.veh.mark()
-    bench.send_veh("q")
-    in_debug = bench.wait(4.0, lambda: "[debug]" in bench.veh.snapshot_from(mark_q),
-                          "vehicle [debug] prompt")
-    armed = fired = False
+    dev_on = _set_vehicle_dev_mode(bench, True)
+    in_debug = armed = fired = False
     fired_after = None
+    if dev_on:
+        mark_q = bench.veh.mark()
+        bench.send_veh("q")
+        in_debug = bench.wait(4.0, lambda: "[debug]" in bench.veh.snapshot_from(mark_q),
+                              "vehicle [debug] prompt")
     if in_debug:
         mark_o = bench.veh.mark()
         t_o = time.monotonic()
@@ -128,10 +150,12 @@ def step_forced_tx_timeout(bench: "Bench") -> bool:
             fired_after = time.monotonic() - t_o
         bench.send_veh("z")
     back = bench.vehicle_to_main()
-    if not (in_debug and armed and fired):
+    if dev_on and back:
+        _set_vehicle_dev_mode(bench, False)
+    if not (dev_on and in_debug and armed and fired):
         bench.record(
             name, False,
-            f"debug menu={in_debug} armed={armed} fired={fired} "
+            f"dev_on={dev_on} debug menu={in_debug} armed={armed} fired={fired} "
             f"(window {window:.1f}s, nav {cfg[1]}Hz). "
             f"o needs a ROCKETCHIP_DEV_MODE image (the gate presets have it).")
         return False

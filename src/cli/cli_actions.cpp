@@ -7,7 +7,6 @@
 #include "cli/cli_catalog.h"
 #include "cli/rc_os.h"
 #include "cli/rc_os_commands.h"
-#include "cli/rc_os_debug.h"
 #include "cli/rc_os_dashboard.h"
 #include "active_objects/ao_rcos.h"
 #include "active_objects/ao_radio.h"
@@ -15,25 +14,26 @@
 #include "rocketchip/ao_signals.h"
 #include "ao_notify.h"
 #include "active_objects/ao_telemetry.h"
-#include "drivers/i2c_master.h"
-#include "rocketchip/shared_state.h"
-#include "rocketchip/sensor_seqlock.h"
 #include "rocketchip/radio_config.h"
 #include "rocketchip/radio_config_table.h"
 #include "rocketchip/version.h"
 #include "rocketchip/board.h"
-#include "hardware/watchdog.h"
 #include "pico/stdio_usb.h"
+#if defined(ROCKETCHIP_DEV_MODE)
+#include "cli/rc_os_debug.h"
+#include "drivers/i2c_master.h"
+#include "rocketchip/shared_state.h"
+#include "rocketchip/sensor_seqlock.h"
+#include "hardware/watchdog.h"
 #include "tusb.h"
 #include "diag/diag_stats.h"
 #include "diag/radio_rate_counters.h"
 #include "logging/flash_gate.h"
 #include "logging/flash_scratch.h"
-#if defined(ROCKETCHIP_DEV_MODE)
 #include "diag/station_dio_bench.h"
 #include "telemetry/starcom_log_printer.h"
-#endif
 #include "safety/pyro_edge_logger.h"
+#endif
 #include "flight_director/command_handler.h"
 #include "flight_director/mission_profile.h"
 #include "rocketchip/job.h"
@@ -367,6 +367,7 @@ void run_action(ActionId act) {
         case ActionId::kFlightStatus:
             AO_FlightDirector_print_status();
             break;
+#if defined(ROCKETCHIP_DEV_MODE)
         case ActionId::kDebugSensors:
             if constexpr (job::kRadioModeRx) {
                 cli_print_station_status();
@@ -382,7 +383,6 @@ void run_action(ActionId act) {
                 rc::rc_log("\nI2C scan disabled (Core 1 owns bus)\n");
             }
             break;
-#if defined(ROCKETCHIP_DEV_MODE)
         case ActionId::kDebugI2cQuiesce: {
             shared_sensor_data_t snap{};
             (void)seqlock_read(&g_sensorSeqlock, &snap);
@@ -403,7 +403,6 @@ void run_action(ActionId act) {
             (void)tud_disconnect();
             i2c_master_park();
             break;
-#endif
         case ActionId::kDebugBootHw:
             cli_print_hw_status();
             break;
@@ -428,16 +427,18 @@ void run_action(ActionId act) {
             rc::flash_scratch_toggle();
             break;
 #endif
-#if defined(ROCKETCHIP_DEV_MODE)
         case ActionId::kDebugDioToggle:
             dio_bench_toggle_check();
             break;
         case ActionId::kDebugFifoDepth:
             dio_bench_fifo_depth();
             break;
-#endif
-#if defined(ROCKETCHIP_DEV_MODE)
         case ActionId::kForceTxTimeout:
+            if constexpr (!job::kRadioModeRx) {
+                if (!inject_allowed()) {
+                    break;
+                }
+            }
             AO_Radio_force_next_tx_timeout();
             rc::rc_log("RADIO: TX timeout armed\n");
             break;
@@ -446,6 +447,19 @@ void run_action(ActionId act) {
             rc::rc_log("[SC] trace %s\n", on ? "ON" : "OFF");
             break;
         }
+#else
+        case ActionId::kDebugSensors:
+        case ActionId::kDebugI2cScan:
+        case ActionId::kDebugBootHw:
+        case ActionId::kDebugEskfLive:
+        case ActionId::kDebugPyroLog:
+        case ActionId::kDebugDiag:
+        case ActionId::kDebugRfRates:
+        case ActionId::kDebugFlashStall:
+#if defined(ROCKETCHIP_FLASH_STALL_SCRATCH)
+        case ActionId::kDebugFlashScratch:
+#endif
+            break;
 #endif
         case ActionId::kCatalogList:
             catalog_list();

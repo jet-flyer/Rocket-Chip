@@ -81,8 +81,8 @@ def run_self_check() -> int:
           "x and D remain allowed (pad menu / DISARM)")
     check(ord("n") not in FORBIDDEN_KEYS and ord("s") not in FORBIDDEN_KEYS,
           "s and n remain allowed (settings / next preset)")
-    check(all(ord(c) not in FORBIDDEN_KEYS for c in "qozht"),
-          "q o z h t remain allowed (debug menu, help, radio status)")
+    check(all(ord(c) not in FORBIDDEN_KEYS for c in "qozhtv"),
+          "q o z h t v remain allowed (debug menu, help, radio status, dev mode)")
 
     good = ("CFG: BW=250 SF=7 CR=5 nav=10Hz pwr=2dBm\nPA: 2 dBm (reg)\n"
             "LINK delivered=5 missing=1 crc_fail=2 copp_rtx=3 air_ms=4 "

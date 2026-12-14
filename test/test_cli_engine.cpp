@@ -135,12 +135,12 @@ TEST(CliEngine, StationClockAndGpsAreSubmenus) {
 TEST(CliEngine, VehicleDebugHasI2cKeysNoStationCalOrFlight) {
     Engine e{};
     init(e);
+#if defined(ROCKETCHIP_DEV_MODE)
     auto r = on_key(e, kVehicleItems, kVehicleItemCount, 'q');
     EXPECT_EQ(r.ev, Event::kPushed);
     EXPECT_EQ(top(e), MenuId::kDebug);
     r = on_key(e, kVehicleItems, kVehicleItemCount, 'i');
     EXPECT_EQ(r.act, ActionId::kDebugI2cScan);
-#if defined(ROCKETCHIP_DEV_MODE)
     r = on_key(e, kVehicleItems, kVehicleItemCount, 'k');
     EXPECT_EQ(r.act, ActionId::kDebugI2cQuiesce);
     r = on_key(e, kVehicleItems, kVehicleItemCount, 'u');
@@ -150,14 +150,12 @@ TEST(CliEngine, VehicleDebugHasI2cKeysNoStationCalOrFlight) {
     r = on_key(e, kVehicleItems, kVehicleItemCount, 'n');
     EXPECT_EQ(r.act, ActionId::kDebugFifoDepth);
 #else
-    r = on_key(e, kVehicleItems, kVehicleItemCount, 'k');
+    auto r = on_key(e, kVehicleItems, kVehicleItemCount, 'q');
     EXPECT_EQ(r.ev, Event::kUnknown);
-    r = on_key(e, kVehicleItems, kVehicleItemCount, 'u');
-    EXPECT_EQ(r.ev, Event::kUnknown);
-    r = on_key(e, kVehicleItems, kVehicleItemCount, 'j');
-    EXPECT_EQ(r.ev, Event::kUnknown);
-    r = on_key(e, kVehicleItems, kVehicleItemCount, 'n');
-    EXPECT_EQ(r.ev, Event::kUnknown);
+    EXPECT_EQ(top(e), MenuId::kMain);
+    for (size_t i = 0; i < kVehicleItemCount; ++i) {
+        EXPECT_NE(kVehicleItems[i].menu, MenuId::kDebug);
+    }
 #endif
 
     Engine s{};
@@ -167,6 +165,7 @@ TEST(CliEngine, VehicleDebugHasI2cKeysNoStationCalOrFlight) {
     on_key(s, kStationItems, kStationItemCount, 'z');
     EXPECT_EQ(top(s), MenuId::kMain);
     EXPECT_EQ(on_key(s, kStationItems, kStationItemCount, 'f').ev, Event::kUnknown);
+#if defined(ROCKETCHIP_DEV_MODE)
     on_key(s, kStationItems, kStationItemCount, 'q');
     EXPECT_EQ(top(s), MenuId::kDebug);
     EXPECT_EQ(on_key(s, kStationItems, kStationItemCount, 'i').act,
@@ -174,26 +173,22 @@ TEST(CliEngine, VehicleDebugHasI2cKeysNoStationCalOrFlight) {
     EXPECT_EQ(on_key(s, kStationItems, kStationItemCount, 'r').act,
               ActionId::kDebugRfRates);
     EXPECT_EQ(on_key(s, kStationItems, kStationItemCount, 'e').ev, Event::kUnknown);
-#if defined(ROCKETCHIP_DEV_MODE)
     EXPECT_EQ(on_key(s, kStationItems, kStationItemCount, 'j').act,
               ActionId::kDebugDioToggle);
     EXPECT_EQ(on_key(s, kStationItems, kStationItemCount, 'n').act,
               ActionId::kDebugFifoDepth);
-#else
-    EXPECT_EQ(on_key(s, kStationItems, kStationItemCount, 'j').ev, Event::kUnknown);
-    EXPECT_EQ(on_key(s, kStationItems, kStationItemCount, 'n').ev, Event::kUnknown);
-#endif
     EXPECT_EQ(on_key(s, kStationItems, kStationItemCount, 'b').act,
               ActionId::kDebugBootHw);
-#if defined(ROCKETCHIP_DEV_MODE)
     EXPECT_EQ(on_key(s, kStationItems, kStationItemCount, 'k').act,
               ActionId::kDebugI2cQuiesce);
     EXPECT_EQ(on_key(s, kStationItems, kStationItemCount, 'u').act,
               ActionId::kDebugI2cPark);
 #else
-    // Field image: the board-changing I2C items are not in the menu.
-    EXPECT_EQ(on_key(s, kStationItems, kStationItemCount, 'k').ev, Event::kUnknown);
-    EXPECT_EQ(on_key(s, kStationItems, kStationItemCount, 'u').ev, Event::kUnknown);
+    EXPECT_EQ(on_key(s, kStationItems, kStationItemCount, 'q').ev, Event::kUnknown);
+    EXPECT_EQ(top(s), MenuId::kMain);
+    for (size_t i = 0; i < kStationItemCount; ++i) {
+        EXPECT_NE(kStationItems[i].menu, MenuId::kDebug);
+    }
 #endif
 }
 
@@ -214,14 +209,12 @@ TEST(CliEngine, DebugOForcesOneTxTimeout) {
 }
 #else
 TEST(CliEngine, FieldDebugHasNoForceTxTimeout) {
-    EXPECT_EQ(kVehicleItemCount, 51u);
+    EXPECT_EQ(kVehicleItemCount, 38u);
     Engine e{};
     init(e);
-    on_key(e, kVehicleItems, kVehicleItemCount, 'q');
-    EXPECT_EQ(top(e), MenuId::kDebug);
+    EXPECT_EQ(on_key(e, kVehicleItems, kVehicleItemCount, 'q').ev, Event::kUnknown);
+    EXPECT_EQ(top(e), MenuId::kMain);
     EXPECT_EQ(find(kVehicleItems, kVehicleItemCount, MenuId::kDebug, 'o'), nullptr);
-    const auto r = on_key(e, kVehicleItems, kVehicleItemCount, 'o');
-    EXPECT_EQ(r.ev, Event::kUnknown);
 }
 #endif
 
@@ -243,14 +236,13 @@ TEST(CliEngine, StationDebugOForcesOneTxTimeout) {
 TEST(CliEngine, FieldStationDebugHasNoForceTxTimeout) {
     Engine e{};
     init(e);
-    on_key(e, kStationItems, kStationItemCount, 'q');
-    EXPECT_EQ(top(e), MenuId::kDebug);
+    EXPECT_EQ(on_key(e, kStationItems, kStationItemCount, 'q').ev, Event::kUnknown);
+    EXPECT_EQ(top(e), MenuId::kMain);
     EXPECT_EQ(find(kStationItems, kStationItemCount, MenuId::kDebug, 'o'), nullptr);
-    const auto r = on_key(e, kStationItems, kStationItemCount, 'o');
-    EXPECT_EQ(r.ev, Event::kUnknown);
 }
 #endif
 
+#if defined(ROCKETCHIP_DEV_MODE)
 TEST(CliEngine, DebugWPrintsFlashStallBothRoles) {
     Engine e{};
     init(e);
@@ -261,13 +253,9 @@ TEST(CliEngine, DebugWPrintsFlashStallBothRoles) {
     EXPECT_EQ(r.act, ActionId::kDebugFlashStall);
     // Scratch toggle is 'f' and only in ROCKETCHIP_FLASH_STALL_SCRATCH builds.
     // Debug 'j' is the DIO jumper check, and only in ROCKETCHIP_DEV_MODE.
-#if defined(ROCKETCHIP_DEV_MODE)
     const Item* jkey = find(kVehicleItems, kVehicleItemCount, MenuId::kDebug, 'j');
     ASSERT_NE(jkey, nullptr);
     EXPECT_EQ(jkey->act, ActionId::kDebugDioToggle);
-#else
-    EXPECT_EQ(find(kVehicleItems, kVehicleItemCount, MenuId::kDebug, 'j'), nullptr);
-#endif
 
     Engine s{};
     init(s);
@@ -277,6 +265,13 @@ TEST(CliEngine, DebugWPrintsFlashStallBothRoles) {
     EXPECT_EQ(r.ev, Event::kAction);
     EXPECT_EQ(r.act, ActionId::kDebugFlashStall);
 }
+#else
+TEST(CliEngine, FieldDebugOmitsFlashStallAndDioToggle) {
+    EXPECT_EQ(find(kVehicleItems, kVehicleItemCount, MenuId::kDebug, 'w'), nullptr);
+    EXPECT_EQ(find(kVehicleItems, kVehicleItemCount, MenuId::kDebug, 'j'), nullptr);
+    EXPECT_EQ(find(kStationItems, kStationItemCount, MenuId::kDebug, 'w'), nullptr);
+}
+#endif
 
 TEST(CliEngine, HelpIsNotAPush) {
     Engine e{};
@@ -332,14 +327,12 @@ TEST(CliEngine, DebugTControlsScTraceBothRoles) {
 TEST(CliEngine, FieldDebugHasNoScTrace) {
     Engine v{};
     init(v);
-    on_key(v, kVehicleItems, kVehicleItemCount, 'q');
+    EXPECT_EQ(on_key(v, kVehicleItems, kVehicleItemCount, 'q').ev, Event::kUnknown);
     EXPECT_EQ(find(kVehicleItems, kVehicleItemCount, MenuId::kDebug, 't'), nullptr);
-    EXPECT_EQ(on_key(v, kVehicleItems, kVehicleItemCount, 't').ev, Event::kUnknown);
 
     Engine s{};
     init(s);
-    on_key(s, kStationItems, kStationItemCount, 'q');
+    EXPECT_EQ(on_key(s, kStationItems, kStationItemCount, 'q').ev, Event::kUnknown);
     EXPECT_EQ(find(kStationItems, kStationItemCount, MenuId::kDebug, 't'), nullptr);
-    EXPECT_EQ(on_key(s, kStationItems, kStationItemCount, 't').ev, Event::kUnknown);
 }
 #endif
