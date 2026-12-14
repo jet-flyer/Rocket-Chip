@@ -413,7 +413,7 @@ O.1 For the Transfer Frame Data Field at least one must be chosen.
 
 | Key | Item | Description | Reference | Status | Values Allowed | Support | Starcom |
 |---|---|---|---|---|---|---|---|
-| 211.0-B-6 DLL-100 | DLL-100 | Full duplex operations | 6.4.2, Tables 6-7, 6-8, 6-9 | M |  | | Gap. Full duplex E14, E21 and E24 set `mac_frame_pending` but never form or load the COMM_CHANGE or RNMD into `mac_queue` (`mac.cpp:1082-1086`, `mac.cpp:1142-1153`); 211.0-B-6 Tables 6-8 and 6-9 not met. Rocket Chip is half duplex only, so this does not affect flight today. Fix not yet scheduled; see R-49. |
+| 211.0-B-6 DLL-100 | DLL-100 | Full duplex operations | 6.4.2, Tables 6-7, 6-8, 6-9 | M |  | | Supported. `tests/unit/test_mac.cpp::test_full_hail_tables`; `test_valid_frame_s48_e17`; `test_r49_full_duplex_e14_e15_comm_change_queue_and_retry`; `test_r49_full_duplex_e21_e24_rnmd_queue_and_s40_fifo_empty`. `R-49` fixed `E14`/`E15` `COMM_CHANGE` and `E21`/`E24` `RNMD` MAC queue handling (`S40` / `S48` / `E17`). Rocket Chip uses half duplex on SX1276/RFM95. |
 | 211.0-B-6 DLL-101 | DLL-101 | Half duplex operations | 6.4.3, Table 6-10, 6-11, 6-12 | O |  | | Supported. Half-duplex `E64`–`E69` split RX/TX, `E47`, `No_Frames_Pending`, `E83`–`E85`, and `CARRIER_LOSS_TIMER` closed in Steps 1–3 (`e7c49ed7`, `2b1e8b44`, `c7bdb8e8`). `tests/unit/test_mac.cpp::test_half_*`, `test_starcom_prox.cpp`, `test_starcom_comm_change.cpp`. |
 | 211.0-B-6 DLL-102 | DLL-102 | Simplex operations | 6.4.4, Table 6-13 | O |  | | Supported. `tests/unit/test_mac.cpp::test_half_and_simplex`; `tests/unit/test_user_defined.cpp::test_simplex_no_hail` |
 
@@ -705,7 +705,7 @@ Terms: carrier is the RF signal from the partner. The CARRIER_ACQUIRED stand-in 
 | X37 | 211.0-B-6 DLL-92 | Core Gap (see the core row). |
 | X38 | 211.0-B-6 DLL-97 | Core Supported. Open until FSK (`T1-B`/`T1-E`): `src/starcom_adapt/comm_catalog_map.{h,cpp}` (Step 4.2 `6a670582`) isolates the interim LoRa Mode Select / Scrambler rate-index mapping until the D13 / FSK rate-code rewrite. See the "Interim PL-extension field use" row. |
 | X39 | 211.0-B-6 DLL-98 | Core Gap. Waiting for the user's OK. (see the core row). |
-| X40 | 211.0-B-6 DLL-100 | Core Gap (see the core row). See R-49. The RFM95 (SX1276) is half duplex only. Rocket Chip runs DUPLEX = half, so this does not affect flight today. |
+| X40 | 211.0-B-6 DLL-100 | Closed (2026-12-14): Core Supported (`R-49` fixed in `mac.cpp`; see `DLL-100`). The RFM95 (SX1276) is half duplex only; Rocket Chip runs `DUPLEX = half`. |
 | X41 | 211.0-B-6 DLL-107 | Core Supported. Carrier is the RF signal from the partner. The RFM95 has no residual carrier. The CARRIER_ACQUIRED stand-in in use is the LoRa bit: RegModemStat (0x18) bit 0, signal detected. The FSK mapping is planned, not built: PreambleDetect (RegIrqFlags1 bit 1) for carrier, SyncAddressMatch (RegIrqFlags1 bit 0) for lock. See the scope-claim row "CARRIER_ACQUIRED stand-in (C2)". |
 | X42 | 211.0-B-6 DLL-108 | Core Gap (see the core row). |
 | X43 | 211.0-B-6 DLL-113 | Core Gap (see the core row). |

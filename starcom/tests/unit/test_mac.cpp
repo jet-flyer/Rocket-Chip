@@ -23,6 +23,7 @@ using starcom::ccsds::coppInit;
 using starcom::ccsds::coppReceiveBytes;
 using starcom::ccsds::encodePltu;
 using starcom::ccsds::encodeV3;
+using starcom::ccsds::extractType1Directives;
 using starcom::ccsds::V3Fields;
 using starcom::ccsds::decodeSetControl;
 using starcom::ccsds::decodeSetPhy;
@@ -36,6 +37,7 @@ using starcom::ccsds::decodePlcw;
 using starcom::ccsds::encodePlcw;
 using starcom::ccsds::encodeType1Spdus;
 using starcom::ccsds::kPhyEncodingBypass;
+using starcom::ccsds::kMacSpduWireCap;
 using starcom::ccsds::kSetControlDirectiveType;
 using starcom::ccsds::kSetPlExtDirectiveType;
 using starcom::ccsds::kSetRxDirectiveType;
@@ -86,10 +88,12 @@ using starcom::ccsds::MacMode;
 using starcom::ccsds::MacNotify;
 using starcom::ccsds::MacSession;
 using starcom::ccsds::MacState;
+using starcom::ccsds::nextSpdu;
 using starcom::ccsds::Pcid;
 using starcom::ccsds::Plcw16;
 using starcom::ccsds::PortId;
 using starcom::ccsds::Scid;
+using starcom::ccsds::SpduKind;
 using starcom::ccsds::Tick;
 
 namespace
@@ -2620,6 +2624,15 @@ void test_heap()
   macTick(s, 2);
   macTick(s, 4);
   macOnFifoEmpty(s, 4);
+  macTick(s, 6);
+  macOnValidFrame(s, 6);
+  macTick(s, 8);
+  macTick(s, 10);
+  macLocalNoMoreData(s, 10);
+  macOnFifoEmpty(s, 10);
+  macLocalCommChange(s, 10);
+  macOnNoFramesPending(s, 10);
+  macOnFifoEmpty(s, 10);
   std::array<std::byte, 2> buf{};
   (void)encodeSetVr(buf, 1, Pcid{0});
   starcom::test::heapTrapDisarm();
@@ -3001,6 +3014,296 @@ void test_reconnect_wait_duration_separate_and_boot_s80()
   }
 }
 
+Tick full_caller_to_s40(MacSession& s, MacMib const& mib = test_mib(),
+                        CoppEndpoint* copp = nullptr,
+                        CoppSysVars* sys = nullptr)
+{
+  macInit(s, mib, MacDuplex::full, copp, sys != nullptr ? sys : &noEndpointSys(0));
+  macSetMode(s, MacMode::connecting_t, 0);
+  Tick now = mib.carrier_only_duration;
+  macTick(s, now);
+  now += mib.acquisition_idle_duration;
+  macTick(s, now);
+  macOnFifoEmpty(s, now);
+  now += mib.tail_idle_duration;
+  macTick(s, now);
+  CHECK(s.state == MacState::s35);
+  macOnValidFrame(s, now);
+  CHECK(s.state == MacState::s41);
+  now += mib.carrier_only_duration;
+  macTick(s, now);
+  now += mib.acquisition_idle_duration;
+  macTick(s, now);
+  CHECK(s.state == MacState::s40);
+  drainNotifies(s);
+  return now;
+}
+
+void test_r49_full_duplex_e14_e15_comm_change_queue_and_retry()
+{
+  MacSession s{};
+  Tick now = full_caller_to_s40(s);
+
+  MacCommValue pending{};
+  pending.tx.data_rate = 3;
+  pending.tx.frequency = 5;
+  pending.rx.data_rate = 2;
+  pending.rx.frequency = 6;
+  pending.has_pl_tx = true;
+  pending.pl_tx.direction = true;
+  pending.pl_tx.rate_table = true;
+  pending.pl_tx.mode_select = 2;
+  pending.pl_tx.scrambler = 1;
+  pending.has_pl_rx = true;
+  pending.pl_rx.direction = false;
+  pending.pl_rx.freq_table = true;
+  pending.pl_rx.mode_select = 3;
+  pending.pl_rx.rs_code = true;
+  macLoadPendingCommValue(s, pending);
+
+  // E12: S40 -> S48 (Y=1, PERSISTENCE=true); nothing queued yet.
+  macLocalCommChange(s, now);
+  CHECK(s.state == MacState::s48);
+  CHECK(s.y == 1);
+  CHECK(s.persistence);
+  CHECK(!s.mac_frame_pending);
+  CHECK(s.mac_queue_len == 0);
+
+  // E14: S48 (Y=1) -> Y=2, load pending COMM_CHANGE directives into mac_queue.
+  macOnNoFramesPending(s, now);
+  CHECK(s.state == MacState::s48);
+  CHECK(s.y == 2);
+  CHECK(s.mac_frame_pending);
+  CHECK(macFifoSource(s) == MacFifoSource::spdu);
+  CHECK(s.mac_queue_len == 8);
+
+  std::array<std::byte, kMacSpduWireCap> wire{};
+  const auto spdu_len = macCopySpdu(s, wire);
+  CHECK(spdu_len.has_value());
+  CHECK(*spdu_len == 9);
+  const std::span<const std::byte> spdu_span(wire.data(), *spdu_len);
+  std::size_t pos = 0;
+  const auto view = nextSpdu(spdu_span, pos);
+  CHECK(view.has_value());
+  CHECK(view->kind == SpduKind::type1);
+  CHECK(pos == *spdu_len);
+  CHECK(view->body.size() == 8);
+  const auto dirs = extractType1Directives(spdu_span);
+  CHECK(dirs.n == 4);
+  const auto pl_tx = decodeSetPlExt(dirs.d[0]);
+  CHECK(pl_tx.has_value());
+  CHECK(pl_tx->direction);
+  CHECK(pl_tx->rate_table);
+  CHECK(pl_tx->mode_select == 2);
+  CHECK(pl_tx->scrambler == 1);
+  bool is_tx = false;
+  const auto phy_tx = decodeSetPhy(dirs.d[1], &is_tx);
+  CHECK(phy_tx.has_value());
+  CHECK(is_tx);
+  CHECK(phy_tx->data_rate == 3);
+  CHECK(phy_tx->frequency == 5);
+  const auto pl_rx = decodeSetPlExt(dirs.d[2]);
+  CHECK(pl_rx.has_value());
+  CHECK(!pl_rx->direction);
+  CHECK(pl_rx->freq_table);
+  CHECK(pl_rx->mode_select == 3);
+  CHECK(pl_rx->rs_code);
+  const auto phy_rx = decodeSetPhy(dirs.d[3], &is_tx);
+  CHECK(phy_rx.has_value());
+  CHECK(!is_tx);
+  CHECK(phy_rx->data_rate == 2);
+  CHECK(phy_rx->frequency == 6);
+
+  // E15: FIFO empty in S48 (Y=2) clears mac_queue, enters Y=3, arms persistence_wait_time.
+  macOnFifoEmpty(s, now);
+  CHECK(s.state == MacState::s48);
+  CHECK(s.y == 3);
+  CHECK(!s.mac_frame_pending);
+  CHECK(s.mac_queue_len == 0);
+  CHECK(s.wait_armed);
+  CHECK(s.wait_left == s.mib.persistence_wait_time);
+
+  // E18: persistence_wait_time expires -> Y=1; second E14 reloads mac_queue.
+  now += s.mib.persistence_wait_time;
+  macTick(s, now);
+  CHECK(s.state == MacState::s48);
+  CHECK(s.y == 1);
+  macOnNoFramesPending(s, now);
+  CHECK(s.y == 2);
+  CHECK(s.mac_frame_pending);
+  CHECK(s.mac_queue_len == 8);
+
+  // E16 while Y=2 before E15, then E17 clears stale COMM_CHANGE SPDU into S41.
+  macSetSymbolInlock(s, false, now);
+  CHECK(s.z == 1);
+  macOnValidFrame(s, now);
+  CHECK(s.state == MacState::s41);
+  CHECK(s.y == 0);
+  CHECK(s.z == 0);
+  CHECK(!s.persistence);
+  CHECK(!s.modulation);
+  CHECK(!s.mac_frame_pending);
+  CHECK(s.mac_queue_len == 0);
+  CHECK(macPollNotify(s) == MacNotify::comm_change_ok);
+
+  // Fallback to hail_cv when no pending_cv has been loaded.
+  MacSession s2{};
+  MacCommValue hail{};
+  hail.tx.frequency = 4;
+  hail.rx.frequency = 7;
+  macInit(s2, test_mib(), MacDuplex::full, nullptr, &noEndpointSys(1));
+  macLoadHailCommValue(s2, hail);
+  macSetMode(s2, MacMode::connecting_t, 0);
+  Tick now2 = s2.mib.carrier_only_duration;
+  macTick(s2, now2);
+  now2 += s2.mib.acquisition_idle_duration;
+  macTick(s2, now2);
+  macOnFifoEmpty(s2, now2);
+  now2 += s2.mib.tail_idle_duration;
+  macTick(s2, now2);
+  macOnValidFrame(s2, now2);
+  now2 += s2.mib.carrier_only_duration;
+  macTick(s2, now2);
+  now2 += s2.mib.acquisition_idle_duration;
+  macTick(s2, now2);
+  CHECK(s2.state == MacState::s40);
+  CHECK(!s2.pending_cv_valid);
+  macLocalCommChange(s2, now2);
+  macOnNoFramesPending(s2, now2);
+  CHECK(s2.mac_frame_pending);
+  CHECK(s2.mac_queue_len == 4);
+  const auto hail_spdu = macCopySpdu(s2, wire);
+  CHECK(hail_spdu.has_value());
+  CHECK(*hail_spdu == 5);
+  const auto hail_dirs = extractType1Directives(std::span<const std::byte>(wire.data(), *hail_spdu));
+  CHECK(hail_dirs.n == 2);
+  const auto htx = decodeSetPhy(hail_dirs.d[0], &is_tx);
+  CHECK(htx.has_value());
+  CHECK(is_tx);
+  CHECK(htx->frequency == 4);
+  const auto hrx = decodeSetPhy(hail_dirs.d[1], &is_tx);
+  CHECK(hrx.has_value());
+  CHECK(!is_tx);
+  CHECK(hrx->frequency == 7);
+}
+
+void test_r49_full_duplex_e21_e24_rnmd_queue_and_s40_fifo_empty()
+{
+  std::array<std::byte, kMacSpduWireCap> wire{};
+
+  // (a) Local-first termination: E21 (X=0->2, load RNMD) -> S40 FIFO empty -> E23 -> E25 -> E26.
+  {
+    MacSession s{};
+    Tick now = full_caller_to_s40(s);
+    macLocalNoMoreData(s, now);
+    CHECK(s.state == MacState::s40);
+    CHECK(s.x == 2);
+    CHECK(s.mac_frame_pending);
+    CHECK(s.mac_queue_len == 2);
+    CHECK(macFifoSource(s) == MacFifoSource::spdu);
+
+    const auto spdu_len = macCopySpdu(s, wire);
+    CHECK(spdu_len.has_value());
+    CHECK(*spdu_len == 3);
+    const std::span<const std::byte> spdu_span(wire.data(), *spdu_len);
+    std::size_t pos = 0;
+    const auto view = nextSpdu(spdu_span, pos);
+    CHECK(view.has_value());
+    CHECK(view->kind == SpduKind::type1);
+    const auto dirs = extractType1Directives(spdu_span);
+    CHECK(dirs.n == 1);
+    const auto ctl = decodeSetControl(dirs.d[0]);
+    CHECK(ctl.has_value());
+    CHECK(!ctl->pass);
+    CHECK(ctl->rnmd);
+
+    macOnFifoEmpty(s, now);
+    CHECK(s.state == MacState::s40);
+    CHECK(s.x == 2);
+    CHECK(!s.mac_frame_pending);
+    CHECK(s.mac_queue_len == 0);
+
+    macOnRnmd(s, now);
+    CHECK(s.x == 5);
+    macOnNoFramesPending(s, now);
+    CHECK(s.state == MacState::s45);
+    CHECK(s.wait_left == s.mib.tail_idle_duration);
+    now += s.mib.tail_idle_duration;
+    macTick(s, now);
+    CHECK(s.state == MacState::s1);
+    CHECK(macPollNotify(s) == MacNotify::end_session);
+  }
+
+  // (b) Remote-first termination: E22 (X=0->4) -> E24 (X=4->5, load RNMD) -> S40 FIFO empty -> E25 -> E26.
+  {
+    MacSession s{};
+    Tick now = full_caller_to_s40(s);
+    macOnRnmd(s, now);
+    CHECK(s.state == MacState::s40);
+    CHECK(s.x == 4);
+    CHECK(!s.mac_frame_pending);
+    CHECK(s.mac_queue_len == 0);
+
+    macLocalNoMoreData(s, now);
+    CHECK(s.state == MacState::s40);
+    CHECK(s.x == 5);
+    CHECK(s.mac_frame_pending);
+    CHECK(s.mac_queue_len == 2);
+    CHECK(macFifoSource(s) == MacFifoSource::spdu);
+
+    const auto spdu_len = macCopySpdu(s, wire);
+    CHECK(spdu_len.has_value());
+    CHECK(*spdu_len == 3);
+    const auto dirs = extractType1Directives(std::span<const std::byte>(wire.data(), *spdu_len));
+    CHECK(dirs.n == 1);
+    const auto ctl = decodeSetControl(dirs.d[0]);
+    CHECK(ctl.has_value());
+    CHECK(!ctl->pass);
+    CHECK(ctl->rnmd);
+
+    macOnFifoEmpty(s, now);
+    CHECK(s.state == MacState::s40);
+    CHECK(s.x == 5);
+    CHECK(!s.mac_frame_pending);
+    CHECK(s.mac_queue_len == 0);
+
+    macOnNoFramesPending(s, now);
+    CHECK(s.state == MacState::s45);
+    CHECK(s.wait_left == s.mib.tail_idle_duration);
+    now += s.mib.tail_idle_duration;
+    macTick(s, now);
+    CHECK(s.state == MacState::s1);
+    CHECK(macPollNotify(s) == MacNotify::end_session);
+  }
+
+  // (c) Full-duplex S40 SET V(R) resync removes only the SET V(R) directive on FIFO empty.
+  {
+    MacSession s{};
+    CoppEndpoint e{};
+    CoppMib cm{};
+    cm.resync_local = true;
+    coppInit(e, cm, Pcid{0}, Scid{1}, Scid{2}, PortId{0});
+    Tick now = full_caller_to_s40(s, test_mib(), &e, &e.sys);
+    e.fop.nn_r = 3;
+    e.fop.v_s = 3;
+    e.fop.vv_s = 3;
+    e.fop.resync = true;
+    e.fop.state = FopPState::s2_resync;
+    macDriveSetVr(s, now);
+    CHECK(s.resync_running);
+    CHECK(s.setvr_queued);
+    CHECK(s.mac_frame_pending);
+    CHECK(s.mac_queue_len == 2);
+
+    macOnFifoEmpty(s, now);
+    CHECK(!s.setvr_queued);
+    CHECK(!s.mac_frame_pending);
+    CHECK(s.mac_queue_len == 0);
+    CHECK(s.resync_running);
+    CHECK(s.state == MacState::s40);
+  }
+}
+
 }  // namespace
 
 int run_mac_tests()
@@ -3084,6 +3387,8 @@ int run_mac_tests()
   test_pa1_responder_has_no_pa1_s2();
   test_first_tick_does_not_consume_uptime();
   test_reconnect_wait_duration_separate_and_boot_s80();
+  test_r49_full_duplex_e14_e15_comm_change_queue_and_retry();
+  test_r49_full_duplex_e21_e24_rnmd_queue_and_s40_fifo_empty();
   test_heap();
   return g_fails;
 }

@@ -916,6 +916,7 @@ void macOnWaitExpired(MacSession& m, Tick now) noexcept
 void macOnValidS48(MacSession& m) noexcept
 {
   // E17
+  clearMacQueue(m);
   m.y = 0;
   m.z = 0;
   m.persistence = false;
@@ -1198,8 +1199,19 @@ void macOnFifoEmpty(MacSession& m, Tick now) noexcept
     removeSetVr(m);
     return;
   }
+  if (m.state == MacState::s40 && m.resync_running && m.setvr_queued)
+  {
+    removeSetVr(m);
+    return;
+  }
+  if (m.state == MacState::s40 && m.mac_frame_pending)
+  {
+    clearMacQueue(m);
+    return;
+  }
   if (m.state == MacState::s48 && m.y == 2)
   {  // E15
+    clearMacQueue(m);
     m.y = 3;
     loadWait(m, m.mib.persistence_wait_time);
     return;
@@ -1267,7 +1279,7 @@ void macOnNoFramesPending(MacSession& m, Tick now) noexcept
   if (m.state == MacState::s48 && m.y == 1)
   {  // E14
     m.y = 2;
-    m.mac_frame_pending = true;
+    queueCommChangeSpdus(m);
     return;
   }
   if (m.duplex == MacDuplex::half &&
@@ -1287,12 +1299,12 @@ void macLocalNoMoreData(MacSession& m, Tick now) noexcept
     if (m.x == 0)
     {  // E21
       m.x = 2;
-      m.mac_frame_pending = true;
+      queueControl(m, false, true);
     }
     else if (m.x == 4)
     {  // E24
       m.x = kMacXNoMoreData;
-      m.mac_frame_pending = true;
+      queueControl(m, false, true);
     }
     else
     {
