@@ -384,6 +384,13 @@ Dedicated refresh pass covering all host GCS stacks (permanent scope note in `do
 - **Open MCT (`oMCT`)** — wire `akhenry/openmct-yamcs` alongside the CSV fallback and resolve the open `docs/gcs/openmct/` ingest/layout items below.
 - **ArduPilot-based GCS** — Mission Planner and QGroundControl MAVLink USB bridge (`docs/gcs/qgcs/`, `src/station/gcs_mavlink.{h,cpp}`, toggle-only MAVLink CDC lock item below).
 
+### Audit gate/debug outputs for native CCSDS health feedback (LATER) (Nathan, 2026-12-13)
+
+Audit all bench-gate and debug console prints we added across firmware and replace TUI log scraping with native CCSDS / protocol health and functionality feedback (permanent register entry in `docs/CCSDS_REWORK_REGISTER.md`):
+
+- **Example:** `R-63` per-turnaround `[SC]` `MAC enter` / `plcw tx` / `s50 dwell` trace lines (temporarily defaulted OFF behind `ROCKETCHIP_DEV_MODE` debug key `t` for `radio_link_bench`, with dead `RADIO: rx-entry 0x14-0x17` removed) can be replaced by on-board counters exposed via Prox-1 Type 3 Status Reports (`211.0-B-6 §3.2.4.4.4` `DLL-24`, `§6.2.3.6` `DLL-74`, `§B1.6` `DLL-147`) and/or a dedicated `133.0-B-2` Housekeeping/Link-Diag Space Packet APID in `rocketchip.xml` XTCE (`660.0-B-2`).
+- Check other `[SC]` / `[RF]` / `RADIO:` / CLI debug outputs scraped by bench scripts for similar native protocol or structured diag replacements.
+
 ### GCS glass: live oMCT PoC (NEXT) (2026-09-20)
 
 **PoC proven (desk):** Master Dashboard QGC-style ring + facsimile OK; live Fruit Jam COM7 into Open MCT works via `stream_mavlink_station.py` (MAVLink USB) when station is in kMavlink. Facsimile: `feed_facsimile.py` + Play http://127.0.0.1:8092/. Serve from `docs/gcs/openmct/` (not hello-world alone) so `../plugins` resolve — URL http://localhost:5000/hello-world/.
