@@ -938,6 +938,11 @@ if(Python3_Interpreter_FOUND)
         LABELS "audit-cycle"
     )
     add_test(
+        NAME scripts_check_function_size_lizard
+        COMMAND ${Python3_EXECUTABLE} scripts/audit/test_check_function_size_lizard.py
+        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+    )
+    add_test(
         NAME ccsds_navigator_tests
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/starcom/standards/ccsds/navigator/test_navigator.py
         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
@@ -951,6 +956,7 @@ if(Python3_Interpreter_FOUND)
         scripts_decode_flight_log
         scripts_warm_reboot_audit
         scripts_list_citations
+        scripts_check_function_size_lizard
         ccsds_navigator_tests
         PROPERTIES LABELS "python"
     )

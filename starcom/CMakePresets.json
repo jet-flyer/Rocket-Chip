@@ -1,0 +1,72 @@
+{
+  "version": 3,
+  "cmakeMinimumRequired": {"major": 3, "minor": 21, "patch": 0},
+  "configurePresets": [
+    {
+      "name": "host-gnu",
+      "displayName": "Starcom Host GNU (Linux)",
+      "description": "Linux/POSIX host build using GNU g++ and ld (supports -Wl,--wrap=malloc heap trap).",
+      "binaryDir": "${sourceDir}/build-host-gnu",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Linux"
+      },
+      "cacheVariables": {
+        "CMAKE_CXX_COMPILER": "g++"
+      }
+    },
+    {
+      "name": "host-mingw-windows",
+      "displayName": "Starcom Host MinGW (Windows-only)",
+      "description": "Windows-only MinGW Makefiles build using GNU g++ (supports -Wl,--wrap=malloc heap trap).",
+      "generator": "MinGW Makefiles",
+      "binaryDir": "${sourceDir}/build-mingw-windows",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      },
+      "cacheVariables": {
+        "CMAKE_CXX_COMPILER": "g++"
+      }
+    },
+    {
+      "name": "host-ninja-mingw-windows",
+      "displayName": "Starcom Host Ninja + MinGW (Windows-only)",
+      "description": "Windows-only Ninja build using GNU g++ (supports -Wl,--wrap=malloc heap trap).",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build-ninja-mingw-windows",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      },
+      "cacheVariables": {
+        "CMAKE_CXX_COMPILER": "g++"
+      }
+    }
+  ],
+  "buildPresets": [
+    {"name": "host-gnu", "configurePreset": "host-gnu"},
+    {"name": "host-mingw-windows", "configurePreset": "host-mingw-windows"},
+    {"name": "host-ninja-mingw-windows", "configurePreset": "host-ninja-mingw-windows"}
+  ],
+  "testPresets": [
+    {
+      "name": "host-gnu",
+      "configurePreset": "host-gnu",
+      "output": {"outputOnFailure": true}
+    },
+    {
+      "name": "host-mingw-windows",
+      "configurePreset": "host-mingw-windows",
+      "output": {"outputOnFailure": true}
+    },
+    {
+      "name": "host-ninja-mingw-windows",
+      "configurePreset": "host-ninja-mingw-windows",
+      "output": {"outputOnFailure": true}
+    }
+  ]
+}

@@ -28,12 +28,31 @@ target_compile_definitions(starcom_tests PRIVATE STARCOM_ROOT="${STARCOM_ROOT}")
 starcom_set_test_flags(starcom_tests)
 starcom_apply_sanitizer(starcom_tests)
 
-if(NOT MSVC AND NOT STARCOM_SANITIZE)
-  target_compile_definitions(starcom_tests PRIVATE STARCOM_HEAP_WRAP)
-  target_link_options(starcom_tests PRIVATE
-    -Wl,--wrap=malloc
-    -Wl,--wrap=calloc
-    -Wl,--wrap=realloc)
+if(NOT STARCOM_SANITIZE)
+  include(CheckCXXSourceCompiles)
+  set(_starcom_saved_req_flags "${CMAKE_REQUIRED_FLAGS}")
+  set(CMAKE_REQUIRED_FLAGS "-Wl,--wrap=malloc")
+  check_cxx_source_compiles("
+    #include <cstddef>
+    extern \"C\" void* __real_malloc(std::size_t);
+    extern \"C\" void* __wrap_malloc(std::size_t n) { return __real_malloc(n); }
+    int main() { return __wrap_malloc(1) == nullptr ? 0 : 0; }
+  " STARCOM_LINKER_SUPPORTS_WRAP)
+  set(CMAKE_REQUIRED_FLAGS "${_starcom_saved_req_flags}")
+  if(STARCOM_LINKER_SUPPORTS_WRAP AND NOT APPLE)
+    target_compile_definitions(starcom_tests PRIVATE STARCOM_HEAP_WRAP)
+    target_link_options(starcom_tests PRIVATE
+      -Wl,--wrap=malloc
+      -Wl,--wrap=calloc
+      -Wl,--wrap=realloc)
+  else()
+    message(FATAL_ERROR
+      "starcom_tests requires a GNU-compatible linker supporting -Wl,--wrap=malloc "
+      "(MSVC, LLVM lld-link on Windows, and Apple ld are unsupported for zero-heap "
+      "wrap checks). Reconfigure with a GNU toolchain preset, e.g.:\n"
+      "  Linux:   cmake -S starcom --preset host-gnu\n"
+      "  Windows: cmake -S starcom --preset host-mingw-windows")
+  endif()
 endif()
 
 add_test(NAME starcom.unit COMMAND starcom_tests)
