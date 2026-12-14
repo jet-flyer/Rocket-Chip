@@ -85,6 +85,7 @@ Naming convention: rocket program names or terms strongly associated with spacef
 - `docs/hardware/TELSTAR_BOOSTER_PACK.md` - Telstar ELRS RC link + FPV video Booster Pack
 - `docs/icd/EXPANSION_CONNECTOR_ICD.md` - Feather-based expansion connector specification
 - `docs/icd/GEMINI_PROTOCOL_ICD.md` - Gemini inter-MCU protocol specification
+- `docs/EXTERNAL_RESOURCES.md` - Catalog of outside repos and tools to evaluate or read for reference (an entry is not approval to use it)
 - `standards/CODING_STANDARDS.md` - Coding standards, protocols, safety requirements
 - `standards/DEBUG_OUTPUT.md` - Debug output conventions
 - `standards/GIT_WORKFLOW.md` - Git workflow and branch management practices
