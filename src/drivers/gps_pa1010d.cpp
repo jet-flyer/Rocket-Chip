@@ -240,6 +240,8 @@ static bool find_nmea() {
 bool gps_pa1010d_init() {
     lwgps_init(&g_gps);
     memset(&g_data, 0, sizeof(g_data));
+    // Respect GlobalTop 2 ms refill / wake gap after init_gps()'s 0x10 probe.
+    sleep_ms(kWakeGapMs);
     wake_bridge();
     if (!send_pmtk()) {
         sleep_ms(kWakeGapMs);

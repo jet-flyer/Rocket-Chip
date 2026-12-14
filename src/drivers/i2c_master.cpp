@@ -49,6 +49,7 @@ static recursive_mutex_t g_busMutex;
 
 static void drain_rx();
 static void wait_stop_det(uint32_t timeout_us);
+static void wait_controller_off();
 
 struct QuiesceTrace {
     uint32_t magic;
@@ -192,7 +193,15 @@ static int wait_bus_free(uint32_t timeout_us) {
 
 static void arm_target(uint8_t addr) {
     i2c_hw_t* hw = I2C_MASTER_INSTANCE->hw;
-    hw->enable = 0;
+    const bool enabled =
+        (hw->enable_status & I2C_IC_ENABLE_STATUS_IC_EN_BITS) != 0U;
+    if (enabled && ((hw->tar & I2C_IC_TAR_IC_TAR_BITS) == addr)) {
+        return;
+    }
+    if (enabled) {
+        hw->enable = 0;
+        wait_controller_off();
+    }
     hw->tar = addr;
     hw->enable = 1;
 }
@@ -246,6 +255,8 @@ static void clock_sda_stuck() {
 }
 
 static void bitbang_stop() {
+    drive_low(kI2cMasterSclPin);
+    sleep_us(kRecoverPulseUs);
     drive_low(kI2cMasterSdaPin);
     sleep_us(kRecoverPulseUs);
     release_line(kI2cMasterSclPin);
@@ -655,6 +666,7 @@ static int write_one_byte(uint8_t data, bool first, bool last, bool nostop,
 
 static int xfer_write(uint8_t addr, const uint8_t* data, size_t len, bool nostop,
                       uint32_t timeout_us) {
+    i2c_hw_t* hw = I2C_MASTER_INSTANCE->hw;
     const absolute_time_t deadline = make_timeout_time_us(timeout_us);
     if (!I2C_MASTER_INSTANCE->restart_on_next) {
         int free_rc = handle_wait(wait_bus_free(us_until(deadline)));
@@ -663,6 +675,8 @@ static int xfer_write(uint8_t addr, const uint8_t* data, size_t len, bool nostop
         }
     }
     arm_target(addr);
+    (void)hw->clr_tx_abrt;
+    (void)hw->clr_stop_det;
     const int ilen = static_cast<int>(len);
     for (int i = 0; i < ilen; i++) {
         const uint32_t left = us_until(deadline);
@@ -696,6 +710,8 @@ static int xfer_read(uint8_t addr, uint8_t* data, size_t len, bool nostop,
         }
     }
     arm_target(addr);
+    (void)hw->clr_tx_abrt;
+    (void)hw->clr_stop_det;
     const int ilen = static_cast<int>(len);
     for (int i = 0; i < ilen; i++) {
         const uint32_t left = us_until(deadline);
@@ -718,6 +734,13 @@ static int xfer_read(uint8_t addr, uint8_t* data, size_t len, bool nostop,
             return rc;
         }
         data[static_cast<size_t>(i)] = static_cast<uint8_t>(hw->data_cmd);
+    }
+    if (!nostop) {
+        int rc = handle_wait(wait_hw(HwEvent::kStopDet, us_until(deadline)));
+        if (rc != 0) {
+            return rc;
+        }
+        (void)hw->clr_stop_det;
     }
     I2C_MASTER_INSTANCE->restart_on_next = nostop;
     return ilen;
@@ -950,6 +973,10 @@ i2c_quiesce_trace_t i2c_master_quiesce_trace() {
         out.count = g_quiesceTrace.count;
     }
     return out;
+}
+
+uint32_t i2c_master_last_abort_source() {
+    return g_abortReason;
 }
 
 void i2c_master_quiesce(uint32_t via) {

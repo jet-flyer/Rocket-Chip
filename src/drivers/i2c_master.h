@@ -87,5 +87,6 @@ void i2c_master_quiesce(uint32_t via);
 void i2c_master_park(void);  // quiesce + WFI until MCU reset (probe flash)
 
 [[nodiscard]] i2c_quiesce_trace_t i2c_master_quiesce_trace(void);
+[[nodiscard]] uint32_t i2c_master_last_abort_source(void);
 
 #endif

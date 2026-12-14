@@ -177,7 +177,9 @@ static void print_gps_status() {
     // window-hit status here.
     char gps_dbg[96] = { 0 };
     gps_pa1010d_get_debug_status(gps_dbg, sizeof(gps_dbg));
-    rc::rc_log("[DBG ] GPS early-init: %s\n", gps_dbg);
+    rc::rc_log("[DBG ] GPS early-init: %s  i2c_abrt=0x%08lx\n",
+               gps_dbg,
+               static_cast<unsigned long>(i2c_master_last_abort_source()));
 }
 
 static void hw_validate_sensors() {
