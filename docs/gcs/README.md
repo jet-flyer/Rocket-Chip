@@ -25,6 +25,16 @@ Rocket-Chip pairs **Yamcs** (`yamcs/`) as the mission-control back end with **Op
 
 ---
 
+## Upcoming GCS Refresh Pass
+
+A dedicated **GCS refresh pass** (scheduled 2026-12-13) covers all host ground-control stacks together:
+
+- **Yamcs TM/TC live bridge (`yamcs/`):** Live station CCSDS Space Packet bridge into Yamcs TM/TC (moved out of Pre-FSK Item 4 optional Step `4.4c`). The Step `4.4b` XTCE `660.0-B-2` MDB and Docker decode oracle remain active in `ctest`.
+- **Open MCT (`openmct/`):** Connect `akhenry/openmct-yamcs` alongside the existing CSV fallback, verify live station ingest, and complete deferred layout/gauge polish.
+- **ArduPilot-based GCS (`qgcs/`):** Refresh MAVLink-over-USB integration for **Mission Planner** and **QGroundControl** (`src/station/gcs_mavlink.{h,cpp}`), including toggle-only MAVLink CDC locking.
+
+---
+
 ## Ground Computers
 
 These applications run on a laptop or single-board computer (SBC), not on the station RP2350 MCU:

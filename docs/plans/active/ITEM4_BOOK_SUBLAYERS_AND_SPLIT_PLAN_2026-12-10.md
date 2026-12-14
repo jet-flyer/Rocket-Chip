@@ -120,8 +120,8 @@ Item 4 is the final pre-FSK milestone before FSK bring-up (`T1-0` / `T1-B` in `d
   - Add permanent `standards/TIME_STANDARD.md` defining all 4 Rocket-Chip time scales (CUC L2 monotonic/MET, CUC L1 TAI + GPS offset `694,656,019 s`, UTC ground boundary, local display-only) for both radio and the upcoming logging refactor; cross-link in `starcom/docs/USER_GUIDE.md`, `starcom/docs/GLOSSARY.md`, and `docs/gcs/README.md` (and erase the temporary Time Rule whiteboard row once landed).
   - Run `build_navigator.py`, `test_navigator.py`, and `verify_shelf.py`; update APID table (recording D14 reopen + `0x006` `CmdAck`) and close `X98`/`DLL-140`, `X56`/`DLL-168`, `X101`/`DLL-12`, `R-47`, `R-52`, `T1-A`, `T1-F`, and `T1-H` across `starcom/docs/CONFORMANCE.md`, `docs/CCSDS_REWORK_REGISTER.md`, and `docs/PROBLEM_REPORTS.md` (keeping `X38` open for FSK `T1-B`/`T1-E`).
   - **Checkpoint 4.4b (Phase A Complete + Phase A -> Phase B Gate):** `ctest` (including Yamcs XTCE check) + shelf checks pass, push, report Phase A complete, and **pause for Nathan's decision** on: (a) running optional Step `4.4c` (Yamcs live bridge + `openmct-yamcs`) now vs. later, and (b) running Phase B (`4.5`–`4.8`) now vs. deferring Phase B until after FSK `T1-B` (`G-D1` / `C-D2`).
-- **Push 4.4c (`0` firmware — optional/on-go live Yamcs + Open MCT hookup):**
-  - Wire live station CCSDS packet bridge into Yamcs TM/TC and connect Open MCT (`akhenry/openmct-yamcs`) alongside the existing CSV fallback.
+- **Push 4.4c (`0` firmware — DEFERRED to upcoming GCS refresh pass, Nathan 2026-12-13):**
+  - Wire live station CCSDS packet bridge into Yamcs TM/TC and connect Open MCT (`akhenry/openmct-yamcs`) alongside the existing CSV fallback. Moved out of Item 4 into the upcoming **GCS refresh pass** covering Yamcs, Open MCT, and ArduPilot-based GCS (Mission Planner / QGroundControl); tracked in `docs/gcs/README.md` and `AGENT_WHITEBOARD.md`.
 
 ---
 

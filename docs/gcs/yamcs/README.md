@@ -2,7 +2,7 @@
 
 Yamcs 5.x mission-control configuration, CCSDS `660.0-B-2` XTCE Mission Database (`rocketchip.xml`), and `ctest` XTCE decode parity oracle for Rocket-Chip.
 
-**Status:** Active MDB + Docker XTCE verification oracle (Item 4 Step 4.4b). Live station packet bridge + `openmct-yamcs` hookup is scheduled in optional Step 4.4c.
+**Status:** Active MDB + Docker XTCE verification oracle (Item 4 Step 4.4b). Live station packet bridge + `openmct-yamcs` hookup (formerly optional Step 4.4c) moved to the upcoming **GCS refresh pass** (see `docs/gcs/README.md`).
 
 ## Files in This Folder
 
