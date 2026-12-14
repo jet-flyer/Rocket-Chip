@@ -112,7 +112,10 @@ TX_SENT_RE = re.compile(r"TX:\s+(\d+)\s+sent", re.I)
 TX_FAIL_RE = re.compile(r"TX:\s+\d+\s+sent\s+(\d+)\s+fail", re.I)
 RX_PKTS_RE = re.compile(r"RX:\s+(\d+)\s+pkts", re.I)
 DASH_PKTS_RE = re.compile(r"Pkts:\s+(\d+)", re.I)
-ACK_CMD_RE = re.compile(r"\[CMD\]\s+ACK'd\s+\(seq=(\d+)\)", re.I)
+# Vehicle validates pad-D DISARM via command_handler_validate (C-M4).
+# On the bench the vehicle is IDLE, so DISARM returns sequenced kDenied
+# ("[CMD] DENIED (seq=N)"); both ACK'd and DENIED prove sequenced delivery.
+ACK_CMD_RE = re.compile(r"\[CMD\]\s+(?:ACK'd|DENIED)\s+\(seq=(\d+)\)", re.I)
 # The station refuses a new command while its sender still has one pending.
 SKIP_SUBMIT_RE = re.compile(r"\[CMD\]\s+skip submit", re.I)
 # The screen row "CMD: ARM/DISARM ACK <n>ms" is NOT ACK evidence: the station

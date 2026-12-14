@@ -169,6 +169,14 @@ static bool emit_command_ack(GcsMavlink* s, uint16_t command, uint8_t result,
     return emit_packed(sink, &msg);
 }
 
+bool gcs_mavlink_emit_command_ack(GcsMavlink* s, uint16_t command,
+                                  uint8_t result, GcsMavlinkSink sink) {
+    if (s == nullptr) {
+        return false;
+    }
+    return emit_command_ack(s, command, result, sink);
+}
+
 static bool emit_autopilot_version(GcsMavlink* s, GcsMavlinkSink sink) {
     const uint8_t zeros8[8] = {};
     const uint8_t zeros18[18] = {};

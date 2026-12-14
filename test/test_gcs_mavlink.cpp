@@ -425,3 +425,38 @@ TEST(GcsMavlink, DashboardOwnsUsbKeys) {
     EXPECT_FALSE(dashboard_owns_usb_keys(true, StationOutputMode::kMavlink));
     EXPECT_FALSE(dashboard_owns_usb_keys(false, StationOutputMode::kAnsi));
 }
+
+TEST(GcsMavlink, EmitCommandAckEncodesAcceptedAndDenied) {
+    GcsMavlink s{};
+    gcs_mavlink_init(&s);
+    s.gcs_sysid = 255;
+    s.gcs_compid = 190;
+    EXPECT_FALSE(gcs_mavlink_emit_command_ack(
+        nullptr, MAV_CMD_COMPONENT_ARM_DISARM, MAV_RESULT_ACCEPTED,
+        GcsMavlinkSink{}));
+
+    Cap cap;
+    ASSERT_TRUE(gcs_mavlink_emit_command_ack(
+        &s, MAV_CMD_COMPONENT_ARM_DISARM, MAV_RESULT_ACCEPTED, make_sink(&cap)));
+    ASSERT_TRUE(gcs_mavlink_emit_command_ack(
+        &s, MAV_CMD_COMPONENT_ARM_DISARM, MAV_RESULT_DENIED, make_sink(&cap)));
+
+    std::vector<uint8_t> results;
+    mavlink_message_t msg{};
+    mavlink_status_t status{};
+    memset(&status, 0, sizeof(status));
+    for (uint8_t b : cap.bytes) {
+        if (mavlink_parse_char(MAVLINK_COMM_0, b, &msg, &status) == 0) {
+            continue;
+        }
+        if (msg.msgid == MAVLINK_MSG_ID_COMMAND_ACK) {
+            mavlink_command_ack_t ack{};
+            mavlink_msg_command_ack_decode(&msg, &ack);
+            EXPECT_EQ(ack.command, MAV_CMD_COMPONENT_ARM_DISARM);
+            results.push_back(ack.result);
+        }
+    }
+    ASSERT_EQ(results.size(), 2U);
+    EXPECT_EQ(results[0], MAV_RESULT_ACCEPTED);
+    EXPECT_EQ(results[1], MAV_RESULT_DENIED);
+}

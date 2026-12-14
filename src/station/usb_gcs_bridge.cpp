@@ -68,6 +68,34 @@ bool gcs_mode_active() {
 #endif
 }
 
+#ifndef ROCKETCHIP_HOST_TEST
+bool handle_vehicle_usb_cmd(UsbGcsBridge& b, const mavlink_message_t& msg,
+                            bool (*on_vehicle_cmd)(uint16_t command,
+                                                   float param1)) {
+    if constexpr (job::kRadioModeRx) {
+        (void)b;
+        (void)msg;
+        (void)on_vehicle_cmd;
+        return false;
+    }
+    if (msg.msgid != MAVLINK_MSG_ID_COMMAND_LONG) {
+        return false;
+    }
+    mavlink_command_long_t cmd{};
+    mavlink_msg_command_long_decode(&msg, &cmd);
+    if ((cmd.command != MAV_CMD_COMPONENT_ARM_DISARM) &&
+        (cmd.command != MAV_CMD_DO_FLIGHTTERMINATION)) {
+        return false;
+    }
+    const bool accepted =
+        (on_vehicle_cmd != nullptr) && on_vehicle_cmd(cmd.command, cmd.param1);
+    const uint8_t res = accepted ? static_cast<uint8_t>(MAV_RESULT_ACCEPTED)
+                                 : static_cast<uint8_t>(MAV_RESULT_DENIED);
+    (void)gcs_mavlink_emit_command_ack(&b.gcs, cmd.command, res, gcs_usb_sink());
+    return true;
+}
+#endif
+
 void gcs_station_rx_drain(void (*on_rx_byte)(uint8_t byte)) {
 #ifndef ROCKETCHIP_HOST_TEST
     if (!gcs_mode_active() || (on_rx_byte == nullptr)) {
@@ -177,7 +205,7 @@ void usb_gcs_station_tick(UsbGcsBridge& b, bool rx_valid,
 }
 
 void usb_gcs_feed_byte(UsbGcsBridge& b, uint8_t byte, uint32_t now_ms,
-                       void (*on_vehicle_cmd)(uint16_t command, float param1)) {
+                       bool (*on_vehicle_cmd)(uint16_t command, float param1)) {
 #ifndef ROCKETCHIP_HOST_TEST
     mavlink_message_t msg;
     mavlink_status_t status;
@@ -192,15 +220,10 @@ void usb_gcs_feed_byte(UsbGcsBridge& b, uint8_t byte, uint32_t now_ms,
             AO_RCOS_set_output_mode(StationOutputMode::kMavlink);
         }
     }
-    (void)gcs_mavlink_handle_usb_frame(&b.gcs, &msg, gcs_usb_sink());
-    if constexpr (!job::kRadioModeRx) {
-        if ((msg.msgid == MAVLINK_MSG_ID_COMMAND_LONG) &&
-            (on_vehicle_cmd != nullptr)) {
-            mavlink_command_long_t cmd;
-            mavlink_msg_command_long_decode(&msg, &cmd);
-            on_vehicle_cmd(cmd.command, cmd.param1);
-        }
+    if (handle_vehicle_usb_cmd(b, msg, on_vehicle_cmd)) {
+        return;
     }
+    (void)gcs_mavlink_handle_usb_frame(&b.gcs, &msg, gcs_usb_sink());
 #else
     (void)b;
     (void)byte;

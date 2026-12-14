@@ -6,12 +6,44 @@
 #include "telemetry/vehicle_cmd_dispatch.h"
 
 #include <math.h>
+#include <string.h>
 
-#include "rocketchip/ao_signals.h"
 #include "rocketchip/radio_config_table.h"
 #include "rocketchip/rc_log.h"
 
 namespace rc {
+
+namespace {
+
+bool dispatch_fd_cmd(const VehicleCmdEnv& env, VehicleFdCmd fd_cmd,
+                     const char* label) {
+    const bool ok = (env.process_fd_command != nullptr) &&
+                    env.process_fd_command(fd_cmd, env.ctx);
+    if (!ok && (fd_cmd == VehicleFdCmd::kArm) &&
+        (env.notify_prearm_fail != nullptr)) {
+        env.notify_prearm_fail(env.ctx);
+    }
+    rc_log("[FD] radio %s %s\n", label, ok ? "accepted" : "denied");
+    return ok;
+}
+
+void cache_cmd_outcome(VehicleCmdState& st, const uint8_t* user,
+                       uint8_t ack_result) {
+    st.has_last_cmd = true;
+    memcpy(st.last_cmd_raw, user, kCmdSduUserBytes);
+    st.last_ack_result        = ack_result;
+    st.last_reject_reason     = st.reject_reason;
+    st.last_tminus_echo_valid = st.tminus_echo_valid;
+    st.last_tminus_echo       = st.tminus_echo;
+}
+
+void restore_cached_ack_state(VehicleCmdState& st) {
+    st.reject_reason     = st.last_reject_reason;
+    st.tminus_echo_valid = st.last_tminus_echo_valid;
+    st.tminus_echo       = st.last_tminus_echo;
+}
+
+}  // namespace
 
 bool vehicle_set_radio_power_ok(VehicleCmdState& st, const VehicleCmdEnv& env,
                                 uint8_t new_pwr) {
@@ -147,19 +179,18 @@ uint8_t vehicle_dispatch_command(VehicleCmdState& st, const VehicleCmdEnv& env,
     uint8_t ack_result = static_cast<uint8_t>(ccsds::CmdAckResult::kAccepted);
     switch (cmd.cmd_id) {
     case kVehicleCmdArmDisarm: {
-        const uint16_t sig = (cmd.p[0] > 0.5F)
-            ? static_cast<uint16_t>(SIG_ARM)
-            : static_cast<uint16_t>(SIG_DISARM);
-        if (env.dispatch_fd_signal != nullptr) {
-            env.dispatch_fd_signal(sig, env.ctx);
+        const VehicleFdCmd fd_cmd = (cmd.p[0] > 0.5F)
+            ? VehicleFdCmd::kArm
+            : VehicleFdCmd::kDisarm;
+        const char* label = (fd_cmd == VehicleFdCmd::kArm) ? "ARM" : "DISARM";
+        if (!dispatch_fd_cmd(env, fd_cmd, label)) {
+            ack_result = static_cast<uint8_t>(ccsds::CmdAckResult::kDenied);
         }
-        rc_log("[FD] radio %s\n",
-               (sig == static_cast<uint16_t>(SIG_ARM)) ? "ARM" : "DISARM");
         break;
     }
     case kVehicleCmdFlightTermination:
-        if (env.dispatch_fd_signal != nullptr) {
-            env.dispatch_fd_signal(static_cast<uint16_t>(SIG_ABORT), env.ctx);
+        if (!dispatch_fd_cmd(env, VehicleFdCmd::kAbort, "ABORT")) {
+            ack_result = static_cast<uint8_t>(ccsds::CmdAckResult::kDenied);
         }
         break;
     case kVehicleCmdManualBeacon:
@@ -230,7 +261,17 @@ bool vehicle_handle_cmd_sdu(VehicleCmdState& st, const VehicleCmdEnv& env,
     rc_log("[SC] cmd SDU id=%u seq=%u\n",
            static_cast<unsigned>(fields.cmd_id),
            static_cast<unsigned>(fields.seq));
+    if (st.has_last_cmd &&
+        (memcmp(st.last_cmd_raw, user, kCmdSduUserBytes) == 0)) {
+        rc_log("[CMD] dup seq=%u id=%u (re-ACK)\n",
+               static_cast<unsigned>(fields.seq),
+               static_cast<unsigned>(fields.cmd_id));
+        restore_cached_ack_state(st);
+        vehicle_stage_cmd_ack(st, env, fields, st.last_ack_result);
+        return true;
+    }
     const uint8_t ack_result = vehicle_dispatch_command(st, env, fields);
+    cache_cmd_outcome(st, user, ack_result);
     vehicle_stage_cmd_ack(st, env, fields, ack_result);
     return true;
 }

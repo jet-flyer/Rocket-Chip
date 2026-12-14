@@ -66,6 +66,10 @@ bool gcs_mavlink_emit_empty_mission(GcsMavlink* s, uint8_t mission_type,
 bool gcs_mavlink_handle_usb_frame(GcsMavlink* s, const void* mav_msg,
                                   GcsMavlinkSink sink);
 
+// Emits a MAVLink COMMAND_ACK frame (MAV_RESULT_ACCEPTED / MAV_RESULT_DENIED).
+bool gcs_mavlink_emit_command_ack(GcsMavlink* s, uint16_t command,
+                                  uint8_t result, GcsMavlinkSink sink);
+
 // HEARTBEAT + SYS_STATUS at 1 Hz, even with no nav yet.
 // One PARAM_VALUE per call while a list request is in flight.
 bool gcs_mavlink_tick(GcsMavlink* s, uint32_t now_ms, GcsMavlinkSink sink);

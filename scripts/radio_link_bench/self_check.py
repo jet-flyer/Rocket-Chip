@@ -1003,8 +1003,10 @@ def run_w2b_self_check(check) -> None:
           "send_disarm: only the ACK of an earlier seq (not newer) -> not ACK'd")
     check(disarm_ack_seq("[CMD] ACK'd (seq=1)\n", 255) == 1
           and disarm_ack_seq("[CMD] ACK'd (seq=255)\n", 1) is None
+          and disarm_ack_seq("[CMD] DENIED (seq=4)\n", 3) == 4
+          and disarm_ack_seq("[CMD] DENIED (seq=2)\n", 3) is None
           and disarm_ack_seq("CMD: ARM/DISARM ACK 350ms\n", None) is None,
-          "disarm_ack_seq: newer seq counts (8-bit wrap), older or the ms row does not")
+          "disarm_ack_seq: newer ACK'd/DENIED seq counts (8-bit wrap), older or the ms row does not")
     sim = _SimBench(survive=True, d_reply="stale")
     check(not step_reboot_one_end(sim, "vehicle", relink_s=1.0)
           and "not ACK" in sim.steps[-1].detail,

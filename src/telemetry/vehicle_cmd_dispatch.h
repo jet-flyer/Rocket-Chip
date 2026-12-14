@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2025-2026 Rocket Chip Project
 // Vehicle-side telecommand validation, dispatch, and ACK staging.
-// Extracted from ao_telemetry.cpp (Item 4 Step 4.3).
-// Behavior-preserving extraction: C-M4 (duplicate-guard / ARM-bypass fix) is
-// explicitly deferred to a dedicated post-Item-4 safety PR.
+// Extracted from ao_telemetry.cpp (Item 4 Step 4.3); validated FD dispatch and
+// cmd_seq duplicate guard added in Post-Item-4 Safety PR 1 (C-M4).
 
 #ifndef ROCKETCHIP_TELEMETRY_VEHICLE_CMD_DISPATCH_H
 #define ROCKETCHIP_TELEMETRY_VEHICLE_CMD_DISPATCH_H
@@ -27,6 +26,12 @@ inline constexpr uint16_t kVehicleCmdSetRadioConfig    = 31011U; // MAV_CMD_USER
 inline constexpr uint16_t kVehicleCmdQueryRadioConfig  = 31012U; // MAV_CMD_USER_3
 inline constexpr uint16_t kVehicleCmdTMinus            = kCmdTMinus;  // 31013U (MAV_CMD_USER_4)
 
+enum class VehicleFdCmd : uint8_t {
+    kArm    = 0,
+    kDisarm = 1,
+    kAbort  = 2,
+};
+
 struct SetRadioConfigRequest {
     uint16_t bw_khz;
     uint8_t  nav_hz;
@@ -37,7 +42,8 @@ struct SetRadioConfigRequest {
 
 struct VehicleCmdEnv {
     void* ctx = nullptr;
-    void (*dispatch_fd_signal)(uint16_t sig, void* ctx) = nullptr;
+    bool (*process_fd_command)(VehicleFdCmd cmd, void* ctx) = nullptr;
+    void (*notify_prearm_fail)(void* ctx) = nullptr;
     void (*publish_beacon_manual)(void* ctx) = nullptr;
     bool (*is_ground_state)(void* ctx) = nullptr;
     bool (*tx_high_power_enabled)(void* ctx) = nullptr;
@@ -52,6 +58,12 @@ struct VehicleCmdState {
     uint8_t                  reject_reason = 0;
     bool                     tminus_echo_valid = false;
     ccsds::TMinusAckData     tminus_echo = {};
+    bool                     has_last_cmd = false;
+    uint8_t                  last_cmd_raw[kCmdSduUserBytes] = {};
+    uint8_t                  last_ack_result = 0;
+    uint8_t                  last_reject_reason = 0;
+    bool                     last_tminus_echo_valid = false;
+    ccsds::TMinusAckData     last_tminus_echo = {};
 };
 
 bool vehicle_set_radio_power_ok(VehicleCmdState& st, const VehicleCmdEnv& env,

@@ -14,7 +14,9 @@
 #include "ao_telemetry_tx.h"
 #include "ao_radio.h"
 #include "ao_rf_manager.h"
+#include "ao_notify.h"
 #include "ao_flight_director.h"
+#include "flight_director/command_handler.h"
 #include "flight_director/flight_director.h"
 #include "rocketchip/station_output_mode.h"
 #include "rocketchip/ao_signals.h"
@@ -37,6 +39,7 @@
 #endif
 
 #ifndef ROCKETCHIP_HOST_TEST
+#include "pico/stdio_usb.h"
 #include "pico/time.h"
 #endif
 
@@ -120,8 +123,18 @@ static bool read_gps_sod(uint32_t* sod, void* /*ctx*/) {
     return true;
 }
 
-static void env_dispatch_fd_signal(uint16_t sig, void* /*ctx*/) {
-    AO_FlightDirector_dispatch_signal(sig);
+static bool env_process_fd_command(rc::VehicleFdCmd cmd, void* /*ctx*/) {
+    rc::CommandType fd_cmd = rc::CommandType::kDisarm;
+    switch (cmd) {
+    case rc::VehicleFdCmd::kArm:    fd_cmd = rc::CommandType::kArm;    break;
+    case rc::VehicleFdCmd::kDisarm: fd_cmd = rc::CommandType::kDisarm; break;
+    case rc::VehicleFdCmd::kAbort:  fd_cmd = rc::CommandType::kAbort;  break;
+    }
+    return AO_FlightDirector_process_command(static_cast<int>(fd_cmd));
+}
+
+static void env_notify_prearm_fail(void* /*ctx*/) {
+    AO_Notify_post_prearm_fail();
 }
 
 static void env_publish_beacon_manual(void* ctx) {
@@ -150,7 +163,8 @@ static void env_request_radio_config(const rc::RadioConfig& cfg, void* /*ctx*/) 
 static rc::VehicleCmdEnv make_vehicle_cmd_env(TelemAo* me) {
     rc::VehicleCmdEnv env{};
     env.ctx                   = me;
-    env.dispatch_fd_signal    = &env_dispatch_fd_signal;
+    env.process_fd_command    = &env_process_fd_command;
+    env.notify_prearm_fail    = &env_notify_prearm_fail;
     env.publish_beacon_manual = &env_publish_beacon_manual;
     env.is_ground_state       = &env_is_ground_state;
     env.tx_high_power_enabled = &env_tx_high_power_enabled;
@@ -681,15 +695,31 @@ static void handle_rx_packet(TelemAo* me, const rc::RadioRxEvt* rx_evt) {
     starcom_handle_rx(me, rx_evt);
 }
 
-static void vehicle_on_usb_cmd(uint16_t command, float param1) {
+static bool vehicle_on_usb_cmd(uint16_t command, float param1) {
+    rc::CommandType fd_cmd = rc::CommandType::kDisarm;
     if (command == rc::kVehicleCmdArmDisarm) {
-        const uint16_t sig = (param1 > 0.5F)
-            ? static_cast<uint16_t>(rc::SIG_ARM)
-            : static_cast<uint16_t>(rc::SIG_DISARM);
-        AO_FlightDirector_dispatch_signal(sig);
+        fd_cmd = (param1 > 0.5F) ? rc::CommandType::kArm
+                                 : rc::CommandType::kDisarm;
     } else if (command == rc::kVehicleCmdFlightTermination) {
-        AO_FlightDirector_dispatch_signal(static_cast<uint16_t>(rc::SIG_ABORT));
+        fd_cmd = rc::CommandType::kAbort;
+    } else {
+        return false;
     }
+#if !defined(ROCKETCHIP_DEV_MODE) && !defined(ROCKETCHIP_HOST_TEST)
+    if ((fd_cmd == rc::CommandType::kArm) &&
+        rc::kDefaultRocketProfile.usb_arm_inhibit &&
+        stdio_usb_connected()) {
+        rc::rc_log("ARM refused (USB_ARM_INH)\n");
+        AO_Notify_post_prearm_fail();
+        return false;
+    }
+#endif
+    const bool accepted =
+        AO_FlightDirector_process_command(static_cast<int>(fd_cmd));
+    if (!accepted && (fd_cmd == rc::CommandType::kArm)) {
+        AO_Notify_post_prearm_fail();
+    }
+    return accepted;
 }
 
 // ============================================================================

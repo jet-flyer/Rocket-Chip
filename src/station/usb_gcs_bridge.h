@@ -48,10 +48,11 @@ void usb_gcs_station_tick(UsbGcsBridge& b, bool rx_valid,
                           void (*on_rx_byte)(uint8_t byte));
 
 // Parses one incoming USB byte as MAVLink v2 on MAVLINK_COMM_0.
-// On vehicle builds (!job::kRadioModeRx), COMMAND_LONG messages are forwarded
-// to on_vehicle_cmd(command, param1).
+// On vehicle builds (!job::kRadioModeRx), ARM/DISARM/FLIGHTTERMINATION
+// COMMAND_LONG messages are forwarded to on_vehicle_cmd(command, param1) and
+// ACK'd with MAV_RESULT_ACCEPTED or MAV_RESULT_DENIED based on its return value.
 void usb_gcs_feed_byte(UsbGcsBridge& b, uint8_t byte, uint32_t now_ms,
-                       void (*on_vehicle_cmd)(uint16_t command, float param1));
+                       bool (*on_vehicle_cmd)(uint16_t command, float param1));
 
 }  // namespace rc
 

@@ -8,7 +8,6 @@
 #include <cstdint>
 #include <span>
 
-#include "rocketchip/ao_signals.h"
 #include "rocketchip/radio_config_table.h"
 #include "rocketchip/time_sync.h"
 #include "telemetry/vehicle_cmd_dispatch.h"
@@ -16,8 +15,10 @@
 namespace {
 
 struct MockVehicleEnv {
-    uint16_t last_fd_sig = 0;
+    rc::VehicleFdCmd last_fd_cmd = rc::VehicleFdCmd::kDisarm;
     int fd_calls = 0;
+    bool fd_accept = true;
+    int prearm_fail_calls = 0;
     int beacon_calls = 0;
     bool ground_state = true;
     bool high_power = false;
@@ -39,10 +40,15 @@ struct MockVehicleEnv {
     rc::VehicleCmdEnv env() {
         rc::VehicleCmdEnv e{};
         e.ctx = this;
-        e.dispatch_fd_signal = [](uint16_t sig, void* ctx) {
+        e.process_fd_command = [](rc::VehicleFdCmd cmd, void* ctx) {
             auto* m = static_cast<MockVehicleEnv*>(ctx);
-            m->last_fd_sig = sig;
+            m->last_fd_cmd = cmd;
             m->fd_calls++;
+            return m->fd_accept;
+        };
+        e.notify_prearm_fail = [](void* ctx) {
+            auto* m = static_cast<MockVehicleEnv*>(ctx);
+            m->prearm_fail_calls++;
         };
         e.publish_beacon_manual = [](void* ctx) {
             auto* m = static_cast<MockVehicleEnv*>(ctx);
@@ -84,19 +90,32 @@ TEST(VehicleCmdDispatch, ArmDisarmAbortBeaconAndUnknown) {
     EXPECT_EQ(rc::vehicle_dispatch_command(st, env, arm),
               static_cast<uint8_t>(rc::ccsds::CmdAckResult::kAccepted));
     EXPECT_EQ(mock.fd_calls, 1);
-    EXPECT_EQ(mock.last_fd_sig, static_cast<uint16_t>(rc::SIG_ARM));
+    EXPECT_EQ(mock.last_fd_cmd, rc::VehicleFdCmd::kArm);
 
     rc::CmdSduFields disarm{rc::kVehicleCmdArmDisarm, 2, {0.0F, 0, 0, 0, 0}};
     EXPECT_EQ(rc::vehicle_dispatch_command(st, env, disarm),
               static_cast<uint8_t>(rc::ccsds::CmdAckResult::kAccepted));
     EXPECT_EQ(mock.fd_calls, 2);
-    EXPECT_EQ(mock.last_fd_sig, static_cast<uint16_t>(rc::SIG_DISARM));
+    EXPECT_EQ(mock.last_fd_cmd, rc::VehicleFdCmd::kDisarm);
 
     rc::CmdSduFields abort_cmd{rc::kVehicleCmdFlightTermination, 3, {0, 0, 0, 0, 0}};
     EXPECT_EQ(rc::vehicle_dispatch_command(st, env, abort_cmd),
               static_cast<uint8_t>(rc::ccsds::CmdAckResult::kAccepted));
     EXPECT_EQ(mock.fd_calls, 3);
-    EXPECT_EQ(mock.last_fd_sig, static_cast<uint16_t>(rc::SIG_ABORT));
+    EXPECT_EQ(mock.last_fd_cmd, rc::VehicleFdCmd::kAbort);
+
+    // Rejected ARM notifies prearm-fail and returns kDenied; rejected
+    // DISARM / ABORT return kDenied without prearm-fail.
+    mock.fd_accept = false;
+    EXPECT_EQ(rc::vehicle_dispatch_command(st, env, arm),
+              static_cast<uint8_t>(rc::ccsds::CmdAckResult::kDenied));
+    EXPECT_EQ(mock.prearm_fail_calls, 1);
+    EXPECT_EQ(rc::vehicle_dispatch_command(st, env, disarm),
+              static_cast<uint8_t>(rc::ccsds::CmdAckResult::kDenied));
+    EXPECT_EQ(mock.prearm_fail_calls, 1);
+    EXPECT_EQ(rc::vehicle_dispatch_command(st, env, abort_cmd),
+              static_cast<uint8_t>(rc::ccsds::CmdAckResult::kDenied));
+    mock.fd_accept = true;
 
     rc::CmdSduFields beacon{rc::kVehicleCmdManualBeacon, 4, {0, 0, 0, 0, 0}};
     EXPECT_EQ(rc::vehicle_dispatch_command(st, env, beacon),
@@ -202,11 +221,58 @@ TEST(VehicleCmdDispatch, HandleCmdSduUnpacksDispatchesAndStagesAck) {
 
     EXPECT_FALSE(rc::vehicle_handle_cmd_sdu(st, env, std::span<const std::byte>(bytes, 4)));
     EXPECT_TRUE(rc::vehicle_handle_cmd_sdu(st, env, bytes));
-    EXPECT_EQ(mock.last_fd_sig, static_cast<uint16_t>(rc::SIG_DISARM));
+    EXPECT_EQ(mock.last_fd_cmd, rc::VehicleFdCmd::kDisarm);
     EXPECT_TRUE(st.pending_ack_valid);
     EXPECT_EQ(st.pending_ack.cmd_seq, 7U);
     EXPECT_EQ(st.pending_ack.cmd_id, rc::kVehicleCmdArmDisarm);
     EXPECT_EQ(st.pending_ack.result, static_cast<uint8_t>(rc::ccsds::CmdAckResult::kAccepted));
+}
+
+TEST(VehicleCmdDispatch, DuplicateCmdSduSuppressedAndReAcked) {
+    MockVehicleEnv mock;
+    rc::VehicleCmdState st{};
+    const auto env = mock.env();
+
+    auto to_span = [](const rc::CmdSduFields& in, std::byte (&bytes)[rc::kCmdSduUserBytes]) {
+        uint8_t raw[rc::kCmdSduUserBytes] = {};
+        ASSERT_EQ(rc::pack_cmd_sdu_user(raw, sizeof(raw), in), rc::kCmdSduUserBytes);
+        for (std::size_t i = 0; i < rc::kCmdSduUserBytes; ++i) {
+            bytes[i] = std::byte{raw[i]};
+        }
+    };
+
+    std::byte arm7[rc::kCmdSduUserBytes] = {};
+    to_span({rc::kVehicleCmdArmDisarm, 7, {1.0F, 0, 0, 0, 0}}, arm7);
+    ASSERT_TRUE(rc::vehicle_handle_cmd_sdu(st, env, arm7));
+    EXPECT_EQ(mock.fd_calls, 1);
+    EXPECT_EQ(st.pending_ack.result,
+              static_cast<uint8_t>(rc::ccsds::CmdAckResult::kAccepted));
+
+    // Exact redelivery (e.g., COP-P resync) must not re-execute, even if
+    // validation state changed since the first delivery; it re-stages ACK.
+    mock.fd_accept = false;
+    st.pending_ack_valid = false;
+    ASSERT_TRUE(rc::vehicle_handle_cmd_sdu(st, env, arm7));
+    EXPECT_EQ(mock.fd_calls, 1);
+    EXPECT_TRUE(st.pending_ack_valid);
+    EXPECT_EQ(st.pending_ack.cmd_seq, 7U);
+    EXPECT_EQ(st.pending_ack.result,
+              static_cast<uint8_t>(rc::ccsds::CmdAckResult::kAccepted));
+
+    // Same seq=7 but different command (e.g., station rebooted) must execute.
+    mock.fd_accept = true;
+    std::byte disarm7[rc::kCmdSduUserBytes] = {};
+    to_span({rc::kVehicleCmdArmDisarm, 7, {0.0F, 0, 0, 0, 0}}, disarm7);
+    ASSERT_TRUE(rc::vehicle_handle_cmd_sdu(st, env, disarm7));
+    EXPECT_EQ(mock.fd_calls, 2);
+    EXPECT_EQ(mock.last_fd_cmd, rc::VehicleFdCmd::kDisarm);
+
+    // New seq=8 executes normally.
+    std::byte arm8[rc::kCmdSduUserBytes] = {};
+    to_span({rc::kVehicleCmdArmDisarm, 8, {1.0F, 0, 0, 0, 0}}, arm8);
+    ASSERT_TRUE(rc::vehicle_handle_cmd_sdu(st, env, arm8));
+    EXPECT_EQ(mock.fd_calls, 3);
+    EXPECT_EQ(mock.last_fd_cmd, rc::VehicleFdCmd::kArm);
 }
 
 }  // namespace
