@@ -19,7 +19,7 @@ This document tracks verified OEM silicon errata and documented hardware quirks 
 | **DPS310** | Barometer | Infineon temperature sensor errata (~60 °C batch bias; `0x0E=0xA5`, `0x0F=0x96`, `0x62=0x02`) | **Open** (post-Item-3 / pre-flight action item) | `src/drivers/baro_dps310.cpp:121-175` |
 | **DPS310** | Barometer | `SENSOR_RDY` + `COEF_RDY` startup wait and `CFG_REG` `P_SHIFT` (`OS > 8`) | **Mitigated** | `src/drivers/baro_dps310.cpp:136-172` |
 | **MT3333 / PA1010D** | I2C GPS (`0x10`) | 255-byte I2C slave packet limit and 2 ms buffer refill delay | **Mitigated** (`kPostReadUs = 2000`) | `src/drivers/gps_pa1010d.cpp:23` |
-| **MT3333 / PA1010D** | I2C GPS (`0x10`) | Qwiic pull-up sensitivity and warm-reset I2C bus recovery | **Mitigated** (`i2c_master_reset`) | `src/drivers/gps_pa1010d.cpp:458`, `docs/hardware/HARDWARE.md` |
+| **MT3333 / PA1010D** | I2C GPS (`0x10`) | Qwiic pull-up sensitivity, DW_apb_i2c controller hang, and warm-reset I2C bus recovery | **Partially Mitigated (`R-75` open)** (`bitbang_stop()`, `STOP_DET`, wake gap in `320b75dd`; `i2c_master_reset`) | `src/drivers/i2c_master.cpp`, `src/drivers/gps_pa1010d.cpp`, `docs/PROBLEM_REPORTS.md` (`R-75`) |
 
 ---
 
@@ -60,4 +60,4 @@ This document tracks verified OEM silicon errata and documented hardware quirks 
 
 - **I2C slave buffer limit and refill timing:** The MT3333 I2C interface caps packets at 255 bytes and requires approximately 2 ms to refill the slave TX buffer between reads. Reading faster yields empty buffers or NACK errors.
   - **Firmware status:** Mitigated with `kPostReadUs = 2000` (`src/drivers/gps_pa1010d.cpp:23`).
-- **Qwiic bus pull-ups and warm-reset lockup:** Combined Qwiic pull-up resistors and mid-transaction MCU resets can hold the MT3333 I2C slave off-bus until clock recovery pulses or cold power cycle (`i2c_master_reset()` at `src/drivers/gps_pa1010d.cpp:458`; see [`HARDWARE.md`](HARDWARE.md)).
+- **Qwiic bus pull-ups, DW_apb_i2c recovery, and PA1010D warm-reset dropout (`R-75`):** Combined Qwiic pull-up resistors and mid-transaction MCU resets can hold the MT3333 I2C slave off-bus until clock recovery pulses or cold power cycle (`i2c_master_reset()` at `src/drivers/gps_pa1010d.cpp`; see [`HARDWARE.md`](HARDWARE.md)). Commit `320b75dd` added `bitbang_stop()` to clear stuck slave states, explicit `STOP_DET` waiting in `xfer_read()`, `wait_controller_off()` in `arm_target()`, `i2c_abrt` diagnostic logging, and a post-probe GPS wake gap in `src/drivers/i2c_master.cpp` and `src/drivers/gps_pa1010d.cpp`. **`R-75` remains `open`** in [`docs/PROBLEM_REPORTS.md`](../PROBLEM_REPORTS.md): two 2026-12-14 recurrences were observed on Fruit Jam (mid-session NMEA stall with `$PMTK011`/`$PMTK010` reboot banner and post-`picotool reboot -f` `[N/A]`), still under observation.

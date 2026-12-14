@@ -1,9 +1,9 @@
 # RocketChip Directory Structure
 
 **Created:** 2026-01-09
-**Updated:** 2026-09-02
+**Updated:** 2026-12-14
 
-**Status:** Reflects actual filesystem through Stage 16C (station runtime decoupling + MCU die-temp + station HealthMonitor parity + Tiny 2350+ / Pico 2 board scaffolding + station bench sim + station SPIN model). Previous ArduPilot integration archived in `AP_FreeRTOS` and `AP_ChibiOS` branches.
+**Status:** Reflects actual filesystem through Pre-FSK Item 4 close-out (CCSDS sublayers, monolith splits, legacy `*_legacy` driver removal, `scripts/radio_link_bench/` package). Previous ArduPilot integration archived in `AP_FreeRTOS` and `AP_ChibiOS` branches.
 
 ## Build System
 
@@ -144,8 +144,7 @@ rocketchip/
 │   ├── main.cpp                   # Entry point: boot init, QF_run (QV scheduler), Core 1 sensor loop
 │   │
 │   ├── drivers/                   # Hardware drivers
-│   │   ├── i2c_master.cpp/.h      # DW_apb I2C master (ABORT-then-STOP, 50 ms)
-│   │   ├── i2c_bus_legacy.cpp/.h  # Previous i2c_bus (not in the flight link)
+│   │   ├── i2c_master.cpp/.h      # DW_apb I2C master (ABORT-then-STOP, bitbang_stop, STOP_DET, 50 ms)
 │   │   ├── spi_bus.cpp/.h         # SPI0 bus init, read/write, burst (GPIO-controlled CS)
 │   │   ├── icm20948.cpp/.h        # ICM-20948 9-DoF IMU (I2C bypass mode)
 │   │   ├── baro_dps310.cpp/.h     # DPS310 barometer
@@ -166,8 +165,11 @@ rocketchip/
 │   │   ├── usb_gcs_bridge.cpp/.h          # Station USB MAVLink/GCS bridge helpers
 │   │   └── gcs_mavlink.cpp/.h             # USB MAVLink for QGC / Mission Planner (Starcom air stays COP-P)
 │   │
-│   ├── fusion/                    # Sensor Fusion (Stage 5 + Stage 13)
-│   │   ├── eskf.cpp/.h            # 24-state Error-State Kalman Filter
+│   ├── fusion/                    # Sensor Fusion (Stage 5 + Stage 13 + Item 4 Step 4.7)
+│   │   ├── eskf.h                 # 24-state Error-State Kalman Filter interface
+│   │   ├── eskf_core.cpp          # ESKF propagation and covariance core
+│   │   ├── eskf_meas.cpp          # ESKF baro/mag/GPS/ZUPT measurement updates
+│   │   ├── eskf_health.cpp        # ESKF NIS innovation monitoring and health checks
 │   │   ├── eskf_codegen.cpp/.h    # SymPy-generated FPFT (SRAM, .time_critical)
 │   │   ├── eskf_runner.cpp/.h     # ESKF fusion runner module (idle bridge, 200Hz)
 │   │   ├── eskf_brake.cpp         # Runaway-restart brake (5-strikes disable, CLI-clearable)
@@ -182,17 +184,35 @@ rocketchip/
 │   │   ├── vec3.cpp/.h            # 3D vector operations
 │   │   └── quat.cpp/.h            # Quaternion math
 │   │
-│   ├── calibration/               # Calibration (pre-flight only)
+│   ├── calibration/               # Calibration (pre-flight only; Item 4 Step 4.6 split)
 │   │   ├── calibration_data.cpp/.h      # Calibration data structures
-│   │   ├── calibration_manager.cpp/.h   # 6-pos accel cal, mag cal algorithms
+│   │   ├── calibration_manager.h        # Public calibration manager API
+│   │   ├── cal_internal.h               # Shared internal calibration state/helpers
+│   │   ├── cal_apply.cpp                # Tier 1 flight calibration apply path
+│   │   ├── cal_storage.cpp              # Tier 4 dual-sector flash persistence adapter
+│   │   ├── cal_solvers_imu_baro.cpp     # Gyro, level, baro, and 6-pos accel solvers
+│   │   ├── cal_solver_mag.cpp           # Magnetometer LM ellipsoid solver
+│   │   ├── lm_solver.cpp/.h             # Levenberg-Marquardt nonlinear least-squares solver
 │   │   ├── calibration_storage.cpp/.h   # Flash persistence (dual-sector)
+│   │   ├── cal_persist_gate.h           # Persistence validation gate
 │   │   └── cal_hooks.cpp/.h             # Cross-core I2C pause/resume + sensor read callbacks
 │   │
-│   ├── cli/                       # CLI / Local GCS (locked out at runtime when state != IDLE)
-│   │   ├── rc_os.cpp/.h           # Serial menu, command dispatch, calibration wizards
-│   │   ├── ao_rcos.cpp/.h         # CLI Active Object (20Hz tick, output mode, ANSI render)
-│   │   ├── cli_commands.cpp/.h    # Display formatters + command handlers (→ rc_os_commands.cpp)
-│   │   └── ansi_dashboard.cpp/.h  # Ground station ANSI telemetry display (→ rc_os_dashboard.cpp)
+│   ├── cli/                       # CLI / Local GCS (Item 4 Step 4.5a/4.5b splits; locked out when state != IDLE)
+│   │   ├── rc_os.cpp/.h                 # Serial menu loop and USB CDC dispatch
+│   │   ├── rc_os_commands.cpp/.h        # Top-level command routing and shared UI helpers
+│   │   ├── cli_hw_status.cpp/.h         # Hardware status, Go/No-Go preflight, boot banner screens
+│   │   ├── cli_sensor_eskf.cpp/.h       # Sensor, ESKF, calibration, and mag diagnostics screens
+│   │   ├── cli_flight_log.cpp/.h        # Flight table list, download, and erase commands
+│   │   ├── cli_radio_gps.cpp/.h         # Radio config, GPS status, and link summary screens
+│   │   ├── cal_ui_wizard.cpp/.h         # Non-blocking 20 Hz calibration UI state machine
+│   │   ├── cli_actions.cpp/.h           # Catalog-driven CLI action handlers
+│   │   ├── cli_engine.h                 # Data-driven menu dispatch engine
+│   │   ├── cli_menus.h                  # Role/mode menu definitions
+│   │   ├── cli_catalog.h                # Action ID catalog
+│   │   ├── cli_keymap.h                 # Key-to-action binding helpers
+│   │   ├── rc_os_dashboard.cpp/.h       # Ground station ANSI telemetry dashboard
+│   │   ├── rc_os_dashboard_format.h     # Station dashboard pure formatting helpers
+│   │   └── rc_os_debug.cpp/.h           # Dev-only debug/inject CLI actions
 │   │
 │   ├── logging/                   # Data Logging (Stage 6)
 │   │   ├── data_convert.cpp/.h    # TelemetryState <-> FusedState conversion
@@ -209,8 +229,19 @@ rocketchip/
 │   ├── telemetry/                 # Telemetry & command dispatch (Stage 7 + 12A + Item 4 Step 4.3)
 │   │   ├── mavlink_encoder.cpp          # USB MAVLink v2 packers (header in include/rocketchip)
 │   │   ├── mavlink_rx.cpp               # USB MAVLink command ACK factory (header in include/rocketchip)
-│   │   ├── starcom_log_printer.cpp/.h   # Starcom session & telemetry log formatters
+│   │   ├── starcom_log_printer.cpp/.h   # Starcom session & telemetry log formatters (SC trace default OFF)
 │   │   └── vehicle_cmd_dispatch.cpp/.h  # Vehicle-side CmdTc (0x003) validation & CommandAck (0x006) builder
+│   │
+│   ├── starcom_adapt/             # RocketChip Starcom CCSDS adapter (Item 4 Steps 4.2 & 4.4a)
+│   │   ├── bearer_timing.cpp/.h         # BearerTimingProfile (LoRa validated, FSK stub) + Prox MIB builder
+│   │   ├── comm_catalog_map.cpp/.h      # LoRa RF config catalog & interim rate mapping
+│   │   ├── phy_signal_bridge.cpp/.h     # Prox-1 Physical signal tracker & controls (211.1-B-4 §3.2)
+│   │   ├── prox_link_session.cpp/.h     # Thin RC session binding MAC, COP-P, SpacePacketEndpoint<4>, frame sublayer
+│   │   ├── rc_sdu_codecs.cpp/.h         # Big-endian C++20 SDU codecs (0x001/0x003/0x006) + CUC time headers
+│   │   ├── sc_air.h                     # Starcom air-link constants & type aliases
+│   │   ├── starcom_diag_events.cpp/.h   # [SC] diagnostic event ring
+│   │   ├── prox/                        # Hand-written C++ Prox-1 chart hooks (proxBindMacChart)
+│   │   └── prox_gen/                    # STARS-generated flat C MAC state machine (never edit by hand)
 │   │
 │   ├── active_objects/            # QP/C Active Objects (Stage 9 + 12A + 13 + 14)
 │   │   ├── ao_flight_director.cpp/.h # Flight Director AO (100Hz, prio 7)
@@ -280,6 +311,8 @@ rocketchip/
 │   ├── generate_profile.py        # Mission profile .cfg → C++ header generator
 │   ├── bench_sim.py               # Vehicle flight-path regression detector (LL Entry 36 replacement)
 │   ├── station_bench_sim.py       # Station-role regression detector (IVP-146)
+│   ├── radio_link_bench.py        # Two-board radio bench CLI entry point (Step 4.8b)
+│   ├── radio_link_bench/          # Radio bench package (cli, constants, log_audit, parsers, self_check, steps, transport)
 │   ├── flash_elf_halt_write.py    # STEMMA-safe probe flash (park + write_image)
 │   ├── start_openocd_pico_sdk.ps1 # Pico SDK OpenOCD, repo halt-only cfg
 │   └── run_clang_tidy.sh          # Tiered audit: clang-tidy + lizard + RP2350 guards + Prior Art
@@ -355,13 +388,13 @@ See `docs/SAD.md` Section 3.2 for the planned production architecture. Below ref
 | **gps_pa1010d** | PA1010D GPS driver — I2C NMEA, 255-byte packet + 2 ms refill (GlobalTop) |
 | **gps_uart** | GPS UART backend — interrupt-driven ring buffer, baud negotiation, 10Hz rate |
 | **ws2812_status** | NeoPixel status LED — animation engine with mode-based patterns (Stage L: MODE_ALTERNATE 2-color + MODE_DOUBLE_FLASH) |
-| **eskf** | 24-state Error-State Kalman Filter — propagation + baro/mag/GPS/ZUPT updates |
+| **eskf** | 24-state Error-State Kalman Filter — `eskf_core.cpp` (propagation), `eskf_meas.cpp` (baro/mag/GPS/ZUPT updates), `eskf_health.cpp` (NIS/health) |
 | **eskf_codegen** | SymPy-generated FPFT covariance prediction — SRAM execution (.time_critical) |
 | **mahony_ahrs** | Independent Mahony AHRS — 200Hz attitude cross-check for ESKF |
 | **wmm_declination** | World Magnetic Model — declination lookup by lat/lon |
-| **calibration_manager** | Gyro bias, level cal, 6-position accel cal, magnetometer ellipsoid fit |
+| **calibration** | Split modules (Step 4.6): `cal_solvers_imu_baro` + `cal_solver_mag` (solvers), `cal_apply` (Tier 1 flight apply), `cal_storage` (Tier 4 flash adapter) |
 | **calibration_storage** | Dual-sector flash persistence for calibration data |
-| **rc_os** | CLI command handlers — "local GCS" translating keystrokes to commands |
+| **rc_os / cli** | CLI command handlers (Step 4.5a) — `rc_os_commands` routes `cli_hw_status`, `cli_sensor_eskf`, `cli_flight_log`, `cli_radio_gps` + `cal_ui_wizard` |
 | **ao_radio** | AO priority 8 — RFM95W, tx_active lock, RX polling, station link post, relay |
 | **ao_flight_director** | AO priority 7 — HSM: IDLE→ARMED→BOOST→...→LANDED, pyro commands |
 | **ao_health_monitor** | AO priority 6 — 2-bit subsystem health encoding, fault escalation, auto-DISARM |
@@ -369,7 +402,7 @@ See `docs/SAD.md` Section 3.2 for the planned production architecture. Below ref
 | **ao_logger** | AO priority 4 — PSRAM buffer → flash page flush, flight log lifecycle |
 | **ao_telemetry** | AO priority 3 — Thin QP AO wrapper orchestrating `prox_link_session`, `station_cmd_coordinator`, `vehicle_cmd_dispatch`, and `usb_gcs_bridge` |
 | **ao_led_engine** | AO priority 2 — NeoPixel animation rendering (Vehicle only) |
-| **ao_rcos** | AO priority 1 — CLI dispatch, USB CDC poll, serial I/O |
+| **ao_rcos** | AO priority 1 — Slim CLI/dashboard AO (Step 4.5b extracted 20 Hz cal wizard into `cal_ui_wizard`) |
 | **starcom_adapt** | RC Starcom consumer — `prox_link_session` (`SpacePacketEndpoint<4>`), `rc_sdu_codecs` (big-endian CUC/APID `0x001`/`0x003`/`0x006`), `bearer_timing`, `phy_signal_bridge`, `comm_catalog_map`, `starcom_diag_events`, STARS `prox`/`prox_gen` |
 
 ## Execution Architecture

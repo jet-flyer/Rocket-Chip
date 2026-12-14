@@ -1,6 +1,6 @@
 # Pre-FSK Item 4 Plan: CCSDS Sublayers, Monolith Splits, and Yamcs SDU Prep (2026-12-10)
 
-- **Status:** Active (approved 2026-12-10; revised 2026-12-12 per `docs/reports/2026-12-12_item4-plan-review.md`; Step 4.0 completed 2026-12-11 — next: Step 4.1a).
+- **Status:** Complete & Archived (2026-12-14; Phase A Steps 4.0–4.4b, Phase B Steps 4.5a–4.8b, Wrap-Up Items 1–6, and Step 4.9 close-out complete; optional Step 4.4c live Yamcs bridge deferred to upcoming GCS refresh pass; final firmware baseline `flight-f25eaafe`, docs baseline `bcbd3476` + Step 4.9 close-out).
 - **Baseline:** `main` = `0c1d0f86` (originally `b47bacf8`).
 - **Supersedes:** Item 4 portion (`4.0`–`4.6`) of `docs/plans/historical/ITEMS_3_4_RADIO_STATES_AND_BYTE_PUMP_PLAN_2026-11-28.md` (frozen historical record).
 - **Follows:** `docs/plans/historical/ITEM3_CLOSEOUT_PLAN_2026-12-09.md` (`d5366356`).

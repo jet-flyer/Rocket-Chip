@@ -1,6 +1,17 @@
 # RocketChip Project Status
 
-**Last Updated:** 2026-12-09 (Pre-FSK Item 3 close-out). Earlier 11-25 through 11-27 range: see CHANGELOG 2026-11-27-002.
+**Last Updated:** 2026-12-14 (Pre-FSK Item 4 close-out). Earlier 11-25 through 11-27 range: see CHANGELOG 2026-11-27-002.
+
+## Pre-FSK Item 4 CLOSED (2026-12-14)
+
+Pre-FSK Item 4 close-out plan (`docs/plans/historical/ITEM4_BOOK_SUBLAYERS_AND_SPLIT_PLAN_2026-12-10.md`, Phase A `a7eaeb20..bde78698`, Phase B + Wrap-Up `1f5ce082..bcbd3476`, plus Step `4.9` close-out) is complete and verified on hardware (`flight-f25eaafe`; optional Step `4.4c` live Yamcs bridge deferred to the upcoming GCS refresh pass):
+
+- **Phase A — CCSDS sublayers, telemetry split, & Yamcs XTCE prep (Steps 4.0–4.4b):** Aligned `starcom::ccsds` to book sublayers (`fop1`/`farm1`, `SpacePacketEndpoint<MaxPaths>`, `spdu`, `frame_sublayer`, closing `R-52`/`R-47`/`DLL-168`), retired `byte_pump.{h,cpp}` into 5 focused `src/starcom_adapt/` modules with `T1-A` `BearerTimingProfile`, split `ao_telemetry.cpp` (`1,883 -> 1,008` LOC) and retired `telemetry_encoder.{h,cpp}` (`T1-H`), replaced little-endian SDUs with big-endian `rc_sdu_codecs.{h,cpp}` (`0x001` `NavTm`, `0x003` `CmdTc`, `0x006` typed `CmdAck`) using `301.0-B-4 §3.2` CUC L2+L1 timestamps (`standards/TIME_STANDARD.md`), and verified XTCE `660.0-B-2` (`rocketchip.xml`) against live Yamcs `5.14.0`.
+- **Phase B — Non-RF monolith splits & legacy cleanup (Steps 4.5a–4.8b):** Split `rc_os_commands.cpp` (`cli_hw_status`, `cli_sensor_eskf`, `cli_flight_log`, `cli_radio_gps`), extracted 20 Hz `cal_ui_wizard.{h,cpp}` from `ao_rcos.cpp`, drained `calibration_manager.cpp` (`cal_apply`, `cal_storage`, `cal_solvers_imu_baro`, `cal_solver_mag`), drained `eskf.cpp` (`eskf_core`, `eskf_meas`, `eskf_health`) with expanded multi-sensor 24-state golden replay tests (`643e5f29`), removed 4 dead `*_legacy` driver pairs (`2,263` LOC), and split `scripts/radio_link_bench.py` into the `scripts/radio_link_bench/` package.
+- **Wrap-Up Items 1–6 (`e1779aa6..bcbd3476`):** Updated bench profiles/expectations (`board_profiles.json`, `HARDWARE.md`), fixed cal wizard/mag coverage/baro cancel/clang-tidy findings (`6d12857f`, `83a47b35`, `facabce3`, `9c5296aa`), added DW_apb_i2c `bitbang_stop()`/`STOP_DET`/wake-gap fixes (`320b75dd`; `R-75` PA1010D warm-reset/mid-session dropout kept `open`), defaulted noisy radio/`[SC]` debug prints OFF behind `SC trace` (`550712ce`, `0588efef`, `f25eaafe`), verified physical calibration (`Passed: 4`, `0x3E`) + live Part B/C CLI menus, filed `R-76`/`R-77`, and logged deferred passes (GCS refresh, RCOS/CLI polish pass, CCSDS native diagnostics, ESKF 3-axis mag Jacobian evaluation).
+- **Final Item 4 Verification:** Host `ctest 1,506/1,506 PASS`, `radio_link_bench.py --self-check 231/231 PASS`, `full_tree_clang_tidy.sh` clean, 4 Pico role/field builds + `check_elf_paths.py OK`, and 2-board gate bench `PASS` on `flight-f25eaafe` (Vehicle `4/4`, Station `4/4`, Radio Link `12/12`, bench key `7f5b14856a6f`).
+
+**Next:** Scheduled `/graphify .` full AI semantic rebuild (awaiting approval), Post-Item-4 Safety PRs (`C-M4` ARM-bypass + `cmd_seq` duplicate guard), then FSK pivot (`T1-0` / `T1-B`).
 
 ## Pre-FSK Item 3 CLOSED (2026-12-09)
 

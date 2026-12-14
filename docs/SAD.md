@@ -647,7 +647,7 @@ Independent AHRS (Mahony) runs alongside as cross-check → feeds Confidence Gat
 #### Implementation Foundation
 
 - **Matrix math:** Custom `mat.h` header-only NxM template (not CMSIS-DSP)
-- **Implemented:** ESKF class (`eskf.cpp`), Mahony AHRS (`mahony_ahrs.cpp`), WMM declination (`wmm_declination.cpp`)
+- **Implemented:** ESKF class (`eskf_core.cpp`, `eskf_meas.cpp`, `eskf_health.cpp`), Mahony AHRS (`mahony_ahrs.cpp`), WMM declination (`wmm_tables.cpp`)
 - **Planned (Titan):** MMAE bank manager, confidence gate
 - **NOT using:** ArduPilot EKF3, PX4 ECL, TinyEKF, Eigen, CMSIS-DSP, or any external filter/math framework
 

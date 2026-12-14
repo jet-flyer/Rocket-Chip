@@ -1,6 +1,6 @@
 # CCSDS rework and Item 4 register
 
-This register tracks CCSDS conformance candidates outside the finished Pre-FSK Item 3 path and defines the expanded monolith-breakup scope for **Item 4**. Active execution plan: `docs/plans/active/ITEM4_BOOK_SUBLAYERS_AND_SPLIT_PLAN_2026-12-10.md` (**Phase A complete: Steps 4.0–4.4b**; Phase A → Phase B decision gate pending).
+This register tracks CCSDS conformance candidates outside the finished Pre-FSK Item 3 path and defines the expanded monolith-breakup scope for **Item 4**. Archived execution plan: `docs/plans/historical/ITEM4_BOOK_SUBLAYERS_AND_SPLIT_PLAN_2026-12-10.md` (**Item 4 complete:** Phase A Steps `4.0`–`4.4b`, Phase B Steps `4.5a`–`4.8b`, Wrap-Up Items 1–6, and Step `4.9` close-out complete; optional Step `4.4c` live Yamcs bridge deferred to the upcoming GCS refresh pass).
 
 Use `python starcom/standards/ccsds/navigator/query_ccsds.py` across active Blue, Green (`[informative]`), and Red/Pink (`[draft]`) books before implementing any item below.
 
@@ -38,6 +38,12 @@ Use `python starcom/standards/ccsds/navigator/query_ccsds.py` across active Blue
 | `src/starcom_adapt/byte_pump.cpp` | 1,281 (retired) | Prox-1 frame/byte pump, MAC timer orchestration, `NO_MORE_DATA` / `COMM_CHANGE` helpers, repeater stats, and bench/debug log formatting | **Done (Step 4.2 `6a670582`):** Split into `bearer_timing`, `phy_signal_bridge`, `comm_catalog_map`, `starcom_diag_events`, and `prox_link_session`; `byte_pump.{h,cpp}` deleted |
 | `src/active_objects/ao_telemetry.cpp` | 1,883 → 1,008 | Telemetry AO scheduling, station command tracking and retries, nav packet / CSV / MAVLink encoding, and session lifecycle glue | **Done (Step 4.3 `326b6d39`):** Split into `starcom_log_printer`, `vehicle_cmd_dispatch`, `station_cmd_coordinator`, `usb_gcs_bridge`, and `mavlink_encoder`; `telemetry_encoder.{h,cpp}` deleted |
 | `starcom/docs/WORKING_HERE.md` | 202 (retired) | Contributor architecture boundary notes, C++/MISRA/naming rules, and session process dos/don'ts | **Done (Step 4.0):** Drained into `starcom/CONTRIBUTING.md` and `starcom/docs/GLOSSARY.md`; file deleted |
+| `src/cli/rc_os_commands.cpp` | 1,751 → split | Display formatters, HW/Go-No-Go status, sensor/ESKF diagnostics, flight log CLI, and radio/GPS views | **Done (Step 4.5a `1f5ce082`):** Split into `cli_hw_status`, `cli_sensor_eskf`, `cli_flight_log`, `cli_radio_gps`, and thin `rc_os_commands.cpp` |
+| `src/active_objects/ao_rcos.cpp` | 1,365 → slim | 20 Hz CLI AO dispatch, USB CDC poll, ANSI dashboard, and non-blocking calibration wizard state machine | **Done (Step 4.5b `c6cbf752`):** Extracted 20 Hz calibration UI state machine into `src/cli/cal_ui_wizard.{h,cpp}` |
+| `src/calibration/calibration_manager.cpp` | 1,226 (retired) | Tier 1 flight calibration apply, Tier 4 dual-sector flash persistence, and IMU/baro/mag solvers | **Done (Step 4.6 `98ff7af2`):** Split into `cal_apply.cpp` (Tier 1), `cal_storage.cpp` (Tier 4), `cal_solvers_imu_baro.cpp`, `cal_solver_mag.cpp`; `calibration_manager.cpp` deleted |
+| `src/fusion/eskf.cpp` | 1,819 (retired) | 24-state ESKF propagation/covariance core, baro/mag/GPS/ZUPT measurement updates, and NIS/health checks | **Done (Step 4.7 `07032c30`):** Split into `eskf_core.cpp`, `eskf_meas.cpp`, `eskf_health.cpp` (expanded golden replay tests in `643e5f29`); `eskf.cpp` deleted |
+| `src/drivers/*_legacy.{h,cpp}` | 2,263 (retired) | Uncompiled legacy I2C bus, ICM-20948, PA1010D, and DPS310 driver pairs | **Done (Step 4.8a `abb18b5e`):** Verified zero references and deleted 4 dead legacy driver pairs |
+| `scripts/radio_link_bench.py` | 4,864 → package | Two-board radio bench CLI, serial transport, log parsers, log audit, step runners, and self-checks | **Done (Step 4.8b `99e3fb1d`):** Split into `scripts/radio_link_bench/` package (`cli`, `constants`, `log_audit`, `parsers`, `self_check`, `steps`, `transport`) with `scripts/radio_link_bench.py` preserved as CLI entry point |
 
 ---
 
@@ -47,9 +53,10 @@ Do **not** run an expensive full AI `/graphify` semantic rebuild during Item 3 f
 
 ---
 
-## 4. Pre-FSK Item 3 handoff status
+## 4. Pre-FSK Item 3 & Item 4 handoff status
 
-- **Completed at commit:** `d5366356` (Steps 0–4 + Step 5a/5b audit & cleanup; `37/37` extended bench on `flight-389dbdbc`, `12/12` push gate on `flight-d5366356`, `1513/1513` host `ctest`, `3/3` Starcom MinGW).
+- **Pre-FSK Item 3 completed at commit:** `d5366356` (Steps 0–4 + Step 5a/5b audit & cleanup; `37/37` extended bench on `flight-389dbdbc`, `12/12` push gate on `flight-d5366356`, `1513/1513` host `ctest`, `3/3` Starcom MinGW).
 - **`CG-2` (`Prox.c`) ceiling status:** within recorded limits (`Root 55 <= 69`, `S50 67 <= 71`, `S60 61 <= 61`, `S61 69 <= 70` K&R NLOC).
-- **Item 4 Phase A completed (Steps 4.0–4.4b):** `9be635cd` (4.1a), `72411d3d` (4.1b), `63d19714` (4.1c), `6a670582` (4.2, `33/33` 20-hop sweep), `326b6d39` (4.3, `12/12` gate bench), `72ee022e` (4.4a, `12/12` gate bench + live sensor/ACK verification), and Step 4.4b (`0` firmware: Yamcs XTCE `660.0-B-2` oracle + `standards/TIME_STANDARD.md` + traceability).
-- **Next decision gate (Phase A → Phase B):** Decide whether to execute optional Step 4.4c (live Yamcs GCS bridge) and Phase B (`4.5`–`4.8` non-RF monolith splits) now or proceed straight to FSK `T1-B` (`G-D1` / `C-D2`), followed by the AI semantic `/graphify` rebuild and repo-wide coding-standards audit.
+- **Item 4 Phase A completed (Steps 4.0–4.4b):** `9be635cd` (4.1a), `72411d3d` (4.1b), `63d19714` (4.1c), `6a670582` (4.2, `33/33` 20-hop sweep), `326b6d39` (4.3, `12/12` gate bench), `72ee022e` (4.4a, `12/12` gate bench + live sensor/ACK verification), and Step 4.4b (`bde78698`, `0` firmware: Yamcs XTCE `660.0-B-2` oracle + `standards/TIME_STANDARD.md` + traceability).
+- **Item 4 Phase B & Wrap-Up completed (Steps 4.5a–4.8b + Items 1–6):** `1f5ce082..bcbd3476` (final firmware baseline `flight-f25eaafe`: `1,506/1,506` host `ctest`, `231/231` `radio_link_bench.py --self-check`, `full_tree_clang_tidy.sh` clean, 4 Pico builds + `check_elf_paths.py OK`, `4/4` Vehicle, `4/4` Station, `12/12` Radio Link `PASS`, bench key `7f5b14856a6f`; optional Step `4.4c` live Yamcs bridge deferred to the upcoming GCS refresh pass).
+- **Next:** Scheduled `/graphify .` full AI semantic rebuild (pending user approval), Post-Item-4 Safety PRs (`C-M4` ARM-bypass + `cmd_seq` duplicate guard), then FSK pivot (`T1-0` / `T1-B`).

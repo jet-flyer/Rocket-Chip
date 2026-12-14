@@ -40,7 +40,7 @@ Both vehicle (`Scid{1}`, responder, `connecting-L`) and station (`Scid{2}`, call
 
 ## 4. Pre-FSK Item 4 Module Layout (Phase A Complete)
 
-`docs/plans/active/ITEM4_BOOK_SUBLAYERS_AND_SPLIT_PLAN_2026-12-10.md` retired the legacy `byte_pump.{h,cpp}`, `nav_sdu.{h,cpp}`, and `cmd_sdu.{h,cpp}` files into focused book-aligned modules:
+`docs/plans/historical/ITEM4_BOOK_SUBLAYERS_AND_SPLIT_PLAN_2026-12-10.md` retired the legacy `byte_pump.{h,cpp}`, `nav_sdu.{h,cpp}`, and `cmd_sdu.{h,cpp}` files into focused book-aligned modules:
 
 - **Step 4.1 (`starcom::ccsds`, `9be635cd` / `72411d3d` / `63d19714`):** `spdu.{h,cpp}`, `frame_sublayer.{h,cpp}`, `SpacePacketEndpoint<MaxPaths>`, `R-47` (`DLL-140` / `X98`), `R-52` (`DLL-12` / `X101`), and `CoppMib::max_packet_size` (`DLL-168` / `X56`).
 - **Step 4.2 (`src/starcom_adapt/`, `6a670582`):** `bearer_timing.{h,cpp}` (`T1-A`), `phy_signal_bridge.{h,cpp}`, `comm_catalog_map.{h,cpp}` (isolates interim LoRa `PL_EXTENSIONS` rate index; `X38` remains open until FSK `T1-B`/`T1-E`), `starcom_diag_events.{h,cpp}`, and `prox_link_session.{h,cpp}` (`SpacePacketEndpoint<4>`, closing `T1-F`; `byte_pump.{h,cpp}` deleted).

@@ -65,10 +65,10 @@ What each gate role normally has fitted (Nathan, 2026-11-23). Parts get moved be
 |---|---|---|---|
 | Feather RP2350 HSTX (vehicle) | IMU (any supported, today the ICM-20948 #4554 on STEMMA QT, 0x69) | Required | Off-board for now; will become integral |
 | Feather RP2350 HSTX (vehicle) | Baro (any supported, today the DPS310 #4494 on STEMMA QT) | Required | Off-board for now; will become integral |
-| Feather RP2350 HSTX (vehicle) | LoRa Radio FeatherWing RFM95W 915 MHz (#3231) | Optional | Required when the push changes radio code |
-| Feather RP2350 HSTX (vehicle) | PA1010D GPS (#4415, I2C 0x10) | Optional | When fitted, first on the QT chain: board, GPS, baro, IMU |
-| Fruit Jam (station) | RFM95W 915 MHz radio | Optional | Required when the push changes radio code |
-| Fruit Jam (station) | PA1010D GPS (I2C) | Optional | Spare unit; used for range and extra sensor testing |
+| Feather RP2350 HSTX (vehicle) | LoRa Radio FeatherWing RFM95W 915 MHz (#3231) | Typical | Normally fitted; missing fails gate unless inhibited; required when push changes radio code |
+| Feather RP2350 HSTX (vehicle) | PA1010D GPS (#4415, I2C 0x10) | Typical | Normally fitted; first on the QT chain: board, GPS, baro, IMU |
+| Fruit Jam (station) | RFM95W 915 MHz radio | Typical | Normally fitted; missing fails gate unless inhibited; required when push changes radio code |
+| Fruit Jam (station) | PA1010D GPS (I2C) | Typical | Normally fitted; used for station time/position and sensor testing |
 | Fruit Jam (station) | IMU / baro | Not expected | Fitting one is only a warning |
 | Tiny 2350 | (not a gate role yet) | | Shares the Qwiic IMU and baro with the Feather |
 
