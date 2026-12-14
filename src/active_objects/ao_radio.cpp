@@ -31,11 +31,11 @@
 #include "diag/link_baseline.h"
 #include "logging/flash_gate.h"  // FSK item 2: RX poll-gap tracker
 #include "diag/rx_quality_stats.h"  // FSK open item C: CRC-fail RSSI/SNR
+#include "telemetry/starcom_log_printer.h"
 #if defined(ROCKETCHIP_DEV_MODE)
 #include "radio_tx_force.h"
 #include "radio_post_tx_lock.h"
 #include "diag/station_dio_bench.h"
-#include "telemetry/starcom_log_printer.h"
 #endif
 #include <string.h>
 
@@ -533,12 +533,14 @@ static void handle_rx_poll(RadioAo* me) {
         if (s.radio.last_crc_err) {
             rc::rx_quality_note(g_rxqCrcErr, s.radio.crc_err_rssi,
                                 s.radio.crc_err_snr);
-            // One line for each chip CRC error, to line up bursts with time.
-            rc::rc_log("[CRCERR] t_ms=%lu rssi=%d snr=%d n=%lu\n",
-                       static_cast<unsigned long>(now_ms()),
-                       static_cast<int>(s.radio.crc_err_rssi),
-                       static_cast<int>(s.radio.crc_err_snr),
-                       static_cast<unsigned long>(g_rxqCrcErr.rssi.n));
+            if (rc::starcom_sc_trace_enabled()) {
+                // One line for each chip CRC error, to line up bursts with time.
+                rc::rc_log("[CRCERR] t_ms=%lu rssi=%d snr=%d n=%lu\n",
+                           static_cast<unsigned long>(now_ms()),
+                           static_cast<int>(s.radio.crc_err_rssi),
+                           static_cast<int>(s.radio.crc_err_snr),
+                           static_cast<unsigned long>(g_rxqCrcErr.rssi.n));
+            }
         }
         return;
     }

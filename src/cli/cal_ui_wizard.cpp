@@ -51,7 +51,7 @@ enum class CalUiState : uint8_t {
     kResult,             // Show pass/fail, auto-save
     // Blocking-replacement states (non-blocking char-by-char input)
     kResetConfirm,       // Reading "YES" + Enter for cal reset
-    kEraseConfirm,       // Reading "yes" + Enter for flight erase
+    kEraseConfirm,       // Reading "YES" + Enter for flight erase
     kFlightNumInput,     // Reading flight number for download
     kFlushLog,           // 'l' flush: one flash sector each tick
     kEraseFlights,       // 'x' erase: one flash operation each tick
@@ -763,15 +763,15 @@ static void cal_ui_handle_erase_confirm() {
         s_ui.confirm_buf[s_ui.confirm_idx] = '\0';
         rc::rc_log("\n");
         if (s_ui.confirm_idx == 3 &&
-            s_ui.confirm_buf[0] == 'y' &&
-            s_ui.confirm_buf[1] == 'e' &&
-            s_ui.confirm_buf[2] == 's') {
+            s_ui.confirm_buf[0] == 'Y' &&
+            s_ui.confirm_buf[1] == 'E' &&
+            s_ui.confirm_buf[2] == 'S') {
             // Start the erase job: one flash operation each tick.
             s_ui.cal_ui_state = cli_do_erase_flights()
                 ? CalUiState::kEraseFlights : CalUiState::kIdle;
             return;
         }
-        rc::rc_log("Erase cancelled.\n");
+        rc::rc_log("Erase cancelled (need to type 'YES' then ENTER).\n");
         s_ui.cal_ui_state = CalUiState::kIdle;
         return;
     }
@@ -1050,7 +1050,7 @@ void cal_ui_start_erase_flights() {
         rc::rc_log("No flights to erase.\n");
         return;
     }
-    rc::rc_log("Erase ALL %lu flights? Type 'yes' + Enter to confirm: ",
+    rc::rc_log("Erase ALL %lu flights? Type 'YES' + ENTER to confirm: ",
            (unsigned long)count);
     memset(s_ui.confirm_buf, 0, sizeof(s_ui.confirm_buf));
     s_ui.confirm_idx = 0;
@@ -1085,7 +1085,10 @@ void cal_ui_start_download_flight() {
 }
 
 void cal_ui_start_reset() {
-    if (cal_ui_wizard_active()) { return; }
+    if (cal_ui_wizard_active()) {
+        rc::rc_log("Busy. Try again.\n");
+        return;
+    }
     rc::rc_log("\n*** RESET ALL CALIBRATION ***\n");
     rc::rc_log("This will erase all calibration data!\n");
     rc::rc_log("Type 'YES' + ENTER to confirm: ");
@@ -1096,7 +1099,10 @@ void cal_ui_start_reset() {
 }
 
 void cal_ui_start_save() {
-    if (cal_ui_wizard_active()) { return; }
+    if (cal_ui_wizard_active()) {
+        rc::rc_log("Busy. Try again.\n");
+        return;
+    }
     rc::rc_log("\n");
     cal_save_to_flash();
 }
