@@ -1,15 +1,18 @@
 # RocketChip Project Status
 
-**Last Updated:** 2026-12-14 (Pre-FSK Item 4 + Post-Item-4 Safety PRs close-out). Earlier 11-25 through 11-27 range: see CHANGELOG 2026-11-27-002.
+**Last Updated:** 2026-12-14 (Pre-FSK Item 4 + Post-Item-4 Safety PRs + Graphify Rebuild + Milestone close). Earlier 11-25 through 11-27 range: see CHANGELOG 2026-11-27-002.
 
 ## Post-Item-4 Safety PRs CLOSED (2026-12-14)
 
-Closed out `C-M4` and whole-menu `[debug]` (`q`) field gating ahead of the `/graphify .` full AI semantic rebuild and FSK bring-up (`T1-0`/`T1-B`; `R-39` PIO backup timer remains `HELD`):
+Closed out `C-M4`, whole-menu `[debug]` (`q`) field gating, and the post-Item-4 full AI `/graphify .` semantic rebuild ahead of FSK bring-up (`T1-0`/`T1-B`; `R-39` PIO backup timer remains `HELD`). Full 30-commit work record: `docs/reports/2026-12-14_gemini_item4-phase-b-wrapup-record.md`.
 
 - **PR 1 (`53fff8be`, `C-M4` — ARM-bypass & `cmd_seq` duplicate guard):** Routed radio `ARM`/`DISARM`/`ABORT` (`vehicle_cmd_dispatch.{h,cpp}`, `ao_telemetry.cpp`) and vehicle USB MAVLink `ARM_DISARM`/`FLIGHTTERMINATION` (`usb_gcs_bridge.{h,cpp}`, `gcs_mavlink.{h,cpp}`, `ao_telemetry.cpp`) through `AO_FlightDirector_process_command()` (`command_handler_validate()`, `eskf_runner_end_mahony_startup()`, `kAbortTriggered`, `AO_Notify_post_prearm_fail()`), enforced `!ROCKETCHIP_DEV_MODE` `usb_arm_inhibit` on USB MAVLink ARM, replaced the `MAV_RESULT_UNSUPPORTED` mismatch with `MAV_RESULT_ACCEPTED`/`DENIED`, added exact-SDU duplicate suppression in `vehicle_handle_cmd_sdu()`, and aligned `scripts/radio_link_bench` (`ACK_CMD_RE`) to accept sequenced `[CMD] DENIED (seq=N)` when Vehicle is `IDLE`. Verified: `1,508/1,508` host `ctest`, `231/231` `--self-check`, 4 Pico builds + `check_elf_paths.py OK`, `full_tree_clang_tidy.sh` clean, and 2-board gate bench `PASS` on `flight-53fff8be` (`4/4` Vehicle, `4/4` Station, `12/12` Radio Link, key `c5b3b190f4db`).
 - **PR 2 (`c8d60583` — whole `[debug]` menu gating & Vehicle `debug o` runtime gate):** Wrapped `[main] -> q`, `MenuId::kDebug`, and all `kDebug*` handlers behind `#if defined(ROCKETCHIP_DEV_MODE)` (`test_cli_engine_field`: `38` items, `0` debug entries), required runtime `v` (`inject_allowed()`) on Vehicle `debug o` (`kForceTxTimeout`), updated `radio_link_bench` (`_set_vehicle_dev_mode`) to toggle `v` around `step_forced_tx_timeout()`, and logged an Advanced Settings follow-up row on `AGENT_WHITEBOARD.md`. Verified: `1,508/1,508` host `ctest`, `231/231` `--self-check`, 4 Pico builds + `check_elf_paths.py OK`, `full_tree_clang_tidy.sh` clean, 2-board gate bench `PASS` on `flight-c8d60583` (`4/4` Vehicle, `4/4` Station, key `818dd968a2b3`), and standalone `radio_link_bench.py --mcu-reset 12/12 PASS`.
+- **Graphify semantic rebuild & consolidated work record (`6f76ea5d`, `400de9eb`):** Built the post-Item-4 knowledge graph on `c8b1f07b` (`503` files, `3,818` nodes, `7,678` undirected edges, `331` communities), tracked verification baseline `graphify-out/gemini-build-2026-12-14/`, hardened `scripts/graphify_curate.py` (`0` drops/restores/drift), and consolidated `CHANGELOG.md` `2026-12-14-001` with `docs/reports/2026-12-14_gemini_item4-phase-b-wrapup-record.md`.
 
-**Next:** Scheduled `/graphify .` full AI semantic rebuild (awaiting approval), then FSK pivot (`T1-0` / `T1-B`).
+**Stage close (2026-12-14):** Full-tree `clang-tidy` clean (`115/115` authored `src/` files warning-gated via `check_warning_gate_coverage.py`). Build-system audit `P1-A..P6` clean. Architecture-doc drift check fixed (`docs/AO_ARCHITECTURE.md` stale `byte_pump` reference replaced; `docs/SAD.md` and `docs/SCAFFOLDING.md` clean). Dead-code inventory: `docs/audits/DEAD_CODE_INVENTORY_2026-12-14.md` (`0` true dead code; `6` stale local `.obj` files removed from `build_flight/`). Scratch review (`tools/scratch/`): `i2c_bare_test` (`2026-05-22`) and `protected_hook` (`2026-06-28`) flagged >4 months with `_PURPOSE` present — recommended keep (`tiny2350_bringup` active `2026-11-21`). Dual-toolchain: native Windows ran `ctest 1,508/1,508` + 2-board gate benches; WSL Linux-FS path not exercised this milestone and not forced. Graphify `.curate_flag.json` clean (`0` stale docs, `0` promote sources, `0` drift).
+
+**Next:** Optional review of Graphify Surprising Connections / Suggested Questions, then FSK pivot (`T1-0` / `T1-B`).
 
 ## Pre-FSK Item 4 CLOSED (2026-12-14)
 
@@ -20,7 +23,7 @@ Pre-FSK Item 4 close-out plan (`docs/plans/historical/ITEM4_BOOK_SUBLAYERS_AND_S
 - **Wrap-Up Items 1–6 (`e1779aa6..bcbd3476`):** Updated bench profiles/expectations (`board_profiles.json`, `HARDWARE.md`), fixed cal wizard/mag coverage/baro cancel/clang-tidy findings (`6d12857f`, `83a47b35`, `facabce3`, `9c5296aa`), added DW_apb_i2c `bitbang_stop()`/`STOP_DET`/wake-gap fixes (`320b75dd`; `R-75` PA1010D warm-reset/mid-session dropout kept `open`), defaulted noisy radio/`[SC]` debug prints OFF behind `SC trace` (`550712ce`, `0588efef`, `f25eaafe`), verified physical calibration (`Passed: 4`, `0x3E`) + live Part B/C CLI menus, filed `R-76`/`R-77`, and logged deferred passes (GCS refresh, RCOS/CLI polish pass, CCSDS native diagnostics, ESKF 3-axis mag Jacobian evaluation).
 - **Final Item 4 Verification:** Host `ctest 1,506/1,506 PASS`, `radio_link_bench.py --self-check 231/231 PASS`, `full_tree_clang_tidy.sh` clean, 4 Pico role/field builds + `check_elf_paths.py OK`, and 2-board gate bench `PASS` on `flight-f25eaafe` (Vehicle `4/4`, Station `4/4`, Radio Link `12/12`, bench key `7f5b14856a6f`).
 
-**Next:** Pre-FSK Item 4 closed; Post-Item-4 Safety PRs closed above. Ready for `/graphify .` and FSK pivot (`T1-0` / `T1-B`).
+**Next:** Optional review of Graphify Surprising Connections / Suggested Questions, then FSK pivot (`T1-0` / `T1-B`).
 
 ## Pre-FSK Item 3 CLOSED (2026-12-09)
 
