@@ -69,11 +69,25 @@ For audit-originated PRs, "closed" maps onto the dated audit report's row also b
 Use `probation` instead of `verified` whenever a hardware-coupled or timing-coupled defect cannot be reproduced on command in a pre-fix bench A/B test. Unit tests and a green push gate prove that the identified code fixes work. They do not prove that an intermittent hardware or environmental cause is gone.
 
 1. **Count operational exposure, never calendar days.** Do not set a calendar expiration date ("close in 2 weeks"). A board sitting powered off accumulates zero trials. Count only real operational cycles or powered runtime accumulated during normal development (no dedicated passive soak is required unless the owner asks for one).
-2. **Sizing the zero-failure bar (95% confidence Rule of Three).** From non-parametric binomial reliability demonstration (`1 - C = (1 - p)^n`, Hanley & Lippman-Hand 1983 "Rule of Three", `-ln(0.05) = 2.996 ≈ 3`, NASA PRACA zero-failure probation):
-   - **Discrete-cycle faults** (boot, warm reset, flash, command hop) with estimated pre-fix failure probability `p_0` (or target ceiling `p_target`): require `n = ceil(-ln(0.05) / p_target) ≈ ceil(3 / p_target)` consecutive zero-failure cycles (`f = 0`). **Default floor:** **`n = 30` consecutive relevant cycles** (proves `p <= 10%`, `R >= 90%` at 95% confidence; exact binomial `ceil(ln(0.05) / ln(0.90)) = 29`; use `n = 60` for `p <= 5%`).
-   - **Continuous-runtime faults** (mid-session dropout or brownout with observed pre-fix mean interval `T_0`): by the Poisson zero-failure bound (`e^(-lambda * T) <= 0.05 => T >= 3 * T_0`), require **`T >= 3 * T_0` cumulative powered operational runtime** with zero unrecovered faults. **Default floor (when `T_0` is ~20–30 min):** **`90 minutes` cumulative normal-dev runtime**.
+2. **Mathematical basis & quick-reference table.** From non-parametric binomial reliability demonstration (`1 - C = R^n = (1 - p)^n => n = ceil(ln(1 - C) / ln(1 - p))`, approximated at 95% confidence by `-ln(0.05) = 2.9957 ≈ 3`, the **Rule of Three** `n ≈ ceil(3 / p)`):
+
+   | Target fault ceiling (`p_target`) | Min reliability (`R`) | `n` trials @ `C = 90%` | `n` trials @ `C = 95%` (Project default) |
+   |---|---|---|---|
+   | `<= 10%` per cycle (default floor) | `>= 90%` | `22` | **`29` (`30` Rule-of-Three floor)** |
+   | `<= 5%` per cycle | `>= 95%` | `45` | **`59` (`60` Rule-of-Three)** |
+   | `<= 1%` per cycle | `>= 99%` | `230` | `299` (`300` Rule-of-Three) |
+
+   - **Discrete-cycle faults** (boot, warm reset, flash, command hop): require **`n = ceil(ln(0.05) / ln(1 - p_target))` consecutive zero-failure cycles (`f = 0`)**, with a **project default floor of `30` cycles** (`p <= 10%` at 95% confidence).
+   - **Continuous-runtime faults** (mid-session dropout or brownout with observed pre-fix mean interval `T_0`): by the Poisson / exponential zero-failure bound (`P(0 events) = e^(-lambda * T) <= 0.05 => T >= -ln(0.05) * T_0 ≈ 3 * T_0`), require **`T >= 3 * T_0` cumulative powered operational runtime** with zero unrecovered faults (**default floor: `90 minutes`** when `T_0` is ~20–30 min).
 3. **Armed tripwire prerequisite.** A PR may enter `probation` only when an automatic gate (such as `pre_push_gate.py`) or an in-band sticky diagnostic counter will surface any recurrence (`standards/HW_GATE_DISCIPLINE.md` Rule 1 & Rule 4). Silent recovery without a counter does not qualify.
-4. **Exit rules.** When the exposure bar completes with `f = 0`, advance `probation` -> `verified` (or `closed` if the Level-2 regression also ran). If even one recurrence fires (`f >= 1`), the zero-failure run fails: move the row back to `open` immediately and record the tripwire readout.
+4. **Exit rules (strict zero-failure condition).** Zero-failure plans achieve minimum sample size only when `f = 0`. When the exposure bar completes with `f = 0`, advance `probation` -> `verified` (or `closed` if the Level-2 regression also ran). If even one recurrence fires (`f >= 1`), the demonstration fails outright: move the row back to `open` immediately and record the tripwire readout.
+5. **Standards & primary references** *(adapted engineering practice; not a formal certification claim)*:
+   - **NASA-STD-8729.1 (Rev A)** (*NASA Reliability and Maintainability Standard for Spaceflight and Support Systems*): Closed-loop PRACA / FRACAS objective requiring root-cause corrective action, positive verification, and operational recurrence control before anomaly closure.
+   - **DO-178C (§7.2.4 / §9):** Problem Report lifecycle separating local fix verification from integrated closure.
+   - **IEC 61123** (*Reliability testing — Compliance test plans for success ratio*): Fixed-trial binomial pass/fail compliance test plans and trial-independence requirements.
+   - **MIL-HDBK-781A / MIL-STD-781D** (*Reliability Test Methods, Plans, and Environments*): Fixed-duration Poisson / exponential zero-failure MTBF demonstration (`T >= -ln(1 - C) * MTBF`).
+   - **NIST/SEMATECH e-Handbook of Statistical Methods (§8.2.1.5):** Zero-failure ("success-run") binomial sample-size formula `n = ceil(ln(1 - C) / ln(R))` and single-failure invalidation rule.
+   - **Hanley, J. A. & Lippman-Hand, A. (1983)**, *"If Nothing Goes Wrong, Is Everything All Right? Interpreting Zero Numerators"*, *JAMA* 249(13):1743–1745: Primary derivation of the 95%-confidence **Rule of Three** (`p_max ≈ 3 / n`).
 
 ---
 
