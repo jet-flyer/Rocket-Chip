@@ -271,3 +271,58 @@ TEST(DashFormat, RfLinkCopPDoesNotScoreNavHz) {
     rc::dash::format_rf_link_row(buf, sizeof(buf), true, true, 100, true, 23);
     EXPECT_STREQ(buf, "RF Link: COP-P  LQ 100%  RX 2.3 Hz  [OK]");
 }
+
+TEST(DashFormat, StationLinkSelectUsesRawFallbackBeforeFirstPltu) {
+    rc::dash::StationLinkInput in{};
+    in.rx_crc_ok_n = 0U;
+    in.rx_crc_fail_n = 2U;
+    in.sc_rx_ok = 0U;
+    in.raw_rssi = -65;
+    in.raw_snr = 8;
+    in.raw_last_rx_ms = 1000U;
+    in.now_ms = 1250U;
+    const rc::dash::StationLinkDisplay d = rc::dash::station_link_select(in);
+    EXPECT_EQ(d.pkts, 0U);
+    EXPECT_EQ(d.crc_err, 2U);
+    EXPECT_EQ(d.rssi, -65);
+    EXPECT_EQ(d.snr, 8);
+    EXPECT_EQ(d.age_ms, 250U);
+    EXPECT_EQ(d.rx_count_for_bar, 0U);
+}
+
+TEST(DashFormat, StationLinkSelectUsesStarcomAfterFirstPltu) {
+    rc::dash::StationLinkInput in{};
+    in.rx_crc_ok_n = 42U;
+    in.rx_crc_fail_n = 3U;
+    in.sc_rx_ok = 40U;
+    in.sc_last_rx_ms = 9500U;
+    in.sc_rssi = -58;
+    in.sc_snr = 11;
+    in.raw_rssi = -99;
+    in.raw_snr = -4;
+    in.raw_last_rx_ms = 9900U;
+    in.now_ms = 10000U;
+    const rc::dash::StationLinkDisplay d = rc::dash::station_link_select(in);
+    EXPECT_EQ(d.pkts, 42U);
+    EXPECT_EQ(d.crc_err, 3U);
+    EXPECT_EQ(d.rssi, -58);
+    EXPECT_EQ(d.snr, 11);
+    EXPECT_EQ(d.age_ms, 500U);
+    EXPECT_EQ(d.rx_count_for_bar, 40U);
+}
+
+TEST(DashFormat, StationLinkSelectComputesWrappedAge) {
+    rc::dash::StationLinkInput in{};
+    in.rx_crc_ok_n = 1U;
+    in.sc_rx_ok = 1U;
+    in.sc_last_rx_ms = 0xFFFFFFF0U;
+    in.now_ms = 0x00000010U;
+    const rc::dash::StationLinkDisplay d = rc::dash::station_link_select(in);
+    EXPECT_EQ(d.age_ms, 32U);
+}
+
+TEST(DashFormat, StarcomRfLiveRequiresPltuAndHoldWindow) {
+    EXPECT_FALSE(rc::dash::starcom_rf_live(0U, 0U, 100U, 2000U));
+    EXPECT_TRUE(rc::dash::starcom_rf_live(1U, 1000U, 2999U, 2000U));
+    EXPECT_FALSE(rc::dash::starcom_rf_live(1U, 1000U, 3000U, 2000U));
+}

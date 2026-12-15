@@ -89,6 +89,10 @@ struct StarcomLinkStatus {
     uint8_t farm_vr = 0;
     uint8_t mac_mode = 0;   // MacMode
     uint8_t mac_state = 0;  // MacState S-number
+    uint32_t rx_ok_count = 0;   // Valid Starcom PLTUs decoded
+    uint32_t last_rx_ms = 0;    // Timestamp (ms since boot) of last valid PLTU
+    int16_t  last_rx_rssi = 0;  // RSSI (dBm) of last valid PLTU
+    int8_t   last_rx_snr = 0;   // SNR (dB) of last valid PLTU
 };
 StarcomLinkStatus AO_Telemetry_get_starcom_link();
 

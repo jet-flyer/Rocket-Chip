@@ -75,6 +75,10 @@ struct TelemAo {
     // Station RX: latest decoded telemetry for CLI/WiFi access
     RxTelemSnapshot     rx_snapshot;
     bool                starcom_nav_sdu;
+    uint32_t            starcom_rx_ok_count;
+    uint32_t            starcom_last_rx_ms;
+    int16_t             starcom_last_rx_rssi;
+    int8_t              starcom_last_rx_snr;
 };
 
 static TelemAo g_telemAo;
@@ -652,7 +656,12 @@ static void starcom_handle_rx(TelemAo* me, const rc::RadioRxEvt* rx_evt) {
     for (uint8_t i = 0; i < n; ++i) {
         in[i] = std::byte{rx_evt->buf[i]};
     }
-    (void)note_starcom_pltu_crc(std::span<const std::byte>(in, n));
+    if (note_starcom_pltu_crc(std::span<const std::byte>(in, n))) {
+        me->starcom_rx_ok_count++;
+        me->starcom_last_rx_ms = now_ms();
+        me->starcom_last_rx_rssi = rx_evt->rssi;
+        me->starcom_last_rx_snr = rx_evt->snr;
+    }
 #ifndef ROCKETCHIP_HOST_TEST
     starcom_take_modem_sample();  // carrier and lock evidence come before the frame
 #endif
@@ -888,14 +897,18 @@ void link_baseline_dump(void) {
 
 StarcomLinkStatus AO_Telemetry_get_starcom_link() {
     StarcomLinkStatus s{};
-    s.on        = true;
-    s.peer_plcw = g_pump.copp.fop.plcw_heard;
-    s.nav_sdu   = g_telemAo.starcom_nav_sdu;
-    s.v_s       = g_pump.copp.fop.v_s;
-    s.nn_r      = g_pump.copp.fop.nn_r;
-    s.farm_vr   = g_pump.copp.farm.v_r;
-    s.mac_mode  = static_cast<uint8_t>(g_pump.mac.mode);
-    s.mac_state = static_cast<uint8_t>(g_pump.mac.state);
+    s.on           = true;
+    s.peer_plcw    = g_pump.copp.fop.plcw_heard;
+    s.nav_sdu      = g_telemAo.starcom_nav_sdu;
+    s.v_s          = g_pump.copp.fop.v_s;
+    s.nn_r         = g_pump.copp.fop.nn_r;
+    s.farm_vr      = g_pump.copp.farm.v_r;
+    s.mac_mode     = static_cast<uint8_t>(g_pump.mac.mode);
+    s.mac_state    = static_cast<uint8_t>(g_pump.mac.state);
+    s.rx_ok_count  = g_telemAo.starcom_rx_ok_count;
+    s.last_rx_ms   = g_telemAo.starcom_last_rx_ms;
+    s.last_rx_rssi = g_telemAo.starcom_last_rx_rssi;
+    s.last_rx_snr  = g_telemAo.starcom_last_rx_snr;
     return s;
 }
 

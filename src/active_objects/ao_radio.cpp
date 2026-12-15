@@ -479,15 +479,13 @@ static rc::RadioRxEvt g_rxEvtPool[kRxEvtPoolDepth];
 static uint8_t g_rxEvtIdx = 0U;
 
 // Track received packet metadata. Starcom (AO_Telemetry decodePltu or
-// handle_relay_forward repeatPltu) owns 211.2-B-3 CRC-32 validation.
+// handle_relay_forward repeatPltu) owns 211.2-B-3 CRC-32 validation and
+// rx_crc_ok_n counting so Station does not double-count raw RX.
 static void note_rx_packet(RadioAoState& s) {
     s.last_rx_rssi = rfm95w_rssi(&s.radio);
     s.last_rx_snr = s.radio.last_snr;
     s.last_rx_ms = now_ms();
     s.rx_count++;
-    if constexpr (job::kRadioModeRx) {
-        radio_rate_inc_rx_crc_ok();
-    }
 }
 
 // Relay: validate 211.2-B-3 PLTU (CRC-32) via repeatPltu, dedup, and re-TX.
@@ -505,6 +503,9 @@ static void handle_relay_forward(RadioAo* me, const uint8_t* buf, uint8_t len) {
             radio_rate_inc_rx_crc_fail();
         }
         return;
+    }
+    if constexpr (job::kRadioModeRx) {
+        radio_rate_inc_rx_crc_ok();
     }
     const uint8_t out_len = static_cast<uint8_t>(*res);
     if ((out_len == g_lastRelayLen) &&
@@ -530,6 +531,9 @@ static void handle_rx_poll(RadioAo* me) {
     if (len == 0) {
         s.rx_crc_errors++;  // empty/CRC-fail RxDone is not counted by the driver
         link_baseline_note_crc_fail();
+        if constexpr (job::kRadioModeRx) {
+            radio_rate_inc_rx_crc_fail();
+        }
         if (s.radio.last_crc_err) {
             rc::rx_quality_note(g_rxqCrcErr, s.radio.crc_err_rssi,
                                 s.radio.crc_err_snr);
@@ -692,11 +696,21 @@ static void handle_rssi_bar(RadioAo* me) {
     }
     RadioAoState& s = me->state;
     const StarcomLinkStatus sc = AO_Telemetry_get_starcom_link();
-    const uint32_t gap = now_ms() - s.last_rx_ms;
     const bool copp_lock = sc.peer_plcw && (sc.mac_mode == 3U);
-    const StationBarMode mode = station_bar_mode(copp_lock, s.rx_count, gap);
-    AO_Notify_post_station_link(static_cast<uint8_t>(mode), s.last_rx_rssi,
-                                false);
+    if constexpr (job::kRole == job::DeviceRole::kStation) {
+        const uint32_t gap = (sc.rx_ok_count > 0U)
+            ? (now_ms() - sc.last_rx_ms) : kStationBarHoldMs;
+        const StationBarMode mode =
+            station_bar_mode(copp_lock, sc.rx_ok_count, gap);
+        AO_Notify_post_station_link(static_cast<uint8_t>(mode),
+                                    sc.last_rx_rssi, false);
+    } else {
+        const uint32_t gap = now_ms() - s.last_rx_ms;
+        const StationBarMode mode =
+            station_bar_mode(copp_lock, s.rx_count, gap);
+        AO_Notify_post_station_link(static_cast<uint8_t>(mode),
+                                    s.last_rx_rssi, false);
+    }
 }
 
 static void radio_ao_housekeeping(RadioAo* me) {

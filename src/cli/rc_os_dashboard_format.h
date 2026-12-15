@@ -542,6 +542,52 @@ inline int format_rf_link_row(char* out, size_t n, bool copp_lock, bool rf_live,
         (unsigned long)(hz10 / 10U), (unsigned long)(hz10 % 10U), tag));
 }
 
+// Inputs for station pad link fields: Starcom PLTU decode + rate counters
+// win over raw radio counters once a valid Starcom PLTU has been decoded.
+struct StationLinkInput {
+    uint32_t rx_crc_ok_n = 0;
+    uint32_t rx_crc_fail_n = 0;
+    uint32_t sc_rx_ok = 0;
+    uint32_t sc_last_rx_ms = 0;
+    int16_t  sc_rssi = 0;
+    int8_t   sc_snr = 0;
+    uint32_t raw_last_rx_ms = 0;
+    int16_t  raw_rssi = 0;
+    int8_t   raw_snr = 0;
+    uint32_t now_ms = 0;
+};
+
+struct StationLinkDisplay {
+    uint32_t pkts = 0;
+    uint32_t crc_err = 0;
+    int16_t  rssi = 0;
+    int8_t   snr = 0;
+    uint32_t age_ms = 0;
+    uint32_t rx_count_for_bar = 0;
+};
+
+inline StationLinkDisplay station_link_select(const StationLinkInput& in) {
+    StationLinkDisplay out{};
+    out.pkts = in.rx_crc_ok_n;
+    out.crc_err = in.rx_crc_fail_n;
+    out.rx_count_for_bar = in.sc_rx_ok;
+    if (in.sc_rx_ok > 0U) {
+        out.rssi = in.sc_rssi;
+        out.snr = in.sc_snr;
+        out.age_ms = in.now_ms - in.sc_last_rx_ms;
+    } else {
+        out.rssi = in.raw_rssi;
+        out.snr = in.raw_snr;
+        out.age_ms = in.now_ms - in.raw_last_rx_ms;
+    }
+    return out;
+}
+
+inline bool starcom_rf_live(uint32_t sc_rx_ok, uint32_t sc_last_rx_ms,
+                            uint32_t now_ms, uint32_t hold_ms) {
+    return (sc_rx_ok > 0U) && ((now_ms - sc_last_rx_ms) < hold_ms);
+}
+
 }  // namespace dash
 }  // namespace rc
 

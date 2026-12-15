@@ -147,8 +147,10 @@ struct VehClock {
 struct DisplayFields {
     float alt_m, baro_m, vvel, speed, batt_v;
     double lat, lon;
-    uint32_t lost, age_ms, met_s, met_ds, age_s, age_ds;
+    uint32_t pkts, lost, age_ms, met_s, met_ds, age_s, age_ds;
     uint8_t fix, sats;
+    int16_t rssi;
+    int8_t snr;
     int8_t temp_c;
     bool eskf_ok;
     int rssi_pct;
@@ -170,11 +172,63 @@ struct DisplayFields {
     VehClock veh_clock;
 };
 
+// Populate link counters, RSSI/SNR, signal age, and colors from Starcom state.
+static void populate_link_display(const RadioAoState* rs, uint8_t flight_state,
+                                  uint32_t met_ms, DisplayFields& d) {
+    const StarcomLinkStatus sc = AO_Telemetry_get_starcom_link();
+#ifndef ROCKETCHIP_HOST_TEST
+    const uint32_t curr_ms = to_ms_since_boot(get_absolute_time());
+#else
+    const uint32_t curr_ms = 0U;
+#endif
+    rc::dash::StationLinkInput link_in{};
+    link_in.rx_crc_ok_n = g_radioRateCounters.rx_crc_ok_n;
+    link_in.rx_crc_fail_n = g_radioRateCounters.rx_crc_fail_n;
+    link_in.sc_rx_ok = sc.rx_ok_count;
+    link_in.sc_last_rx_ms = sc.last_rx_ms;
+    link_in.sc_rssi = sc.last_rx_rssi;
+    link_in.sc_snr = sc.last_rx_snr;
+    link_in.raw_last_rx_ms = rs->last_rx_ms;
+    link_in.raw_rssi = rs->last_rx_rssi;
+    link_in.raw_snr = rs->last_rx_snr;
+    link_in.now_ms = curr_ms;
+    const rc::dash::StationLinkDisplay link_disp = rc::dash::station_link_select(link_in);
+
+    d.pkts = link_disp.pkts;
+    d.lost = link_disp.crc_err;
+    d.rssi = link_disp.rssi;
+    d.snr  = link_disp.snr;
+    d.age_ms = link_disp.age_ms;
+
+    d.phase     = rc::flight_phase_name(static_cast<rc::FlightPhase>(flight_state));
+    d.phase_clr = flight_phase_color(flight_state);
+    d.sig_clr   = signal_age_color(d.age_ms);
+    d.rssi_clr  = rssi_color(d.rssi);
+    const bool copp_lock = sc.peer_plcw && (sc.mac_mode == 3U);
+    const StationBarMode bar = station_bar_mode(
+        copp_lock, link_disp.rx_count_for_bar, d.age_ms);
+    if (bar == StationBarMode::Waiting) {
+        d.rssi_clr = kYellow;
+    } else if (bar == StationBarMode::RfHeard) {
+        d.rssi_clr = kCyan;
+    }
+
+    d.met_s  = met_ms / 1000;
+    d.met_ds = (met_ms % 1000) / 100;
+    d.age_s  = d.age_ms / 1000;
+    d.age_ds = (d.age_ms % 1000) / 100;
+    rssi_bar(d.bar, sizeof(d.bar), d.rssi);
+    d.rssi_pct = ((d.rssi + 120) * 100) / 80;
+    if (d.rssi_pct < 0) d.rssi_pct = 0;
+    if (d.rssi_pct > 100) d.rssi_pct = 100;
+}
+
 // Decode telemetry + radio state into display-ready values
 static void decode_telem_fields(const rc::TelemetryState& t,
                                  const RadioAoState* rs,
                                  uint32_t met_ms, uint16_t seq,
                                  DisplayFields& d) {
+    (void)seq;
     d.alt_m   = static_cast<float>(t.alt_mm) * kMmToM;       // MSL
     d.baro_m  = static_cast<float>(t.baro_alt_mm) * kMmToM;  // AGL
     d.temp_c  = t.temperature_c;
@@ -190,7 +244,6 @@ static void decode_telem_fields(const rc::TelemetryState& t,
     d.lat     = static_cast<double>(t.lat_1e7) * 1e-7;
     d.lon     = static_cast<double>(t.lon_1e7) * 1e-7;
 
-    // Running max AGL
     if (d.baro_m > g_maxAltM) g_maxAltM = d.baro_m;
     float abs_vel = fabsf(d.vvel);
     if (abs_vel > g_maxVelMs) g_maxVelMs = abs_vel;
@@ -200,44 +253,7 @@ static void decode_telem_fields(const rc::TelemetryState& t,
     }
     g_prevFlightState = t.flight_state;
 
-    // CRC fail count (211.2 Quality Indicator analog). Not RfManager
-    // 10 Hz miss slots — HD table 6-10 does not owe commanded nav_hz.
-    d.lost = rs->rx_crc_errors;
-    (void)seq;
-
-    // Signal age
-#ifndef ROCKETCHIP_HOST_TEST
-    d.age_ms = to_ms_since_boot(get_absolute_time()) - rs->last_rx_ms;
-#else
-    d.age_ms = 0;
-#endif
-
-    d.phase     = rc::flight_phase_name(static_cast<rc::FlightPhase>(t.flight_state));
-    d.phase_clr = flight_phase_color(t.flight_state);
-    d.sig_clr   = signal_age_color(d.age_ms);
-    d.rssi_clr  = rssi_color(rs->last_rx_rssi);
-    {
-        const StarcomLinkStatus sc = AO_Telemetry_get_starcom_link();
-        const bool copp_lock =
-            sc.peer_plcw && (sc.mac_mode == 3U);
-        const StationBarMode bar = station_bar_mode(
-            copp_lock, rs->rx_count, d.age_ms);
-        if (bar == StationBarMode::Waiting) {
-            d.rssi_clr = kYellow;
-        } else if (bar == StationBarMode::RfHeard) {
-            d.rssi_clr = kCyan;
-        }
-    }
-
-    d.met_s  = met_ms / 1000;
-    d.met_ds = (met_ms % 1000) / 100;
-    d.age_s  = d.age_ms / 1000;
-    d.age_ds = (d.age_ms % 1000) / 100;
-
-    rssi_bar(d.bar, sizeof(d.bar), rs->last_rx_rssi);
-    d.rssi_pct = ((rs->last_rx_rssi + 120) * 100) / 80;
-    if (d.rssi_pct < 0) d.rssi_pct = 0;
-    if (d.rssi_pct > 100) d.rssi_pct = 100;
+    populate_link_display(rs, t.flight_state, met_ms, d);
 
     d.fix_str = "None";
     if (d.fix == 3) d.fix_str = "3D";
@@ -275,22 +291,14 @@ static void format_rf_link_row(char* out, size_t n, const char*& colour,
                                const DisplayFields& d) {
     (void)d;
     const StarcomLinkStatus sc = AO_Telemetry_get_starcom_link();
-    const RadioAoState* rs = AO_Radio_get_state();
-    uint32_t gap = kStationBarHoldMs;
-    uint32_t rxn = 0;
-    if (rs != nullptr) {
-        rxn = rs->rx_count;
-#ifndef ROCKETCHIP_HOST_TEST
-        gap = to_ms_since_boot(get_absolute_time()) - rs->last_rx_ms;
-#endif
-    }
-    const bool rf_live = (rxn > 0U) && (gap < kStationBarHoldMs);
-    const bool copp_lock = sc.peer_plcw && (sc.mac_mode == 3U) && rf_live;
 #ifndef ROCKETCHIP_HOST_TEST
     const uint32_t now_ms = to_ms_since_boot(get_absolute_time());
 #else
     const uint32_t now_ms = 0;
 #endif
+    const bool rf_live = rc::dash::starcom_rf_live(
+        sc.rx_ok_count, sc.last_rx_ms, now_ms, kStationBarHoldMs);
+    const bool copp_lock = sc.peer_plcw && (sc.mac_mode == 3U) && rf_live;
     const uint32_t ok = g_radioRateCounters.rx_crc_ok_n;
     const uint32_t fail = g_radioRateCounters.rx_crc_fail_n;
     const uint8_t lq = rc::dash::crc_lq_pct(ok, fail);
@@ -552,16 +560,13 @@ bool ansi_dashboard_latency(int32_t* latency_s) {
 
 static void format_starcom_row(char* out, int n, const char*& colour) {
     const StarcomLinkStatus sc = AO_Telemetry_get_starcom_link();
-    const RadioAoState* rs = AO_Radio_get_state();
-    uint32_t gap = kStationBarHoldMs;
-    uint32_t rxn = 0;
-    if (rs != nullptr) {
-        rxn = rs->rx_count;
 #ifndef ROCKETCHIP_HOST_TEST
-        gap = to_ms_since_boot(get_absolute_time()) - rs->last_rx_ms;
+    const uint32_t now_ms = to_ms_since_boot(get_absolute_time());
+#else
+    const uint32_t now_ms = 0U;
 #endif
-    }
-    const bool rf_live = (rxn > 0U) && (gap < kStationBarHoldMs);
+    const bool rf_live = rc::dash::starcom_rf_live(
+        sc.rx_ok_count, sc.last_rx_ms, now_ms, kStationBarHoldMs);
     if (sc.on && sc.peer_plcw && rf_live && (sc.mac_mode == 3U)) {
         colour = kGreen;
     } else if (sc.on) {
@@ -575,8 +580,7 @@ static void format_starcom_row(char* out, int n, const char*& colour) {
                              sc.mac_mode, sc.mac_state);
 }
 
-static int build_frame(const DisplayFields& d, const RadioAoState* rs,
-                        uint16_t seq, uint32_t met_ms) {
+static int build_frame(const DisplayFields& d, uint16_t seq, uint32_t met_ms) {
     // Radio row colour: cyan one frame after a change, yellow if mismatch.
     char radio_row[128];
     format_radio_row(radio_row, sizeof(radio_row), d);
@@ -632,10 +636,10 @@ static int build_frame(const DisplayFields& d, const RadioAoState* rs,
     rc::strbuf_printf(&sb,
         "RSSI: %s%d dBm%s  SNR: %d dB  %s%s%s  %d%%%s\n"
         "Pkts: %-6lu CRC: %-4lu  %sLast: %lu.%lus%s%s\n",
-        d.rssi_clr, static_cast<int>(rs->last_rx_rssi), kReset,
-        static_cast<int>(rs->last_rx_snr),
+        d.rssi_clr, static_cast<int>(d.rssi), kReset,
+        static_cast<int>(d.snr),
         d.rssi_clr, d.bar, kReset, d.rssi_pct, kClrEol,
-        (unsigned long)rs->rx_count, (unsigned long)d.lost,
+        (unsigned long)d.pkts, (unsigned long)d.lost,
         d.sig_clr, (unsigned long)d.age_s, (unsigned long)d.age_ds,
         kReset, kClrEol);
 
@@ -726,11 +730,12 @@ void ansi_dashboard_render(const rc::TelemetryState& t,
     d.veh_clock.pos_ok = ((t.gps_fix_sats >> 4) & 0x0F) >= 2;
     d.veh_clock.lat_1e7 = t.lat_1e7;
     d.veh_clock.lon_1e7 = t.lon_1e7;
-    int pos = build_frame(d, rs, seq, met_ms);
+    int pos = build_frame(d, seq, met_ms);
     send_frame(g_frame, static_cast<size_t>(pos));
 }
 
 void ansi_dashboard_render_waiting(const RadioAoState* rs) {
+    (void)rs;
     const char* sig_msg = "\033[33mWaiting for vehicle packets...\033[0m";
 
     rc::strbuf sb;
@@ -760,7 +765,8 @@ void ansi_dashboard_render_waiting(const RadioAoState* rs) {
         stn_row, kClrEol,
         sc_clr, sc_row, kReset, kClrEol,
         kClrEol,
-        (unsigned long)rs->rx_count, (unsigned long)rs->rx_crc_errors, kClrEol,
+        (unsigned long)g_radioRateCounters.rx_crc_ok_n,
+        (unsigned long)g_radioRateCounters.rx_crc_fail_n, kClrEol,
         kClrEol,
         kClrEol);
     send_frame(g_frame, rc::strbuf_len(&sb));
