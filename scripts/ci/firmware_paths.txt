@@ -459,6 +459,8 @@ include/rocketchip/board_pico2.h
 # board_tiny_2350.h: only the vehicle-tiny preset uses it (board.h:19); it is
 # not one of the four flight builds.
 include/rocketchip/board_tiny_2350.h
+include/rocketchip/board_expected_hw_gen.h
+include/rocketchip/sensor_check_policy.h
 include/rocketchip/i2c_strap.h
 include/rocketchip/job.h
 include/rocketchip/job_vehicle.h

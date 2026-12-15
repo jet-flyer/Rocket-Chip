@@ -26,9 +26,11 @@
 #include "logging/psram_init.h"
 #include "logging/ring_buffer.h"
 #include "rocketchip/board.h"
+#include "rocketchip/board_expected_hw_gen.h"
 #include "rocketchip/i2c_strap.h"
 #include "rocketchip/job.h"
 #include "rocketchip/psram_check_policy.h"
+#include "rocketchip/sensor_check_policy.h"
 #include "rocketchip/rc_log.h"
 #include "rocketchip/sensor_seqlock.h"
 #include "rocketchip/shared_state.h"
@@ -143,8 +145,15 @@ static void print_imu_status() {
         }
         return;
     }
-    rc::rc_log(g_imuInitAttempted ? "[FAIL] ICM-20948 init failed\n"
-                              : "[N/A ] ICM-20948 not installed\n");
+    const rc::SensorCheck chk = rc::sensor_boot_check(
+        rc::board_expected_hw().imu, g_imuInitAttempted, false);
+    if (chk == rc::SensorCheck::kFail) {
+        rc::rc_log(g_imuInitAttempted
+                       ? "[FAIL] ICM-20948 init failed\n"
+                       : "[FAIL] ICM-20948 not detected (required)\n");
+    } else {
+        rc::rc_log("[N/A ] ICM-20948 not installed\n");
+    }
 }
 
 static void print_baro_status() {
@@ -156,8 +165,15 @@ static void print_baro_status() {
         rc::rc_log("[WARN] DPS310 init OK, continuous mode failed\n");
         return;
     }
-    rc::rc_log(g_baroInitAttempted ? "[FAIL] DPS310 init failed\n"
-                               : "[N/A ] DPS310 not installed\n");
+    const rc::SensorCheck chk = rc::sensor_boot_check(
+        rc::board_expected_hw().baro, g_baroInitAttempted, false);
+    if (chk == rc::SensorCheck::kFail) {
+        rc::rc_log(g_baroInitAttempted
+                       ? "[FAIL] DPS310 init failed\n"
+                       : "[FAIL] DPS310 not detected (required)\n");
+    } else {
+        rc::rc_log("[N/A ] DPS310 not installed\n");
+    }
 }
 
 static void print_gps_status() {
@@ -169,8 +185,15 @@ static void print_gps_status() {
             rc::rc_log("[PASS] GPS I2C sidecar (0x10, UART remains flight GPS)\n");
         }
     } else {
-        rc::rc_log(g_gpsInitAttempted ? "[FAIL] GPS init failed\n"
-                                  : "[N/A ] GPS not installed\n");
+        const rc::SensorCheck chk = rc::sensor_boot_check(
+            rc::board_expected_hw().gps, g_gpsInitAttempted, false);
+        if (chk == rc::SensorCheck::kFail) {
+            rc::rc_log(g_gpsInitAttempted
+                           ? "[FAIL] GPS init failed\n"
+                           : "[FAIL] GPS not detected (required)\n");
+        } else {
+            rc::rc_log("[N/A ] GPS not installed\n");
+        }
     }
 
     // Early gps_pa1010d_init runs before CDC; print the captured PMTK /
@@ -299,6 +322,7 @@ static void print_led_hw_status() {
     }
 }
 
+#if !defined(ROCKETCHIP_RADIO_OFF)
 static void print_radio_boot_line(const RadioAoState* rs) {
     const int8_t pa_dbm = rfm95w_read_tx_power_dbm(&rs->radio);
     const uint8_t ocp = rfm95w_read_ocp_reg(&rs->radio);
@@ -321,6 +345,7 @@ static void print_radio_boot_line(const RadioAoState* rs) {
                board::kRadioCsPin, board::kRadioRstPin,
                board::kRadioIrqPin);
 }
+#endif
 
 void cli_print_hw_status() {
     rc::rc_log("\n=== Hardware Status ===\n");
@@ -398,16 +423,19 @@ static void count_hw_checks(uint8_t& pass, uint8_t& fail) {
     check(true);                                    // USB CDC
     check(time_us_32() > 0);                        // Debug macros
     check(g_i2cInitialized);                        // I2C bus
-    // Sensors: OK if initialized. Not attempted (wrong role) is not FAIL.
-    auto check_sensor = [&](bool attempted, bool initialized) {
-        if (!attempted) { return; }             // not counted
-        if (initialized) { ++pass; } else { ++fail; }
+    // Sensors: derived from scripts/ci/board_profiles.json (R-36).
+    // Required parts fail when missing even if unattempted; absent/expected stay uncounted.
+    constexpr rc::BoardExpectedHw exp = rc::board_expected_hw();
+    auto check_sensor = [&](rc::SensorExpectation expect, bool attempted, bool initialized) {
+        const rc::SensorCheck r = rc::sensor_boot_check(expect, attempted, initialized);
+        if (r == rc::SensorCheck::kPass) { ++pass; }
+        else if (r == rc::SensorCheck::kFail) { ++fail; }
     };
-    check_sensor(g_imuInitAttempted, g_imuInitialized);   // ICM-20948
-    check_sensor(g_baroInitAttempted,
-                 g_baroInitialized.load(std::memory_order_acquire)); // DPS310
-    check_sensor(g_gpsInitAttempted,
-                 g_gpsInitialized.load(std::memory_order_acquire));   // GPS
+    check_sensor(exp.imu, g_imuInitAttempted, g_imuInitialized);
+    check_sensor(exp.baro, g_baroInitAttempted,
+                 g_baroInitialized.load(std::memory_order_acquire));
+    check_sensor(exp.gps, g_gpsInitAttempted,
+                 g_gpsInitialized.load(std::memory_order_acquire));
     // Same predicate as print_hw_failures: radio only if SPI came up.
     if (g_spiInitialized) {
         check(AO_Radio_get_state()->initialized);
@@ -421,7 +449,7 @@ static void count_hw_checks(uint8_t& pass, uint8_t& fail) {
     check(true);                                    // Flash
 }
 
-// FAIL only if init was attempted and failed. Uninstalled sensors: silent.
+// FAIL if probed and failed, or if required by board profile and missing.
 static void print_hw_failures() {
     if constexpr (rc::status_led_counted(kStatusLedKind)) {
         if (!status_led_ready()) {
@@ -429,14 +457,22 @@ static void print_hw_failures() {
         }
     }
     if (!g_i2cInitialized)      { rc::rc_log("  [FAIL] I2C bus\n"); }
-    if (g_imuInitAttempted  && !g_imuInitialized)  { rc::rc_log("  [FAIL] ICM-20948 IMU\n"); }
-    if (g_baroInitAttempted &&
-        !g_baroInitialized.load(std::memory_order_acquire)) {
-        rc::rc_log("  [FAIL] DPS310 barometer\n");
+    constexpr rc::BoardExpectedHw exp = rc::board_expected_hw();
+    if (rc::sensor_boot_check(exp.imu, g_imuInitAttempted, g_imuInitialized) ==
+        rc::SensorCheck::kFail) {
+        rc::rc_log("  [FAIL] ICM-20948 IMU%s\n",
+                   g_imuInitAttempted ? "" : " (missing)");
     }
-    if (g_gpsInitAttempted &&
-        !g_gpsInitialized.load(std::memory_order_acquire)) {
-        rc::rc_log("  [FAIL] GPS\n");
+    const bool baro_ok = g_baroInitialized.load(std::memory_order_acquire);
+    if (rc::sensor_boot_check(exp.baro, g_baroInitAttempted, baro_ok) ==
+        rc::SensorCheck::kFail) {
+        rc::rc_log("  [FAIL] DPS310 barometer%s\n",
+                   g_baroInitAttempted ? "" : " (missing)");
+    }
+    const bool gps_ok = g_gpsInitialized.load(std::memory_order_acquire);
+    if (rc::sensor_boot_check(exp.gps, g_gpsInitAttempted, gps_ok) ==
+        rc::SensorCheck::kFail) {
+        rc::rc_log("  [FAIL] GPS%s\n", g_gpsInitAttempted ? "" : " (missing)");
     }
     if (!AO_Radio_get_state()->initialized && g_spiInitialized) {
         rc::rc_log("  [FAIL] Radio\n");

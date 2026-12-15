@@ -821,6 +821,12 @@ target_link_libraries(test_psram_check_policy PRIVATE GTest::gtest_main)
 target_include_directories(test_psram_check_policy PRIVATE ${CMAKE_SOURCE_DIR}/include)
 gtest_discover_tests(test_psram_check_policy)
 
+# Boot hardware check: sensors derived from scripts/ci/board_profiles.json (R-36).
+add_executable(test_sensor_check_policy test_sensor_check_policy.cpp)
+target_link_libraries(test_sensor_check_policy PRIVATE GTest::gtest_main)
+target_include_directories(test_sensor_check_policy PRIVATE ${CMAKE_SOURCE_DIR}/include)
+gtest_discover_tests(test_sensor_check_policy)
+
 add_executable(test_rgb_led_animate test_rgb_led_animate.cpp)
 target_link_libraries(test_rgb_led_animate PRIVATE GTest::gtest_main)
 target_include_directories(test_rgb_led_animate PRIVATE ${CMAKE_SOURCE_DIR}/include)
@@ -943,6 +949,11 @@ if(Python3_Interpreter_FOUND)
         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
     )
     add_test(
+        NAME scripts_board_expected_hw
+        COMMAND ${Python3_EXECUTABLE} scripts/audit/check_board_expected_hw.py
+        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+    )
+    add_test(
         NAME ccsds_navigator_tests
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/starcom/standards/ccsds/navigator/test_navigator.py
         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
@@ -957,6 +968,7 @@ if(Python3_Interpreter_FOUND)
         scripts_warm_reboot_audit
         scripts_list_citations
         scripts_check_function_size_lizard
+        scripts_board_expected_hw
         ccsds_navigator_tests
         PROPERTIES LABELS "python"
     )
