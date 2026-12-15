@@ -397,13 +397,43 @@ inline int format_met_mark(char* out, size_t n, bool on, int32_t signed_s,
         (unsigned long)(abs_s % kSecPerMin)));
 }
 
+static constexpr uint32_t kStationGpsStaleMs = 5000U;
+
+struct StationGpsFresh {
+    bool seen;
+    uint32_t last_sod;
+    uint32_t last_change_ms;
+};
+
+inline bool station_gps_observe_stale(StationGpsFresh* f, bool have_reads,
+                                      bool time_ok, uint8_t h, uint8_t m,
+                                      uint8_t s, uint32_t now_ms,
+                                      uint32_t stale_ms = kStationGpsStaleMs) {
+    if (!have_reads || !time_ok) {
+        f->seen = false;
+        return false;
+    }
+    const uint32_t sod = hms_to_sod(h, m, s);
+    if (!f->seen || sod != f->last_sod) {
+        f->seen = true;
+        f->last_sod = sod;
+        f->last_change_ms = now_ms;
+        return false;
+    }
+    return (now_ms - f->last_change_ms) >= stale_ms;
+}
+
 // Station receiver, not the vehicle "GPS (veh)" line.
 // fix: 0 none, 2 = 2D, 3 = 3D. time_ok is NMEA UTC present.
 inline int format_station_gps_row(char* out, size_t n, bool have_reads,
                                   uint8_t fix, uint8_t sats, bool time_ok,
-                                  uint32_t up_s) {
+                                  uint32_t up_s, bool stale = false) {
     const char* kind = "no I2C";
-    if (have_reads) {
+    if (have_reads && stale) {
+        kind = "stale";
+        sats = 0U;
+        time_ok = false;
+    } else if (have_reads) {
         if (fix >= 3U) {
             kind = "3D";
         } else if (fix == 2U) {

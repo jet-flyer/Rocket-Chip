@@ -386,6 +386,7 @@ static void format_cmd_status_row(char* out, size_t n, const char*& colour) {
 }
 
 static rc::dash::ZuluRun g_zuluRun = {};
+static rc::dash::StationGpsFresh g_stnGpsFresh = {};
 static rc::dash::TMinus g_tminus = {};
 static rc::MetRun g_metRun = {};
 static bool g_latencyValid = false;
@@ -399,6 +400,13 @@ static uint32_t pad_mono_ms() {
 #endif
 }
 
+static bool station_gps_stale_now(bool got, const shared_sensor_data_t& snap) {
+    return rc::dash::station_gps_observe_stale(
+        &g_stnGpsFresh, got && snap.gps_read_count > 0U,
+        got && snap.gps_time_valid, snap.gps_hour, snap.gps_minute,
+        snap.gps_second, pad_mono_ms());
+}
+
 // MET is not consulted. Station GPS time wins. Otherwise the vehicle's.
 static void format_clock_row(char* out, size_t n, bool met_mission,
                              uint32_t veh_met_ms, bool show_days,
@@ -407,7 +415,8 @@ static void format_clock_row(char* out, size_t n, bool met_mission,
     const uint32_t shown_met = rc::met_run_at(g_metRun, pad_mono_ms());
     shared_sensor_data_t snap = {};
     const bool got = seqlock_read(&g_sensorSeqlock, &snap);
-    const bool local_gps = got && snap.gps_time_valid;
+    const bool local_gps =
+        got && snap.gps_time_valid && !station_gps_stale_now(got, snap);
     const rc::dash::TimePick time_pick = rc::dash::choose_time_source(
         local_gps, veh.time_ok, false, false);
     const bool use_local = time_pick == rc::dash::TimePick::kLocalGps;
@@ -490,10 +499,11 @@ static bool current_zulu_sod(uint32_t* sod) {
 static void fill_station_gps(char* out, size_t n) {
     shared_sensor_data_t snap = {};
     const bool got = seqlock_read(&g_sensorSeqlock, &snap);
+    const bool stale = station_gps_stale_now(got, snap);
     rc::dash::format_station_gps_row(
         out, n, got && snap.gps_read_count > 0U,
         got ? snap.gps_fix_type : 0U, got ? snap.gps_satellites : 0U,
-        got && snap.gps_time_valid, pad_mono_ms() / 1000U);
+        got && snap.gps_time_valid, pad_mono_ms() / 1000U, stale);
 }
 
 void ansi_dashboard_set_tminus_minutes(uint16_t minutes, uint32_t now_ms) {

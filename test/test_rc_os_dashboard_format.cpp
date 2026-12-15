@@ -80,6 +80,21 @@ TEST(DashFormat, StationGpsRowShowsLockAndUptime) {
     EXPECT_STREQ(buf, "Stn GPS: none    0 sat  Up: 3s  no time");
     rc::dash::format_station_gps_row(buf, sizeof(buf), false, 0, 0, false, 1);
     EXPECT_STREQ(buf, "Stn GPS: no I2C  0 sat  Up: 1s  no time");
+    rc::dash::format_station_gps_row(buf, sizeof(buf), true, 3, 9, true, 99, true);
+    EXPECT_STREQ(buf, "Stn GPS: stale   0 sat  Up: 99s  no time");
+}
+
+TEST(DashFormat, StationGpsStalenessTimeoutAndRecovery) {
+    rc::dash::StationGpsFresh fresh = {};
+    // Advancing NMEA UTC stays fresh.
+    EXPECT_FALSE(rc::dash::station_gps_observe_stale(&fresh, true, true, 12, 0, 0, 1000U));
+    EXPECT_FALSE(rc::dash::station_gps_observe_stale(&fresh, true, true, 12, 0, 1, 2000U));
+    // Frozen UTC stays fresh below 5000 ms and flips stale at >= 5000 ms.
+    EXPECT_FALSE(rc::dash::station_gps_observe_stale(&fresh, true, true, 12, 0, 1, 6999U));
+    EXPECT_TRUE(rc::dash::station_gps_observe_stale(&fresh, true, true, 12, 0, 1, 7000U));
+    EXPECT_TRUE(rc::dash::station_gps_observe_stale(&fresh, true, true, 12, 0, 1, 9500U));
+    // Resuming NMEA UTC clears stale immediately.
+    EXPECT_FALSE(rc::dash::station_gps_observe_stale(&fresh, true, true, 12, 0, 2, 9600U));
 }
 
 TEST(DashFormat, MetTicksBetweenPackets) {
