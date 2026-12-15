@@ -252,10 +252,13 @@ CheckOptions:
   # ═══════════════════════════════════════════════════════════════
   # FUNCTION SIZE (P10-4 / JSF AV Rule 1 / LOC-4.1)
   # ═══════════════════════════════════════════════════════════════
-  # P10 target: 60 lines per function
+  # Holzmann K&R NLOC (<= 60 review / <= 70 fail) and CC <= 20 are
+  # enforced by scripts/audit/check_function_size_lizard.py. Keep
+  # clang-tidy raw line threshold as a looser backstop (comments/blanks
+  # included).
   # JSF hard limit: 200 statements (anything above is Critical)
   - key: readability-function-size.LineThreshold
-    value: '60'
+    value: '100'
   - key: readability-function-size.StatementThreshold
     value: '200'
   - key: readability-function-size.NestingThreshold

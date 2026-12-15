@@ -66,6 +66,26 @@ if ! python "${REPO}/scripts/audit/check_warning_gate_coverage.py" "${BUILD}/com
     FAIL=1
 fi
 
+# Holzmann Power-of-Ten Rule 4 (K&R NLOC <= 70 fail, <= 60 review) + CC <= 20.
+if [[ $# -gt 0 ]]; then
+    LIZARD_FILES=()
+    for f in "${FILES[@]}"; do
+        case "$f" in
+            src/cli/*|*eskf_codegen.cpp) continue ;;
+            src/*.cpp|src/*.c) LIZARD_FILES+=("$f") ;;
+        esac
+    done
+    if [[ ${#LIZARD_FILES[@]} -gt 0 ]]; then
+        if ! python "${REPO}/scripts/audit/check_function_size_lizard.py" "${LIZARD_FILES[@]}"; then
+            FAIL=1
+        fi
+    fi
+else
+    if ! python "${REPO}/scripts/audit/check_function_size_lizard.py"; then
+        FAIL=1
+    fi
+fi
+
 if [[ ${FAIL} -ne 0 ]]; then
     echo ""
     echo "GATED clang-tidy / coverage violations above — fix, decompose, or log an accepted deviation before commit."

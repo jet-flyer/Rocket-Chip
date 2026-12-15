@@ -173,6 +173,64 @@ static void led_render_station(LedEngine * const me, uint8_t val) {
     }
 }
 
+struct LedPatternSpec {
+    uint8_t pattern;
+    ws2812_mode_t mode;
+    ws2812_rgb_t color;
+    ws2812_rgb_t alt_color;
+    bool alternate;
+};
+
+static constexpr LedPatternSpec kLedPatternTable[] = {
+    // Calibration overlays
+    {kCalNeoGyro,              WS2812_MODE_BLINK,        kColorYellow,  kColorOff,   false},
+    {kCalNeoLevel,             WS2812_MODE_BLINK,        kColorYellow,  kColorOff,   false},
+    {kCalNeoBaro,              WS2812_MODE_BREATHE,      kColorCyan,    kColorOff,   false},
+    {kCalNeoAccelWait,         WS2812_MODE_BLINK,        kColorYellow,  kColorOff,   false},
+    {kCalNeoAccelSample,       WS2812_MODE_SOLID,        kColorYellow,  kColorOff,   false},
+    {kCalNeoMag,               WS2812_MODE_RAINBOW,      kColorWhite,   kColorOff,   false},
+    {kCalNeoSuccess,           WS2812_MODE_SOLID,        kColorGreen,   kColorOff,   false},
+    {kCalNeoFail,              WS2812_MODE_BLINK_FAST,   kColorRed,     kColorOff,   false},
+    // RX link quality overlays
+    {kRxNeoReceiving,          WS2812_MODE_SOLID,        kColorGreen,   kColorOff,   false},
+    {kRxNeoGap,                WS2812_MODE_BLINK,        kColorYellow,  kColorOff,   false},
+    {kRxNeoLost,               WS2812_MODE_BLINK_FAST,   kColorRed,     kColorOff,   false},
+    // Stage L: beacon-overlay composed patterns (state color + white alt 2Hz)
+    {kFdNeoLandedBeacon,       WS2812_MODE_ALTERNATE,    kColorGreen,   kColorWhite, true},
+    {kFdNeoAbortBeacon,        WS2812_MODE_ALTERNATE,    kColorRed,     kColorWhite, true},
+    {kFaultNeoImuFailBeacon,   WS2812_MODE_ALTERNATE,    kColorRed,     kColorWhite, true},
+    {kFaultNeoEskfFailBeacon,  WS2812_MODE_ALTERNATE,    kColorRed,     kColorWhite, true},
+    {kFaultNeoBaroFailBeacon,  WS2812_MODE_ALTERNATE,    kColorOrange,  kColorWhite, true},
+    {kFaultNeoPioWdtBeacon,    WS2812_MODE_ALTERNATE,    kColorOrange,  kColorWhite, true},
+    {kFaultNeoCore1StallBeacon,WS2812_MODE_ALTERNATE,    kColorMagenta, kColorWhite, true},
+    // Flight phase overlays
+    {kFdNeoArmed,              WS2812_MODE_SOLID,        kColorRed,     kColorOff,   false},
+    {kFdNeoBoost,              WS2812_MODE_SOLID,        kColorRed,     kColorOff,   false},
+    {kFdNeoCoast,              WS2812_MODE_SOLID,        kColorYellow,  kColorOff,   false},
+    {kFdNeoDrogue,             WS2812_MODE_BLINK,        kColorRed,     kColorOff,   false},
+    {kFdNeoMain,               WS2812_MODE_BLINK,        kColorRed,     kColorOff,   false},
+    {kFdNeoLanded,             WS2812_MODE_BLINK,        kColorGreen,   kColorOff,   false},
+    {kFdNeoAbort,              WS2812_MODE_BLINK_FAST,   kColorRed,     kColorOff,   false},
+    {kFdNeoBeacon,             WS2812_MODE_BLINK,        kColorWhite,   kColorOff,   false},
+    {kFdNeoPreArmFail,         WS2812_MODE_DOUBLE_FLASH, kColorYellow,  kColorOff,   false},
+    {kFdNeoBootInit,           WS2812_MODE_RAINBOW,      kColorWhite,   kColorOff,   false},
+    // Sensor status patterns
+    {kSensorNeoEskfInit,       WS2812_MODE_BLINK_FAST,   kColorRed,     kColorOff,   false},
+    {kSensorNeoGps3d,          WS2812_MODE_SOLID,        kColorGreen,   kColorOff,   false},
+    {kSensorNeoGps2d,          WS2812_MODE_BLINK,        kColorGreen,   kColorOff,   false},
+    {kSensorNeoGpsSearch,      WS2812_MODE_BLINK,        kColorYellow,  kColorOff,   false},
+    {kSensorNeoGpsNoNmea,      WS2812_MODE_BLINK_FAST,   kColorCyan,    kColorOff,   false},
+    {kSensorNeoNoGps,          WS2812_MODE_BLINK,        kColorBlue,    kColorOff,   false},
+    {kSensorNeoTimeout,        WS2812_MODE_SOLID,        kColorMagenta, kColorOff,   false},
+    // Fault patterns (ascending priority — IVP-106)
+    {kFaultNeoPioWdt,          WS2812_MODE_SOLID,        kColorOrange,  kColorOff,   false},
+    {kFaultNeoBaroFail,        WS2812_MODE_BLINK_FAST,   kColorOrange,  kColorOff,   false},
+    {kFaultNeoEskfFail,        WS2812_MODE_BLINK,        kColorRed,     kColorOff,   false},
+    {kFaultNeoImuFail,         WS2812_MODE_BLINK_FAST,   kColorRed,     kColorOff,   false},
+    {kFaultNeoSafeMode,        WS2812_MODE_ALTERNATE,    kColorBlue,    kColorWhite, true},
+    {kFaultNeoCore1Stall,      WS2812_MODE_SOLID,        kColorMagenta, kColorOff,   false},
+};
+
 // Map pattern value -> mode + color
 static void led_apply_pattern(LedEngine * const me, uint8_t val) {
     if (led_is_station(val)) {
@@ -180,59 +238,16 @@ static void led_apply_pattern(LedEngine * const me, uint8_t val) {
         return;
     }
     me->station_drawn = 0;
-    switch (val) {
-        // Calibration overlays
-        case kCalNeoGyro:
-        case kCalNeoLevel:       led_set_if_changed(me, WS2812_MODE_BLINK, kColorYellow); break;  // Stage L AP parity (was BREATHE+Blue)
-        case kCalNeoBaro:        led_set_if_changed(me, WS2812_MODE_BREATHE, kColorCyan); break;
-        case kCalNeoAccelWait:   led_set_if_changed(me, WS2812_MODE_BLINK, kColorYellow); break;
-        case kCalNeoAccelSample: led_set_if_changed(me, WS2812_MODE_SOLID, kColorYellow); break;
-        case kCalNeoMag:         led_set_if_changed(me, WS2812_MODE_RAINBOW, kColorWhite); break;
-        case kCalNeoSuccess:     led_set_if_changed(me, WS2812_MODE_SOLID, kColorGreen); break;
-        case kCalNeoFail:        led_set_if_changed(me, WS2812_MODE_BLINK_FAST, kColorRed); break;
-        // RX link quality overlays
-        case kRxNeoReceiving:    led_set_if_changed(me, WS2812_MODE_SOLID, kColorGreen); break;
-        case kRxNeoGap:          led_set_if_changed(me, WS2812_MODE_BLINK, kColorYellow); break;
-        case kRxNeoLost:         led_set_if_changed(me, WS2812_MODE_BLINK_FAST, kColorRed); break;
-        // Stage L: beacon-overlay composed patterns (state color + white alt 2Hz)
-        case kFdNeoLandedBeacon:         led_set_alternate_if_changed(me, kColorGreen,   kColorWhite); break;
-        case kFdNeoAbortBeacon:          led_set_alternate_if_changed(me, kColorRed,     kColorWhite); break;
-        case kFaultNeoImuFailBeacon:     led_set_alternate_if_changed(me, kColorRed,     kColorWhite); break;
-        case kFaultNeoEskfFailBeacon:    led_set_alternate_if_changed(me, kColorRed,     kColorWhite); break;
-        case kFaultNeoBaroFailBeacon:    led_set_alternate_if_changed(me, kColorOrange,  kColorWhite); break;
-        case kFaultNeoPioWdtBeacon:      led_set_alternate_if_changed(me, kColorOrange,  kColorWhite); break;
-        case kFaultNeoCore1StallBeacon:  led_set_alternate_if_changed(me, kColorMagenta, kColorWhite); break;
-        // Flight phase overlays
-        case kFdNeoArmed:        led_set_if_changed(me, WS2812_MODE_SOLID, kColorRed); break;      // Stage L AP parity (was Orange)
-        case kFdNeoBoost:        led_set_if_changed(me, WS2812_MODE_SOLID, kColorRed); break;
-        case kFdNeoCoast:        led_set_if_changed(me, WS2812_MODE_SOLID, kColorYellow); break;
-        case kFdNeoDrogue:       led_set_if_changed(me, WS2812_MODE_BLINK, kColorRed); break;
-        case kFdNeoMain:         led_set_if_changed(me, WS2812_MODE_BLINK, kColorRed); break;
-        case kFdNeoLanded:       led_set_if_changed(me, WS2812_MODE_BLINK, kColorGreen); break;
-        case kFdNeoAbort:        led_set_if_changed(me, WS2812_MODE_BLINK_FAST, kColorRed); break;
-        case kFdNeoBeacon:       led_set_if_changed(me, WS2812_MODE_BLINK, kColorWhite); break;
-        // Stage L: pre-arm fail = yellow double-flash (100/100/100/700 ms).
-        // Driver WS2812_MODE_DOUBLE_FLASH handles frame stepping.
-        case kFdNeoPreArmFail:   led_set_if_changed(me, WS2812_MODE_DOUBLE_FLASH, kColorYellow); break;
-        // Stage L: boot init rainbow (shares MODE_RAINBOW with mag-cal;
-        // time-separated so no collision — mag-cal is explicit post-boot action).
-        case kFdNeoBootInit:     led_set_if_changed(me, WS2812_MODE_RAINBOW, kColorWhite); break;
-        // Sensor status patterns
-        case kSensorNeoEskfInit: led_set_if_changed(me, WS2812_MODE_BLINK_FAST, kColorRed); break;
-        case kSensorNeoGps3d:    led_set_if_changed(me, WS2812_MODE_SOLID, kColorGreen); break;
-        case kSensorNeoGps2d:    led_set_if_changed(me, WS2812_MODE_BLINK, kColorGreen); break;
-        case kSensorNeoGpsSearch: led_set_if_changed(me, WS2812_MODE_BLINK, kColorYellow); break;
-        case kSensorNeoGpsNoNmea: led_set_if_changed(me, WS2812_MODE_BLINK_FAST, kColorCyan); break;
-        case kSensorNeoNoGps:    led_set_if_changed(me, WS2812_MODE_BLINK, kColorBlue); break;
-        case kSensorNeoTimeout:  led_set_if_changed(me, WS2812_MODE_SOLID, kColorMagenta); break;
-        // Fault patterns (ascending priority — IVP-106)
-        case kFaultNeoPioWdt:     led_set_if_changed(me, WS2812_MODE_SOLID, kColorOrange); break;
-        case kFaultNeoBaroFail:   led_set_if_changed(me, WS2812_MODE_BLINK_FAST, kColorOrange); break;
-        case kFaultNeoEskfFail:   led_set_if_changed(me, WS2812_MODE_BLINK, kColorRed); break;
-        case kFaultNeoImuFail:    led_set_if_changed(me, WS2812_MODE_BLINK_FAST, kColorRed); break;
-        case kFaultNeoSafeMode:   led_set_alternate_if_changed(me, kColorBlue, kColorWhite); break;  // Stage L: blue+white 2Hz (was SOLID+Red)
-        case kFaultNeoCore1Stall: led_set_if_changed(me, WS2812_MODE_SOLID, kColorMagenta); break;
-        default: break;
+    for (const auto& entry : kLedPatternTable) {
+        if (entry.pattern != val) {
+            continue;
+        }
+        if (entry.alternate) {
+            led_set_alternate_if_changed(me, entry.color, entry.alt_color);
+        } else {
+            led_set_if_changed(me, entry.mode, entry.color);
+        }
+        return;
     }
 }
 

@@ -46,54 +46,66 @@ struct ParsedSpec {
     char conversion = '\0';
 };
 
+const char* parse_spec_flags(const char* p, ParsedSpec& out) {
+    while (true) {
+        switch (*p) {
+            case '-': out.left_align = true; ++p; break;
+            case '0': out.zero_pad = true; ++p; break;
+            case '+': out.force_sign = true; ++p; break;
+            case ' ': out.space_sign = true; ++p; break;
+            case '#': ++p; break;  // alt-form flag accepted, ignored
+            default: return p;
+        }
+    }
+}
+
+const char* parse_uint_digits(const char* p, uint32_t& out) {
+    while (*p >= '0' && *p <= '9') {
+        out = out * 10U + static_cast<uint32_t>(*p - '0');
+        ++p;
+    }
+    return p;
+}
+
+const char* parse_spec_length(const char* p, ParsedSpec& out) {
+    if (*p == 'h') {
+        if (*(p + 1) == 'h') {
+            out.length = ParsedSpec::LengthMod::kHH;
+            return p + 2;
+        }
+        out.length = ParsedSpec::LengthMod::kH;
+        return p + 1;
+    }
+    if (*p == 'l') {
+        if (*(p + 1) == 'l') {
+            out.length = ParsedSpec::LengthMod::kLL;
+            return p + 2;
+        }
+        out.length = ParsedSpec::LengthMod::kL;
+        return p + 1;
+    }
+    if (*p == 'z') { out.length = ParsedSpec::LengthMod::kZ; return p + 1; }
+    if (*p == 't') { out.length = ParsedSpec::LengthMod::kT; return p + 1; }
+    if (*p == 'j') { out.length = ParsedSpec::LengthMod::kJ; return p + 1; }
+    return p;
+}
+
 // Parse a printf %-spec starting at *p_inout (which points one PAST the %).
 // Advances *p_inout to one past the conversion character. Returns the parsed spec.
 // On error (unknown conversion, malformed), returns spec with conversion='\0'.
 ParsedSpec parse_spec(const char** p_inout) {
     ParsedSpec out;
-    const char* p = *p_inout;
-
-    // Flags
-    while (true) {
-        if (*p == '-') { out.left_align = true; ++p; }
-        else if (*p == '0') { out.zero_pad = true; ++p; }
-        else if (*p == '+') { out.force_sign = true; ++p; }
-        else if (*p == ' ') { out.space_sign = true; ++p; }
-        else if (*p == '#') { ++p; }  // alt-form flag accepted, ignored
-        else break;
-    }
-
-    // Width (numeric only — varargs '*' not supported per inventory)
-    while (*p >= '0' && *p <= '9') {
-        out.width = out.width * 10U + static_cast<uint32_t>(*p - '0');
-        ++p;
-    }
-
-    // Precision
+    const char* p = parse_spec_flags(*p_inout, out);
+    p = parse_uint_digits(p, out.width);
     if (*p == '.') {
-        ++p;
         out.has_precision = true;
-        while (*p >= '0' && *p <= '9') {
-            out.precision = out.precision * 10U + static_cast<uint32_t>(*p - '0');
-            ++p;
-        }
+        p = parse_uint_digits(p + 1, out.precision);
     }
-
-    // Length modifier
-    if (*p == 'h' && *(p+1) == 'h') { out.length = ParsedSpec::LengthMod::kHH; p += 2; }
-    else if (*p == 'h') { out.length = ParsedSpec::LengthMod::kH; ++p; }
-    else if (*p == 'l' && *(p+1) == 'l') { out.length = ParsedSpec::LengthMod::kLL; p += 2; }
-    else if (*p == 'l') { out.length = ParsedSpec::LengthMod::kL; ++p; }
-    else if (*p == 'z') { out.length = ParsedSpec::LengthMod::kZ; ++p; }
-    else if (*p == 't') { out.length = ParsedSpec::LengthMod::kT; ++p; }
-    else if (*p == 'j') { out.length = ParsedSpec::LengthMod::kJ; ++p; }
-
-    // Conversion char
+    p = parse_spec_length(p, out);
     if (*p != '\0') {
         out.conversion = *p;
         ++p;
     }
-
     *p_inout = p;
     return out;
 }
