@@ -423,7 +423,8 @@ Adopt the DO-178C framing: every audit finding is a Problem Report (PR) with a l
 - **Open** — finding recorded, no analysis yet.
 - **Analyzed** — impact analysis complete (see C.2). Dependency edges identified. Disposition (REMEDIATE / ACCEPT / DEFER) recorded.
 - **In progress** — code change in flight. Local verification (per-commit ctest + the change's own positive-control signal) underway.
-- **Verified** — local commit verification passed; awaiting the audit-suite regression at C.5's gate.
+- **Probation** — code fix and diagnostic/gate tripwires landed and passed local gates, but the pre-fix hardware/timing symptom was intermittent and not reproducible on demand; accumulating the zero-failure Rule-of-Three operational cycle/runtime bar in `docs/PROBLEM_REPORTS.md` (never a calendar date) before advancing to `verified` / `closed`.
+- **Verified** — local commit verification (and any required `probation` bar) passed; awaiting the audit-suite regression at C.5's gate.
 - **Closed** — audit-suite regression passed end-to-end and the dated report's `## Remediation` row signed.
 
 The lifecycle is **mandatory in concept, lightweight in practice** — for our project a PR's state is a column in the `## Remediation` table, not a separate ticketing system. The point is that "fixed locally" and "closed" are different states, which keeps a tail-end audit-suite regression from being skipped.
