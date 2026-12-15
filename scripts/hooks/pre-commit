@@ -130,9 +130,9 @@ if ! MATRIX_OUT="$(python "${REPO_ROOT}/scripts/ci/pre_commit_matrix.py")" \
     exit 1
 fi
 eval "${MATRIX_OUT}"
-# A change to the list or to its checker changes what the check accepts, so
-# it runs the builds and the check too.
-if git diff --cached --name-only | grep -qxE 'scripts/ci/(firmware_paths\.txt|check_elf_paths\.py)'; then
+# A change to the list, its checker, or the ELF symbol/budget audits changes
+# what the check accepts, so it runs the builds and checks too.
+if git diff --cached --name-only | grep -qxE 'scripts/(ci/(firmware_paths\.txt|check_elf_paths\.py)|audit/(check_field_elf_symbols|check_elf_budget)\.py)'; then
     TRIGGER_TARGET_BUILD=1
 fi
 
@@ -184,6 +184,28 @@ if [[ "${TRIGGER_TARGET_BUILD}" == "1" ]]; then
         echo "Fix scripts/ci/firmware_paths.txt as the lines above say (for a new file,"
         echo "decide with standards/SAFETY_CRITICAL_FILES.md), stage it, and run the"
         echo "same commit again. Do not use --no-verify."
+        exit 1
+    fi
+    # Field-ELF DEV_MODE symbol isolation check (vehicle + station) + size budget.
+    if ! python "${REPO_ROOT}/scripts/audit/check_field_elf_symbols.py" \
+            --field-elf "${REPO_ROOT}/build_flight_field/rocketchip.elf" \
+            --desk-elf "${REPO_ROOT}/build_flight/rocketchip.elf" \
+        || ! python "${REPO_ROOT}/scripts/audit/check_field_elf_symbols.py" \
+            --field-elf "${REPO_ROOT}/build_station_flight_field/rocketchip.elf" \
+            --desk-elf "${REPO_ROOT}/build_station_flight/rocketchip.elf"; then
+        echo ""
+        echo "PRE-COMMIT BLOCKED: field ELF linked a forbidden ROCKETCHIP_DEV_MODE symbol"
+        echo "(or desk positive control failed). Fix the cause and run the same commit again. Do not use --no-verify."
+        exit 1
+    fi
+    if ! python "${REPO_ROOT}/scripts/audit/check_elf_budget.py" \
+            "${REPO_ROOT}/build_flight/rocketchip.elf" \
+            "${REPO_ROOT}/build_station_flight/rocketchip.elf" \
+            "${REPO_ROOT}/build_flight_field/rocketchip.elf" \
+            "${REPO_ROOT}/build_station_flight_field/rocketchip.elf"; then
+        echo ""
+        echo "PRE-COMMIT BLOCKED: ELF exceeded RP2350 Flash or SRAM budget ceiling."
+        echo "Fix the cause, stage again, and run the same commit again. Do not use --no-verify."
         exit 1
     fi
 fi

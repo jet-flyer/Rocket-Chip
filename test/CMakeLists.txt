@@ -954,6 +954,21 @@ if(Python3_Interpreter_FOUND)
         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
     )
     add_test(
+        NAME scripts_check_field_elf_symbols
+        COMMAND ${Python3_EXECUTABLE} scripts/audit/test_check_field_elf_symbols.py
+        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+    )
+    add_test(
+        NAME scripts_check_elf_budget
+        COMMAND ${Python3_EXECUTABLE} scripts/audit/test_check_elf_budget.py
+        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+    )
+    add_test(
+        NAME scripts_radio_link_bench_self_check
+        COMMAND ${Python3_EXECUTABLE} scripts/radio_link_bench.py --self-check
+        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+    )
+    add_test(
         NAME ccsds_navigator_tests
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/starcom/standards/ccsds/navigator/test_navigator.py
         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
@@ -969,6 +984,9 @@ if(Python3_Interpreter_FOUND)
         scripts_list_citations
         scripts_check_function_size_lizard
         scripts_board_expected_hw
+        scripts_check_field_elf_symbols
+        scripts_check_elf_budget
+        scripts_radio_link_bench_self_check
         ccsds_navigator_tests
         PROPERTIES LABELS "python"
     )

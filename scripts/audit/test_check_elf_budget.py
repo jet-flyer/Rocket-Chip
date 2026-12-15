@@ -1,0 +1,63 @@
+#!/usr/bin/env python3
+"""Unit tests for check_elf_budget.py."""
+from __future__ import annotations
+
+from pathlib import Path
+import sys
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import check_elf_budget as budget  # noqa: E402
+
+
+SAMPLE_OK = """\
+   text\t   data\t    bss\t    dec\t    hex\tfilename
+ 306676\t      0\t 328912\t 635588\t  9b2c4\tbuild_flight/rocketchip.elf
+ 304276\t      0\t 120316\t 424592\t  67a90\tbuild_station_flight/rocketchip.elf
+"""
+
+
+class CheckElfBudgetTest(unittest.TestCase):
+    def test_valid_output_passes_under_thresholds(self) -> None:
+        rows = budget.parse_size_output(SAMPLE_OK)
+        self.assertEqual(len(rows), 2)
+        ok, lines = budget.evaluate_sizes(rows)
+        self.assertTrue(ok)
+        self.assertTrue(all(line.startswith("[OK]") for line in lines))
+
+    def test_sram_warn_band_warns_but_passes(self) -> None:
+        # 80% of 520 KiB = 425984 bytes -> between 75% warn and 85% fail.
+        rows = [budget.ElfSize("warn.elf", text=200000, data=1000, bss=425000)]
+        ok, lines = budget.evaluate_sizes(rows)
+        self.assertTrue(ok)
+        self.assertTrue(lines[0].startswith("[WARN]"))
+
+    def test_sram_over_ceiling_fails(self) -> None:
+        # 90% of 520 KiB = 479232 bytes -> exceeds 85% ceiling.
+        rows = [budget.ElfSize("fail_sram.elf", text=200000, data=1000, bss=479000)]
+        ok, lines = budget.evaluate_sizes(rows)
+        self.assertFalse(ok)
+        self.assertTrue(lines[0].startswith("[FAIL]"))
+
+    def test_flash_over_ceiling_fails(self) -> None:
+        rows = [
+            budget.ElfSize(
+                "fail_flash.elf",
+                text=(2 * 1024 * 1024) + 1024,
+                data=0,
+                bss=100000,
+            )
+        ]
+        ok, lines = budget.evaluate_sizes(rows)
+        self.assertFalse(ok)
+        self.assertTrue(lines[0].startswith("[FAIL]"))
+
+    def test_malformed_output_raises(self) -> None:
+        with self.assertRaises(ValueError):
+            budget.parse_size_output("text data bss\nnot_a_number 0 0 0 0 bad.elf\n")
+        with self.assertRaises(ValueError):
+            budget.parse_size_output("   text\t   data\t    bss\t    dec\t    hex\tfilename\n")
+
+
+if __name__ == "__main__":
+    unittest.main()

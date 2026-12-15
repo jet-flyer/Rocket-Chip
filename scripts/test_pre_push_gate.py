@@ -386,6 +386,16 @@ def bench_mode_tests(repo: Path, base: str) -> None:
     rc, out = gate_argv(repo, ['--bench'])
     check('--bench with no @{u}: remote sha zeroes (rev-list --not --remotes)',
           f'refs/heads/bench-mode @ {fw[:12]}: 2 commit(s), 1 firmware' in out, out)
+    rc, out = gate_argv(repo, ['--help'])
+    check('--help: exits 0 cleanly without reading stdin',
+          rc == 0 and 'Usage: pre_push_gate.py' in out, out)
+    rc, out = gate_argv(repo, ['-h'])
+    check('-h: exits 0 cleanly without reading stdin',
+          rc == 0 and 'Usage: pre_push_gate.py' in out, out)
+    git(repo, 'checkout', '-q', '--detach', 'HEAD')
+    rc, out = gate_argv(repo, ['--plan'])
+    check('--plan on detached HEAD: exits 0 without symbolic-ref crash',
+          rc == 0 and f'HEAD @ {fw[:12]}:' in out, out)
     git(repo, 'checkout', '-q', 'radio')
 
     text = GATE.read_text(encoding='utf-8')
@@ -393,6 +403,8 @@ def bench_mode_tests(repo: Path, base: str) -> None:
     check('every gate retry names --bench (source)',
           n == 18 and 'then run git push again' not in text
           and 'then push again' not in text, f'count={n}')
+    check('flash-record block names expected .flashed.json folder (source)',
+          '.flashed.json in {elf.parent}' in text, '')
 
 
 def bench_key_v2_tests(repo, td, ft, pg, f, d, base,

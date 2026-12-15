@@ -1364,6 +1364,8 @@ def bench_one(repo: Path, ctx: BenchCtx, sha: str, record: bool) -> None:
     for r, (elf, img) in built.items():
         ok, why = flash_skip_ok(flash_recorded(elf), img,
                                 read_board_flight_hash(r))
+        if not ok and why == 'no flash record':
+            why = f'no flash record (expected {elf.name}.flashed.json in {elf.parent})'
         if ok:
             skip_why[r] = why
         else:
@@ -1781,6 +1783,16 @@ def handle_branch(repo: Path, remote: str, local_ref: str, local_sha: str,
 
 
 def main(argv: List[str]) -> int:
+    if '-h' in argv[1:] or '--help' in argv[1:]:
+        print(
+            'Usage: pre_push_gate.py [--plan | --bench] [--fresh] [<remote>]\n'
+            '  --plan    Show push plan from HEAD vs @{u} without flashing or running bench.\n'
+            '  --bench   Run the push gate bench against HEAD without pushing.\n'
+            '  --fresh   Ignore cached refs/notes/rc-bench notes.\n'
+            '  (default) Git pre-push hook mode: reads push ref lines from stdin.',
+            flush=True,
+        )
+        return 0
     plan_only = '--plan' in argv
     # --bench: the push line --plan makes, then the real gate. No stdin, no push.
     from_head = plan_only or '--bench' in argv
@@ -1796,7 +1808,8 @@ def main(argv: List[str]) -> int:
     if from_head:
         upstream = git(repo, 'rev-parse', '--symbolic-full-name', '@{u}', check=False)
         remote_sha = git(repo, 'rev-parse', '@{u}', check=False) or ZERO
-        lines = [f'{git(repo, "symbolic-ref", "HEAD")} {git(repo, "rev-parse", "HEAD")} '
+        head_ref = git(repo, 'symbolic-ref', 'HEAD', check=False) or 'HEAD'
+        lines = [f'{head_ref} {git(repo, "rev-parse", "HEAD")} '
                  f'{upstream or "-"} {remote_sha}']
     else:
         lines = sys.stdin.read().splitlines()
