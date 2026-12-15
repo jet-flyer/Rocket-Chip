@@ -6,6 +6,7 @@
 #define ROCKETCHIP_TEST_I2C_MASTER_STUBS_HARDWARE_GPIO_H
 
 #include <stdint.h>
+#include <vector>
 #include "pico/stdlib.h"
 
 enum gpio_function_t {
@@ -32,6 +33,11 @@ struct State {
     bool prev_scl_low = false;
     uint32_t scl_pulses = 0U;
     uint32_t release_sda_on_pulse = 0U;
+    struct DrivenEvent {
+        uint pin;
+        bool high;
+    };
+    std::vector<DrivenEvent> driven_events;
 
     void reset(uint sda = 2U, uint scl = 3U) {
         sda_pin = sda;
@@ -39,6 +45,7 @@ struct State {
         prev_scl_low = false;
         scl_pulses = 0U;
         release_sda_on_pulse = 0U;
+        driven_events.clear();
         for (uint i = 0U; i < kMaxPins; ++i) {
             ext_high[i] = true;
             dir_out[i] = false;
@@ -97,6 +104,9 @@ inline void gpio_disable_pulls(uint pin) {
 inline void gpio_set_dir(uint pin, bool out) {
     if (pin < gpio_stub::kMaxPins) {
         gpio_stub::g_gpio.dir_out[pin] = out;
+        if (out) {
+            gpio_stub::g_gpio.driven_events.push_back({pin, gpio_stub::g_gpio.out_high[pin]});
+        }
         gpio_stub::g_gpio.update_scl_edge(pin);
     }
 }
@@ -104,6 +114,9 @@ inline void gpio_set_dir(uint pin, bool out) {
 inline void gpio_put(uint pin, bool value) {
     if (pin < gpio_stub::kMaxPins) {
         gpio_stub::g_gpio.out_high[pin] = value;
+        if (gpio_stub::g_gpio.dir_out[pin]) {
+            gpio_stub::g_gpio.driven_events.push_back({pin, value});
+        }
         gpio_stub::g_gpio.update_scl_edge(pin);
     }
 }

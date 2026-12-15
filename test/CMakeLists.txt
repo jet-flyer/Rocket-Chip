@@ -705,6 +705,17 @@ target_include_directories(test_i2c_master_async PRIVATE
 target_compile_definitions(test_i2c_master_async PRIVATE ROCKETCHIP_HOST_TEST=1)
 gtest_discover_tests(test_i2c_master_async)
 
+# R-78: Fruit Jam ESP_CS (GPIO 46) driven HIGH before releasing GPIO 22 RESET
+add_executable(test_board_fruit_jam_esp_cs
+    test_board_fruit_jam_esp_cs.cpp)
+target_link_libraries(test_board_fruit_jam_esp_cs PRIVATE GTest::gtest_main)
+target_include_directories(test_board_fruit_jam_esp_cs PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/i2c_master_stubs
+    ${CMAKE_CURRENT_SOURCE_DIR}/host_stubs
+    ${CMAKE_SOURCE_DIR}/include)
+target_compile_definitions(test_board_fruit_jam_esp_cs PRIVATE ROCKETCHIP_HOST_TEST=1)
+gtest_discover_tests(test_board_fruit_jam_esp_cs)
+
 # RC_OS sitting 0: live CLI key inventory (header-only, no firmware dispatch)
 add_executable(test_cli_keymap test_cli_keymap.cpp)
 target_link_libraries(test_cli_keymap PRIVATE GTest::gtest_main)

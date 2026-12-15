@@ -71,6 +71,14 @@ inline void board_led_set(bool on) {
 inline constexpr uint8_t kPeripheralResetPin = 22;
 
 inline void board_release_peripheral_reset() {
+    // RP2350 resets GPIO 46 (ESP_CS) with pull-down enabled (PDE=1),
+    // asserting !OE on Fruit Jam's 74AHC1G125 MISO tri-state buffer so a
+    // powered ESP32-C6 contends with RFM95W on SPI1 MISO (GPIO 28). Drive
+    // ESP_CS HIGH before releasing shared DAC/ESP32-C6 RESET (R-78).
+    gpio_init(kEsp32CsPin);
+    gpio_put(kEsp32CsPin, 1);
+    gpio_set_dir(kEsp32CsPin, GPIO_OUT);
+
     // Release shared DAC/ESP32-C6 RESET (active-low). Must be HIGH
     // before any I2C scan.
     gpio_init(kPeripheralResetPin);

@@ -1,7 +1,7 @@
 # R-75 Remediation & Driver Rewrite Plan (2026-12-15)
 
 - **Date:** 2026-12-15
-- **Status:** Active
+- **Status:** Completed (2026-12-15; Push 1 `e393be2f` + Push 2 `R-78`)
 - **Related PRs:** `R-75`, `R-78` (`docs/PROBLEM_REPORTS.md`)
 - **Council Review:** 2026-12-15 four-member panel (`NASA/JPL`, `Professor`, `ArduPilot`, `Cubesat`) — unanimous consensus
 
