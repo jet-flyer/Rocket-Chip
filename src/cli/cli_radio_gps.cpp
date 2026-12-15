@@ -12,6 +12,7 @@
 #include "diag/link_baseline.h"
 #include "diag/radio_rate_counters.h"
 #include "drivers/gps_pa1010d.h"
+#include "drivers/i2c_master.h"
 #include "drivers/rfm95w.h"
 #include "flight_director/flight_state.h"
 #include "rocketchip/job.h"
@@ -260,7 +261,10 @@ void cmd_station_gps() {
 
     char gps_dbg[96] = { 0 };
     gps_pa1010d_get_debug_status(gps_dbg, sizeof(gps_dbg));
-    rc::rc_log("  %s\n", gps_dbg);
+    rc::rc_log("  %s  i2c_abrt=0x%08lx@0x%02x\n",
+               gps_dbg,
+               static_cast<unsigned long>(i2c_master_last_abort_source()),
+               static_cast<unsigned>(i2c_master_last_abort_addr()));
 
     shared_sensor_data_t snap = {};
     (void)seqlock_read(&g_sensorSeqlock, &snap);

@@ -197,12 +197,13 @@ static void print_gps_status() {
     }
 
     // Early gps_pa1010d_init runs before CDC; print the captured PMTK /
-    // window-hit status here.
+    // window-hit / reboot status and last non-probe I2C abort source + target.
     char gps_dbg[96] = { 0 };
     gps_pa1010d_get_debug_status(gps_dbg, sizeof(gps_dbg));
-    rc::rc_log("[DBG ] GPS early-init: %s  i2c_abrt=0x%08lx\n",
+    rc::rc_log("[DBG ] GPS early-init: %s  i2c_abrt=0x%08lx@0x%02x\n",
                gps_dbg,
-               static_cast<unsigned long>(i2c_master_last_abort_source()));
+               static_cast<unsigned long>(i2c_master_last_abort_source()),
+               static_cast<unsigned>(i2c_master_last_abort_addr()));
 }
 
 static void hw_validate_sensors() {

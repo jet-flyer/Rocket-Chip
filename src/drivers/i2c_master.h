@@ -75,18 +75,24 @@ void i2c_master_unlock(void);
                                                 size_t len, uint32_t timeout_us);
 [[nodiscard]] int i2c_master_write_async_poll(int* result);
 
-// ABORT → STOP, disable, SIO pull-up. SDA-stuck: 9 clocks + STOP.
+// ABORT → STOP, disable, SIO pull-up. SDA-stuck (SDA=0 && SCL=1 only):
+// up to 9 clocks (early-exit on SDA release) + STOP (UM10204 §3.1.16, LL 28).
+// Never bit-bang clocks when SDA=1: hardware START resets any mid-byte slave.
 void i2c_master_abort_and_idle(void);
 void i2c_master_reattach(void);
 // After flash_safe_execute (LL 31): abort + reattach. Not a slave reset.
 [[nodiscard]] bool i2c_master_reset(void);
-// Unconditional 9 clocks + STOP + reattach. For a slave that stopped ACKing.
-[[nodiscard]] bool i2c_master_recover_bus(void);
 
 void i2c_master_quiesce(uint32_t via);
 void i2c_master_park(void);  // quiesce + WFI until MCU reset (probe flash)
 
 [[nodiscard]] i2c_quiesce_trace_t i2c_master_quiesce_trace(void);
 [[nodiscard]] uint32_t i2c_master_last_abort_source(void);
+[[nodiscard]] uint8_t i2c_master_last_abort_addr(void);
+
+#if defined(ROCKETCHIP_HOST_TEST)
+void i2c_master_test_fire_irq(void);
+void i2c_master_test_reset_state(void);
+#endif
 
 #endif

@@ -691,6 +691,20 @@ target_include_directories(test_gps_pa1010d_init_service SYSTEM PRIVATE
 target_compile_definitions(test_gps_pa1010d_init_service PRIVATE ROCKETCHIP_HOST_TEST=1)
 gtest_discover_tests(test_gps_pa1010d_init_service)
 
+# R-75: Real src/drivers/i2c_master.cpp against register-level DW_apb_i2c stubs
+add_executable(test_i2c_master_async
+    test_i2c_master_async.cpp
+    ${CMAKE_SOURCE_DIR}/src/drivers/i2c_master.cpp)
+target_link_libraries(test_i2c_master_async PRIVATE rc_log GTest::gtest_main)
+target_include_directories(test_i2c_master_async PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/i2c_master_stubs
+    ${CMAKE_CURRENT_SOURCE_DIR}/host_stubs
+    ${CMAKE_SOURCE_DIR}/src
+    ${CMAKE_SOURCE_DIR}/src/drivers
+    ${CMAKE_SOURCE_DIR}/include)
+target_compile_definitions(test_i2c_master_async PRIVATE ROCKETCHIP_HOST_TEST=1)
+gtest_discover_tests(test_i2c_master_async)
+
 # RC_OS sitting 0: live CLI key inventory (header-only, no firmware dispatch)
 add_executable(test_cli_keymap test_cli_keymap.cpp)
 target_link_libraries(test_cli_keymap PRIVATE GTest::gtest_main)

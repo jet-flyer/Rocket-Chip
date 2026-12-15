@@ -125,10 +125,18 @@ static void init_gps() {
         }
     }
     // I2C after IMU bypass. Probe with the 50 ms transfer budget (GlobalTop
-    // NMEA-over-I2C). The old 10 ms 1-byte probe false-negatived on stretch
-    // and skipped a live PA1010D. ADDR_NACK = not installed.
+    // NMEA-over-I2C). Never 9-clock bit-bang on a simple NACK (LL 28 /
+    // f17ae3da): reset only if SDA/SCL are stuck low, or wait one quiet 50 ms
+    // settle gap on primary I2C-GPS packs before a second clean probe.
+    constexpr uint32_t kGpsProbeRetryMs = 50U;
     if (!i2c_master_probe(kGpsPa1010dAddr, kI2cMasterDefaultTimeoutUs)) {
-        (void)i2c_master_recover_bus();
+        if (!i2c_master_lines_idle()) {
+            (void)i2c_master_reset();
+        } else if (!board::kUartGpsAvailable) {
+            sleep_ms(kGpsProbeRetryMs);
+        } else {
+            return;
+        }
         if (!i2c_master_probe(kGpsPa1010dAddr, kI2cMasterDefaultTimeoutUs)) {
             return;
         }

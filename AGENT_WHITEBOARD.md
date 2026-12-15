@@ -518,6 +518,7 @@ Unique leftovers only — last-gasp is **Fault beacon last-gasp (HELD)**; FSK/SD
 - **PIO SM halt is undetectable** (IVP-130 Scenario 5). Accepted Core/Titan gap; mitigation is a second MCU. Gemini-tier.
 - **AON-timer prior-uptime** — stubbed to 0 in the anomalous-boot confidence gate. POWMAN already covers brownout; wire `pico_aon_timer` only if auto-zero-baro false-positives need a second corroborator. `docs/decisions/FAULT_RECOVERY_2026-05-14.md`.
 - **Battery ADC.** Hardware not wired. ADC pin + driver + telemetry field.
+- **General `ROCKETCHIP_DEV_MODE` I2C fault-trace ring (considered & deferred, 2026-12-15).** During `R-75` investigation, a general `DEV_MODE`-only I2C abort/event ring buffer inside `src/drivers/i2c_master.cpp` was prototyped on bench branch `grok/r75-diag` (`3ea74b85`) and evaluated by Council (2026-12-15). Deferred so Tier 1 `i2c_master.cpp` keeps identical `dev` and `field` object code with zero `#ifdef ROCKETCHIP_DEV_MODE` divergence; permanent probe-filtered `i2c_abrt=<src>@<addr>` + PA1010D `rst:N` counters landed instead. Revisit only if a future multi-device bus issue needs chronological trace history.
 
 ### Far-future
 

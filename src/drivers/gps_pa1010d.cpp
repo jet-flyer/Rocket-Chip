@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2025-2026 Rocket Chip Project
-// PA1010D I2C NMEA. Prior Art: GlobalTop v1.2; Adafruit GPS I2C; lwGPS.
+// PA1010D I2C NMEA unified state machine.
+// Prior Art: GlobalTop NMEA-over-I2C v1.2; MediaTek PMTK manual; lwGPS.
 
 #include "gps_pa1010d.h"
 #include "i2c_master.h"
@@ -10,28 +11,35 @@
 #include "pico/time.h"
 #include <string.h>
 
-constexpr uint8_t  kNmeaLf = 0x0A;
-constexpr uint8_t  kNmeaCr = 0x0D;
-constexpr uint8_t  kBusErr = 0xFF;
-constexpr char     kNmeaStart = '$';
-constexpr uint16_t kGpsYearBase = 2000;
-constexpr uint8_t  kGsaFixMode3d = 3;
-constexpr uint8_t  kGsaFixMode2d = 2;
-constexpr size_t   kGpsMaxRead = 255;             // GlobalTop NMEA-over-I2C
-constexpr uint32_t kGpsReadTimeoutUs = 50000;     // GlobalTop 50 ms
-constexpr uint32_t kPollMinUs = 500000;           // GlobalTop 500 ms poll
-constexpr uint32_t kPostReadUs = 2000;            // GlobalTop 2 ms refill
-constexpr int      kNmeaMaxBody = 82;             // NMEA-0183 max
-constexpr int      kPmtkUnset = -999;
-constexpr uint8_t  kPmtkCount = 3;
-constexpr uint8_t  kNmeaHuntTries = 4;            // GlobalTop: several 255 B packets
-constexpr uint32_t kPmtkGapMs = 50;
-constexpr uint32_t kWakeGapMs = 20;
-constexpr size_t   kPmtk314Len = 51;
-constexpr size_t   kPmtk220Len = 18;
+constexpr uint8_t  kNmeaLf             = 0x0AU;
+constexpr uint8_t  kNmeaCr             = 0x0DU;
+constexpr uint8_t  kBusErr             = 0xFFU;
+constexpr char     kNmeaStart          = '$';
+constexpr uint16_t kGpsYearBase        = 2000U;
+constexpr uint8_t  kGsaFixMode3d       = 3U;
+constexpr uint8_t  kGsaFixMode2d       = 2U;
+constexpr size_t   kGpsMaxRead         = 255U;       // GlobalTop NMEA-over-I2C v1.2
+constexpr uint32_t kGpsReadTimeoutUs   = 50000U;     // GlobalTop 50 ms budget
+constexpr uint32_t kPollMinUs          = 500000U;    // GlobalTop 500 ms (2 Hz)
+constexpr uint32_t kPostReadUs         = 2000U;      // GlobalTop 2 ms slave refill
+constexpr int      kNmeaMaxBody        = 82;         // NMEA-0183 max sentence
+constexpr int      kPmtkUnset          = -999;
+constexpr uint8_t  kPmtkCount          = 3U;
+constexpr uint8_t  kNmeaHuntTries      = 4U;         // GlobalTop 4 x 255 B drain
+constexpr uint32_t kPmtkGapMs          = 50U;        // Post-PMTK write settle
+constexpr uint32_t kWakeGapMs          = 20U;        // Post-probe wake settle
+constexpr uint32_t kUsPerMs            = 1000U;
+constexpr uint32_t kRebootSettleUs     = 100000U;    // 100 ms quiet gap on $PMTK010
+constexpr uint64_t kReinitCooldownUs   = 5000000ULL; // Max 1 PMTK re-init per 5 s
+constexpr uint32_t kSyncInitSleepMs    = 1U;
+constexpr uint32_t kSyncInitMaxSlices  = 1500U;      // P10-2 bound (~1.5 s cap)
+constexpr size_t   kPmtk314Len         = 51U;
+constexpr size_t   kPmtk220Len         = 18U;
+constexpr char     kStartupBanner[]    = "$PMTK010"; // MediaTek startup notice
+constexpr size_t   kStartupBannerLen   = sizeof(kStartupBanner) - 1U;
 
 constexpr uint8_t nmea_checksum_constexpr(const char* body) {
-    uint8_t c = 0;
+    uint8_t c = 0U;
     for (int i = 0; i < kNmeaMaxBody; i++) {
         if (body[i] == '\0') {
             break;
@@ -44,25 +52,54 @@ constexpr uint8_t nmea_checksum_constexpr(const char* body) {
 constexpr char kPmtk314Body[] = "PMTK314,0,1,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0";
 constexpr uint8_t kPmtk314Sentence[] =
     "$PMTK314,0,1,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0*28\r\n";
-static_assert(nmea_checksum_constexpr(kPmtk314Body) == 0x28, "PMTK314 checksum");
-static_assert(sizeof(kPmtk314Sentence) - 1 == kPmtk314Len, "PMTK314 length");
+static_assert(nmea_checksum_constexpr(kPmtk314Body) == 0x28U, "PMTK314 checksum");
+static_assert(sizeof(kPmtk314Sentence) - 1U == kPmtk314Len, "PMTK314 length");
 
 constexpr char kPmtk220Body[] = "PMTK220,1000";
 constexpr uint8_t kPmtk220Sentence[] = "$PMTK220,1000*1F\r\n";
-static_assert(nmea_checksum_constexpr(kPmtk220Body) == 0x1F, "PMTK220 checksum");
-static_assert(sizeof(kPmtk220Sentence) - 1 == kPmtk220Len, "PMTK220 length");
+static_assert(nmea_checksum_constexpr(kPmtk220Body) == 0x1FU, "PMTK220 checksum");
+static_assert(sizeof(kPmtk220Sentence) - 1U == kPmtk220Len, "PMTK220 length");
 
+enum class GpsState : uint8_t {
+    kIdle = 0,
+    kProbeXfer,
+    kWakeGap,
+    kPmtkXfer,
+    kPmtkGap,
+    kRetryWakeGap,
+    kRetryWakeXfer,
+    kHuntXfer,
+    kHuntGap,
+    kRunning,
+    kPollXfer,
+    kPollRefill,
+    kRebootSettle,
+};
+
+static GpsState g_state = GpsState::kIdle;
 static bool g_initialized = false;
-static int g_pmtkWriteResults[kPmtkCount] = {kPmtkUnset, kPmtkUnset, kPmtkUnset};
+static bool g_reinitActive = false;
 static bool g_pmtkWindowHit = false;
-static lwgps_t g_gps;
-static gps_data_t g_data;
-static uint32_t g_lastPollUs = 0;
-static uint8_t g_buffer[kGpsMaxRead + 1];
-static size_t g_lastReadLen = 0;
-static uint8_t g_raw[kGpsMaxRead];
-
-static void update_from_lwgps();
+static bool g_initProbeAcked = false;
+static bool g_initStartFailed = false;
+static bool g_readFailed = false;
+static int g_pmtkWriteResults[kPmtkCount] = {kPmtkUnset, kPmtkUnset, kPmtkUnset};
+static uint16_t g_rebootCount = 0U;
+static uint64_t g_nextReinitAllowedUs = 0U;
+static absolute_time_t g_deadline{};
+static uint32_t g_lastPollUs = 0U;
+static int g_asyncCount = 0;
+static uint8_t g_wakeByte = 0U;
+static uint8_t g_attempt = 0U;
+static uint8_t g_pmtkIdx = 0U;
+static uint8_t g_huntIdx = 0U;
+static char g_bannerWin[kStartupBannerLen]{};
+static size_t g_bannerFill = 0U;
+static lwgps_t g_gps{};
+static gps_data_t g_data{};
+static uint8_t g_buffer[kGpsMaxRead + 1U]{};
+static uint8_t g_raw[kGpsMaxRead]{};
+static size_t g_lastReadLen = 0U;
 
 static int filter_nmea(int ret, uint8_t* buffer, size_t max_len) {
     if (ret <= 0) {
@@ -71,89 +108,24 @@ static int filter_nmea(int ret, uint8_t* buffer, size_t max_len) {
     int32_t out = 0;
     for (int i = 0; i < ret; i++) {
         const uint8_t b = g_raw[static_cast<size_t>(i)];
-        if (b != kBusErr) {
-            if (static_cast<size_t>(out) >= max_len) {
-                break;
-            }
-            if (b == kNmeaLf) {
-                const bool have_cr = (out > 0) &&
-                    (buffer[static_cast<size_t>(out - 1)] == kNmeaCr);
-                if (have_cr) {
-                    buffer[static_cast<size_t>(out)] = b;
-                    out++;
-                }
-            } else {
-                buffer[static_cast<size_t>(out)] = b;
-                out++;
+        if (b == kBusErr) {
+            continue;
+        }
+        if (static_cast<size_t>(out) >= max_len) {
+            break;
+        }
+        if (b == kNmeaLf) {
+            const bool have_cr = (out > 0) &&
+                (buffer[static_cast<size_t>(out - 1)] == kNmeaCr);
+            if (!have_cr) {
+                continue;
             }
         }
+        buffer[static_cast<size_t>(out)] = b;
+        out++;
     }
     g_lastReadLen = static_cast<size_t>(out);
     return out;
-}
-
-static int read_nmea_data(uint8_t* buffer, size_t max_len) {
-    const int ret = i2c_master_read(kGpsPa1010dAddr, g_raw, max_len,
-                                    kGpsReadTimeoutUs);
-    return filter_nmea(ret, buffer, max_len);
-}
-
-enum class GpsSvc : uint8_t { kIdle = 0, kXfer, kSettle };
-
-static GpsSvc g_svc = GpsSvc::kIdle;
-static absolute_time_t g_settleAt{};
-static int g_asyncCount = 0;
-static bool g_readFailed = false;
-
-static bool service_idle() {
-    const uint32_t now_us = time_us_32();
-    if ((now_us - g_lastPollUs) < kPollMinUs) {
-        return false;
-    }
-    g_lastPollUs = now_us;
-    if (!i2c_master_read_async_start(kGpsPa1010dAddr, g_raw, kGpsMaxRead,
-                                     kGpsReadTimeoutUs)) {
-        g_readFailed = true;
-        return true;
-    }
-    g_svc = GpsSvc::kXfer;
-    return false;
-}
-
-static bool service_xfer() {
-    int result = 0;
-    const int st = i2c_master_read_async_poll(&result);
-    if (st == 0) {
-        return false;
-    }
-    g_svc = GpsSvc::kIdle;
-    if (st < 0 || result < 0) {
-        g_readFailed = true;
-        return true;
-    }
-    g_asyncCount = result;
-    g_settleAt = make_timeout_time_us(kPostReadUs);
-    g_svc = GpsSvc::kSettle;
-    return false;
-}
-
-static bool service_settle() {
-    if (!time_reached(g_settleAt)) {
-        return false;
-    }
-    g_svc = GpsSvc::kIdle;
-    const int len = filter_nmea(g_asyncCount, g_buffer, kGpsMaxRead);
-    if (len < 0) {
-        g_readFailed = true;
-        return true;
-    }
-    g_readFailed = false;
-    if (len > 0) {
-        g_buffer[static_cast<size_t>(len)] = '\0';
-        lwgps_process(&g_gps, g_buffer, static_cast<size_t>(len));
-        update_from_lwgps();
-    }
-    return true;
 }
 
 static void update_from_lwgps() {
@@ -163,14 +135,8 @@ static void update_from_lwgps() {
     g_data.speedKnots = static_cast<float>(g_gps.speed);
     g_data.speedMps = static_cast<float>(lwgps_to_speed(g_gps.speed, LWGPS_SPEED_MPS));
     g_data.courseDeg = static_cast<float>(g_gps.course);
-    if (g_gps.fix >= 1) {
-        if (g_gps.fix_mode == kGsaFixMode2d) {
-            g_data.fix = GPS_FIX_2D;
-        } else if (g_gps.fix_mode == kGsaFixMode3d) {
-            g_data.fix = GPS_FIX_3D;
-        } else {
-            g_data.fix = GPS_FIX_3D;  // GGA fix, GSA mode not yet latched
-        }
+    if (g_gps.fix >= 1U) {
+        g_data.fix = (g_gps.fix_mode == kGsaFixMode2d) ? GPS_FIX_2D : GPS_FIX_3D;
     } else {
         g_data.fix = GPS_FIX_NONE;
     }
@@ -183,290 +149,336 @@ static void update_from_lwgps() {
     g_data.second = g_gps.seconds;
     g_data.day = g_gps.date;
     g_data.month = g_gps.month;
-    g_data.year = kGpsYearBase + g_gps.year;
-    g_data.valid = lwgps_is_valid(&g_gps) && (g_data.fix >= GPS_FIX_2D);
+    g_data.year = static_cast<uint16_t>(kGpsYearBase + g_gps.year);
+    g_data.valid = (lwgps_is_valid(&g_gps) != 0U) && (g_data.fix >= GPS_FIX_2D);
     g_data.timeValid = (g_gps.time_valid != 0U);
     g_data.dateValid = (g_gps.date_valid != 0U);
     g_data.ggaFix = g_gps.fix;
     g_data.gsaFixMode = g_gps.fix_mode;
-    g_data.rmcValid = lwgps_is_valid(&g_gps);
+    g_data.rmcValid = (lwgps_is_valid(&g_gps) != 0U);
 }
 
-static void wake_bridge() {
-    // 1-byte poke only. A 255-byte drain here is the NMEA hunt, after PMTK;
-    // doing it first steals the cold-ACK window PMTK needs.
-    uint8_t wake = 0;
-    (void)i2c_master_read(kGpsPa1010dAddr, &wake, 1, kGpsReadTimeoutUs);
-    sleep_ms(kWakeGapMs);
-}
-
-static bool send_pmtk() {
-    g_pmtkWriteResults[0] = i2c_master_write(
-        kGpsPa1010dAddr, kPmtk314Sentence,
-        sizeof(kPmtk314Sentence) - 1, kGpsReadTimeoutUs);
-    sleep_ms(kPmtkGapMs);
-    g_pmtkWriteResults[1] = i2c_master_write(
-        kGpsPa1010dAddr, kPmtk220Sentence,
-        sizeof(kPmtk220Sentence) - 1, kGpsReadTimeoutUs);
-    sleep_ms(kPmtkGapMs);
-    g_pmtkWriteResults[2] = i2c_master_write(
-        kGpsPa1010dAddr, kPmtk314Sentence,
-        sizeof(kPmtk314Sentence) - 1, kGpsReadTimeoutUs);
-    sleep_ms(kPmtkGapMs);
-    return (g_pmtkWriteResults[0] > 0) && (g_pmtkWriteResults[1] > 0) &&
-           (g_pmtkWriteResults[2] > 0);
-}
-
-static bool find_nmea() {
-    // After PMTK. GlobalTop: one 255-byte packet, then 2 ms refill.
-    // 1-byte hunt never saw '$' (window_hit:0 with 3D fix). 8x255 with
-    // 150 ms gaps was a twist-era wedge (LL 47); 4 packets + 2 ms is the
-    // vendor drain, not that loop.
-    for (int retry = 0; retry < kNmeaHuntTries; retry++) {
-        int ret = i2c_master_read(kGpsPa1010dAddr, g_buffer, kGpsMaxRead,
-                                  kGpsReadTimeoutUs);
-        busy_wait_us(kPostReadUs);
-        if (ret > 0) {
-            for (int i = 0; i < ret; i++) {
-                if (g_buffer[static_cast<size_t>(i)] == kNmeaStart) {
-                    return true;
-                }
-            }
+static bool scan_startup_banner(const uint8_t* data, size_t len) {
+    bool found = false;
+    for (size_t i = 0; i < len; i++) {
+        const char ch = static_cast<char>(data[i]);
+        if (g_bannerFill < kStartupBannerLen) {
+            g_bannerWin[g_bannerFill] = ch;
+            g_bannerFill++;
+        } else {
+            memmove(g_bannerWin, g_bannerWin + 1, kStartupBannerLen - 1U);
+            g_bannerWin[kStartupBannerLen - 1U] = ch;
+        }
+        if ((g_bannerFill == kStartupBannerLen) &&
+            (memcmp(g_bannerWin, kStartupBanner, kStartupBannerLen) == 0)) {
+            g_rebootCount++;
+            g_bannerFill = 0U;
+            found = true;
         }
     }
-    return false;
+    return found;
 }
 
-bool gps_pa1010d_init() {
-    lwgps_init(&g_gps);
-    memset(&g_data, 0, sizeof(g_data));
-    // Respect GlobalTop 2 ms refill / wake gap after init_gps()'s 0x10 probe.
-    sleep_ms(kWakeGapMs);
-    wake_bridge();
-    if (!send_pmtk()) {
-        sleep_ms(kWakeGapMs);
-        wake_bridge();
-        (void)send_pmtk();
-    }
-    const bool pmtk_ok = (g_pmtkWriteResults[0] > 0) &&
-                         (g_pmtkWriteResults[1] > 0) &&
-                         (g_pmtkWriteResults[2] > 0);
-    g_pmtkWindowHit = pmtk_ok && find_nmea();
-    g_initialized = pmtk_ok;
-    return g_initialized;
-}
-
-enum class InitStep : uint8_t {
-    kIdle = 0,
-    kProbeWait,
-    kWakeWait,
-    kPmtkWriteWait,
-    kPmtkGapWait,
-    kRetryWakeGap,
-    kRetryWakeWait,
-    kHuntReadWait,
-    kHuntGapWait,
-};
-
-static InitStep g_initStep = InitStep::kIdle;
-static absolute_time_t g_initDeadline{};
-static uint8_t g_initWakeByte = 0;
-static uint8_t g_initAttempt = 0;
-static uint8_t g_initPmtkIdx = 0;
-static uint8_t g_initHuntIdx = 0;
-static bool g_initProbeAcked = false;
-static bool g_initStartFailed = false;
-
-static bool init_pmtk_all_ok() {
+static bool pmtk_all_ok() {
     return (g_pmtkWriteResults[0] > 0) &&
            (g_pmtkWriteResults[1] > 0) &&
            (g_pmtkWriteResults[2] > 0);
 }
 
-static void init_arm_pmtk(uint8_t idx) {
+static void arm_pmtk(uint8_t idx) {
     static const uint8_t* const kCmds[kPmtkCount] = {
         kPmtk314Sentence, kPmtk220Sentence, kPmtk314Sentence
     };
     static const size_t kLens[kPmtkCount] = {
-        sizeof(kPmtk314Sentence) - 1U,
-        sizeof(kPmtk220Sentence) - 1U,
-        sizeof(kPmtk314Sentence) - 1U,
+        kPmtk314Len, kPmtk220Len, kPmtk314Len
     };
-    if (idx < kPmtkCount &&
+    if ((idx < kPmtkCount) &&
         i2c_master_write_async_start(kGpsPa1010dAddr, kCmds[idx], kLens[idx],
                                      kGpsReadTimeoutUs)) {
-        g_initStep = InitStep::kPmtkWriteWait;
+        g_state = GpsState::kPmtkXfer;
         return;
     }
     if (idx < kPmtkCount) {
         g_pmtkWriteResults[idx] = -1;
     }
-    g_initDeadline = make_timeout_time_us(kPmtkGapMs * 1000U);
-    g_initStep = InitStep::kPmtkGapWait;
+    g_deadline = make_timeout_time_us(static_cast<uint64_t>(kPmtkGapMs) * kUsPerMs);
+    g_state = GpsState::kPmtkGap;
 }
 
-static void init_arm_hunt_read() {
+static void arm_hunt_read() {
     if (i2c_master_read_async_start(kGpsPa1010dAddr, g_buffer, kGpsMaxRead,
                                     kGpsReadTimeoutUs)) {
-        g_initStep = InitStep::kHuntReadWait;
+        g_state = GpsState::kHuntXfer;
         return;
     }
-    g_initDeadline = make_timeout_time_us(kPostReadUs);
-    g_initStep = InitStep::kHuntGapWait;
+    g_deadline = make_timeout_time_us(kPostReadUs);
+    g_state = GpsState::kHuntGap;
 }
 
-static GpsPa1010dInitStatus init_step_probe() {
+static GpsPa1010dInitStatus enter_running(bool window_hit) {
+    g_pmtkWindowHit = window_hit;
+    g_initialized = true;
+    g_reinitActive = false;
+    g_bannerFill = 0U;
+    g_lastPollUs = time_us_32();
+    g_state = GpsState::kRunning;
+    return GpsPa1010dInitStatus::kDone;
+}
+
+static GpsPa1010dInitStatus step_probe_xfer() {
     int res = 0;
     const int st = i2c_master_read_async_poll(&res);
     if (st == 0) {
         return GpsPa1010dInitStatus::kBusy;
     }
-    if (st < 0 || res <= 0) {
-        (void)i2c_master_recover_bus();
-        g_initStep = InitStep::kIdle;
+    if ((st < 0) || (res <= 0)) {
+        // LL 28 / f17ae3da: never 9-clock bit-bang on a simple NACK (SDA=1).
+        g_state = GpsState::kIdle;
         return GpsPa1010dInitStatus::kFailed;
     }
     g_initProbeAcked = true;
-    g_initDeadline = make_timeout_time_us(kWakeGapMs * 1000U);
-    g_initStep = InitStep::kWakeWait;
+    g_deadline = make_timeout_time_us(static_cast<uint64_t>(kWakeGapMs) * kUsPerMs);
+    g_state = GpsState::kWakeGap;
     return GpsPa1010dInitStatus::kBusy;
 }
 
-static GpsPa1010dInitStatus init_step_wake() {
-    if (!time_reached(g_initDeadline)) {
+static GpsPa1010dInitStatus step_wake_gap() {
+    if (!time_reached(g_deadline)) {
         return GpsPa1010dInitStatus::kBusy;
     }
-    g_initPmtkIdx = 0U;
-    init_arm_pmtk(0U);
+    g_pmtkIdx = 0U;
+    arm_pmtk(0U);
     return GpsPa1010dInitStatus::kBusy;
 }
 
-static GpsPa1010dInitStatus init_step_pmtk_write() {
+static GpsPa1010dInitStatus step_pmtk_xfer() {
     int res = 0;
     const int st = i2c_master_write_async_poll(&res);
     if (st == 0) {
         return GpsPa1010dInitStatus::kBusy;
     }
-    if (g_initPmtkIdx < kPmtkCount) {
-        g_pmtkWriteResults[g_initPmtkIdx] = (st > 0) ? res : ((res < 0) ? res : -1);
+    if (g_pmtkIdx < kPmtkCount) {
+        g_pmtkWriteResults[g_pmtkIdx] = (st > 0) ? res : ((res < 0) ? res : -1);
     }
-    g_initDeadline = make_timeout_time_us(kPmtkGapMs * 1000U);
-    g_initStep = InitStep::kPmtkGapWait;
+    g_deadline = make_timeout_time_us(static_cast<uint64_t>(kPmtkGapMs) * kUsPerMs);
+    g_state = GpsState::kPmtkGap;
     return GpsPa1010dInitStatus::kBusy;
 }
 
-static GpsPa1010dInitStatus init_step_pmtk_gap() {
-    if (!time_reached(g_initDeadline)) {
+static GpsPa1010dInitStatus step_pmtk_gap() {
+    if (!time_reached(g_deadline)) {
         return GpsPa1010dInitStatus::kBusy;
     }
-    g_initPmtkIdx++;
-    if (g_initPmtkIdx < kPmtkCount) {
-        init_arm_pmtk(g_initPmtkIdx);
+    g_pmtkIdx++;
+    if (g_pmtkIdx < kPmtkCount) {
+        arm_pmtk(g_pmtkIdx);
         return GpsPa1010dInitStatus::kBusy;
     }
-    if (!init_pmtk_all_ok()) {
-        if (g_initAttempt == 0U) {
-            g_initAttempt = 1U;
-            g_initDeadline = make_timeout_time_us(kWakeGapMs * 1000U);
-            g_initStep = InitStep::kRetryWakeGap;
+    if (!pmtk_all_ok()) {
+        if (g_attempt == 0U) {
+            g_attempt = 1U;
+            g_deadline = make_timeout_time_us(static_cast<uint64_t>(kWakeGapMs) * kUsPerMs);
+            g_state = GpsState::kRetryWakeGap;
             return GpsPa1010dInitStatus::kBusy;
         }
+        if (g_reinitActive) {
+            g_reinitActive = false;
+            g_readFailed = true;
+            g_lastPollUs = time_us_32();
+            g_state = GpsState::kRunning;
+            return GpsPa1010dInitStatus::kFailed;
+        }
         g_initialized = false;
-        g_initStep = InitStep::kIdle;
+        g_state = GpsState::kIdle;
         return GpsPa1010dInitStatus::kFailed;
     }
-    g_initHuntIdx = 0U;
-    init_arm_hunt_read();
+    g_huntIdx = 0U;
+    arm_hunt_read();
     return GpsPa1010dInitStatus::kBusy;
 }
 
-static GpsPa1010dInitStatus init_step_retry_wake_gap() {
-    if (!time_reached(g_initDeadline)) {
+static GpsPa1010dInitStatus step_retry_wake_gap() {
+    if (!time_reached(g_deadline)) {
         return GpsPa1010dInitStatus::kBusy;
     }
-    if (i2c_master_read_async_start(kGpsPa1010dAddr, &g_initWakeByte, 1U,
+    if (i2c_master_read_async_start(kGpsPa1010dAddr, &g_wakeByte, 1U,
                                     kGpsReadTimeoutUs)) {
-        g_initStep = InitStep::kRetryWakeWait;
+        g_state = GpsState::kRetryWakeXfer;
         return GpsPa1010dInitStatus::kBusy;
     }
-    g_initDeadline = make_timeout_time_us(kWakeGapMs * 1000U);
-    g_initStep = InitStep::kWakeWait;
+    g_deadline = make_timeout_time_us(static_cast<uint64_t>(kWakeGapMs) * kUsPerMs);
+    g_state = GpsState::kWakeGap;
     return GpsPa1010dInitStatus::kBusy;
 }
 
-static GpsPa1010dInitStatus init_step_retry_wake_wait() {
+static GpsPa1010dInitStatus step_retry_wake_xfer() {
     int res = 0;
     if (i2c_master_read_async_poll(&res) == 0) {
         return GpsPa1010dInitStatus::kBusy;
     }
-    g_initDeadline = make_timeout_time_us(kWakeGapMs * 1000U);
-    g_initStep = InitStep::kWakeWait;
+    g_deadline = make_timeout_time_us(static_cast<uint64_t>(kWakeGapMs) * kUsPerMs);
+    g_state = GpsState::kWakeGap;
     return GpsPa1010dInitStatus::kBusy;
 }
 
-static GpsPa1010dInitStatus init_finish(bool window_hit) {
-    g_pmtkWindowHit = window_hit;
-    g_initialized = true;
-    g_svc = GpsSvc::kIdle;
-    g_lastPollUs = time_us_32();
-    g_initStep = InitStep::kIdle;
-    return GpsPa1010dInitStatus::kDone;
-}
-
-static GpsPa1010dInitStatus init_step_hunt_read() {
+static GpsPa1010dInitStatus step_hunt_xfer() {
     int res = 0;
     const int st = i2c_master_read_async_poll(&res);
     if (st == 0) {
         return GpsPa1010dInitStatus::kBusy;
     }
-    if (st > 0 && res > 0) {
+    if ((st > 0) && (res > 0)) {
         for (int i = 0; i < res; i++) {
-            if (g_buffer[static_cast<size_t>(i)] == kNmeaStart) {
-                return init_finish(true);
+            if (g_buffer[static_cast<size_t>(i)] == static_cast<uint8_t>(kNmeaStart)) {
+                return enter_running(true);
             }
         }
     }
-    g_initDeadline = make_timeout_time_us(kPostReadUs);
-    g_initStep = InitStep::kHuntGapWait;
+    g_deadline = make_timeout_time_us(kPostReadUs);
+    g_state = GpsState::kHuntGap;
     return GpsPa1010dInitStatus::kBusy;
 }
 
-static GpsPa1010dInitStatus init_step_hunt_gap() {
-    if (!time_reached(g_initDeadline)) {
+static GpsPa1010dInitStatus step_hunt_gap() {
+    if (!time_reached(g_deadline)) {
         return GpsPa1010dInitStatus::kBusy;
     }
-    g_initHuntIdx++;
-    if (g_initHuntIdx < kNmeaHuntTries) {
-        init_arm_hunt_read();
+    g_huntIdx++;
+    if (g_huntIdx < kNmeaHuntTries) {
+        arm_hunt_read();
         return GpsPa1010dInitStatus::kBusy;
     }
-    return init_finish(false);
+    return enter_running(false);
+}
+
+static GpsPa1010dInitStatus step_config_machine() {
+    switch (g_state) {
+        case GpsState::kProbeXfer:     return step_probe_xfer();
+        case GpsState::kWakeGap:       return step_wake_gap();
+        case GpsState::kPmtkXfer:      return step_pmtk_xfer();
+        case GpsState::kPmtkGap:       return step_pmtk_gap();
+        case GpsState::kRetryWakeGap:  return step_retry_wake_gap();
+        case GpsState::kRetryWakeXfer: return step_retry_wake_xfer();
+        case GpsState::kHuntXfer:      return step_hunt_xfer();
+        case GpsState::kHuntGap:       return step_hunt_gap();
+        case GpsState::kRebootSettle:
+            return step_retry_wake_gap();
+        case GpsState::kRunning:
+            return GpsPa1010dInitStatus::kDone;
+        case GpsState::kIdle:
+        case GpsState::kPollXfer:
+        case GpsState::kPollRefill:
+        default:
+            return GpsPa1010dInitStatus::kIdle;
+    }
+}
+
+static void start_mid_session_reinit() {
+    const uint64_t now_us = time_us_64();
+    if (now_us < g_nextReinitAllowedUs) {
+        return;
+    }
+    g_nextReinitAllowedUs = now_us + kReinitCooldownUs;
+    g_reinitActive = true;
+    g_attempt = 0U;
+    g_pmtkIdx = 0U;
+    g_huntIdx = 0U;
+    for (uint8_t i = 0U; i < kPmtkCount; i++) {
+        g_pmtkWriteResults[i] = kPmtkUnset;
+    }
+    g_deadline = make_timeout_time_us(kRebootSettleUs);
+    g_state = GpsState::kRebootSettle;
+}
+
+static void ingest_filtered_nmea(int len) {
+    if (len <= 0) {
+        return;
+    }
+    g_buffer[static_cast<size_t>(len)] = '\0';
+    lwgps_process(&g_gps, g_buffer, static_cast<size_t>(len));
+    update_from_lwgps();
+    if (scan_startup_banner(g_buffer, static_cast<size_t>(len))) {
+        start_mid_session_reinit();
+    }
+}
+
+static bool step_poll_idle() {
+    const uint32_t now_us = time_us_32();
+    if ((now_us - g_lastPollUs) < kPollMinUs) {
+        return false;
+    }
+    g_lastPollUs = now_us;
+    if (!i2c_master_read_async_start(kGpsPa1010dAddr, g_raw, kGpsMaxRead,
+                                     kGpsReadTimeoutUs)) {
+        g_readFailed = true;
+        return true;
+    }
+    g_state = GpsState::kPollXfer;
+    return false;
+}
+
+static bool step_poll_xfer() {
+    int result = 0;
+    const int st = i2c_master_read_async_poll(&result);
+    if (st == 0) {
+        return false;
+    }
+    g_state = GpsState::kRunning;
+    if ((st < 0) || (result < 0)) {
+        g_readFailed = true;
+        return true;
+    }
+    g_asyncCount = result;
+    g_deadline = make_timeout_time_us(kPostReadUs);
+    g_state = GpsState::kPollRefill;
+    return false;
+}
+
+static bool step_poll_refill() {
+    if (!time_reached(g_deadline)) {
+        return false;
+    }
+    g_state = GpsState::kRunning;
+    const int len = filter_nmea(g_asyncCount, g_buffer, kGpsMaxRead);
+    if (len < 0) {
+        g_readFailed = true;
+        return true;
+    }
+    g_readFailed = false;
+    ingest_filtered_nmea(len);
+    return true;
 }
 
 void gps_pa1010d_init_start() {
     lwgps_init(&g_gps);
     memset(&g_data, 0, sizeof(g_data));
+    memset(g_bannerWin, 0, sizeof(g_bannerWin));
+    g_bannerFill = 0U;
     g_initialized = false;
+    g_reinitActive = false;
     g_pmtkWindowHit = false;
-    for (uint8_t i = 0; i < kPmtkCount; i++) {
+    g_readFailed = false;
+    g_rebootCount = 0U;
+    g_nextReinitAllowedUs = 0U;
+    g_lastReadLen = 0U;
+    for (uint8_t i = 0U; i < kPmtkCount; i++) {
         g_pmtkWriteResults[i] = kPmtkUnset;
     }
     g_initProbeAcked = false;
     g_initStartFailed = false;
-    g_initAttempt = 0U;
-    g_initPmtkIdx = 0U;
-    g_initHuntIdx = 0U;
+    g_attempt = 0U;
+    g_pmtkIdx = 0U;
+    g_huntIdx = 0U;
     if (!i2c_master_lines_idle()) {
         (void)i2c_master_reset();
     }
-    if (i2c_master_read_async_start(kGpsPa1010dAddr, &g_initWakeByte, 1U,
+    if (i2c_master_read_async_start(kGpsPa1010dAddr, &g_wakeByte, 1U,
                                     kGpsReadTimeoutUs)) {
-        g_initStep = InitStep::kProbeWait;
+        g_state = GpsState::kProbeXfer;
         return;
     }
-    (void)i2c_master_recover_bus();
     g_initStartFailed = true;
-    g_initStep = InitStep::kIdle;
+    g_state = GpsState::kIdle;
 }
 
 GpsPa1010dInitStatus gps_pa1010d_init_service() {
@@ -474,42 +486,30 @@ GpsPa1010dInitStatus gps_pa1010d_init_service() {
         g_initStartFailed = false;
         return GpsPa1010dInitStatus::kFailed;
     }
-    switch (g_initStep) {
-        case InitStep::kProbeWait:     return init_step_probe();
-        case InitStep::kWakeWait:      return init_step_wake();
-        case InitStep::kPmtkWriteWait: return init_step_pmtk_write();
-        case InitStep::kPmtkGapWait:   return init_step_pmtk_gap();
-        case InitStep::kRetryWakeGap:  return init_step_retry_wake_gap();
-        case InitStep::kRetryWakeWait: return init_step_retry_wake_wait();
-        case InitStep::kHuntReadWait:  return init_step_hunt_read();
-        case InitStep::kHuntGapWait:   return init_step_hunt_gap();
-        case InitStep::kIdle:
-        default:                       return GpsPa1010dInitStatus::kIdle;
+    return step_config_machine();
+}
+
+bool gps_pa1010d_init() {
+    // Respect GlobalTop post-probe wake gap after main.cpp's 0x10 presence probe.
+    sleep_ms(kWakeGapMs);
+    gps_pa1010d_init_start();
+    for (uint32_t slice = 0U; slice < kSyncInitMaxSlices; slice++) {
+        const GpsPa1010dInitStatus st = gps_pa1010d_init_service();
+        if (st == GpsPa1010dInitStatus::kDone) {
+            return true;
+        }
+        if (st == GpsPa1010dInitStatus::kFailed) {
+            return false;
+        }
+        sleep_ms(kSyncInitSleepMs);
     }
+    g_initialized = false;
+    g_state = GpsState::kIdle;
+    return false;
 }
 
 bool gps_pa1010d_init_probe_acked() {
     return g_initProbeAcked;
-}
-
-void gps_pa1010d_get_debug_status(char* buf, size_t len) {
-    if (buf == nullptr || len == 0) {
-        return;
-    }
-    etl::string<96> tmp;
-    tmp.append("PMTK writes: [");
-    etl::to_string(g_pmtkWriteResults[0], tmp, true);
-    tmp.append(",");
-    etl::to_string(g_pmtkWriteResults[1], tmp, true);
-    tmp.append(",");
-    etl::to_string(g_pmtkWriteResults[2], tmp, true);
-    tmp.append("]  window_hit:");
-    etl::to_string(g_pmtkWindowHit ? 1 : 0, tmp, true);
-    tmp.append("  init:");
-    etl::to_string(g_initialized ? 1 : 0, tmp, true);
-    const size_t n = (tmp.size() < (len - 1U)) ? tmp.size() : (len - 1U);
-    memcpy(buf, tmp.data(), n);
-    buf[n] = '\0';
 }
 
 bool gps_pa1010d_ready() {
@@ -520,13 +520,17 @@ bool gps_pa1010d_service() {
     if (!g_initialized) {
         return false;
     }
-    if (g_svc == GpsSvc::kXfer) {
-        return service_xfer();
+    if (g_reinitActive) {
+        (void)step_config_machine();
+        return false;
     }
-    if (g_svc == GpsSvc::kSettle) {
-        return service_settle();
+    if (g_state == GpsState::kPollXfer) {
+        return step_poll_xfer();
     }
-    return service_idle();
+    if (g_state == GpsState::kPollRefill) {
+        return step_poll_refill();
+    }
+    return step_poll_idle();
 }
 
 bool gps_pa1010d_consume_read_ok() {
@@ -544,17 +548,14 @@ bool gps_pa1010d_update() {
         return true;
     }
     g_lastPollUs = now_us;
-    int len = read_nmea_data(g_buffer, kGpsMaxRead);
+    const int ret = i2c_master_read(kGpsPa1010dAddr, g_raw, kGpsMaxRead,
+                                    kGpsReadTimeoutUs);
+    const int len = filter_nmea(ret, g_buffer, kGpsMaxRead);
     busy_wait_us(kPostReadUs);
     if (len < 0) {
         return false;
     }
-    if (len == 0) {
-        return true;
-    }
-    g_buffer[static_cast<size_t>(len)] = '\0';
-    lwgps_process(&g_gps, g_buffer, static_cast<size_t>(len));
-    update_from_lwgps();
+    ingest_filtered_nmea(len);
     return true;
 }
 
@@ -571,10 +572,36 @@ bool gps_pa1010d_has_fix() {
 }
 
 bool gps_pa1010d_get_last_raw(const uint8_t** buf, size_t* len) {
-    if (!g_initialized || g_lastReadLen == 0 || buf == nullptr || len == nullptr) {
+    if (!g_initialized || (g_lastReadLen == 0U) || (buf == nullptr) || (len == nullptr)) {
         return false;
     }
     *buf = g_buffer;
     *len = g_lastReadLen;
     return true;
+}
+
+uint16_t gps_pa1010d_reboot_count() {
+    return g_rebootCount;
+}
+
+void gps_pa1010d_get_debug_status(char* buf, size_t len) {
+    if ((buf == nullptr) || (len == 0U)) {
+        return;
+    }
+    etl::string<96> tmp;
+    tmp.append("PMTK writes: [");
+    etl::to_string(g_pmtkWriteResults[0], tmp, true);
+    tmp.append(",");
+    etl::to_string(g_pmtkWriteResults[1], tmp, true);
+    tmp.append(",");
+    etl::to_string(g_pmtkWriteResults[2], tmp, true);
+    tmp.append("]  window_hit:");
+    etl::to_string(g_pmtkWindowHit ? 1 : 0, tmp, true);
+    tmp.append("  init:");
+    etl::to_string(g_initialized ? 1 : 0, tmp, true);
+    tmp.append("  rst:");
+    etl::to_string(static_cast<unsigned>(g_rebootCount), tmp, true);
+    const size_t n = (tmp.size() < (len - 1U)) ? tmp.size() : (len - 1U);
+    memcpy(buf, tmp.data(), n);
+    buf[n] = '\0';
 }
