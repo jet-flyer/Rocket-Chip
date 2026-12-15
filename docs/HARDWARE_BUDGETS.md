@@ -9,6 +9,20 @@
 
 ---
 
+## Plan-Stage MCU Resource Budget Checklist
+
+Review these hardware and MCU budgets before approving any non-trivial code plan. Core `starcom/` changes must also check this table because RocketChip targets the RP2350 directly.
+
+| Resource | Target / Ceiling | Verification |
+|----------|------------------|--------------|
+| SRAM (`.data` + `.bss`) | `520 KiB` total; warn above `75%`, fail above `85%` | `scripts/audit/check_elf_budget.py` (pre-commit Gate 4) |
+| Core 0 / Core 1 stacks | `4 KiB` per core with MPU guard; warn above `1024 B` local frame | `scripts/analyze_stack_usage.sh` (`-fstack-usage` build) |
+| Flash image (`.text` + `.data`) | Fail above `2 MiB` (`4 MiB` XIP window budget check) | `scripts/audit/check_elf_budget.py` (pre-commit Gate 4) |
+| PIO state machines | `3` blocks x `4` SMs (`12` total; `PIO1` reserved for fault beacon) | `docs/hardware/PIO_BUDGET.md` |
+| Bus / flash timing | `400 kHz` I2C, SPI radio contention, no unbudgeted flash stalls in ARMED..LANDED | Spec sheet + timing trace |
+
+---
+
 ## I2C Bus Timing (400kHz Fast Mode)
 
 Measured at IVP-13 (2026-02-05), single-core polling on Core 0.
@@ -55,7 +69,16 @@ RP2350 has 3 PIO blocks x 4 state machines = 12 total.
 
 ## Memory
 
-Measured from `arm-none-eabi-size -A build_flight/rocketchip.elf` (flight binary,
+Current baseline measured 2026-12-14 (`89f7e2b6`, `arm-none-eabi-size` via `scripts/audit/check_elf_budget.py`):
+
+| Image | Flash (`.text` + `.data`) | SRAM (`.data` + `.bss`) | SRAM % of `520 KiB` | Notes |
+|-------|---------------------------|-------------------------|---------------------|-------|
+| Vehicle Desk (`build_flight`) | `299.6 KiB` (`306,756 B`) | `321.2 KiB` (`328,924 B`) | `61.8%` | `ROCKETCHIP_DEV_MODE=ON` |
+| Station Desk (`build_station_flight`) | `297.3 KiB` (`304,484 B`) | `117.5 KiB` (`120,328 B`) | `22.6%` | `ROCKETCHIP_DEV_MODE=ON` |
+| Vehicle Field (`build_flight_field`) | `281.9 KiB` (`288,636 B`) | `320.2 KiB` (`327,844 B`) | `61.6%` | `ROCKETCHIP_DEV_MODE=OFF` |
+| Station Field (`build_station_flight_field`) | `285.8 KiB` (`292,700 B`) | `116.5 KiB` (`119,248 B`) | `22.4%` | `ROCKETCHIP_DEV_MODE=OFF` |
+
+Historical baseline measured from `arm-none-eabi-size -A build_flight/rocketchip.elf` (flight binary,
 2026-04-16, post-IVP-131). Reproduce:
 ```bash
 cd build_flight && cmake --build . && arm-none-eabi-size -A rocketchip.elf

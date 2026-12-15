@@ -38,10 +38,6 @@ Short index of live parallel work that `git worktree list` alone may not explain
 
 Active work before FSK and before first flight. The AO / QEP row sets the run order.
 
-### HIGH PRIORITY: function-length check does not count the way Holzmann does (Nathan, 2026-11-28)
-
-clang-tidy `readability-function-size` `LineThreshold: 60` (`.clang-tidy` and `starcom/.clang-tidy`) counts raw lines from the opening to the closing brace, comments and blank lines included; clang-tidy has no option to skip them. Power of Ten Rule 4 (https://spinroot.com/p10/rule4.html) counts after K&R reformatting with comments and blank lines stripped, N in 50..100; its Notes give a variant of about 30 lines per compound statement. So the check penalizes comments and misses statements crammed onto one line. Fix (Goddard): clang-format a temp copy to a K&R-like style, then `lizard -T nloc=60 -T cyclomatic_complexity=20` (nloc skips comments and blanks; do not use `-L`, which counts raw lines; cyclomatic 20 covers JSF AV Rule 3). Flag about 60-70 for a person to review, fail only above. Keep the clang-tidy raw count as a looser warning-only backstop. Work around it for now: the four generated STARS handlers (Root, S50, S60, S61) go in as a recorded exception that is not a full bypass of the rule.
-
 ### AO / QEP order: settle before FSK work (2026-10-11, Council 2026-10-21)
 
 Source: `docs/reports/2026-10-11_goddard_ao_qep_audit.md`. Suggestions only; Nathan decides the split before any FSK pivot code.
@@ -75,11 +71,6 @@ Modules to rewrite from scratch rather than patch. Add rows as they turn up.
 3. **Command resend untested:** the baseline sent only Expedited traffic, so `copp_rtx=0` does not prove resend works. Folds in: DISARM got no ack in the push-gate soaks, plus Duke's note on it (unchecked); station stuck at ABORT (seen again after the 2026-10-21 bench).
 4. **"Lock" never goes stale (code-read, 2026-10-19):** every "lock" is `fop.plcw_heard && mac_mode == active` (`ao_telemetry.cpp` `peer_plcw`); `synch_timeout = 0` in `src/starcom_adapt/byte_pump.cpp`; vehicle `t` and RC_OS text (`rc_os_commands.cpp`, `ao_rcos.cpp`) print "lock" with no freshness check (only the pad RF Link row adds `rf_live`). Seen 2026-10-19: station USB died, vehicle TX froze, vehicle still said lock. To do: rename to "COP-P sync", nonzero `synch_timeout` (a multiple of station PLCW_Repeat_Interval), start the timer on silence too, drop the indicator on expiry. Prox-1 reading (Duke): `starcom/AGENT_WHITEBOARD.md`, "COP-P sync indication".
 
-### Small firmware / script fixes (Buzz) (2026-10-19..21)
-
-- **`pre_push_gate.py --help`** does not act as a help call (deferred from the 2026-10-21 wrap; details not written down, re-check first).
-- **`pre_push_gate.py` role table** (about line 125) still marks the vehicle as the SWD board; the station is never offered Path 2 (SWD) flash steps. Harmless (code-read 2026-10-19).
-
 ### Power SET reject codes on hardware (2026-10-21)
 
 Two-board soak of `7abfea14` done (baseline report, "Push-gate soaks (2026-10-21)"). The SET replies (2-17 accept, reject codes, +20 opt-in) cannot be benched on this firmware: the station only steps 2 dBm presets, and MAVLink returns UNSUPPORTED. Needs Nathan's pick: a station power SET command, or a test build with a non-2 dBm preset. The test script for the SET command (`scripts/power_set_check.py`) was never committed and was deleted 2026-10-31; rewrite it if the SET command is picked.
@@ -103,12 +94,6 @@ Both `.clang-tidy` files glue comments into `Checks:` (root: 10 checks off, Star
 
 JSF 60/61 (braces on own lines) are mandatory "will" rules with no exception (JSF Rev C 4.2.1, AV Rule 5), but all code uses K&R, and `docs/audits/STANDARDS_AUDIT_2026-02-07.md:271-272` is a false PASS; the `standards/CODING_STANDARDS.md:63` camelBack override of JSF 45/51/52 gives no reason (`docs/audits/RULE_VERIFIABILITY_TRIAGE.md:466` says only "repo-owner authorized"); JPL C puts naming and formatting out of its scope and Power of 10 has no layout or naming rule (Goddard, checked against both texts), so JSF governs; MISRA not checked. After Starcom and `src/starcom_adapt/` change to JSF 60/61 (W2), Starcom and the rest of RC use different brace styles, and `src/starcom_adapt/` differs from the rest of `src/`, until the RC-wide change lands; this row tracks that known mismatch. `CODING_STANDARDS.md:56` ("accepted deviation FP-1"; FP-1 closed 2026-05-13) and `:97` ("`#pragma once` is a live deviation"; RC has none) are also out of date; note only for now, so `CODING_STANDARDS.md` needs a deeper review later. RC master audit item; Starcom W2 converts Starcom and `src/starcom_adapt/` now (Nathan, 2026-10-30) (`starcom/docs/audits/STARCOM_AUDIT_2026-10-29.md`, Section 2).
 
-### Starcom host tests: plain `cmake` picks Clang (2026-10-30)
-
-`cmake -S starcom -B <dir> -G Ninja` with no compiler named picks LLVM Clang on the PC. Its linker rejects the `-Wl,--wrap=malloc/calloc/realloc` flags (`starcom/tests/CMakeLists.txt:32-34`), so `starcom_tests` does not link. With `-DCMAKE_CXX_COMPILER` set to MinGW `g++` it builds and passes. Make the build pick MinGW, or skip the wrap flags when the compiler is Clang. Not changed in the redundant-cast fix.
-
-Update (Nathan, 2026-12-05): repo hooks and scripts must not name a Windows-only tool unless they label it as Windows-only. Proposed fix: the hook calls a CMake preset, and the preset names the toolchain. `--wrap` works with the GNU linker on Linux and with a GNU-target toolchain on Windows (MinGW, Clang set to the GNU target, or WSL gcc). It does not work with the Apple linker on macOS (Goddard). The build must stop with a clear error when the heap trap cannot link, not skip the check. Do this with the script review above, together with the proposed Starcom pre-commit test step.
-
 ### Starcom coding tests and citations: notes from the sign-conversion fix (2026-10-30, Duke)
 
 - `starcom/src/ccsds/conv.cpp` already cites `131.0-B-6 §4.3`. `starcom/tests/unit/test_coding.cpp` cites `131.0-B-6` section 4.3 / section 8.4 (B-5 3.3→B-6 4.3 convolutional; B-5 7.4→B-6 8.4 LDPC family, checked in 131.0-B-6 EC1). B-5 is superseded. 211.2-B-3 refers to 131.0-B-3. The values are the same in all three, so nothing on air changes.
@@ -119,13 +104,12 @@ Update (Nathan, 2026-12-05): repo hooks and scripts must not name a Windows-only
 ### Pre-commit hook positive controls + gaps (TODO) (2026-10-21)
 
 Hook still works; no change now. Gaps found in a read-only inventory:
-1. G3 ignores the `cmake --build build_host` result; ctest can pass on old binaries.
-2. Silent skips: G2 (no clang-tidy or `build/compile_commands.json`), G3 (no `build_host`), G4 (python missing or classifier crash).
-3. G1 matches only the literal `<stdio.h>` in `src/*.cpp`; G2 skips `src/cli/**` and all `.h` files.
-4. The audit-cycle citation check (online) runs on every commit; candidate fix `ctest -LE audit-cycle`.
-5. G3 and G4 build the working tree, not the staged snapshot.
-6. No LF/BOM or CHANGELOG checks exist.
-7. Add a stack-usage check and a firmware size check (Nathan, 2026-12-01). `scripts/analyze_stack_usage.sh` exists; the hook does not run it. *Added 2026-12-11 from unmerged branch `grok/wb-usb-hub` (`ac9cba4c`, now deleted) during the worktree cleanup.*
+1. Silent skips: G2 (no clang-tidy or `build/compile_commands.json`), G3 (no `build_host`), G4 (python missing or classifier crash).
+2. G1 matches only the literal `<stdio.h>` in `src/*.cpp`; G2 skips `src/cli/**` and all `.h` files.
+3. The audit-cycle citation check (online) runs on every commit; candidate fix `ctest -LE audit-cycle`.
+4. G3 and G4 build the working tree, not the staged snapshot.
+5. No LF/BOM or CHANGELOG checks exist.
+6. Stack-usage check (`scripts/analyze_stack_usage.sh`) still requires a `-fstack-usage` build and is not wired into the hook (the RP2350 Flash/SRAM ELF size check now runs in Gate 4 via `scripts/audit/check_elf_budget.py`).
 
 Plan: scratch `git worktree add` at HEAD in a temp folder, configure the build dirs there, then one known-bad change per check (host-only; no boards).
 
@@ -186,12 +170,6 @@ Order (Nathan, 2026-10-26; plan decision 1): no breadboard first. Station DIO1/D
 
 Checks that do not need the DIO wires (station): SWD (OpenOCD chip ID, plus a memory read while the firmware runs); RFM95 SPI/CS (RegVersion = 0x12; Standby write and read-back of a config register); GPS I2C (`g` reads climbing, no errors). Link-quality checks (RSSI, CRC rate, soak) still need the vehicle.
 
-### Station pad: link numbers from Starcom state, not raw radio counters (2026-10-19)
-
-**Station Pkts/RSSI line and LED bar (Buzz, code-read).** The RSSI, Pkts/CRC counts and bar length still come from the raw radio counters (`rx_count`, `last_rx_rssi`). Only the colour/mode reads Starcom state. Move them onto the Starcom and rate counters, like the RX window, so they can't disagree with the RF Link row. Earlier code for this: stash 2 (2026-09-02, not on main), archived at `Documents\rc-stash-archive\stash2.patch` (CHANGELOG 2026-10-13-001). Bench check (Buzz): station `status` count/RSSI/LED bar vs vehicle TX count and a direct radio RSSI read.
-
-Lock freshness: Open, COP-P open checks item 4.
-
 ## Opening-shock detector parked on `wip/opening-shock-rebased` (2026-10-19; rebased 2026-11-28)
 
 Rebased onto current main as `wip/opening-shock-rebased` (`5e8f6e86`). Host ctest 1252/1252 PASS in the `rc-wip-os` worktree. Not flashed or benched, not on origin. Nathan on 2026-10-19 chose to keep this work local because the pre-push gate requires a bench for any firmware push (off-machine copy is a git bundle). That choice still holds until Buzz benches it. The original tip `3cd5dbd3` is in the bundle `Documents\Rocket_Chip\_workspace\archive\rc-stash-archive\wip-opening-shock.bundle`; its local branch was deleted 2026-12-11. Held up by: never flashed or benched, thresholds are a first cut (not from a flight), and open time is USB-only (needs a `LogEventId`). Room-test procedure: subsection below.
@@ -236,7 +214,7 @@ Current `build_flight` ELF **is still development firmware.** Approach A (inject
 
 **Before first flight:** a dedicated production image that **omits** test/inject TUs from the link - not “compiled in and gated,” not “ifdef in the tree but we pinky-swear DEBUG is off.” `fault_force_*`, debug mutators, station inject, and the arm gate must not be in that ELF (`nm` / `strings` check). Mechanism (prod CMake preset vs stripped tree) is picked in that sitting, not now.
 
-**HIGH PRIORITY (Nathan, 2026-12-01):** write the link-time symbol check that searches the field-image ELF and proves the `ROCKETCHIP_DEV_MODE` inject code is absent. Until it exists, the inject code stays on the safety-critical list. *Added 2026-12-11 from unmerged branch `grok/wb-usb-hub` (`ac9cba4c`, now deleted) during the worktree cleanup; the same row's part (a), the include and link graph script, is done as `scripts/audit/scf_graph.py`.*
+**Link-time ELF check (done in Gate 4):** `scripts/audit/check_field_elf_symbols.py` verifies `ROCKETCHIP_DEV_MODE`-only symbols are absent from both vehicle and station field ELFs (with desk ELF positive control), and supports `--strict-prod` for the First-flight prod strip sitting above. Approach A `fault_force_*` remains listed on `standards/SAFETY_CRITICAL_FILES.md` until that sitting.
 
 Does not reopen sitting 11. Does not strip on `main` until that sitting.
 
@@ -262,9 +240,9 @@ Evaluate the ICM-20948 FIFO for the logging refactor (Phase 2, both boards; plan
 
 Review every script the project uses: everything under `scripts/` (including `scripts/ci/`, the push gate `scripts/ci/pre_push_gate.py`, and `scripts/hooks/`, such as pre-commit and the other hooks) and `tools/`. For each one, check that it is still needed, not outdated or superseded, and not outright wrong against the current `docs/FLASHING.md` and the push gate. Triggered by the 2026-11-28 sc-dev triage, which found three superseded Fruit Jam flash scripts (see CHANGELOG `2026-11-27-008`). Do this review before the FSK pivot proper, by an agent that did not write the scripts. Use the same bar for each script: find any pass that a broken input could still produce, and prove that each check can fail on a known-bad input (Nathan, 2026-12-05).
 
-**`scripts/radio_link_bench.py` first (Nathan, 2026-12-05). Do before the FSK pivot proper.** The push gate runs this script on every radio push and records its "radio-link 12/12 PASS" result. The script was written by an agent on 2026-11-28 (`1cca9e46`) and changed on 2026-12-01 (`2c0873c7`). Nobody has reviewed it, it has no tests of its own, and it has never been shown to fail on a known-bad image. An agent that did not write it (for example Gemini) must review it. For each step, check what the script sends, what it parses, and what counts as a pass, and find any pass that a broken link could still produce. Then prove that each step can fail on a known-bad image (needs the boards and the user's go). Also in scope: the reset helper `scripts/warm_reboot_audit.py`, and how `scripts/ci/pre_push_gate.py` and `bench_record.py` read and record the result. Starting prompt: `Documents\rc-wrap-2026-12-05\antigravity-radio-bench-review-prompt.md` (off-repo). Until then, the radio-states plan keeps using the script as it is (the user, 2026-12-05: fine if it works for now), and plan step W2b extends it.
+**`scripts/radio_link_bench.py` first (Nathan, 2026-12-05). Do before the FSK pivot proper.** The push gate runs this script on every radio push and records its "radio-link 12/12 PASS" result. Its `self_check` suite (231 tests) now runs in host CTest (`scripts_radio_link_bench_self_check`), but a cross-agent audit and known-bad hardware proof remain open: an agent that did not write it must review what the script sends, parses, and passes, find any pass a broken link could still produce, and prove each step can fail on a known-bad image (needs the boards and the user's go). Also in scope: `scripts/warm_reboot_audit.py` and `bench_record.py`. Starting prompt: `Documents\rc-wrap-2026-12-05\antigravity-radio-bench-review-prompt.md` (off-repo). Plan step W2b extends it.
 
-**Gate and worktree notes from the W2b bench (2026-12-05).** Pick these up in the same script review: `python scripts/ci/pre_push_gate.py --plan` checks out a detached HEAD, and the gate crashes in that state. `--plan` wrote the push target as `refs/heads/<branch>` instead of `main`. The gate used to report the station flash as "already recorded" while the board ran a different image (only the later banner check caught it); the gate now reads the banner before it trusts the flash record. A worktree without `scripts/ci/boards.local.json` still needs `RC_BOARDS_CONFIG` pointed at a copy (for example the one in the bench worktree). The gate also refuses to bench a tip that is already on a remote branch: it sees zero commits to check. Re-benching `121ba5b2` needed a throwaway clone with the remote removed. Check whether the code clears `plcw_heard` on SE6 (resync) once W6b enables Synch_Timeout (Duke, 2026-12-05, unverified). The gate finds flash records only in `Rocket-Chip-bench`, so a flash made from another worktree blocks with "no flash record" (`pre_push_gate.py`, `flash_skip_ok` caller). Fix: look for the records in the worktree that flashed, or name the expected folder in the block message (2026-12-05). Boards config path trap: the real file is `Rocket-Chip-bench\scripts\ci\boards.local.json`; a worktree copy or a missing file sends the gate to the wrong place unless `RC_BOARDS_CONFIG` points at it.
+**Remaining gate / worktree items:** `--plan` wrote the push target as `refs/heads/<branch>` instead of `main`; a worktree without `scripts/ci/boards.local.json` needs `RC_BOARDS_CONFIG` pointed at the real copy in `Rocket-Chip-bench\scripts\ci\boards.local.json`; the gate refuses to bench a tip already on a remote branch (zero commits to check); check whether `plcw_heard` clears on SE6 (resync) once W6b enables `Synch_Timeout` (Duke, 2026-12-05, unverified). (`--help`, detached-HEAD `--plan`, banner-verified flash checks, and naming the expected `.flashed.json` directory in the block message are fixed.)
 
 ### Re-evaluate the PIO backup timer as a whole (Nathan, 2026-12-01)
 
@@ -301,14 +279,6 @@ Audit `scripts/config_wizard/` against current `profiles/*.cfg`, `scripts/genera
 ### Targeted JSF 101-106 audit of existing C++ templates (Nathan, 2026-12-08)
 
 Run a targeted inspection of existing `src/` templates under JSF AV Rules 101-106 before the next milestone audit. `docs/audits/STANDARDS_AUDIT_2026-02-07.md:138` predated C++20 and marked templates N/A. Targets: `src/math/mat.h`, `src/logging/record_ring.h`, `src/flight_director/flight_actions.h`, `src/calibration/lm_solver.h`, `src/logging/crc32.h`, and `src/log/rc_log.cpp`. Use `standards/JSF_101_106_TEMPLATE_REVIEW_CHECKLIST.md`.
-
-### Plan-stage HW spec-sheet & resource budget checks (Nathan, 2026-12-12)
-
-Build explicit hardware spec-sheet and MCU resource checks back into planning templates/reviews for large code changes (even HW-agnostic `starcom/` core changes, since Rocket-Chip is the target RP2350 consumer): check SRAM/Flash headroom (`520 KiB` SRAM, `.data` vs `.bss` placement), 4 KiB Core 0/1 stack frames, and peripheral/PIO/DMA budgets up front during planning. Keep runtime verification lightweight (print `.elf`/`.map` size deltas after existing builds rather than adding heavy standalone test suites).
-
-### Review Graphify Suggested Questions and Surprising Connections (Nathan, 2026-12-14)
-
-Review the 7 Suggested Questions and 5 Surprising Connections in `graphify-out/GRAPH_REPORT.md` (post-Item-4 rebuild on `c8b1f07b`). Evaluate whether each item points to a real coupling, module-split, or documentation gap that needs action, or is expected graph noise: high-betweenness bridges (`rc_log()`, `time_us_32()`, `eskf`), weakly-connected nodes (`546` nodes), and low-cohesion communities (`Station Command & SDU Codecs` `0.057`, `Prox-1 Protocol Table Handlers` `0.039`, `Core 1 I2C Master Bus` `0.059`). Log any real findings as PRs or WB items, then erase this row.
 
 ## Later
 
@@ -359,7 +329,7 @@ Design and ground-path options (Yamcs, network forwarding, SLE, XTCE): `starcom/
 - Station: a dev image compiles the driver forced-timeout path but has no key to start it. A station field image omits that path.
 - The gate vehicle flight-sim needs the DEV_MODE inject, so it cannot bench a field image.
 - `o` does not use the runtime `v` toggle (it has no `inject_allowed()` check), unlike inject and cal reset.
-- Later: (1) add a `ROCKETCHIP_DEV_MODE=OFF` cross-compile for both roles; (2) Buzz does a one-off bench of a field image: boot, preflight, radio link, and USB ARM refused.
+- Remaining: Buzz does a one-off hardware bench of a field image (`-DROCKETCHIP_DEV_MODE=OFF`): boot, preflight, radio link, and USB ARM refused (`build_flight_field/` and `build_station_flight_field/` are already cross-compiled & symbol-checked in Gate 4).
 - Proposed milestone check, "Field-image check" (Session End: Milestone), deferred to the SESSION_CHECKLIST audit (patch kept at `rc-stash-archive/session_checklist_6a.patch`). Build both roles with `-DROCKETCHIP_DEV_MODE=OFF`, flash, Buzz checks boot, preflight, radio link and the USB ARM refusal, flash the dev images back, record it in the CHANGELOG. It is not in the checklist yet.
 
 ### Analog FPV OSD for the Telestar expansion (Nathan, 2026-11-23)
@@ -420,7 +390,7 @@ Non-blocking UX and CLI items surfaced during Pre-FSK Item 4 physical walkthroug
 - **Advanced Settings submenu (field images):** Entire `[debug]` (`q`) submenu is now `ROCKETCHIP_DEV_MODE`-only; expose regular-use readouts (e.g., `boot/HW`, `sensors` / `RX status`) under an Advanced Settings menu inside `[settings]` for field builds.
 - **Calibration wizard (`cal_ui_wizard.cpp`, `cal_solvers_imu_baro.cpp`):** Drop redundant Level step before 6-pos Accel (or separate ArduPilot-style attitude trim) and fix `Level: --` appearing after `Passed: 4`.
 - **`q -> e` ESKF live dashboard:** Upgrade raw text stream to a live ANSI dashboard inspired by the Station pad.
-- **Station bugs & staleness (`R-76`, `R-77`, `R-75`):** Fix `m` output-mode cycle (`R-76`, coordinated with GCS refresh pass MAVLink toggle-only), send vehicle clear on `c -> c` `clear T-` (`R-77`), and add staleness timeout so Station Pad does not display 17-min-old `Stn GPS: 3D 9 sat` when NMEA stops (`R-75`).
+- **Station bugs (`R-76`, `R-77`):** Fix `m` output-mode cycle (`R-76`, coordinated with GCS refresh pass MAVLink toggle-only) and send vehicle clear on `c -> c` `clear T-` (`R-77`).
 - **Sensor temperature check:** Follow up on RP2350 MCU die temp (`~34 °C` Feather vs `21.5 °C` Fruit Jam) and open DPS310 temperature-bias errata (`docs/hardware/PERIPHERAL_ERRATA.md` §3 `0x0E`/`0x0F`/`0x62`).
 
 ### RC_OS / station pad UX (WANTED) (2026-09-18)
