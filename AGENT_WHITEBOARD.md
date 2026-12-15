@@ -475,6 +475,15 @@ IEEE Std 1028-2008 recorded as a **review/audit-process** reference in `standard
 
 The 15-25% band in `standards/CODING_STANDARDS.md` was meant as an upper cap, to stop long-winded agent comments. The Oct 29 audit read 15% as a floor, and agents wrote comments to reach it. Nathan had those additions reverted. When this row is scheduled: reword the rule as a cap for all code, flight code included, and say how to measure it. Consider a pre-commit check for long comment blocks, repeated comments, and book cites that are not the current issue. Until then, low density is not a FAIL. Do not add comments to reach a number.
 
+### Mermaid diagrams across architecture, project, and CCSDS docs (LATER) (2026-12-15)
+
+Antigravity and GitHub render fenced ```` ```mermaid ```` blocks natively, and AI agents can edit and diff them as plain Markdown text (install `bierner.markdown-mermaid` for local VS Code / Antigravity `Ctrl+Shift+V` preview). First used in `docs/plans/historical/R75_I2C_ASYNC_AND_PA1010D_REWRITE_PLAN_2026-12-15.md`.
+
+**When scheduled:**
+1. Add portable Mermaid conventions (`flowchart`, `sequenceDiagram`, `stateDiagram-v2`, `classDiagram`) to `docs/plans/README.md` and `AGENTS.md` (requires owner approval per `docs/agents/PROTECTED_FILES.md`).
+2. Replace or supplement ASCII flow/architecture diagrams in `docs/SAD.md`, `README.md`, `docs/AO_ARCHITECTURE.md`, and `docs/RBM/RUNTIME_BEHAVIOR_MAP.md` (each Hard-Protected file requires explicit owner permission).
+3. Evaluate Mermaid `sequenceDiagram` / `flowchart` for human-facing CCSDS / Starcom protocol walkthroughs (hailing, `COMM_CHANGE`, COP-P frame flow in `starcom/docs/`), while keeping `.plantuml` as the executable single source of truth for `STARS` code-generated state machines (`tools/stars_prox/ProxHalfDuplex.plantuml`, `docs/tools/STARS_CODEGEN_APPROACH.md`).
+
 ### ASD-STE100 for documents (LATER) (2026-10-04)
 
 Owner will make ASD-STE100 the wording standard for Rocket-Chip documents and Starcom documents. Do not start a wide rewrite from this row.
