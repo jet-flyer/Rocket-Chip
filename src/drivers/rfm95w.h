@@ -57,6 +57,10 @@ namespace reg {
     constexpr uint8_t kPreambleLsb    = 0x21;
     constexpr uint8_t kPayloadLength  = 0x22;
     constexpr uint8_t kModemConfig3   = 0x26;  // AgcAutoOn adaptive LNA
+    // SX1276 Rev. 4 §4.1.5 p.37 / Table 41 p.114: LoRa 20-bit signed FEI.
+    constexpr uint8_t kFeiMsb         = 0x28;  // bits 3:0 = FreqError[19:16]
+    constexpr uint8_t kFeiMid         = 0x29;  // FreqError[15:8]
+    constexpr uint8_t kFeiLsb         = 0x2A;  // FreqError[7:0]
     constexpr uint8_t kSyncWord       = 0x39;
     // Semtech SX1276/77/78 Errata Note Rev 1 §2.1 (500 kHz HighBWOptimize).
     constexpr uint8_t kErrataDetectOptimize = 0x36;
@@ -162,6 +166,49 @@ inline constexpr uint16_t ocp_imax_ma(uint8_t ocp_reg) {
     return 240;
 }
 
+// SX1276 Rev. 4 §4.1.5 p.37: 20-bit two's-complement FreqError sign extension.
+inline constexpr int32_t fei_raw_to_signed20(uint8_t msb,
+                                             uint8_t mid,
+                                             uint8_t lsb) {
+    const uint32_t u = (static_cast<uint32_t>(msb & 0x0FU) << 16U)
+                     | (static_cast<uint32_t>(mid) << 8U)
+                     | static_cast<uint32_t>(lsb);
+    return ((u & 0x00080000U) != 0U)
+               ? static_cast<int32_t>(u | 0xFFF00000U)
+               : static_cast<int32_t>(u);
+}
+
+// SX1276 Rev. 4 §4.1.5 p.37: F_Error = (FreqError * 2^24 / 32e6) * (BW_kHz / 500).
+// Reduced exact ratio: 2^24 / 32,000,000 = 8192 / 15625.
+inline constexpr int32_t fei_error_hz(int32_t fei_raw, uint16_t bw_khz) {
+    if (bw_khz == 0U) {
+        return 0;
+    }
+    const int64_t num =
+        static_cast<int64_t>(fei_raw) * 8192LL * static_cast<int64_t>(bw_khz);
+    constexpr int64_t den = 15625LL * 500LL;
+    return static_cast<int32_t>((num >= 0) ? ((num + den / 2) / den)
+                                           : ((num - den / 2) / den));
+}
+
+// Frequency error in tenths of ppm (e.g. -125 = -12.5 ppm).
+inline constexpr int32_t fei_error_ppm_x10(int32_t fei_raw,
+                                           uint16_t bw_khz,
+                                           uint32_t freq_hz) {
+    if ((bw_khz == 0U) || (freq_hz == 0U)) {
+        return 0;
+    }
+    const int64_t num_mhz =
+        static_cast<int64_t>(fei_raw) * 8192LL * static_cast<int64_t>(bw_khz) * 1000LL;
+    constexpr int64_t den_mhz = 15625LL * 500LL;
+    const int64_t f_err_mhz = (num_mhz >= 0) ? ((num_mhz + den_mhz / 2) / den_mhz)
+                                             : ((num_mhz - den_mhz / 2) / den_mhz);
+    const int64_t num = f_err_mhz * 10000LL;
+    const int64_t den = static_cast<int64_t>(freq_hz);
+    return static_cast<int32_t>((num >= 0) ? ((num + den / 2) / den)
+                                           : ((num - den / 2) / den));
+}
+
 } // namespace rfm95w
 
 // ============================================================================
@@ -262,6 +309,9 @@ struct rfm95w_t {
     bool pending_rx_valid;
     // Last frequency programmed (write_frf). 0: use the build default.
     uint32_t freq_hz;
+    // Last valid LoRa RX RegFei (0x28-0x2A) reading.
+    int32_t  last_fei_raw;
+    bool     last_fei_valid;
 };
 
 // ============================================================================

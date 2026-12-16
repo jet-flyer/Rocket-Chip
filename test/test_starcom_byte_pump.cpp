@@ -1768,9 +1768,13 @@ TEST(StarcomBytePump, CommChangeCatalogToA) {
     EXPECT_FALSE(pump_catalog_fits(1));  // 125/10 SF7
     EXPECT_TRUE(pump_catalog_fits(2));   // 250/10
     EXPECT_TRUE(pump_catalog_fits(3));   // 500/10
+    EXPECT_TRUE(pump_catalog_fits(6));   // 500/10 SF8
+    EXPECT_TRUE(pump_catalog_fits(7));   // 500/5 SF9
     EXPECT_EQ(rc::radio_config_next_fit(0), 2u);  // skip leftover 125/10
     EXPECT_EQ(rc::radio_config_next_fit(1), 2u);
-    EXPECT_EQ(rc::radio_config_next_fit(5), 0u);  // wrap to 125/5
+    EXPECT_EQ(rc::radio_config_next_fit(5), 6u);  // 250/5 -> 500/10 SF8
+    EXPECT_EQ(rc::radio_config_next_fit(6), 7u);  // 500/10 SF8 -> 500/5 SF9
+    EXPECT_EQ(rc::radio_config_next_fit(7), 0u);  // wrap to 125/5
     static BytePump p{};
     pump_init(p, starcom::ccsds::Scid{1}, starcom::ccsds::Scid{2});
     EXPECT_EQ(pump_hail_catalog_idx(p), 2u);

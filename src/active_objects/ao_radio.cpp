@@ -113,6 +113,14 @@ static uint32_t now_ms() {
 #endif
 }
 
+static uint64_t now_us() {
+#ifndef ROCKETCHIP_HOST_TEST
+    return time_us_64();
+#else
+    return 0ULL;
+#endif
+}
+
 // Stage T (IVP-T1) — TX/RX timing diagnostics.
 // Off unless built with -DROCKETCHIP_STAGE_T_LOGGING=ON. Never in flight builds.
 #if defined(ROCKETCHIP_STAGE_T_LOGGING) && !defined(ROCKETCHIP_HOST_TEST)
@@ -486,6 +494,17 @@ static void note_rx_packet(RadioAoState& s) {
     s.last_rx_snr = s.radio.last_snr;
     s.last_rx_ms = now_ms();
     s.rx_count++;
+    s.last_rx_fei_valid = s.radio.last_fei_valid;
+    s.last_rx_fei_raw = s.radio.last_fei_raw;
+    if (s.last_rx_fei_valid) {
+        const uint32_t freq_hz =
+            (s.radio.freq_hz != 0U) ? s.radio.freq_hz : rfm95w_carrier_hz();
+        s.last_rx_fei_hz = rfm95w::fei_error_hz(
+            s.last_rx_fei_raw, s.runtime_config.bandwidth_khz);
+        s.last_rx_fei_ppm_x10 = rfm95w::fei_error_ppm_x10(
+            s.last_rx_fei_raw, s.runtime_config.bandwidth_khz, freq_hz);
+    }
+    link_baseline_rx_window_frame(now_us());
 }
 
 // Relay: validate 211.2-B-3 PLTU (CRC-32) via repeatPltu, dedup, and re-TX.
@@ -845,6 +864,10 @@ static QState radio_ao_rx(RadioAo * const me, QEvt const * const e) {
     switch (e->sig) {
     case Q_ENTRY_SIG:
         enter_receive(s);
+        link_baseline_rx_window_begin(now_us());
+        return Q_HANDLED();
+    case Q_EXIT_SIG:
+        link_baseline_rx_window_end();
         return Q_HANDLED();
     case rc::SIG_RADIO_TX:
         handle_tx_event(me, rc::evt_cast<rc::RadioTxEvt>(e));

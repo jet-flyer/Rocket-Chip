@@ -17,7 +17,7 @@ namespace rc {
 struct RadioConfigEntry {
     uint16_t bw_khz;        // presets: 125, 250, 500
     uint8_t  nav_rate_hz;   // presets: 2, 5, 10
-    uint8_t  sf;            // presets: 7
+    uint8_t  sf;            // presets: 7, 8, 9
     uint8_t  cr;            // presets: 5 (CR 4/5)
     uint8_t  power_dbm;     // presets: 2 (SET allows 2-17, or 20 with opt-in)
 };
@@ -35,6 +35,8 @@ inline constexpr RadioConfigEntry kRadioConfigTable[] = {
     { .bw_khz = 500, .nav_rate_hz = 10, .sf = 7, .cr = 5, .power_dbm = 2 },
     { .bw_khz = 125, .nav_rate_hz = 2,  .sf = 7, .cr = 5, .power_dbm = 2 },
     { .bw_khz = 250, .nav_rate_hz = 5,  .sf = 7, .cr = 5, .power_dbm = 2 },
+    { .bw_khz = 500, .nav_rate_hz = 10, .sf = 8, .cr = 5, .power_dbm = 2 },
+    { .bw_khz = 500, .nav_rate_hz = 5,  .sf = 9, .cr = 5, .power_dbm = 2 },
 };
 
 inline constexpr size_t kRadioConfigTableSize =
@@ -165,6 +167,8 @@ inline constexpr uint32_t radio_config_nav_airtime_us(uint8_t sf, uint16_t bw_kh
 static_assert(radio_config_lora_airtime_us(7, 125, 69, 5) == 128256U, "SF7/125/69 CR4/5");
 static_assert(radio_config_lora_airtime_us(7, 250, 69, 5) == 64128U, "SF7/250/69 CR4/5");
 static_assert(radio_config_lora_airtime_us(7, 500, 69, 5) == 32064U, "SF7/500/69 CR4/5");
+static_assert(radio_config_lora_airtime_us(8, 500, 69, 5) == 56448U, "SF8/500/69 CR4/5");
+static_assert(radio_config_lora_airtime_us(9, 500, 69, 5) == 102656U, "SF9/500/69 CR4/5");
 static_assert(radio_config_lora_airtime_us(7, 125, 14, 5) == 46336U, "SF7/125/14 CR4/5");
 
 inline constexpr bool radio_config_nav_fits_hz(uint16_t bw_khz, uint8_t nav_hz,
@@ -228,6 +232,10 @@ static_assert(radio_config_phy_catalog_index(250, 10, 7, 5) == 2U,
               "PHY catalog lookup 250/10/7/5 -> idx 2");
 static_assert(radio_config_phy_catalog_index(500, 10, 7, 5) == 3U,
               "PHY catalog lookup 500/10/7/5 -> idx 3");
+static_assert(radio_config_phy_catalog_index(500, 10, 8, 5) == 6U,
+              "PHY catalog lookup 500/10/8/5 -> idx 6");
+static_assert(radio_config_phy_catalog_index(500, 5, 9, 5) == 7U,
+              "PHY catalog lookup 500/5/9/5 -> idx 7");
 static_assert(radio_config_phy_catalog_index(250, 10, 8, 5) == kRadioConfigNoIndex,
               "Non-catalog SF8 tuple returns kRadioConfigNoIndex");
 
@@ -235,10 +243,18 @@ static_assert(!radio_config_nav_fits_hz(125, 10, 7, kRadioConfigNavPltuBytes),
               "125/10 SF7 nav PLTU must not fit a 100 ms slot");
 static_assert(radio_config_nav_fits_hz(250, 10, 7, kRadioConfigNavPltuBytes),
               "250/10 SF7 nav PLTU must fit a 100 ms slot");
+static_assert(radio_config_nav_fits_hz(500, 10, 8, kRadioConfigNavPltuBytes),
+              "500/10 SF8 nav PLTU must fit a 100 ms slot");
+static_assert(radio_config_nav_fits_hz(500, 5, 9, kRadioConfigNavPltuBytes),
+              "500/5 SF9 nav PLTU must fit a 200 ms slot");
+static_assert(!radio_config_nav_fits_hz(500, 10, 9, kRadioConfigNavPltuBytes),
+              "500/10 SF9 nav PLTU must not fit a 100 ms slot");
 static_assert(radio_config_next_fit(0) == 2, "NAV_PRESET skips 125/10");
 static_assert(radio_config_next_fit(1) == 2, "from leftover 125/10 -> 250/10");
 static_assert(radio_config_next_fit(2) == 3, "250/10 -> 500/10");
-static_assert(radio_config_next_fit(5) == 0, "wrap to 125/5");
+static_assert(radio_config_next_fit(5) == 6, "250/5 -> 500/10 SF8");
+static_assert(radio_config_next_fit(6) == 7, "500/10 SF8 -> 500/5 SF9");
+static_assert(radio_config_next_fit(7) == 0, "wrap to 125/5");
 static_assert(radio_config_next_fit(kRadioConfigTableSize) == 0,
               "unknown current -> first fitting row");
 

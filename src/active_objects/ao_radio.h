@@ -32,6 +32,10 @@ struct RadioAoState {
     uint8_t            tx_bw_mode;       // 0=BW125, 1=BW250, 2=BW500
     int16_t            last_rx_rssi;     // RSSI of last received packet (dBm)
     int8_t             last_rx_snr;      // SNR of last received packet (dB)
+    int32_t            last_rx_fei_raw;
+    int32_t            last_rx_fei_hz;
+    int32_t            last_rx_fei_ppm_x10;
+    bool               last_rx_fei_valid;
     uint32_t           last_rx_ms;       // Timestamp of last valid RX
     uint32_t           rx_count;         // Total valid packets received
     uint32_t           rx_crc_errors;    // CRC failures

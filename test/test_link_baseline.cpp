@@ -181,3 +181,58 @@ TEST(CoppSyncLoss, CountsTimerExpiryApartFromResend) {
     EXPECT_EQ(coppSyncLossCount(tx), loss_before + 1u);
     EXPECT_EQ(coppRetransmitCount(tx), rtx_before);
 }
+
+TEST_F(LinkBaselineTest, AsmMissAndRxWindowTurnaround) {
+    link_baseline_note_asm_miss();
+    link_baseline_note_asm_miss();
+    EXPECT_EQ(g_linkBaseline.asm_miss, 2u);
+
+    // Window 1: first frame at +1200 us, second frame in same window ignored.
+    link_baseline_rx_window_begin(10000ULL);
+    link_baseline_rx_window_frame(11200ULL);
+    link_baseline_rx_window_frame(15000ULL);
+    link_baseline_rx_window_end();
+    EXPECT_EQ(g_linkBaseline.rx_win_miss, 0u);
+    EXPECT_EQ(g_linkBaseline.turn_count, 1u);
+    EXPECT_EQ(g_linkBaseline.turn_last_us, 1200u);
+    EXPECT_EQ(g_linkBaseline.turn_max_us, 1200u);
+
+    // Window 2: no frame before end -> rx_win_miss increments.
+    link_baseline_rx_window_begin(20000ULL);
+    link_baseline_rx_window_end();
+    EXPECT_EQ(g_linkBaseline.rx_win_miss, 1u);
+    EXPECT_EQ(g_linkBaseline.turn_count, 1u);
+
+    // Window 3: first frame at +1800 us -> avg = (1200 + 1800) / 2 = 1500 us.
+    link_baseline_rx_window_begin(30000ULL);
+    link_baseline_rx_window_frame(31800ULL);
+    link_baseline_rx_window_end();
+    EXPECT_EQ(g_linkBaseline.turn_count, 2u);
+    EXPECT_EQ(g_linkBaseline.turn_last_us, 1800u);
+    EXPECT_EQ(g_linkBaseline.turn_max_us, 1800u);
+
+    char ext[160];
+    const size_t n = link_baseline_ext_format(ext, sizeof(ext));
+    EXPECT_STREQ(
+        ext,
+        "LINK_EXT asm_miss=2 rx_win_miss=1 turn_n=2 "
+        "turn_last_us=1800 turn_max_us=1800 turn_avg_us=1500");
+    EXPECT_EQ(n, std::strlen(ext));
+
+    // Scale fit in line[160]
+    g_linkBaseline.asm_miss = 999999u;
+    g_linkBaseline.rx_win_miss = 999999u;
+    g_linkBaseline.turn_count = 999999u;
+    g_linkBaseline.turn_last_us = 999999u;
+    g_linkBaseline.turn_max_us = 999999u;
+    g_linkBaseline.turn_sum_us = 999999ULL * 999999ULL;
+    EXPECT_LT(link_baseline_ext_format(ext, sizeof(ext)), 160u);
+
+    // Reset clears window & extended counters
+    link_baseline_reset();
+    EXPECT_EQ(g_linkBaseline.asm_miss, 0u);
+    EXPECT_EQ(g_linkBaseline.rx_win_miss, 0u);
+    EXPECT_EQ(g_linkBaseline.turn_count, 0u);
+    link_baseline_rx_window_end();
+    EXPECT_EQ(g_linkBaseline.rx_win_miss, 0u);
+}

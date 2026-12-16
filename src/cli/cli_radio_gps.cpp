@@ -49,6 +49,22 @@ static void print_pa_ocp(const rfm95w_t* radio) {
     }
 }
 
+static void print_radio_fei(const RadioAoState* rs) {
+    if (!rs->last_rx_fei_valid) {
+        rc::rc_log("FEI: none\n");
+        return;
+    }
+    const int64_t p = rs->last_rx_fei_ppm_x10;
+    const char* sign = (p < 0) ? "-" : "+";
+    const int64_t ap = (p < 0) ? -p : p;
+    rc::rc_log("FEI: raw=%ld err=%ldHz (%s%ld.%ldppm)\n",
+               static_cast<long>(rs->last_rx_fei_raw),
+               static_cast<long>(rs->last_rx_fei_hz),
+               sign,
+               static_cast<long>(ap / 10),
+               static_cast<long>(ap % 10));
+}
+
 // ============================================================================
 // Station RX Telemetry Display
 // ============================================================================
@@ -210,6 +226,7 @@ void cmd_radio_status() {
 
     rc::rc_log("ID: flight-%s tree=%s\n", kGitHash, kFirmwareTreeId);
     print_pa_ocp(&rs->radio);
+    print_radio_fei(rs);
 
     // Boot-register audit on every `t` (InvertIQ / CRC / LNA / CFG3).
     if (rs->boot_audit_valid) {

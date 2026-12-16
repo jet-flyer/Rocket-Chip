@@ -23,6 +23,9 @@ struct SeqLane {
 
 SeqLane g_lanes[kLinkSeqLanes] = {};
 uint32_t g_airUsRem = 0;
+bool g_rxWinOpen = false;
+bool g_rxWinGotFrame = false;
+uint64_t g_rxWinStartUs = 0;
 
 SeqLane* lane_for(uint16_t apid) {
     for (uint8_t i = 0; i < kLinkSeqLanes; ++i) {
@@ -56,6 +59,9 @@ uint16_t link_seq_missing(uint16_t prev, uint16_t cur) {
 void link_baseline_reset(void) {
     g_linkBaseline = {};
     g_airUsRem = 0;
+    g_rxWinOpen = false;
+    g_rxWinGotFrame = false;
+    g_rxWinStartUs = 0;
     for (uint8_t i = 0; i < kLinkSeqLanes; ++i) {
         g_lanes[i] = {};
     }
@@ -89,6 +95,39 @@ void link_baseline_note_air(uint32_t add_us, uint32_t bytes) {
     g_airUsRem = static_cast<uint32_t>(sum % 1000u);
 }
 
+void link_baseline_note_asm_miss(void) {
+    g_linkBaseline.asm_miss++;
+}
+
+void link_baseline_rx_window_begin(uint64_t now_us) {
+    g_rxWinOpen = true;
+    g_rxWinGotFrame = false;
+    g_rxWinStartUs = now_us;
+}
+
+void link_baseline_rx_window_frame(uint64_t now_us) {
+    if (!g_rxWinOpen || g_rxWinGotFrame) {
+        return;
+    }
+    const uint64_t dt = (now_us >= g_rxWinStartUs) ? (now_us - g_rxWinStartUs) : 0ULL;
+    const uint32_t dt32 = (dt > UINT32_MAX) ? UINT32_MAX : static_cast<uint32_t>(dt);
+    g_linkBaseline.turn_count++;
+    g_linkBaseline.turn_last_us = dt32;
+    if (dt32 > g_linkBaseline.turn_max_us) {
+        g_linkBaseline.turn_max_us = dt32;
+    }
+    g_linkBaseline.turn_sum_us += dt;
+    g_rxWinGotFrame = true;
+}
+
+void link_baseline_rx_window_end(void) {
+    if (g_rxWinOpen && !g_rxWinGotFrame) {
+        g_linkBaseline.rx_win_miss++;
+    }
+    g_rxWinOpen = false;
+    g_rxWinGotFrame = false;
+}
+
 size_t link_baseline_format(char* buf, size_t n, uint32_t copp_rtx,
                             uint32_t copp_sync_loss, uint32_t plcw_tx) {
     return rc::rc_snprintf(
@@ -105,6 +144,23 @@ size_t link_baseline_format(char* buf, size_t n, uint32_t copp_rtx,
         static_cast<unsigned long>(plcw_tx));
 }
 
+size_t link_baseline_ext_format(char* buf, size_t n) {
+    const uint32_t avg_us =
+        (g_linkBaseline.turn_count > 0U)
+            ? static_cast<uint32_t>(g_linkBaseline.turn_sum_us / g_linkBaseline.turn_count)
+            : 0U;
+    return rc::rc_snprintf(
+        buf, n,
+        "LINK_EXT asm_miss=%lu rx_win_miss=%lu turn_n=%lu "
+        "turn_last_us=%lu turn_max_us=%lu turn_avg_us=%lu",
+        static_cast<unsigned long>(g_linkBaseline.asm_miss),
+        static_cast<unsigned long>(g_linkBaseline.rx_win_miss),
+        static_cast<unsigned long>(g_linkBaseline.turn_count),
+        static_cast<unsigned long>(g_linkBaseline.turn_last_us),
+        static_cast<unsigned long>(g_linkBaseline.turn_max_us),
+        static_cast<unsigned long>(avg_us));
+}
+
 void link_baseline_dump(rc::starcom_adapt::ProxLinkSession const& p) {
     char line[160];
     (void)link_baseline_format(line, sizeof(line),
@@ -112,4 +168,7 @@ void link_baseline_dump(rc::starcom_adapt::ProxLinkSession const& p) {
                                starcom::ccsds::coppSyncLossCount(p.copp),
                                starcom::ccsds::coppPlcwTxCount(p.copp));
     rc::rc_log("%s\n", line);
+    char ext[160];
+    (void)link_baseline_ext_format(ext, sizeof(ext));
+    rc::rc_log("%s\n", ext);
 }

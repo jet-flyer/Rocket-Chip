@@ -387,6 +387,8 @@ bool rfm95w_init(rfm95w_t* dev, uint8_t cs, uint8_t rst, uint8_t irq) {
     dev->mode        = rfm95w::mode::kSleep;
     dev->last_rssi   = 0;
     dev->last_snr    = 0;
+    dev->last_fei_raw = 0;
+    dev->last_fei_valid = false;
     dev->last_crc_err = false;
     dev->crc_err_rssi = 0;
     dev->crc_err_snr  = 0;
@@ -526,6 +528,14 @@ TxPollResult rfm95w_send_poll(rfm95w_t* dev) {
     return TxPollResult::kBusy;
 }
 
+static void read_rx_fei(rfm95w_t* dev) {
+    const uint8_t msb = spi_bus_read_reg(dev->cs_pin, rfm95w::reg::kFeiMsb);
+    const uint8_t mid = spi_bus_read_reg(dev->cs_pin, rfm95w::reg::kFeiMid);
+    const uint8_t lsb = spi_bus_read_reg(dev->cs_pin, rfm95w::reg::kFeiLsb);
+    dev->last_fei_raw = rfm95w::fei_raw_to_signed20(msb, mid, lsb);
+    dev->last_fei_valid = true;
+}
+
 uint8_t rfm95w_recv(rfm95w_t* dev, uint8_t* buf, uint8_t max_len) {
     if (!dev->initialized) {
         return 0;
@@ -574,6 +584,8 @@ uint8_t rfm95w_recv(rfm95w_t* dev, uint8_t* buf, uint8_t max_len) {
     int8_t raw_snr = static_cast<int8_t>(
         spi_bus_read_reg(dev->cs_pin, rfm95w::reg::kPktSnrValue));
     dev->last_snr = static_cast<int8_t>(raw_snr / kSnrDivisor);
+
+    read_rx_fei(dev);
 
     return nb_bytes;
 }

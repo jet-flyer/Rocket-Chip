@@ -341,3 +341,61 @@ TEST(Rfm95wRegisterLayer, OpModeTransitionTimeoutFailsInit) {
     EXPECT_NE(log.find("RADIO: config read-back failed"), std::string::npos);
     EXPECT_EQ(log.find("not detected"), std::string::npos);
 }
+
+TEST(Rfm95wRegisterLayer, FeiSignExtensionAndScaleMath) {
+    // 20-bit signed values; upper nibble [7:4] of RegFeiMsb must be ignored.
+    EXPECT_EQ(rfm95w::fei_raw_to_signed20(0x00, 0x00, 0x00), 0);
+    EXPECT_EQ(rfm95w::fei_raw_to_signed20(0xF0, 0x00, 0x01), 1);
+    EXPECT_EQ(rfm95w::fei_raw_to_signed20(0x0F, 0xFF, 0xFF), -1);
+    EXPECT_EQ(rfm95w::fei_raw_to_signed20(0xA7, 0xFF, 0xFF), 524287);
+    EXPECT_EQ(rfm95w::fei_raw_to_signed20(0x08, 0x00, 0x00), -524288);
+
+    // Zero / invalid guards
+    EXPECT_EQ(rfm95w::fei_error_hz(0, 250), 0);
+    EXPECT_EQ(rfm95w::fei_error_hz(1000, 0), 0);
+    EXPECT_EQ(rfm95w::fei_error_ppm_x10(1000, 0, 915000000U), 0);
+    EXPECT_EQ(rfm95w::fei_error_ppm_x10(1000, 250, 0U), 0);
+
+    // Exact proportionality across BW125 / BW250 / BW500 and sign symmetry.
+    // raw = 38147 @ BW250 -> ~10000 Hz -> ~10.9 ppm @ 915 MHz (109 tenths).
+    EXPECT_EQ(rfm95w::fei_error_hz(38147, 125), 5000);
+    EXPECT_EQ(rfm95w::fei_error_hz(38147, 250), 10000);
+    EXPECT_EQ(rfm95w::fei_error_hz(38147, 500), 20000);
+    EXPECT_EQ(rfm95w::fei_error_hz(-38147, 250), -10000);
+    EXPECT_EQ(rfm95w::fei_error_ppm_x10(38147, 125, 915000000U), 55);
+    EXPECT_EQ(rfm95w::fei_error_ppm_x10(38147, 250, 915000000U), 109);
+    EXPECT_EQ(rfm95w::fei_error_ppm_x10(38147, 500, 915000000U), 219);
+    EXPECT_EQ(rfm95w::fei_error_ppm_x10(-38147, 250, 915000000U), -109);
+}
+
+TEST(Rfm95wRegisterLayer, RecvReadsFeiOnValidPacketOnly) {
+    reset_fake();
+    seed_version();
+    rfm95w_t dev{};
+    EXPECT_TRUE(rfm95w_init(&dev, kCs, kRst, kIrq));
+    EXPECT_FALSE(dev.last_fei_valid);
+    EXPECT_EQ(dev.last_fei_raw, 0);
+
+    // Valid packet: RegFei = -38147 (0xF6AFD -> msb=0x0F, mid=0x6A, lsb=0xFD).
+    g_regs[rfm95w::reg::kIrqFlags] = rfm95w::irq::kRxDone;
+    g_regs[rfm95w::reg::kRxNbBytes] = 4;
+    g_regs[rfm95w::reg::kFifoRxCurrent] = 0;
+    g_regs[rfm95w::reg::kFeiMsb] = 0xAF;  // upper nibble noise must be masked
+    g_regs[rfm95w::reg::kFeiMid] = 0x6A;
+    g_regs[rfm95w::reg::kFeiLsb] = 0xFD;
+    uint8_t buf[16] = {};
+    EXPECT_EQ(rfm95w_recv(&dev, buf, sizeof(buf)), 4U);
+    EXPECT_TRUE(dev.last_fei_valid);
+    EXPECT_EQ(dev.last_fei_raw, -38147);
+
+    // CRC error path must leave last_fei_raw/last_fei_valid untouched.
+    g_regs[rfm95w::reg::kIrqFlags] =
+        static_cast<uint8_t>(rfm95w::irq::kRxDone | rfm95w::irq::kPayloadCrcErr);
+    g_regs[rfm95w::reg::kFeiMsb] = 0x01;
+    g_regs[rfm95w::reg::kFeiMid] = 0x23;
+    g_regs[rfm95w::reg::kFeiLsb] = 0x45;
+    EXPECT_EQ(rfm95w_recv(&dev, buf, sizeof(buf)), 0U);
+    EXPECT_TRUE(dev.last_crc_err);
+    EXPECT_TRUE(dev.last_fei_valid);
+    EXPECT_EQ(dev.last_fei_raw, -38147);
+}
