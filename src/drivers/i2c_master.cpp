@@ -260,17 +260,16 @@ static bool scl_is_high() {
     return gpio_get(kI2cMasterSclPin);
 }
 
-// HARD RULE (UM10204 §3.1.4 & §3.1.16, Linux i2c_generic_scl_recovery, LL 28,
-// f17ae3da): call ONLY when SDA is physically held low while SCL is high.
-// Exit immediately once SDA releases high so extra unframed clocks do not
-// desync slaves; caller follows with bitbang_stop(). Never pulse clocks when
-// SDA is high — hardware START (SDA 1->0, SCL=1) resets any mid-byte slave.
+// HARD RULE (UM10204 §3.1.4 & §3.1.16, LL 28, f17ae3da): call ONLY when SDA
+// is physically held low while SCL is high. Clock all 9 SCL pulses so any
+// mid-byte slave read finishes its byte and receives a master NACK on pulse 9
+// (never exiting early mid-byte on a '1' bit); caller follows with bitbang_stop().
 static void clock_sda_stuck() {
     if (!scl_is_high()) {
         return;
     }
     for (uint8_t i = 0; i < kSdaStuckClocks; i++) {
-        if (gpio_get(kI2cMasterSdaPin) || !scl_is_high()) {
+        if (!scl_is_high()) {
             return;
         }
         drive_low(kI2cMasterSclPin);
@@ -280,10 +279,15 @@ static void clock_sda_stuck() {
     }
 }
 
+// Issue START (SDA 1->0 while SCL=1) before pulling SCL low, then STOP
+// (SDA 0->1 while SCL=1). If clock_sda_stuck() exited early on a mid-byte '1'
+// bit of a slave read, driving SCL low first shifts out the next '0' bit and
+// defeats STOP; START resets any mid-byte slave into address-RX mode first
+// (UM10204 §3.1.4), and the single SCL pulse avoids a void START+STOP (§3.1.10).
 static void bitbang_stop() {
-    drive_low(kI2cMasterSclPin);
-    sleep_us(kRecoverPulseUs);
     drive_low(kI2cMasterSdaPin);
+    sleep_us(kRecoverPulseUs);
+    drive_low(kI2cMasterSclPin);
     sleep_us(kRecoverPulseUs);
     release_line(kI2cMasterSclPin);
     sleep_us(kRecoverPulseUs);

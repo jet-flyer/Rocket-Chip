@@ -148,19 +148,34 @@ static void init_gps() {
     }
 }
 
+static bool probe_sensor_on_boot(uint8_t addr) {
+    if (i2c_master_probe(addr, kI2cMasterDefaultTimeoutUs)) {
+        return true;
+    }
+    // Warm MCU reset (picotool -f) can catch a polled slave mid-byte with SDA=1;
+    // the first probe's START/STOP clears it, so retry once after a short settle.
+    if (!i2c_master_lines_idle()) {
+        (void)i2c_master_reset();
+    } else {
+        constexpr uint32_t kProbeRetrySettleMs = 5U;
+        sleep_ms(kProbeRetrySettleMs);
+    }
+    return i2c_master_probe(addr, kI2cMasterDefaultTimeoutUs);
+}
+
 static void init_sensors() {
     // IMU + baro first, GPS last (bypass mag at 0x0C before PMTK 0x10).
     sleep_ms(kSensorSettleMs);
 
     // IVP-142c: InitAttempted only when the chip ACKs. ADDR_NACK is
-    // not installed → [N/A], not [FAIL]. Fruit Jam has no IMU/baro
+    // not installed -> [N/A], not [FAIL]. Fruit Jam has no IMU/baro
     // (station_bench_sim test 2). Same probe rule as init_gps().
-    if (i2c_master_probe(kIcm20948AddrDefault, kI2cMasterDefaultTimeoutUs)) {
+    if (probe_sensor_on_boot(kIcm20948AddrDefault)) {
         g_imuInitAttempted = true;
         g_imuInitialized = icm20948_init(&g_imu, kIcm20948AddrDefault);
     }
 
-    if (i2c_master_probe(kBaroDps310AddrDefault, kI2cMasterDefaultTimeoutUs)) {
+    if (probe_sensor_on_boot(kBaroDps310AddrDefault)) {
         g_baroInitAttempted = true;
         g_baroInitialized.store(baro_dps310_init(kBaroDps310AddrDefault),
                                 std::memory_order_release);

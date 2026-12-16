@@ -89,20 +89,21 @@ protected:
 uint8_t I2cMasterAsyncTest::s_rxNextByte_ = 0U;
 bool I2cMasterAsyncTest::s_nackCurrentAddr_ = false;
 
-TEST_F(I2cMasterAsyncTest, SdaStuckEarlyExitsOnReleaseAndNeverClocksIdleBus) {
+TEST_F(I2cMasterAsyncTest, SdaStuckClocksNineAndNeverClocksIdleBus) {
     // Case A: Bus idle (SDA=1, SCL=1) -> 0 bit-banged SCL clocks on init or reset.
     ASSERT_TRUE(i2c_master_init());
     EXPECT_EQ(gpio_stub::g_gpio.scl_pulses, 0U);
     ASSERT_TRUE(i2c_master_reset());
     EXPECT_EQ(gpio_stub::g_gpio.scl_pulses, 0U);
 
-    // Case B: Slave holding SDA=0 releases on pulse 3 -> 3 recovery clocks + 1 STOP clock = 4.
+    // Case B: Slave holding SDA=0 releases on pulse 3 -> still clocks all 9 recovery
+    // clocks (UM10204 §3.1.16 master NACK) + 1 STOP clock = 10.
     gpio_stub::g_gpio.scl_pulses = 0U;
     gpio_stub::g_gpio.ext_high[kI2cMasterSdaPin] = false;
     gpio_stub::g_gpio.ext_high[kI2cMasterSclPin] = true;
     gpio_stub::g_gpio.release_sda_on_pulse = 3U;
     i2c_master_abort_and_idle();
-    EXPECT_EQ(gpio_stub::g_gpio.scl_pulses, 4U);
+    EXPECT_EQ(gpio_stub::g_gpio.scl_pulses, 10U);
     EXPECT_TRUE(i2c_master_lines_idle());
 
     // Case C: Slave holds SDA=0 past 9 clocks -> capped at 9 recovery clocks + 1 STOP clock = 10.
@@ -111,6 +112,27 @@ TEST_F(I2cMasterAsyncTest, SdaStuckEarlyExitsOnReleaseAndNeverClocksIdleBus) {
     gpio_stub::g_gpio.ext_high[kI2cMasterSclPin] = true;
     gpio_stub::g_gpio.release_sda_on_pulse = 0U;
     i2c_master_abort_and_idle();
+    EXPECT_EQ(gpio_stub::g_gpio.scl_pulses, 10U);
+}
+
+TEST_F(I2cMasterAsyncTest, SdaStuckMidByteReadStartBeforeStopPreventsReLatch) {
+    ASSERT_TRUE(i2c_master_init());
+
+    // Slave mid-read holds SDA=0, then upcoming bits on falling SCL are 1, 0, then release.
+    // clock_sda_stuck() runs 9 clocks to clear the byte, and bitbang_stop() issues START
+    // before driving SCL low so the bus returns idle with slave_tx_active cleared.
+    gpio_stub::g_gpio.scl_pulses = 0U;
+    gpio_stub::g_gpio.ext_high[kI2cMasterSdaPin] = false;
+    gpio_stub::g_gpio.ext_high[kI2cMasterSclPin] = true;
+    gpio_stub::g_gpio.prev_scl_low = false;
+    gpio_stub::g_gpio.prev_sda_low = true;
+    gpio_stub::g_gpio.slave_tx_bits = {true, false, true};
+    gpio_stub::g_gpio.slave_tx_idx = 0U;
+    gpio_stub::g_gpio.slave_tx_active = true;
+
+    i2c_master_abort_and_idle();
+    EXPECT_TRUE(i2c_master_lines_idle());
+    EXPECT_FALSE(gpio_stub::g_gpio.slave_tx_active);
     EXPECT_EQ(gpio_stub::g_gpio.scl_pulses, 10U);
 }
 

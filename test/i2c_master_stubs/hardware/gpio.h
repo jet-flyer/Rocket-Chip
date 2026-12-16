@@ -31,8 +31,12 @@ struct State {
     uint scl_pin = 3U;
     uint sda_pin = 2U;
     bool prev_scl_low = false;
+    bool prev_sda_low = false;
     uint32_t scl_pulses = 0U;
     uint32_t release_sda_on_pulse = 0U;
+    std::vector<bool> slave_tx_bits;
+    size_t slave_tx_idx = 0U;
+    bool slave_tx_active = false;
     struct DrivenEvent {
         uint pin;
         bool high;
@@ -43,8 +47,12 @@ struct State {
         sda_pin = sda;
         scl_pin = scl;
         prev_scl_low = false;
+        prev_sda_low = false;
         scl_pulses = 0U;
         release_sda_on_pulse = 0U;
+        slave_tx_bits.clear();
+        slave_tx_idx = 0U;
+        slave_tx_active = false;
         driven_events.clear();
         for (uint i = 0U; i < kMaxPins; ++i) {
             ext_high[i] = true;
@@ -64,17 +72,32 @@ struct State {
     }
 
     void update_scl_edge(uint pin) {
-        if (pin != scl_pin) {
+        if (pin != scl_pin && pin != sda_pin) {
             return;
         }
         const bool scl_low = !wire_high(scl_pin);
-        if (prev_scl_low && !scl_low) {
-            scl_pulses++;
-            if (release_sda_on_pulse > 0U && scl_pulses >= release_sda_on_pulse) {
+        const bool sda_low = !wire_high(sda_pin);
+        if (pin == sda_pin && !prev_sda_low && sda_low && !scl_low) {
+            // I2C START (UM10204 §3.1.4): abort any active slave-TX byte.
+            if (slave_tx_active) {
+                slave_tx_active = false;
                 ext_high[sda_pin] = true;
             }
         }
+        if (pin == scl_pin) {
+            if (!prev_scl_low && scl_low && slave_tx_active &&
+                slave_tx_idx < slave_tx_bits.size()) {
+                ext_high[sda_pin] = slave_tx_bits[slave_tx_idx++];
+            }
+            if (prev_scl_low && !scl_low) {
+                scl_pulses++;
+                if (release_sda_on_pulse > 0U && scl_pulses >= release_sda_on_pulse) {
+                    ext_high[sda_pin] = true;
+                }
+            }
+        }
         prev_scl_low = scl_low;
+        prev_sda_low = !wire_high(sda_pin);
     }
 };
 
