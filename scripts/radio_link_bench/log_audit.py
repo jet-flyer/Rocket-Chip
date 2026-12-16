@@ -18,9 +18,10 @@ if TYPE_CHECKING:
     from radio_link_bench.transport import Bench
 
 
-def floor_slack_ms(bw: int) -> int:
+def floor_slack_ms(bw: int, sf: int = 7) -> int:
     """Our own tolerance on the PLCW floor: 2 x nav-PLTU airtime + 10 ms."""
-    return 2 * NAV_AIRTIME_MS.get(bw, NAV_AIRTIME_MS[125]) + 10
+    air_ms = NAV_AIRTIME_MS_SF.get((bw, sf), NAV_AIRTIME_MS.get(bw, NAV_AIRTIME_MS[125]))
+    return 2 * air_ms + 10
 
 
 def board_log_files(path: str) -> list[str]:
@@ -77,18 +78,18 @@ def parse_board_log(texts: list[str]) -> BoardLog:
                 prev_t = t_any
             if MAC_LOST_RE.search(line):
                 log.events_lost += 1
-            ev = None
             m = CFG_RE.search(line)
             if m:
-                ev = ("cfg", prev_t if prev_t is not None else -1, int(m.group(1)))
+                seg.append(("cfg", prev_t if prev_t is not None else -1,
+                            (int(m.group(1)), int(m.group(2)))))
             m = PLCW_TX_RE.search(line)
             if m:
-                ev = ("plcw", int(m.group(1)), 0)
+                seg.append(("plcw", int(m.group(1)), 0))
                 log.plcw_lines += 1
             m = S50_DWELL_RE.search(line)
             if m:
                 d, sd, t = int(m.group(1)), int(m.group(2)), int(m.group(3))
-                ev = ("dwell", t, (d, sd))
+                seg.append(("dwell", t, (d, sd)))
                 log.dwell_lines += 1
                 log.dwells.append((t, d, sd))
             elif S50_DWELL_ANY_RE.search(line):
@@ -96,14 +97,12 @@ def parse_board_log(texts: list[str]) -> BoardLog:
                 log.dwell_no_sd.append(int(tm.group(1)) if tm else None)
             m = MAC_ENTER_RE.search(line)
             if m:
-                ev = ("enter", int(m.group(2)), int(m.group(1)))
+                seg.append(("enter", int(m.group(2)), int(m.group(1))))
                 if int(m.group(1)) == 50:
                     log.s50_enters += 1
             m = MAC_E49_RE.search(line)
             if m:
-                ev = ("e49", int(m.group(1)), 0)
-            if ev is not None:
-                seg.append(ev)
+                seg.append(("e49", int(m.group(1)), 0))
     return log
 
 
@@ -111,7 +110,8 @@ def slack_between(seg: list, lo: int, hi: int) -> int:
     """Slack (2 x nav-PLTU airtime + 10 ms) of the preset in force at firmware t lo
     (the nearest preceding CFG: line; the boot preset before any), or the largest
     one seen after it up to hi."""
-    cfgs = [(e[1], floor_slack_ms(e[2])) for e in seg if e[0] == "cfg"]
+    cfgs = [(e[1], floor_slack_ms(*e[2]) if isinstance(e[2], tuple) else floor_slack_ms(e[2]))
+            for e in seg if e[0] == "cfg"]
     cur = floor_slack_ms(BOOT_PRESET_BW)
     for pt, sl in cfgs:
         if pt <= lo:
@@ -183,9 +183,12 @@ def segment_floor_misses(seg: list) -> tuple[list[str], int, int]:
     return misses, n_a, n_b
 
 
-def floor_check_board(role: str, log: BoardLog) -> list[str]:
+def floor_check_board(role: str, log: BoardLog,
+                      require_s50: bool = False) -> list[str]:
     """Failures of the PLCW floor check for one board (empty list: pass)."""
     out: list[str] = []
+    if require_s50 and log.s50_enters == 0:
+        out.append(f"{role}: no [SC] MAC enter S50 lines (SC trace off or session never entered S50)")
     if log.events_lost:
         out.append(f"{role}: MAC events lost x{log.events_lost}, so a missing "
                    f"plcw tx line cannot be told from a missing PLCW")
@@ -212,10 +215,13 @@ def segment_dwell_limits(seg: list) -> list[tuple[int, int, int]]:
     return out
 
 
-def dwell_check_board(role: str, log: BoardLog) -> list[str]:
+def dwell_check_board(role: str, log: BoardLog,
+                      require_s50: bool = False) -> list[str]:
     """Failures of the S50 dwell check for one board: only the upper bound. Each
     over-limit dwell gives one detail in the fixed text (plan 6e)."""
     out: list[str] = []
+    if require_s50 and log.s50_enters == 0:
+        out.append(f"{role}: no [SC] MAC enter S50 lines (SC trace off or session never entered S50)")
     if log.s50_enters and not log.dwell_lines:
         out.append(f"{role}: no s50 dwell lines (the board reached S50)")
     for t in log.dwell_no_sd:
@@ -340,15 +346,16 @@ def pad_rate_verdict(texts: list[str]) -> tuple[bool, str]:
     return lo <= rate <= hi, detail
 
 
-def uncounted_results(veh_texts: list[str], stn_texts: list[str]) -> list[tuple[str, bool, str]]:
+def uncounted_results(veh_texts: list[str], stn_texts: list[str],
+                      require_s50: bool = False) -> list[tuple[str, bool, str]]:
     """The uncounted checks as (name, ok, detail). A check with more than one
     failure gives one FAIL entry per failure, so each prints on its own line. ok
     None is a reboot note (a second banner) printed next to a reboot FAIL."""
     veh = parse_board_log(veh_texts)
     stn = parse_board_log(stn_texts)
     boards = (("vehicle", veh), ("station", stn))
-    floor = [f for r, lg in boards for f in floor_check_board(r, lg)]
-    dwell = [f for r, lg in boards for f in dwell_check_board(r, lg)]
+    floor = [f for r, lg in boards for f in floor_check_board(r, lg, require_s50=require_s50)]
+    dwell = [f for r, lg in boards for f in dwell_check_board(r, lg, require_s50=require_s50)]
     reboot = [f for r, lg in boards for f in reboot_check_board(r, lg)]
     judged = {r: [sum(x) for x in zip(*[segment_floor_misses(sg)[1:] for sg in lg.segments])]
               for r, lg in boards}
@@ -402,7 +409,7 @@ def bench_uncounted_results(bench) -> list[tuple[str, bool, str]]:
     except OSError as exc:
         return [(n, False, f"cannot read the serial log files: {exc}")
                 for n in ("plcw floor", "s50 dwell", "pad rate", "reboot")]
-    return uncounted_results(veh, stn)
+    return uncounted_results(veh, stn, require_s50=True)
 
 
 def finish_run(bench, code: int, results=None) -> int:

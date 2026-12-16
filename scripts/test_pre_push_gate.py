@@ -611,12 +611,12 @@ def bench_key_v2_tests(repo, td, ft, pg, f, d, base,
     check('compiler update -> new key, old note not found',
           'would bench' in out and 'no note for key' in out, out)
     ok, why = pg.note_covers('result: PASS\nroles: vehicle station radio-link\n'
-                             'radio-link: 12/12 PASS\n'
+                             f'radio-link: {pg.bench_record.RADIO_PASS}\n'
                              'boards: vehicle=SER1\nradio_bench: b1', ['vehicle'], True,
                              {'SER1'}, '', 'b1')
     check('radio push needs both board serials', not ok and 'station' in why, why)
     ok, _ = pg.note_covers('result: PASS\nroles: vehicle station radio-link\n'
-                           'radio-link: 12/12 PASS\n'
+                           f'radio-link: {pg.bench_record.RADIO_PASS}\n'
                            'boards: vehicle=SER1 station=SER2\nradio_bench: b1',
                            ['vehicle'], True, {'SER1', 'SER2'}, '', 'b1')
     check('radio push with both boards attached -> reuse', ok)
@@ -625,8 +625,8 @@ def bench_key_v2_tests(repo, td, ft, pg, f, d, base,
                                  + partial + '\nboards: vehicle=SER1 station=SER2\n'
                                  'radio_bench: b1', ['vehicle'], True,
                                  {'SER1', 'SER2'}, '', 'b1')
-        check(f'radio note without the full 12/12 line ({partial or "none"}) '
-              '-> not reused', not ok and '12/12' in why, why)
+        check(f'radio note without the full {pg.bench_record.RADIO_PASS} line ({partial or "none"}) '
+              '-> not reused', not ok and pg.bench_record.RADIO_PASS in why, why)
 
     print('test_attached_serials_skip_the_debug_probe')
     try:
@@ -1635,10 +1635,25 @@ def radio_bench_gate_tests(pg, td: Path) -> None:
           pg.radio_bench_blob(r) is None and not pg.radio_rule_active(r))
     git(r, 'checkout', '-q', '--', 'scripts/radio_link_bench.py')
     check('restored -> blob again', pg.radio_bench_blob(r) == blob)
+    pkg_dir = r / 'scripts' / 'radio_link_bench'
+    pkg_dir.mkdir()
+    (pkg_dir / 'steps.py').write_text('# step v1\n', encoding='utf-8')
+    git(r, 'add', 'scripts/radio_link_bench/steps.py')
+    git(r, 'commit', '-q', '-m', 'add radio package')
+    pkg_blob = pg.radio_bench_blob(r)
+    check('package committed -> combined hash differs from shim blob',
+          pkg_blob is not None and pkg_blob != blob and pg.radio_rule_active(r), str(pkg_blob))
+    (pkg_dir / 'steps.py').write_text('# step v2\n', encoding='utf-8')
+    check('package file dirty -> None, rule off',
+          pg.radio_bench_blob(r) is None and not pg.radio_rule_active(r))
+    git(r, 'checkout', '-q', '--', 'scripts/radio_link_bench/steps.py')
+    check('package file restored -> combined hash again',
+          pg.radio_bench_blob(r) == pkg_blob)
+    blob = pkg_blob
 
     print('test_note_reuse_needs_the_same_radio_bench')
     note = ('result: PASS\nroles: vehicle station radio-link\n'
-            'radio-link: 12/12 PASS\n'
+            f'radio-link: {pg.bench_record.RADIO_PASS}\n'
             'boards: vehicle=SER1 station=SER2\nradio_bench: ' + blob + '\n')
     ser = {'SER1', 'SER2'}
     ok, _ = pg.note_covers(note, ['vehicle', 'station'], True, ser, '', blob)
@@ -2276,32 +2291,33 @@ def irl_workflow_tests(repo: Path, pg, td: Path, base: str) -> None:
 
     _, _, img = rlb.image_check({'vehicle': 'abc1234', 'station': 'abc1234'},
                                 {'vehicle': 'abc1234', 'station': 'abc1234'})
-    st12 = steps(12, 12)
-    st12[0].rf = '-62 dBm / 10 dB'
-    extra = [*img, rlb.station_rf_line(st12), br.VEHICLE_RF_LINE]
-    for label, st, inc in (('8/12', steps(8, 12), False), ('11/11', steps(11, 11), False),
-                           ('12/12 with --include-125', steps(12, 12), True),
+    n_full = br.RADIO_FULL_STEPS
+    st_full = steps(n_full, n_full)
+    st_full[0].rf = '-62 dBm / 10 dB'
+    extra = [*img, rlb.station_rf_line(st_full), br.VEHICLE_RF_LINE]
+    for label, st, inc in ((f'8/{n_full}', steps(8, n_full), False), ('11/11', steps(11, 11), False),
+                           (f'{br.RADIO_PASS} with --include-125', steps(n_full, n_full), True),
                            ('0 steps', [], False)):
         msg = rlb.write_record(args(inc), st, str(rec), extra)
         check(f'{label}: no record written',
               'not written' in msg and br.read_note(rec, key) is None, msg)
-    msg = rlb.write_record(args(), steps(12, 12), str(rec))
-    check('12/12 but no image check -> no record',
+    msg = rlb.write_record(args(), steps(n_full, n_full), str(rec))
+    check(f'{br.RADIO_PASS} but no image check -> no record',
           'not written' in msg and br.read_note(rec, key) is None, msg)
-    msg = rlb.write_record(args(), steps(12, 12), str(rec), extra,
+    msg = rlb.write_record(args(), steps(n_full, n_full), str(rec), extra,
                            'station hash not read')
-    check('12/12 but a board image not checked -> no record',
+    check(f'{br.RADIO_PASS} but a board image not checked -> no record',
           'not written' in msg and 'image check' in msg and br.read_note(rec, key) is None, msg)
-    msg = rlb.write_record(args(), st12, str(rec), extra)
+    msg = rlb.write_record(args(), st_full, str(rec), extra)
     note = br.read_note(rec, key) or ''
-    check('12/12: record written by the bench on the given key',
+    check(f'{br.RADIO_PASS}: record written by the bench on the given key',
           'written' in msg and br.radio_line_ok(note) and 'commit: abc' in note
           and 'reset: picotool reboot -f' in note, msg + '\n' + note)
-    check('12/12 record: image of both boards checked against the gate build',
+    check(f'{br.RADIO_PASS} record: image of both boards checked against the gate build',
           'image_check_radio: vehicle flight-abc1234 = gate build' in note
           and 'image_check_radio: station flight-abc1234 = gate build' in note
           and 'partner:' in note, note)
-    check('12/12 record: station RSSI/SNR for each check; vehicle RSSI/SNR not measured',
+    check(f'{br.RADIO_PASS} record: station RSSI/SNR for each check; vehicle RSSI/SNR not measured',
           'station_rssi_snr: s0=-62dBm/10dB s1=none' in note
           and 'vehicle_rssi_snr: not measured' in note, note)
 
@@ -2343,9 +2359,9 @@ def irl_workflow_tests(repo: Path, pg, td: Path, base: str) -> None:
         os.environ.pop(br.RIG_ENV, None)
         if old_rig is not None:
             os.environ[br.RIG_ENV] = old_rig
-    check('radio_full_pass only for 12/12, no --include-125',
-          br.radio_full_pass(12, 12, False) and not br.radio_full_pass(12, 12, True)
-          and not br.radio_full_pass(11, 12, False))
+    check(f'radio_full_pass only for {br.RADIO_PASS}, no --include-125',
+          br.radio_full_pass(n_full, n_full, False) and not br.radio_full_pass(n_full, n_full, True)
+          and not br.radio_full_pass(n_full - 1, n_full, False))
 
     print('test_gate_dev_readout_is_behind_dev_mode')
     old_dev = os.environ.pop(pg.DEV_ENV, None)

@@ -35,7 +35,7 @@ NOTE_FORMAT = 'rc-bench v2'
 # Steps of a full radio_link_bench.py run without --include-125
 # (STEP lines: open-ports .. power-2dBm-after-hop). A different count is
 # not a full run, so it writes no record.
-RADIO_FULL_STEPS = 12
+RADIO_FULL_STEPS = 14
 RADIO_ROLE = 'radio-link'
 RADIO_PASS = f'{RADIO_FULL_STEPS}/{RADIO_FULL_STEPS} PASS'
 # Reset method (rev 3 record lines, PRELIMINARY). The radio bench resets

@@ -394,6 +394,51 @@ def test_gate_w3() -> None:
           not hasattr(wra, '_wait_for_device_serial'))
 
 
+def test_enter_debug_menu() -> None:
+    print('enter_debug_menu (D5 prompt check):')
+
+    class FakeSer:
+        def __init__(self, reply: bytes) -> None:
+            self.reply = reply
+            self.writes: list[bytes] = []
+
+        def write(self, data: bytes) -> int:
+            self.writes.append(data)
+            return len(data)
+
+        def read(self, _n: int = 8192) -> bytes:
+            return self.reply
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+    ok_ser = FakeSer(b'Debug menu\n[debug] ')
+    check('returns True when [debug] prompt is seen',
+          wra._enter_debug_menu(ok_ser, sleep=lambda _s: None) and ok_ser.writes == [b'q'])
+    field_ser = FakeSer(b'[main] ')
+    check('returns False on field build ([main] only)',
+          not wra._enter_debug_menu(field_ser, sleep=lambda _s: None))
+    empty_ser = FakeSer(b'')
+    check('returns False on empty reply',
+          not wra._enter_debug_menu(empty_ser, sleep=lambda _s: None))
+
+    # _read_hw_status_ok must NOT send b'b' if _enter_debug_menu fails
+    blocked_ser = FakeSer(b'[main] ')
+    saved_open, saved_enter = wra.open_classified_port, wra.enter_cli_menu
+    wra.open_classified_port = lambda _p, target=None: blocked_ser
+    wra.enter_cli_menu = lambda _s: None
+    try:
+        res = wra._read_hw_status_ok('COM7')
+    finally:
+        wra.open_classified_port = saved_open
+        wra.enter_cli_menu = saved_enter
+    check('_read_hw_status_ok aborts without sending b when [debug] absent',
+          res == (0, 0) and b'b' not in blocked_ser.writes, (res, blocked_ser.writes))
+
+
 def main() -> int:
     test_required_cases()
     test_watch_reset()
@@ -401,6 +446,7 @@ def main() -> int:
     test_classify_reset()
     test_step_edges()
     test_gate_w3()
+    test_enter_debug_menu()
     print(f'\n{"FAIL" if FAILS else "PASS"}: {FAILS} failure(s)')
     return 1 if FAILS else 0
 

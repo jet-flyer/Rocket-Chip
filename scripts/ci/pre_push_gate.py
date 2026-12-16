@@ -263,6 +263,7 @@ DEV_ENV = 'RC_GATE_DEV'
 # Anchored and exact, so starcom-v0.2.25 and v1-scratch do not match.
 RELEASE_TAG = re.compile(r'^refs/tags/v\d+\.\d+\.\d+$')
 RADIO_LINK_BENCH = 'scripts/radio_link_bench.py'
+RADIO_LINK_BENCH_DIR = 'scripts/radio_link_bench'
 
 # The ONE role table: role -> (build dir, CMake preset, bench script).
 # Roles are named by function. No other code maps a role to these. Every role
@@ -937,20 +938,27 @@ RADIO_GAP = (
 
 
 def radio_bench_blob(repo: Path) -> Optional[str]:
-    """Blob id of RADIO_LINK_BENCH at HEAD of the gate's own checkout, or
-    None when it is not committed there or the working copy differs from
-    HEAD (changed, staged or untracked). The gate runs this copy, so the
-    blob id says which script produced a bench PASS."""
+    """Blob/tree id of RADIO_LINK_BENCH (and RADIO_LINK_BENCH_DIR if present)
+    at HEAD of the gate's own checkout, or None when not committed there or
+    the working copy differs from HEAD (changed, staged or untracked). The
+    gate runs this copy, so the id says which script produced a bench PASS."""
     r = subprocess.run(['git', 'rev-parse', '--verify', '--quiet',
                         f'HEAD:{RADIO_LINK_BENCH}'], cwd=str(repo),
                        capture_output=True, text=True)
     if r.returncode != 0 or not r.stdout.strip():
         return None
-    st = subprocess.run(['git', 'status', '--porcelain', '--', RADIO_LINK_BENCH],
+    st = subprocess.run(['git', 'status', '--porcelain', '--',
+                         RADIO_LINK_BENCH, RADIO_LINK_BENCH_DIR],
                         cwd=str(repo), capture_output=True, text=True)
     if st.returncode != 0 or st.stdout.strip():
         return None
-    return r.stdout.strip()
+    shim = r.stdout.strip()
+    pkg = subprocess.run(['git', 'rev-parse', '--verify', '--quiet',
+                          f'HEAD:{RADIO_LINK_BENCH_DIR}'], cwd=str(repo),
+                         capture_output=True, text=True)
+    if pkg.returncode == 0 and pkg.stdout.strip():
+        return hashlib.sha256(f'{shim}\n{pkg.stdout.strip()}\n'.encode()).hexdigest()
+    return shim
 
 
 def radio_rule_active(repo: Path) -> bool:

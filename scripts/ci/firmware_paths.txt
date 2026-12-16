@@ -85,6 +85,7 @@ scripts/flash_elf_halt_write.py
 # The two-board radio bench. The gate runs it on a [radio] push.
 scripts/radio_link_bench.py
 scripts/radio_link_bench/
+scripts/warm_reboot_audit.py
 
 [station-only]
 # Role rule (Nathan, 2026-10-08): a firmware ([elf]) change benches BOTH

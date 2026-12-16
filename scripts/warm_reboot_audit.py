@@ -461,6 +461,15 @@ def reboot_step(tag: str, what: str, board: Board,
 # Core-1 alive positive-control: q->s + q->b read
 # ============================================================================
 
+def _enter_debug_menu(ser, sleep: Callable[[float], None] = time.sleep) -> bool:
+    """Send 'q' and confirm [debug] prompt before issuing debug-only subkeys."""
+    ser.write(b'q')
+    sleep(0.2)
+    raw = ser.read(8192)
+    buf = raw.decode('utf-8', errors='replace') if isinstance(raw, (bytes, bytearray)) else str(raw)
+    return '[debug]' in buf
+
+
 def _read_sensor_counts(port: str, timeout_s: float = 6.0) -> dict:
     """Open the port, enter menu, send q->s, parse IMU/baro counts.
     Returns {'imu': int, 'baro': int, 'gps': int, 'mag': int} or {}."""
@@ -471,10 +480,9 @@ def _read_sensor_counts(port: str, timeout_s: float = 6.0) -> dict:
             # Make sure we're at the main menu first
             enter_cli_menu(ser)
             time.sleep(0.1)
-            # Enter Debug submenu, then 's' for sensor counts
-            ser.write(b'q')
-            time.sleep(0.2)
-            ser.read(4096)  # drain menu banner
+            # Enter Debug submenu and confirm [debug] before sending 's'
+            if not _enter_debug_menu(ser):
+                return {}
             ser.write(b's')
             time.sleep(0.4)
             buf = ser.read(8192).decode('utf-8', errors='replace')
@@ -504,9 +512,8 @@ def _read_hw_status_ok(port: str) -> tuple:
         with open_classified_port(port, target=TARGET_EITHER_ANY) as ser:
             enter_cli_menu(ser)
             time.sleep(0.1)
-            ser.write(b'q')
-            time.sleep(0.2)
-            ser.read(8192)
+            if not _enter_debug_menu(ser):
+                return (0, 0)
             ser.write(b'b')
             time.sleep(0.5)
             buf = ser.read(16384).decode('utf-8', errors='replace')

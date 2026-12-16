@@ -21,6 +21,7 @@ ROCKETCHIP_USB_VID = rct.ROCKETCHIP_USB_VID
 ROCKETCHIP_USB_PID = rct.ROCKETCHIP_USB_PID
 
 FORBIDDEN_KEYS = frozenset(b"bBkK")
+STATION_FORBIDDEN_KEYS = FORBIDDEN_KEYS | frozenset(b"X")
 
 # Desk radio power. Source: SESSION_CHECKLIST 6a item 2 (desk radio power
 # stays at 2 dBm on both boards); the firmware default is the same
@@ -38,18 +39,21 @@ FORCED_TX_MIN_S = 2.0
 OBSERVE_S = 4.0
 
 # Must match include/rocketchip/radio_config_table.h (do not reorder).
-# idx 1 (125/10) is chip-legal leftover: nav PLTU ToA does not fit 10 Hz.
-CATALOG: tuple[tuple[int, int], ...] = (
-    (125, 5),
-    (125, 10),
-    (250, 10),
-    (500, 10),
-    (125, 2),
-    (250, 5),
+# idx 1 (125/10 SF7) is chip-legal leftover: nav PLTU ToA does not fit 10 Hz.
+# Tuple format: (bw_khz, nav_rate_hz, sf).
+CATALOG: tuple[tuple[int, int, int], ...] = (
+    (125, 5, 7),
+    (125, 10, 7),
+    (250, 10, 7),
+    (500, 10, 7),
+    (125, 2, 7),
+    (250, 5, 7),
+    (500, 10, 8),
+    (500, 5, 9),
 )
-SKIP_FIT = frozenset({(125, 10)})
-DEFAULT_PRESET = (250, 10)
-TARGET_HOP = (500, 10)
+SKIP_FIT = frozenset({(125, 10, 7)})
+DEFAULT_PRESET = (250, 10, 7)
+TARGET_HOP = (500, 10, 7)
 
 _ANSI_RE = re.compile(
     rb"\x1b\[[?0-9;]*[A-Za-z]|\x1b\].*?(?:\x07|\x1b\\)|\x1b[()][0-9A-Za-z]"
@@ -63,6 +67,15 @@ LINK_RE = re.compile(
 )
 LINK_KEYS = ("delivered", "missing", "crc_fail", "copp_rtx", "air_ms",
              "air_bytes", "copp_sync_loss", "plcw_tx")
+FEI_RE = re.compile(
+    r"\bFEI:\s+raw=(-?\d+)\s+err=(-?\d+)Hz\s+\(([+-]?\d+\.\d+)ppm\)"
+)
+LINK_EXT_RE = re.compile(
+    r"\bLINK_EXT asm_miss=(\d+) rx_win_miss=(\d+) turn_n=(\d+) "
+    r"turn_last_us=(\d+) turn_max_us=(\d+) turn_avg_us=(\d+)"
+)
+LINK_EXT_KEYS = ("asm_miss", "rx_win_miss", "turn_n", "turn_last_us",
+                 "turn_max_us", "turn_avg_us")
 # R-63 item 8 firmware lines (byte_pump events printed by ao_telemetry.cpp).
 # t is firmware ms. The dwell line is printed on every exit from S50.
 S50_DWELL_RE = re.compile(r"\[SC\] s50 dwell=(\d+) sd=(\d+) t=(\d+) y=(\d)")
@@ -300,8 +313,15 @@ PLCW_REPEAT_MS = 1700
 DWELL_TICK_MS = 10
 DWELL_FAIL_TEXT = ("S50 dwell {n} ms over limit {m} ms; a MAC-queue frame "
                    "(SET V(R), RNMD) is a legal cause, check the log")
-# Nav-PLTU airtime per bandwidth in whole ms (SF7 CR 4/5, 69 octets, 6.3 table).
+# Nav-PLTU airtime per bandwidth/SF in whole ms (CR 4/5, 69 octets).
 NAV_AIRTIME_MS = {125: 129, 250: 65, 500: 33}
+NAV_AIRTIME_MS_SF = {
+    (125, 7): 129,
+    (250, 7): 65,
+    (500, 7): 33,
+    (500, 8): 57,
+    (500, 9): 103,
+}
 BOOT_PRESET_BW = 250
 # Steady-state pre-hop pad rate: fraction of the boot preset's nav_rate_hz
 # (parsed from the station log's CFG/Radio line before the first hop, so future

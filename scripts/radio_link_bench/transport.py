@@ -112,12 +112,28 @@ def resolve_boards(args: argparse.Namespace,
     return picks
 
 
+def _stamp_chunk(norm: bytes, at_bol: bool, stamp_str: str) -> tuple[bytes, bool]:
+    """Prefix [stamp_str] only at line starts so split reads never inject timestamps mid-line."""
+    if not norm:
+        return b"", at_bol
+    prefix = f"[{stamp_str}] ".encode()
+    out = bytearray()
+    for part in norm.splitlines(keepends=True):
+        if at_bol:
+            out.extend(prefix)
+        out.extend(part)
+        at_bol = part.endswith(b"\n")
+    return bytes(out), at_bol
+
+
 class PortLogger:
     def __init__(self, name: str, ser: serial.Serial, path: str) -> None:
         self.name = name
         self.ser = ser
         self.path = path
         self.raw = bytearray()
+        self._at_bol = True
+        self._forbidden = STATION_FORBIDDEN_KEYS if name == "stn" else FORBIDDEN_KEYS
         self._stop = threading.Event()
         self._lock = threading.Lock()
         self._closed = False
@@ -138,21 +154,31 @@ class PortLogger:
             except serial.SerialException as exc:
                 line = f"[{ts()}] SERIAL_ERR {exc}\n".encode()
                 with self._lock:
+                    if not self._at_bol:
+                        self._fh.write(b"\n")
+                    self._at_bol = True
                     self.raw.extend(line)
                     self._fh.write(line)
                     self._fh.flush()
                 break
             if not chunk:
                 continue
-            stamped = f"[{ts()}] ".encode() + chunk.replace(b"\r\n", b"\n")
+            norm = chunk.replace(b"\r\n", b"\n")
+            stamp_str = ts()
             with self._lock:
+                stamped, self._at_bol = _stamp_chunk(norm, self._at_bol, stamp_str)
                 self.raw.extend(chunk)
                 self._fh.write(stamped)
                 self._fh.flush()
 
     def send(self, data: bytes) -> None:
         for b in data:
-            if b in FORBIDDEN_KEYS:
+            if b in self._forbidden:
+                if b == ord("X"):
+                    raise RuntimeError(
+                        f"refusing to send CLI key {data!r} on {self.name}: "
+                        f"X on station is menu DISARM"
+                    )
                 raise RuntimeError(
                     f"refusing to send CLI key {data!r} on {self.name}: "
                     f"b/B is the find-me beacon, k/K is I2C quiesce+reboot"
@@ -161,28 +187,32 @@ class PortLogger:
             raise RuntimeError(f"{self.name} port logger is closed")
         note = f"[{ts()}] >>> {data!r}\n".encode()
         with self._lock:
+            if not self._at_bol:
+                self._fh.write(b"\n")
+            self._at_bol = True
             self._fh.write(note)
             self._fh.flush()
         self.ser.write(data)
         self.ser.flush()
 
     def snapshot_text(self) -> str:
+        return self.snapshot_from(0)
+
+    def snapshot_from(self, origin: int) -> str:
         with self._lock:
-            blob = bytes(self.raw)
+            blob = bytes(self.raw[origin:]) if 0 <= origin <= len(self.raw) else b""
         clean = _ANSI_RE.sub(b"", blob)
         return clean.decode("utf-8", errors="replace")
 
-    def snapshot_from(self, origin: int) -> str:
-        text = self.snapshot_text()
-        return text[origin:] if origin <= len(text) else ""
-
     def mark(self) -> int:
-        return len(self.snapshot_text())
+        with self._lock:
+            return len(self.raw)
 
     def stop(self) -> None:
         self._closed = True
         self._stop.set()
-        self._thr.join(timeout=2.0)
+        if self._thr.ident is not None:
+            self._thr.join(timeout=2.0)
         try:
             self._fh.close()
         except OSError:

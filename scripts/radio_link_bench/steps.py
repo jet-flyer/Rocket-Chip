@@ -132,26 +132,32 @@ def step_forced_tx_timeout(bench: "Bench") -> bool:
     dev_on = _set_vehicle_dev_mode(bench, True)
     in_debug = armed = fired = False
     fired_after = None
-    if dev_on:
-        mark_q = bench.veh.mark()
-        bench.send_veh("q")
-        in_debug = bench.wait(4.0, lambda: "[debug]" in bench.veh.snapshot_from(mark_q),
-                              "vehicle [debug] prompt")
-    if in_debug:
-        mark_o = bench.veh.mark()
-        t_o = time.monotonic()
-        bench.send_veh("o", after=0.1)
-        armed = bench.wait(3.0, lambda: TX_ARMED_LINE in bench.veh.snapshot_from(mark_o),
-                           TX_ARMED_LINE)
-        if armed:
-            fired = bench.wait(window,
-                               lambda: TX_FIRED_LINE in bench.veh.snapshot_from(mark_o),
-                               TX_FIRED_LINE)
-            fired_after = time.monotonic() - t_o
-        bench.send_veh("z")
-    back = bench.vehicle_to_main()
-    if dev_on and back:
-        _set_vehicle_dev_mode(bench, False)
+    back = False
+    try:
+        if dev_on:
+            mark_q = bench.veh.mark()
+            bench.send_veh("q")
+            in_debug = bench.wait(4.0, lambda: "[debug]" in bench.veh.snapshot_from(mark_q),
+                                  "vehicle [debug] prompt")
+        if in_debug:
+            mark_o = bench.veh.mark()
+            t_o = time.monotonic()
+            bench.send_veh("o", after=0.1)
+            armed = bench.wait(3.0, lambda: TX_ARMED_LINE in bench.veh.snapshot_from(mark_o),
+                               TX_ARMED_LINE)
+            if armed:
+                fired = bench.wait(window,
+                                   lambda: TX_FIRED_LINE in bench.veh.snapshot_from(mark_o),
+                                   TX_FIRED_LINE)
+                fired_after = time.monotonic() - t_o
+            bench.send_veh("z")
+        back = bench.vehicle_to_main()
+    finally:
+        if dev_on:
+            if not back:
+                back = bench.vehicle_to_main()
+            if back:
+                _set_vehicle_dev_mode(bench, False)
     if not (dev_on and in_debug and armed and fired):
         bench.record(
             name, False,
@@ -329,7 +335,13 @@ def run_bench(bench: Bench, args: argparse.Namespace) -> int:
 
     # Turn on per-turnaround [SC] trace for the R-63 log audit, then turn
     # it back off on exit so interactive operator terminals stay quiet.
-    _set_sc_trace_both(bench, True)
+    if not _set_sc_trace_both(bench, True):
+        bench.record(
+            "link-up",
+            False,
+            "could not enable [SC] trace on both boards (R-63 log audit requires SC trace)",
+        )
+        return _end_fail(1)
 
     # Desk power rule on both boards. A wrong or unread value fails the run.
     # CLI t takes the station off the pad, so go back before link-up.
@@ -356,12 +368,7 @@ def run_bench(bench: Bench, args: argparse.Namespace) -> int:
 
     def link_live() -> bool:
         s = bench.stn.snapshot_text()
-        pkts = last_pkts(s)
-        stn_ok = has_copp_lock(s) or (
-            pkts is not None and pkts0 is not None and pkts > pkts0
-        ) or (pkts is not None and pkts0 is None and pkts > 0)
-        # Vehicle TX may increment without another t if we take a second sample.
-        return stn_ok
+        return station_pkts_advanced(pkts0, last_pkts(s))
 
     if not bench.wait(20.0, link_live, "station Pkts increment or COP-P lock"):
         # One more vehicle t before declaring fail, in case TX was zero at first.
@@ -384,9 +391,7 @@ def run_bench(bench: Bench, args: argparse.Namespace) -> int:
     s1 = bench.stn.snapshot_text()
     pkts1 = last_pkts(s1)
     stn_lock = has_copp_lock(s1)
-    veh_live = v_lock or (tx0 is not None and tx1 is not None and tx1 > tx0) or (
-        tx1 is not None and tx1 > 0
-    )
+    veh_live = vehicle_tx_advanced(tx0, tx1)
     if not veh_live:
         bench.record(
             "link-up",
@@ -422,10 +427,7 @@ def run_bench(bench: Bench, args: argparse.Namespace) -> int:
     time.sleep(min(OBSERVE_S, bench.cap(OBSERVE_S)))
     s_telem = bench.stn.snapshot_text()
     pkts_b = last_pkts(s_telem)
-    telem_ok = (
-        (pkts_a is not None and pkts_b is not None and pkts_b > pkts_a)
-        or has_copp_lock(s_telem)
-    )
+    telem_ok = (pkts_a is not None and pkts_b is not None and pkts_b > pkts_a)
     if not telem_ok:
         bench.record(
             "round-trip",
@@ -468,14 +470,14 @@ def run_bench(bench: Bench, args: argparse.Namespace) -> int:
     # ------------------------------------------------------------------
     # Step: hop 250/10 -> 500/10, then hop back to 250/10
     # ------------------------------------------------------------------
-    current = _read_vehicle_preset(bench) or (cfg0[:2] if cfg0 else None)
+    current = _read_vehicle_preset(bench) or last_preset(vt0) or last_preset(bench.veh.snapshot_text())
     if current is None:
         bench.record("hop-500/10", False, "could not read vehicle CFG via CLI t")
         return _end_fail(1)
     if current != DEFAULT_PRESET:
         bench.log(
-            f"  start preset is BW{current[0]} {current[1]}Hz, not 250/10; "
-            f"hopping forward to 250/10 first"
+            f"  start preset is BW{current[0]} {current[1]}Hz SF{current[2]}, not 250/10 SF7; "
+            f"hopping forward to 250/10 SF7 first"
         )
         if not _hop_until(bench, current, DEFAULT_PRESET, "setup-250/10",
                           name_125=args.include_125, setup=True):
@@ -533,15 +535,12 @@ def _return_to_pad(bench: Bench) -> bool:
     )
 
 
-def _read_vehicle_preset(bench: Bench) -> tuple[int, int] | None:
+def _read_vehicle_preset(bench: Bench) -> tuple[int, int, int] | None:
     text = bench.vehicle_t()
-    cfg = last_cfg(text) or last_cfg(bench.veh.snapshot_text())
-    if cfg is None:
-        return None
-    return cfg[0], cfg[1]
+    return last_preset(text) or last_preset(bench.veh.snapshot_text())
 
 
-def _one_hop(bench: Bench, src: tuple[int, int], dest: tuple[int, int],
+def _one_hop(bench: Bench, src: tuple[int, int, int], dest: tuple[int, int, int],
              name: str) -> bool:
     """Press station settings n once and require dest plus link resume."""
     if not bench.enter_station_settings():
@@ -550,8 +549,6 @@ def _one_hop(bench: Bench, src: tuple[int, int], dest: tuple[int, int],
 
     v_mark = bench.veh.mark()
     s_mark = bench.stn.mark()
-    v_tx_before = last_int(bench.veh.snapshot_text(), TX_SENT_RE)
-    s_rx_before = last_pkts(bench.stn.snapshot_text())
 
     bench.send_stn("n")
     # Station accept line, then remote armed / remote apply / ok.
@@ -561,7 +558,7 @@ def _one_hop(bench: Bench, src: tuple[int, int], dest: tuple[int, int],
         if "NAV_PRESET COMM_CHANGE refused" in s or "NAV_PRESET: no catalog" in s:
             return False
         accept = last_hop_accept(s)
-        if accept is not None and (accept[0], accept[1]) != dest:
+        if accept is not None and accept[:3] != dest:
             # Wrong preset - do not treat as success.
             return False
         armed = "[SC] COMM_CHANGE remote armed" in v
@@ -595,7 +592,7 @@ def _one_hop(bench: Bench, src: tuple[int, int], dest: tuple[int, int],
         bench.record(
             name,
             False,
-            f"missing hop lines for BW{dest[0]} {dest[1]}Hz: "
+            f"missing hop lines for BW{dest[0]} {dest[1]}Hz SF{dest[2]}: "
             f"accept={accept} remote armed={armed} remote apply={apply} "
             f"ok={ok_line}",
         )
@@ -605,31 +602,30 @@ def _one_hop(bench: Bench, src: tuple[int, int], dest: tuple[int, int],
     # Sample every ~1.5 s - do not send t on the 50 ms wait poll.
     time.sleep(min(2.0, bench.cap(2.0)))
     ok_resume = False
-    resume_deadline = time.monotonic() + bench.cap(15.0)
+    resume_deadline = time.monotonic() + bench.cap(18.0)
     last_v = last_s = None
+    v_tx_post0 = s_rx_post0 = None
     while time.monotonic() < resume_deadline:
         vt2 = bench.vehicle_t()
         st2 = bench.station_t()
-        last_v = last_cfg(vt2) or last_cfg(bench.veh.snapshot_text())
-        last_s = last_cfg(st2) or last_cfg(bench.stn.snapshot_text())
-        v_match = last_v is not None and (last_v[0], last_v[1]) == dest
-        s_match = last_s is not None and (last_s[0], last_s[1]) == dest
+        last_v = last_preset(vt2) or last_preset(bench.veh.snapshot_text())
+        last_s = last_preset(st2) or last_preset(bench.stn.snapshot_text())
+        v_match = last_v == dest
+        s_match = last_s == dest
         v_tx = last_int(vt2, TX_SENT_RE)
-        s_rx = last_int(st2, RX_PKTS_RE) or last_pkts(bench.stn.snapshot_text())
-        v_live = has_copp_lock(vt2) or (
-            v_tx_before is not None and v_tx is not None and v_tx > v_tx_before
-        )
-        s_live = has_copp_lock(st2) or (
-            s_rx_before is not None and s_rx is not None and s_rx > s_rx_before
-        )
-        if v_match and s_match and v_live and s_live:
-            ok_resume = True
-            break
+        s_rx = last_int(st2, RX_PKTS_RE)
+        if v_match and s_match:
+            if v_tx_post0 is None or s_rx_post0 is None:
+                v_tx_post0 = v_tx
+                s_rx_post0 = s_rx
+            elif hop_resume_ok(last_v, last_s, dest, v_tx_post0, v_tx, s_rx_post0, s_rx):
+                ok_resume = True
+                break
         time.sleep(min(1.5, max(0.0, resume_deadline - time.monotonic())))
     if not ok_resume:
-        bench.log(f"  timeout waiting for link resume on BW{dest[0]} {dest[1]}Hz")
-    vt = last_v or last_cfg(bench.veh.snapshot_text())
-    st = last_s or last_cfg(bench.stn.snapshot_text())
+        bench.log(f"  timeout waiting for link resume on BW{dest[0]} {dest[1]}Hz SF{dest[2]}")
+    vt = last_v or last_preset(bench.veh.snapshot_text())
+    st = last_s or last_preset(bench.stn.snapshot_text())
     if not ok_resume:
         bench.record(
             name,
@@ -641,7 +637,7 @@ def _one_hop(bench: Bench, src: tuple[int, int], dest: tuple[int, int],
     bench.record(
         name,
         True,
-        f"{src[0]}/{src[1]} -> {dest[0]}/{dest[1]}: "
+        f"{src[0]}/{src[1]}/SF{src[2]} -> {dest[0]}/{dest[1]}/SF{dest[2]}: "
         f"NAV_PRESET COMM_CHANGE, remote armed, remote apply, ok; "
         f"vehicle CFG={vt} station CFG={st}; link resumed",
     )
@@ -650,8 +646,8 @@ def _one_hop(bench: Bench, src: tuple[int, int], dest: tuple[int, int],
 
 def _follow_path(
     bench: Bench,
-    current: tuple[int, int],
-    path: list[tuple[int, int]],
+    current: tuple[int, int, int],
+    path: list[tuple[int, int, int]],
     step_name: str,
     name_125: bool,
     setup: bool = False,
@@ -665,6 +661,8 @@ def _follow_path(
             hop_name = f"{'setup-' if setup else ''}hop-{dest[0]}/{dest[1]}"
         elif setup and dest == path[-1]:
             hop_name = f"setup-{dest[0]}/{dest[1]}"
+        elif dest[2] != 7:
+            hop_name = f"transit-{dest[0]}/{dest[1]}-sf{dest[2]}"
         else:
             hop_name = f"transit-{dest[0]}/{dest[1]}"
         ok = _one_hop(bench, cur, dest, hop_name)
@@ -684,15 +682,15 @@ def _follow_path(
         bench.record(
             step_name,
             transit_ok,
-            f"catalog path {' -> '.join(f'{a}/{b}' for a, b in [current, *path])}",
+            f"catalog path {' -> '.join(f'{a}/{b}/SF{c}' for a, b, c in [current, *path])}",
         )
     return transit_ok and cur == last
 
 
 def _hop_until(
     bench: Bench,
-    current: tuple[int, int],
-    dest: tuple[int, int],
+    current: tuple[int, int, int],
+    dest: tuple[int, int, int],
     name: str,
     name_125: bool,
     setup: bool,
@@ -946,15 +944,14 @@ def step_sweep(bench: "Bench", pairs: list, relink_s: float = RELINK_S) -> bool:
     active, post = wait_relink(bench, relink_s)
     ack_ok, seq_after = send_disarm(bench) if active else (False, None)
     after = copp_both(bench)
-    v_cfg = last_cfg(bench.veh.snapshot_text())
-    s_cfg = last_cfg(bench.stn.snapshot_text())
-    final = {"vehicle": v_cfg[:2] if v_cfg else None,
-             "station": s_cfg[:2] if s_cfg else None}
+    v_cfg = last_preset(bench.veh.snapshot_text())
+    s_cfg = last_preset(bench.stn.snapshot_text())
+    final = {"vehicle": v_cfg, "station": s_cfg}
     ok, problems = sweep_verdict(len(presses), hops_ok, len(v_rows), len(s_rows),
                                  final, cur, active, ack_ok, before, after,
                                  seqs=seqs)
     detail = (f"{len(presses)} hops over {len(pairs)} targets, "
-              f"{start[0]}/{start[1]} -> {cur[0]}/{cur[1]}; contact lines "
+              f"{start[0]}/{start[1]}/SF{start[2]} -> {cur[0]}/{cur[1]}/SF{cur[2]}; contact lines "
               f"vehicle {len(v_rows)} station {len(s_rows)}; after: vehicle "
               f"[{fmt_end(post, 'vehicle')}] station [{fmt_end(post, 'station')}]; "
               f"DISARM sent={active} ACK'd={ack_ok}; DISARM seq before {seqs}, after {seq_after}; "

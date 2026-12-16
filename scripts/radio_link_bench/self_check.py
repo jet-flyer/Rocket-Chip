@@ -35,6 +35,7 @@ from radio_link_bench.transport import (
     Bench,
     PortLogger,
     _reopen_cdc_with_retry,
+    _stamp_chunk,
     attached_ports,
     open_cdc,
     resolve_boards,
@@ -69,13 +70,18 @@ def run_self_check() -> int:
     check(next_fit(1) == 2, "next_fit(1) == 2 (leftover 125/10 -> 250/10)")
     check(next_fit(2) == 3, "next_fit(2) == 3 (250/10 -> 500/10)")
     check(next_fit(3) == 4, "next_fit(3) == 4 (500/10 -> 125/2)")
-    check(next_fit(5) == 0, "next_fit(5) == 0 (250/5 wrap -> 125/5)")
-    path = hop_path((250, 10), (250, 10))
+    check(next_fit(5) == 6, "next_fit(5) == 6 (250/5 -> 500/10 SF8)")
+    check(next_fit(6) == 7, "next_fit(6) == 7 (500/10 SF8 -> 500/5 SF9)")
+    check(next_fit(7) == 0, "next_fit(7) == 0 (500/5 SF9 wrap -> 125/5)")
+    path = hop_path((250, 10, 7), (250, 10, 7))
     check(
-        path == [(500, 10), (125, 2), (250, 5), (125, 5), (250, 10)],
-        f"hop-back path from 250/10: {path}",
+        path == [
+            (500, 10, 7), (125, 2, 7), (250, 5, 7),
+            (500, 10, 8), (500, 5, 9), (125, 5, 7), (250, 10, 7),
+        ],
+        f"hop-back path from 250/10/7: {path}",
     )
-    check(hop_path((250, 10), (500, 10)) == [(500, 10)], "250/10 -> 500/10 is one n")
+    check(hop_path((250, 10, 7), (500, 10, 7)) == [(500, 10, 7)], "250/10 -> 500/10 is one n")
     check(ord("b") in FORBIDDEN_KEYS and ord("K") in FORBIDDEN_KEYS, "forbidden b/B/k/K")
     check(ord("x") not in FORBIDDEN_KEYS and ord("D") not in FORBIDDEN_KEYS,
           "x and D remain allowed (pad menu / DISARM)")
@@ -314,6 +320,7 @@ def run_self_check() -> int:
 
     run_w2b_self_check(check)
     run_r63_self_check(check)
+    run_stage0a_self_check(check)
 
     passed = sum(1 for ok, _ in checks if ok)
     total = len(checks)
@@ -322,11 +329,17 @@ def run_self_check() -> int:
 
 
 class _FakeSerial:
-    """Serial stand-in for the self-check: no data, close is safe."""
+    """Serial stand-in for the self-check: no data, write/flush/close safe."""
 
     def read(self, _n: int = 1) -> bytes:
         time.sleep(0.01)
         return b""
+
+    def write(self, data: bytes) -> int:
+        return len(data)
+
+    def flush(self) -> None:
+        pass
 
     def close(self) -> None:
         pass
@@ -711,40 +724,43 @@ def run_w2b_self_check(check) -> None:
                            "[SC] MAC enter S62 t=80363\n[SC] COMM_CHANGE revert hail\n"),
           "s2 log: s20, s62, MAC enter lines and a COMM_CHANGE revert are not S2")
 
-    check(parse_hop_pair("500/10:3000") == ((500, 10), 3000)
-          and parse_sweep("500/10:100, 125/2:0") == [((500, 10), 100), ((125, 2), 0)],
+    check(parse_hop_pair("500/10:3000") == ((500, 10, 7), 3000)
+          and parse_hop_pair("500/10/8:3000") == ((500, 10, 8), 3000)
+          and parse_hop_pair("500/5/9:3000") == ((500, 5, 9), 3000)
+          and parse_sweep("500/10:100, 125/2:0") == [((500, 10, 7), 100), ((125, 2, 7), 0)],
           "sweep: pairs parse")
-    for bad in ("500/10", "125/10:1", "300/10:1", "x"):
+    for bad in ("500/10", "125/10:1", "300/10:1", "500/10/9:1", "x"):
         try:
             parse_hop_pair(bad)
             check(False, f"sweep: bad pair {bad!r} is refused")
         except ValueError:
             check(True, f"sweep: bad pair {bad!r} is refused")
     d = default_sweep(DEFAULT_PRESET, 20, 3000)
-    check(len(d) == 20 and d[0][0] == (500, 10) and d[1][0] == (125, 2)
+    check(len(d) == 20 and d[0][0] == (500, 10, 7) and d[1][0] == (125, 2, 7)
           and all(p not in SKIP_FIT for p, _ in d) and all(ms == 3000 for _, ms in d),
           "sweep: the default list is 20 forward n presses and skips 125/10")
-    pr = sweep_presses(DEFAULT_PRESET, [((250, 10), 500)])
-    check(pr == [((500, 10), 0), ((125, 2), 0), ((250, 5), 0), ((125, 5), 0),
-                 ((250, 10), 500)], "sweep: transit presses dwell 0, the target dwells")
+    pr = sweep_presses(DEFAULT_PRESET, [((250, 10, 7), 500)])
+    check(pr == [((500, 10, 7), 0), ((125, 2, 7), 0), ((250, 5, 7), 0),
+                 ((500, 10, 8), 0), ((500, 5, 9), 0), ((125, 5, 7), 0),
+                 ((250, 10, 7), 500)], "sweep: transit presses dwell 0, the target dwells")
     check(len(sweep_presses(DEFAULT_PRESET, default_sweep(DEFAULT_PRESET, 20, 1))) == 20,
           "sweep: a list of next presets is one press each")
-    fin = {"vehicle": (250, 10), "station": (250, 10)}
+    fin = {"vehicle": (250, 10, 7), "station": (250, 10, 7)}
     sb, sa = pair(tline(0, 3), tline(3, 0)), pair(tline(0, 4), tline(4, 0))
-    ok, why = sweep_verdict(20, 20, 20, 21, fin, (250, 10), True, True, sb, sa)
+    ok, why = sweep_verdict(20, 20, 20, 21, fin, (250, 10, 7), True, True, sb, sa)
     check(ok, "sweep verdict: all hops, contact lines, CFG, link, ACK -> pass")
-    ok, why = sweep_verdict(20, 19, 20, 20, fin, (250, 10), True, True, sb, sa)
+    ok, why = sweep_verdict(20, 19, 20, 20, fin, (250, 10, 7), True, True, sb, sa)
     check(not ok, "sweep verdict: a hop short -> fail")
-    ok, why = sweep_verdict(20, 20, 19, 20, fin, (250, 10), True, True, sb, sa)
+    ok, why = sweep_verdict(20, 20, 19, 20, fin, (250, 10, 7), True, True, sb, sa)
     check(not ok and any("vehicle: 19 contact" in w for w in why),
           "sweep verdict: a board with fewer contact lines than retunes -> fail")
-    ok, why = sweep_verdict(20, 20, 20, 20, {"vehicle": (250, 10), "station": (500, 10)},
-                            (250, 10), True, True, sb, sa)
+    ok, why = sweep_verdict(20, 20, 20, 20, {"vehicle": (250, 10, 7), "station": (500, 10, 7)},
+                            (250, 10, 7), True, True, sb, sa)
     check(not ok and any("station: CFG" in w for w in why),
           "sweep verdict: a board on another preset at the end -> fail")
-    ok, _ = sweep_verdict(20, 20, 20, 20, fin, (250, 10), False, True, sb, sa)
+    ok, _ = sweep_verdict(20, 20, 20, 20, fin, (250, 10, 7), False, True, sb, sa)
     check(not ok, "sweep verdict: link not active after the last hop -> fail")
-    ok, _ = sweep_verdict(20, 20, 20, 20, fin, (250, 10), True, False, sb, sa)
+    ok, _ = sweep_verdict(20, 20, 20, 20, fin, (250, 10, 7), True, False, sb, sa)
     check(not ok, "sweep verdict: DISARM not ACK'd -> fail")
     ok, why = sweep_verdict(20, 20, 20, 20, fin, (250, 10), True, True,
                             sb, pair(tline(0, 1), tline(1, 0)))
@@ -917,7 +933,7 @@ def run_w2b_self_check(check) -> None:
         def fake_hop(bench, src, dest, name):
             for log in (bench.veh, bench.stn):
                 log.text += (f"[SC] contact rx hdr=5 pkt=9\n"
-                             f"CFG: BW={dest[0]} SF=7 CR=5 nav={dest[1]}Hz pwr=2dBm\n")
+                             f"CFG: BW={dest[0]} SF={dest[2]} CR=5 nav={dest[1]}Hz pwr=2dBm\n")
             bench.flat_polls = flat
             bench.down = down
             return True
@@ -925,7 +941,7 @@ def run_w2b_self_check(check) -> None:
         real_hop = _steps_mod.__dict__["_one_hop"]
         try:
             _steps_mod.__dict__["_one_hop"] = fake_hop
-            ok = step_sweep(sim, [((500, 10), 0)], relink_s=relink_s)
+            ok = step_sweep(sim, [((500, 10, 7), 0)], relink_s=relink_s)
         finally:
             _steps_mod.__dict__["_one_hop"] = real_hop
         return sim, ok
@@ -1391,4 +1407,87 @@ def run_r63_self_check(check) -> None:
         is_open = False
     check(link_is_active(type("ClosedBench", (), {"veh": ClosedStub(), "stn": ClosedStub()})()) == (False, {}),
           "link_is_active: returns (False, {}) when logger is closed")
+
+
+def run_stage0a_self_check(check) -> None:
+    """Stage 0A negative tests for defects D1, D2, D4, D5."""
+    import tempfile
+
+    # D1: live counter advancement helpers (no sticky COP-P or tx1>0 bypass)
+    check(not station_pkts_advanced(5, 5) and not station_pkts_advanced(None, 0)
+          and not station_pkts_advanced(5, None),
+          "Stage 0A D1: flat or missing station Pkts fails")
+    check(station_pkts_advanced(5, 6) and station_pkts_advanced(None, 1),
+          "Stage 0A D1: rising station Pkts passes")
+    check(not vehicle_tx_advanced(10, 10) and not vehicle_tx_advanced(None, 5)
+          and not vehicle_tx_advanced(10, None),
+          "Stage 0A D1: flat or missing vehicle TX fails (even when tx1 > 0)")
+    check(vehicle_tx_advanced(10, 11),
+          "Stage 0A D1: rising vehicle TX passes")
+    cfg_ok = (500, 10, 2)
+    cfg_wrong = (250, 10, 2)
+    check(not hop_resume_ok(cfg_ok, cfg_ok, (500, 10), 10, 10, 20, 21),
+          "Stage 0A D1: hop_resume_ok rejects frozen vehicle TX even when CFG matches")
+    check(not hop_resume_ok(cfg_ok, cfg_ok, (500, 10), 10, 11, 20, 20),
+          "Stage 0A D1: hop_resume_ok rejects frozen station RX even when CFG matches")
+    check(not hop_resume_ok(cfg_wrong, cfg_ok, (500, 10), 10, 11, 20, 21),
+          "Stage 0A D1: hop_resume_ok rejects mismatched CFG")
+    check(hop_resume_ok(cfg_ok, cfg_ok, (500, 10), 10, 11, 20, 21),
+          "Stage 0A D1: hop_resume_ok passes only when CFG matches and TX+RX rise")
+
+    # D2: live R-63 check fails when SC trace never produced S50 entries
+    res_no_sc = uncounted_results([""], [""], require_s50=True)
+    by_name = {n: ok for n, ok, _ in res_no_sc}
+    check(by_name.get("plcw floor") is False and by_name.get("s50 dwell") is False,
+          "Stage 0A D2: require_s50=True fails plcw floor and s50 dwell when S50 is absent")
+
+    # D4: line-boundary stamping, multi-event line parsing, raw byte mark()
+    s1, bol = _stamp_chunk(b"[SC] s50 dwell=17", True, "01:02:03.456")
+    s2, bol = _stamp_chunk(b"20 sd=1700 t=100 y=0\n", bol, "01:02:03.789")
+    combined = (s1 + s2).decode("utf-8")
+    check(combined == "[01:02:03.456] [SC] s50 dwell=1720 sd=1700 t=100 y=0\n" and bol,
+          f"Stage 0A D4: split-read chunk only stamps at BOL ({combined!r})")
+    lg_multi = parse_board_log(["[SC] plcw tx t=10 [SC] MAC enter S50 t=10\n"])
+    check(lg_multi.plcw_lines == 1 and lg_multi.s50_enters == 1,
+          "Stage 0A D4: parse_board_log keeps multiple events on one line")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        lg = PortLogger("stn", _FakeSerial(), os.path.join(tmp, "s.txt"))
+        lg.raw.extend(b"\x1b[32mbefore ")
+        mk = lg.mark()
+        lg.raw.extend(b"[CMD] ACK'd (seq=7)\n")
+        tail = lg.snapshot_from(mk)
+        check(tail == "[CMD] ACK'd (seq=7)\n",
+              f"Stage 0A D4: raw-byte mark() handles prior ANSI escape without offset drift ({tail!r})")
+
+        # D5: Station 'X' blocked while 'x' and 'D' remain allowed
+        check(ord("X") in STATION_FORBIDDEN_KEYS and ord("x") not in STATION_FORBIDDEN_KEYS,
+              "Stage 0A D5: STATION_FORBIDDEN_KEYS blocks X and allows x")
+        x_blocked = False
+        try:
+            lg.send(b"X")
+        except RuntimeError:
+            x_blocked = True
+        lg.send(b"x")
+        lg.send(b"D")
+        veh_lg = PortLogger("veh", _FakeSerial(), os.path.join(tmp, "v.txt"))
+        veh_lg.send(b"X")
+        check(x_blocked, "Stage 0A D5: PortLogger('stn').send(b'X') raises RuntimeError while x/D and veh X succeed")
+        lg.stop()
+        veh_lg.stop()
+
+    # Stage 0B: BW500 SF8/SF9 slack, FEI parser, LINK_EXT parser
+    check(floor_slack_ms(500, 8) == 124 and floor_slack_ms(500, 9) == 216,
+          "Stage 0B: floor_slack_ms(500, 8)==124 and floor_slack_ms(500, 9)==216")
+    fei_ok = last_fei("FEI: raw=-38147 err=-10000Hz (-10.9ppm)\n")
+    check(fei_ok == {"raw": -38147, "hz": -10000, "ppm": -10.9}
+          and last_fei("FEI: none\n") is None,
+          "Stage 0B: last_fei parses FEI readout and returns None for FEI: none")
+    ext_ok = last_link_ext(
+        "LINK_EXT asm_miss=1 rx_win_miss=2 turn_n=3 turn_last_us=1800 "
+        "turn_max_us=2400 turn_avg_us=1500\n"
+    )
+    check(ext_ok == {"asm_miss": 1, "rx_win_miss": 2, "turn_n": 3,
+                     "turn_last_us": 1800, "turn_max_us": 2400, "turn_avg_us": 1500},
+          "Stage 0B: last_link_ext parses LINK_EXT line")
 

@@ -10,6 +10,39 @@ from radio_link_bench.constants import *  # noqa: F403
 from radio_link_bench.constants import _ANSI_RE
 
 
+def station_pkts_advanced(pkts0: int | None, pkts1: int | None) -> bool:
+    """True when station packet count strictly advanced from pkts0 to pkts1."""
+    if pkts1 is None:
+        return False
+    if pkts0 is not None:
+        return pkts1 > pkts0
+    return pkts1 > 0
+
+
+def vehicle_tx_advanced(tx0: int | None, tx1: int | None) -> bool:
+    """True when vehicle TX count strictly advanced from tx0 to tx1."""
+    return tx0 is not None and tx1 is not None and tx1 > tx0
+
+
+def hop_resume_ok(
+    v_cfg: tuple[int, ...] | None,
+    s_cfg: tuple[int, ...] | None,
+    dest: tuple[int, ...],
+    v_tx0: int | None,
+    v_tx1: int | None,
+    s_rx0: int | None,
+    s_rx1: int | None,
+) -> bool:
+    """True when both ends hold dest preset and both TX/RX counters advanced post-hop."""
+    if v_cfg is None or v_cfg[:len(dest)] != dest:
+        return False
+    if s_cfg is None or s_cfg[:len(dest)] != dest:
+        return False
+    if not vehicle_tx_advanced(v_tx0, v_tx1):
+        return False
+    return s_rx0 is not None and s_rx1 is not None and s_rx1 > s_rx0
+
+
 def s2_in_stream(text: str) -> bool:
     """True if the vehicle printed S2 evidence anywhere in text."""
     return bool(S2_LOG_RE.search(text or ""))
@@ -56,9 +89,9 @@ def relay_forward_verdict(status: dict[str, int] | None,
 # --- W2b opt-in checks (--checks) --------------------------------------
 # CLI COP-P line (vehicle t, and station debug s / cli_print_station_status).
 
-def catalog_index(bw: int, nav: int) -> int | None:
+def catalog_index(bw: int, nav: int, sf: int = 7) -> int | None:
     for i, row in enumerate(CATALOG):
-        if row == (bw, nav):
+        if row == (bw, nav, sf):
             return i
     return None
 
@@ -74,13 +107,13 @@ def next_fit(idx: int) -> int:
     raise RuntimeError("no catalog row fits nav ToA")
 
 
-def hop_path(start: tuple[int, int], dest: tuple[int, int]) -> list[tuple[int, int]]:
+def hop_path(start: tuple[int, int, int], dest: tuple[int, int, int]) -> list[tuple[int, int, int]]:
     """Forward n path from start to dest, exclusive of start, inclusive of dest."""
     si = catalog_index(*start)
     di = catalog_index(*dest)
     if si is None or di is None:
         raise ValueError(f"preset not in catalog: {start} -> {dest}")
-    out: list[tuple[int, int]] = []
+    out: list[tuple[int, int, int]] = []
     i = si
     for _ in range(len(CATALOG) + 1):
         i = next_fit(i)
@@ -111,13 +144,22 @@ def last_cfg(text: str) -> tuple[int, int, int] | None:
     return int(m.group(1)), int(m.group(4)), int(m.group(5))
 
 
-def last_hop_accept(text: str) -> tuple[int, int, int] | None:
-    """Last NAV_PRESET COMM_CHANGE accept: (bw, nav, idx) or None."""
+def last_preset(text: str) -> tuple[int, int, int] | None:
+    """Last CLI t CFG: (bw, nav, sf) or None."""
+    hits = list(CFG_RE.finditer(text))
+    if not hits:
+        return None
+    m = hits[-1]
+    return int(m.group(1)), int(m.group(4)), int(m.group(2))
+
+
+def last_hop_accept(text: str) -> tuple[int, int, int, int] | None:
+    """Last NAV_PRESET COMM_CHANGE accept: (bw, nav, sf, idx) or None."""
     hits = list(HOP_ACCEPT_RE.finditer(text))
     if not hits:
         return None
     m = hits[-1]
-    return int(m.group(1)), int(m.group(2)), int(m.group(4))
+    return int(m.group(1)), int(m.group(2)), int(m.group(3)), int(m.group(4))
 
 
 def has_copp_lock(text: str) -> bool:
@@ -426,26 +468,27 @@ def carrier_drop_verdict(pre: dict, samples: list, relinked: bool,
     return not problems, problems, s2
 
 
-def parse_hop_pair(text: str) -> tuple[tuple[int, int], int]:
-    """'500/10:3000' -> ((500, 10), 3000): target preset, dwell in ms."""
-    m = re.fullmatch(r"\s*(\d+)/(\d+)\s*:\s*(\d+)\s*", text)
+def parse_hop_pair(text: str) -> tuple[tuple[int, int, int], int]:
+    """'500/10:3000' or '500/10/8:3000' -> ((bw, nav, sf), dwell_ms)."""
+    m = re.fullmatch(r"\s*(\d+)/(\d+)(?:/(\d+))?\s*:\s*(\d+)\s*", text)
     if not m:
-        raise ValueError(f"bad sweep pair {text!r}; want BW/NAV:MS, e.g. 500/10:3000")
-    dest = (int(m.group(1)), int(m.group(2)))
+        raise ValueError(f"bad sweep pair {text!r}; want BW/NAV[/SF]:MS, e.g. 500/10:3000")
+    sf = int(m.group(3)) if m.group(3) is not None else 7
+    dest = (int(m.group(1)), int(m.group(2)), sf)
     if catalog_index(*dest) is None or dest in SKIP_FIT:
-        raise ValueError(f"{dest[0]}/{dest[1]} is not a usable catalog preset")
-    return dest, int(m.group(3))
+        raise ValueError(f"{dest[0]}/{dest[1]}/SF{dest[2]} is not a usable catalog preset")
+    return dest, int(m.group(4))
 
 
-def parse_sweep(spec: str) -> list[tuple[tuple[int, int], int]]:
+def parse_sweep(spec: str) -> list[tuple[tuple[int, int, int], int]]:
     pairs = [parse_hop_pair(p) for p in spec.split(",") if p.strip()]
     if not pairs:
         raise ValueError("empty sweep list")
     return pairs
 
 
-def default_sweep(start: tuple[int, int], hops: int,
-                  dwell_ms: int) -> list[tuple[tuple[int, int], int]]:
+def default_sweep(start: tuple[int, int, int], hops: int,
+                  dwell_ms: int) -> list[tuple[tuple[int, int, int], int]]:
     """The next `hops` presets on the forward n path from start."""
     out = []
     i = catalog_index(*start)
@@ -457,7 +500,7 @@ def default_sweep(start: tuple[int, int], hops: int,
     return out
 
 
-def sweep_presses(start: tuple[int, int], pairs: list) -> list:
+def sweep_presses(start: tuple[int, int, int], pairs: list) -> list:
     """One entry per n press: (preset, dwell_ms after it). Transit presses
     on the way to a target dwell 0."""
     out = []
@@ -616,6 +659,23 @@ def last_link(text: str) -> dict[str, int] | None:
     # plcw_tx is optional: a line from older firmware has None there.
     return {k: int(v) for k, v in zip(LINK_KEYS, hits[-1].groups())
             if v is not None}
+
+
+def last_fei(text: str) -> dict[str, int | float] | None:
+    """Last CLI t FEI line as {raw, hz, ppm}, or None."""
+    hits = list(FEI_RE.finditer(text))
+    if not hits:
+        return None
+    m = hits[-1]
+    return {"raw": int(m.group(1)), "hz": int(m.group(2)), "ppm": float(m.group(3))}
+
+
+def last_link_ext(text: str) -> dict[str, int] | None:
+    """Last CLI t LINK_EXT line as {name: value}, or None."""
+    hits = list(LINK_EXT_RE.finditer(text))
+    if not hits:
+        return None
+    return {k: int(v) for k, v in zip(LINK_EXT_KEYS, hits[-1].groups())}
 
 
 def log_link(bench: "Bench", label: str, text: str) -> None:
