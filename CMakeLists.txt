@@ -624,6 +624,7 @@ else()
         src/active_objects/ao_logger.cpp
         src/active_objects/ao_telemetry.cpp
         src/active_objects/ao_radio.cpp
+        src/active_objects/ao_radio_fsk.cpp
         src/active_objects/ao_rcos.cpp  # target-only; not in host CMake (WN-290)
 
         # -------------------------------------------------------------------------
@@ -704,6 +705,7 @@ else()
         src/active_objects/ao_logger.cpp
         src/active_objects/ao_notify.cpp            # F-2026-05-13-004: pedantic-gate restoration (Tier 2.4 P2)
         src/active_objects/ao_radio.cpp
+        src/active_objects/ao_radio_fsk.cpp
         src/active_objects/ao_rf_manager.cpp
         src/active_objects/ao_telemetry.cpp
         src/diag/diag_stats.cpp                     # R-25-exec step 4

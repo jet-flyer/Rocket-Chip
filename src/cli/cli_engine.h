@@ -91,11 +91,15 @@ enum class ActionId : uint8_t {
 #endif
     kCatalogList,
     kCatalogNavNext,
+    kCatalogFskNext,
+    kCatalogModemLora,
     kQueryVehicleRadio,
     kSetVehicleRadio,
 #if defined(ROCKETCHIP_DEV_MODE)
     kForceTxTimeout,
     kDebugScTrace,
+    kDebugFskAsym,
+    kDebugBriefFade,
 #endif
 };
 

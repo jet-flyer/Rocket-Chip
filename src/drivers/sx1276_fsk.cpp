@@ -13,6 +13,8 @@ namespace {
 constexpr uint8_t kPaRamp40Us = 0x09U;
 constexpr uint8_t kOokPeakBitSyncOn = 0x28U;
 constexpr uint8_t kRssiThreshMinus90dBm = 0xB4U;
+constexpr int16_t kRssiCarrierLiveMinDbm = -90;
+constexpr uint8_t kRssiInvalidRaw = 0xFFU;
 constexpr uint8_t kRxCfgPreambleAfcAgc = 0x1EU;
 constexpr uint8_t kRxCfgFixedAgc = 0x09U;
 constexpr uint8_t kPreDetTwoBytesOn = 0xAAU;
@@ -331,8 +333,16 @@ rc::radio_top::ModemSample sx1276_fsk_read_modem_sample(Sx1276Fsk* dev, bool str
     dev->last_fei_raw = static_cast<int16_t>((static_cast<uint16_t>(fei_msb) << 8U) | fei_lsb);
     dev->last_fei_hz = sx1276::fsk_fei_error_hz(dev->last_fei_raw);
 
-    s.carrier_seen = (irq1 & (sx1276::fsk_irq1::kPreambleDetect |
-                              sx1276::fsk_irq1::kRssi)) != 0U;
+    const uint8_t rx_flags = static_cast<uint8_t>(
+        irq1 & (sx1276::fsk_irq1::kPreambleDetect | sx1276::fsk_irq1::kRssi));
+    if (rx_flags != 0U) {
+        // RegIrqFlags1 bits Rssi (0x08) and PreambleDetect (0x02) are sticky latches
+        // (DS Rev. 4 p.103): write 1 to clear so silent ticks drop carrier_seen cleanly.
+        spi_bus_write_reg(dev->core.cs_pin, sx1276::reg::kIrqFlags1, rx_flags);
+    }
+    const bool live_rssi = (raw_rssi != kRssiInvalidRaw) &&
+                           (dev->last_rssi_dbm >= kRssiCarrierLiveMinDbm);
+    s.carrier_seen = (rx_flags != 0U) || live_rssi;
     s.lock_seen = stream_locked;
     return s;
 }

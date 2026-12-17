@@ -441,6 +441,8 @@ TX hard timeout, token-pass failure limit, and the forced-ACQ lost-link action. 
 | `src/starcom_adapt/comm_catalog_map.cpp` | LoRa catalog ↔ `MacCommValue` / `SET PL EXTENSIONS` codec for hail and `COMM_CHANGE` presets | H7 | safety-critical | 2 | `comm_catalog_map.cpp` `comm_value_for_catalog_idx`, `catalog_idx_from_pl_ext` |
 | `src/starcom_adapt/comm_catalog_map.h` | Companion header of `comm_catalog_map.cpp` | H7 | safety-critical | 2 | interface of `comm_catalog_map.cpp` |
 | `src/active_objects/ao_radio.cpp` | TX timeout handling | H5, H7 | safety-critical | 2 | `src/active_objects/ao_radio.cpp` |
+| `src/active_objects/ao_radio_fsk.cpp` | Continuous FSK C&S TX/RX stream bridge, PIO2 SM3 timeout recovery & carrier hold | H5, H7 | safety-critical | 2 | `src/active_objects/ao_radio_fsk.cpp` `ao_radio_fsk_start_tx`, `ao_radio_fsk_poll_tx`, `ao_radio_fsk_poll_rx` |
+| `src/active_objects/ao_radio_fsk.h` | Companion header of `ao_radio_fsk.cpp` (`RadioFskBridge` static-BSS layout) | H5, H7 | safety-critical | 2 | interface of `ao_radio_fsk.cpp` |
 | `starcom/src/ccsds/mac.cpp` | token pass (turnaround) failures: `maximum_failed_token_passes` | H7 | safety-critical | 2 | `starcom/src/ccsds/mac.cpp:599` |
 | `starcom/include/starcom/ccsds/mac.h` | `maximum_failed_token_passes` | H7 | safety-critical | 2 | `starcom/include/starcom/ccsds/mac.h:135` |
 | `src/safety/rf_link_health.h` | forced-ACQ / `rf_next_state` (the acting lost-link failsafe). `rf_deadman_fired` at 202 is test-only and is not the flight caller | H7 | safety-critical | 2 | `rf_next_state` at 148; `handle_tick` uses it at `ao_rf_manager.cpp:249` |

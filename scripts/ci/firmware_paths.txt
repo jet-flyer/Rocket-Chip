@@ -453,6 +453,8 @@ src/starcom_adapt/phy_signal_bridge.h
 src/starcom_adapt/comm_catalog_map.cpp
 src/starcom_adapt/comm_catalog_map.h
 src/active_objects/ao_radio.cpp
+src/active_objects/ao_radio_fsk.cpp
+src/active_objects/ao_radio_fsk.h
 starcom/src/ccsds/mac.cpp
 starcom/include/starcom/ccsds/mac.h
 src/safety/rf_link_health.h

@@ -12,6 +12,7 @@
 //============================================================================
 
 #include "ao_radio.h"
+#include "ao_radio_fsk.h"
 #include "ao_radio_tx_hold.h"
 #include "active_objects/radio_hsm/radio_hsm_run.h"
 #include "ao_telemetry.h"         // set_rate / drain_after_tx
@@ -87,7 +88,20 @@ static QEvtPtr  g_radioAoQueue[32]; // Match other AOs — 100Hz tick needs head
 // Event-driven runtime radio config request (AO_Radio_request_config).
 // Committed in RADIO_HSM_RETUNE entry; deferred across active TX.
 static rc::RadioConfig g_requestedConfig = {};
+static Sx1276Modem     g_reqModem = Sx1276Modem::kLoRa;
+static uint8_t         g_reqFskTxIdx = rc::kFskHailingCatalogIdx;
+static uint8_t         g_reqFskRxIdx = rc::kFskHailingCatalogIdx;
 static bool            g_hasRequestedConfig = false;
+
+static Sx1276Modem     g_txModem = Sx1276Modem::kLoRa;
+static Sx1276Modem     g_stagedRxModem = Sx1276Modem::kLoRa;
+static uint8_t         g_stagedFskRxIdx = rc::kFskHailingCatalogIdx;
+static bool            g_fskRxWritePending = false;
+static rc::RadioFskBridge g_fskBridge;
+
+#if defined(ROCKETCHIP_DEV_MODE)
+static uint32_t        g_briefFadeUntilMs = 0U;
+#endif
 
 // Set by commit_requested_config(), consumed once by the telemetry encoder.
 static bool g_configJustChanged = false;
@@ -188,20 +202,103 @@ static bool ao_radio_tx_allowed(const RadioAoState& s) {
     return radio_ao_gate_tx_allowed(s.radio.top, kRelay);
 }
 
-// SX1276 Rev 7 §4.1.1.6 via sx1276::lora_airtime_us (CR and LDRO included).
-// bytes is the modem payload length. A timeout does not add.
+static void ao_radio_apply_fsk_runtime_config(RadioAoState& s) {
+    const uint8_t dl_idx = job::kRadioModeRx ? s.fsk_rx_idx : s.fsk_tx_idx;
+    const uint8_t ci = (dl_idx < rc::kFskCatalogSize)
+        ? dl_idx : rc::kFskHailingCatalogIdx;
+    const rc::FskCatalogEntry& dl = rc::kFskCatalogTable[ci];
+    s.runtime_config.nav_rate_hz = dl.nav_rate_hz;
+    s.runtime_config.power_dbm = static_cast<uint8_t>(dl.power_dbm);
+    if (dl.nav_rate_hz != 0U) {
+        AO_Telemetry_set_rate(dl.nav_rate_hz);
+        rc::AO_RfManager_set_nav_period_ms(1000U / dl.nav_rate_hz);
+    }
+    const uint32_t single_us = rc::fsk_pltu_airtime_us(dl, 255U);
+    uint32_t ack_retry_ms = ((single_us * 4U) / 1000U) + 100U;
+    if (ack_retry_ms < 200U) { ack_retry_ms = 200U; }
+    if (ack_retry_ms > 1000U) { ack_retry_ms = 1000U; }
+    AO_Telemetry_set_ack_retry_timeout_ms(ack_retry_ms);
+}
+
+static void preserve_core_safety(Sx1276Core& dst, const Sx1276Core& src) {
+    dst.tx_power_allow_20 = src.tx_power_allow_20;
+    dst.next_tx_allowed_us = src.next_tx_allowed_us;
+    dst.tx_hard_timeout_faults = src.tx_hard_timeout_faults;
+    dst.duty_cycle_rejects = src.duty_cycle_rejects;
+}
+
+static bool ao_radio_switch_hw_to_fsk(RadioAoState& s, uint8_t tx_idx,
+                                      uint8_t rx_idx) {
+    if (s.active_modem == Sx1276Modem::kLoRa) {
+        if (s.radio.core.op_mode == sx1276::mode::kRxContinuous) {
+            g_modemSample = rc::radio_top::merge(
+                g_modemSample, sx1276_lora_read_modem_sample(&s.radio));
+        }
+        (void)sx1276_lora_receiver_off(&s.radio);
+        preserve_core_safety(s.fsk.core, s.radio.core);
+        s.fsk.top = s.radio.top;
+    }
+    const uint8_t rx_i = (rx_idx < rc::kFskCatalogSize)
+        ? rx_idx : rc::kFskHailingCatalogIdx;
+    const Sx1276FskConfig cfg =
+        rc::ao_radio_fsk_cfg_from_idx(rx_i, s.radio.core.freq_hz);
+    if (sx1276_fsk_init(&s.fsk, board::kRadioCsPin, board::kRadioRstPin,
+                        board::kRadioIrqPin, cfg) != Sx1276Status::kOk) {
+        return false;
+    }
+    rc::ao_radio_fsk_bridge_init(g_fskBridge, tx_idx, rx_i);
+    g_fskBridge.chip_idx = rx_i;
+    s.active_modem = Sx1276Modem::kFsk;
+    s.fsk_tx_idx = g_fskBridge.tx_idx;
+    s.fsk_rx_idx = g_fskBridge.rx_idx;
+    s.fsk_stream_locked = false;
+    return true;
+}
+
+static bool ao_radio_switch_hw_to_lora(RadioAoState& s) {
+    if (s.active_modem == Sx1276Modem::kFsk) {
+        (void)sx1276_fsk_stop_tx(&s.fsk, true);
+        (void)sx1276_fsk_stop_rx(&s.fsk);
+        preserve_core_safety(s.radio.core, s.fsk.core);
+        s.radio.top = s.fsk.top;
+    }
+    if (!sx1276_lora_init(&s.radio, board::kRadioCsPin, board::kRadioRstPin,
+                          board::kRadioIrqPin)) {
+        return false;
+    }
+    s.active_modem = Sx1276Modem::kLoRa;
+    s.fsk_stream_locked = false;
+    ao_radio_apply_runtime_config(s);
+    return true;
+}
+
 static void note_completed_air(const RadioAoState& s) {
     const uint8_t len = g_onairLen;
     g_onairLen = 0;
     if (len == 0U) {
         return;
     }
-    const uint32_t us = sx1276::lora_airtime_us(
-        s.runtime_config.spreading_factor,
-        s.runtime_config.bandwidth_khz,
-        len,
-        s.runtime_config.coding_rate);
+    const uint32_t us = (s.active_modem == Sx1276Modem::kFsk)
+        ? g_fskBridge.tx_last_air_us
+        : sx1276::lora_airtime_us(
+              s.runtime_config.spreading_factor,
+              s.runtime_config.bandwidth_khz,
+              len,
+              s.runtime_config.coding_rate);
     link_baseline_note_air(us, len);
+}
+
+static bool ao_radio_ensure_tx_modem(RadioAoState& s) {
+    if (s.active_modem == g_txModem) {
+        return true;
+    }
+    const bool ok = (g_txModem == Sx1276Modem::kFsk)
+        ? ao_radio_switch_hw_to_fsk(s, s.fsk_tx_idx, s.fsk_rx_idx)
+        : ao_radio_switch_hw_to_lora(s);
+    if (ok && (g_stagedRxModem != g_txModem)) {
+        g_fskRxWritePending = true;
+    }
+    return ok;
 }
 
 static bool radio_start_tx(RadioAoState& s, const uint8_t* buf, uint8_t len) {
@@ -210,23 +307,41 @@ static bool radio_start_tx(RadioAoState& s, const uint8_t* buf, uint8_t len) {
     if (dio_bench_blocks_tx()) {
         return false;
     }
+    if ((g_briefFadeUntilMs != 0U) &&
+        (static_cast<int32_t>(now_ms() - g_briefFadeUntilMs) < 0)) {
+        return false;
+    }
+    g_briefFadeUntilMs = 0U;
 #endif
-    if (sx1276_lora_send_start(&s.radio, buf, len)) {
-        s.tx_active = true;
-        g_onairLen = len;
+    if (!ao_radio_ensure_tx_modem(s)) {
+        return false;
+    }
+    bool started = false;
+    if (s.active_modem == Sx1276Modem::kFsk) {
+        bool force_to = false;
 #if defined(ROCKETCHIP_DEV_MODE)
-        if (radio_tx_force_on_start(g_txForce, true)) {
+        force_to = radio_tx_force_on_start(g_txForce, true);
+#endif
+        started = rc::ao_radio_fsk_start_tx(s.fsk, g_fskBridge, buf, len, force_to);
+    } else {
+        started = sx1276_lora_send_start(&s.radio, buf, len);
+#if defined(ROCKETCHIP_DEV_MODE)
+        if (started && radio_tx_force_on_start(g_txForce, true)) {
             s.radio.force_tx_timeout = true;
         }
 #endif
-        stage_t_log_tx_start(len);
-        radio_rate_inc_tx_start();
-        if constexpr (job::kRadioModeRx) {
-            radio_rate_inc_station_tx();
-        }
-        return true;
     }
-    return false;
+    if (!started) {
+        return false;
+    }
+    s.tx_active = true;
+    g_onairLen = len;
+    stage_t_log_tx_start(len);
+    radio_rate_inc_tx_start();
+    if constexpr (job::kRadioModeRx) {
+        radio_rate_inc_station_tx();
+    }
+    return true;
 }
 
 static bool try_start_held_tx(RadioAoState& s) {
@@ -321,10 +436,13 @@ static void handle_tx_timeout(RadioAoState& s) {
     } else if (s.tx_consec_fail >= kTxFailReinitThresh) {
         DBG_ERROR("RADIO: %u consecutive TX failures — reinit attempt",
                   static_cast<unsigned>(s.tx_consec_fail));
-        sx1276_lora_init(&s.radio,
-                         s.radio.core.cs_pin, s.radio.core.rst_pin, s.radio.core.irq_pin);
-        // sx1276_lora_init() writes compile-time modem defaults.
-        ao_radio_apply_runtime_config(s);
+        if (s.active_modem == Sx1276Modem::kFsk) {
+            (void)ao_radio_switch_hw_to_fsk(s, s.fsk_tx_idx, s.fsk_rx_idx);
+        } else {
+            sx1276_lora_init(&s.radio,
+                             s.radio.core.cs_pin, s.radio.core.rst_pin, s.radio.core.irq_pin);
+            ao_radio_apply_runtime_config(s);
+        }
     } else if (s.tx_consec_fail >= kTxFailLogThresh) {
         DBG_ERROR("RADIO: TX timeout (%u consecutive)",
                   static_cast<unsigned>(s.tx_consec_fail));
@@ -342,7 +460,9 @@ static void handle_tx_timeout(RadioAoState& s) {
 
 static void handle_tx_poll(RadioAo* me) {
     RadioAoState& s = me->state;
-    const Sx1276TxPollResult result = sx1276_lora_send_poll(&s.radio);
+    const Sx1276TxPollResult result = (s.active_modem == Sx1276Modem::kFsk)
+        ? rc::ao_radio_fsk_poll_tx(s.fsk, g_fskBridge)
+        : sx1276_lora_send_poll(&s.radio);
     if (result != Sx1276TxPollResult::kBusy) {
         stage_t_log_tx_done(result);
     }
@@ -422,20 +542,62 @@ static void ao_radio_apply_runtime_config(RadioAoState& s) {
     AO_Telemetry_set_ack_retry_timeout_ms(ack_retry_ms);
 }
 
+static void commit_requested_fsk_config(RadioAoState& s) {
+    const bool phy_changed =
+        (g_txModem != Sx1276Modem::kFsk) ||
+        (s.active_modem != Sx1276Modem::kFsk) ||
+        (s.fsk_tx_idx != g_reqFskTxIdx) ||
+        (s.fsk_rx_idx != g_reqFskRxIdx);
+    g_txModem = Sx1276Modem::kFsk;
+    g_stagedRxModem = Sx1276Modem::kFsk;
+    g_stagedFskRxIdx = g_reqFskRxIdx;
+    g_fskRxWritePending = false;
+    if (s.active_modem != Sx1276Modem::kFsk) {
+        (void)ao_radio_switch_hw_to_fsk(s, g_reqFskTxIdx, g_reqFskRxIdx);
+    } else {
+        g_fskBridge.tx_idx = g_reqFskTxIdx;
+        g_fskBridge.rx_idx = g_reqFskRxIdx;
+        s.fsk_tx_idx = g_reqFskTxIdx;
+        s.fsk_rx_idx = g_reqFskRxIdx;
+        (void)rc::ao_radio_fsk_ensure_rate(s.fsk, g_fskBridge, g_reqFskRxIdx, true);
+    }
+    ao_radio_apply_fsk_runtime_config(s);
+    g_configJustChanged = true;
+    if (phy_changed) {
+        AO_Telemetry_on_radio_phy_applied();
+    }
+    DBG_PRINT("RADIO: FSK applied tx=%u rx=%u nav=%u pwr=%u",
+              static_cast<unsigned>(s.fsk_tx_idx),
+              static_cast<unsigned>(s.fsk_rx_idx),
+              static_cast<unsigned>(s.runtime_config.nav_rate_hz),
+              static_cast<unsigned>(s.runtime_config.power_dbm));
+}
+
 // Commit a queued runtime radio config request inside radio_ao_retune entry.
 static void commit_requested_config(RadioAoState& s) {
     if (!g_hasRequestedConfig) { return; }
-    const rc::RadioConfig next = g_requestedConfig;
     g_hasRequestedConfig = false;
-
-    const bool phy_changed =
+    if (g_reqModem == Sx1276Modem::kFsk) {
+        commit_requested_fsk_config(s);
+        return;
+    }
+    const rc::RadioConfig next = g_requestedConfig;
+    const bool modem_changed = (g_txModem != Sx1276Modem::kLoRa) ||
+                               (s.active_modem != Sx1276Modem::kLoRa);
+    const bool phy_changed = modem_changed ||
         (s.runtime_config.bandwidth_khz != next.bandwidth_khz) ||
         (s.runtime_config.spreading_factor != next.spreading_factor) ||
         (s.runtime_config.coding_rate != next.coding_rate);
+    g_txModem = Sx1276Modem::kLoRa;
+    g_stagedRxModem = Sx1276Modem::kLoRa;
+    g_fskRxWritePending = false;
     s.runtime_config = next;
-    ao_radio_apply_runtime_config(s);
+    if (s.active_modem != Sx1276Modem::kLoRa) {
+        (void)ao_radio_switch_hw_to_lora(s);
+    } else {
+        ao_radio_apply_runtime_config(s);
+    }
     g_configJustChanged = true;
-    // Nav-rate / power-only is not a LoRa PHY change; keep COP-P/MAC untouched.
     if (phy_changed) {
         AO_Telemetry_on_radio_phy_applied();
     }
@@ -516,9 +678,83 @@ static void handle_relay_forward(RadioAo* me, const uint8_t* buf, uint8_t len) {
     }
 }
 
+static void note_fsk_rx_meta(RadioAoState& s) {
+    s.last_rx_rssi = s.fsk.last_rssi_dbm;
+    s.last_rx_snr = 0;
+    s.last_rx_ms = now_ms();
+    s.rx_count++;
+    const uint32_t freq_hz = (s.fsk.core.freq_hz != 0U)
+        ? s.fsk.core.freq_hz : sx1276_default_carrier_hz();
+    s.last_rx_fei_valid = true;
+    s.last_rx_fei_raw = s.fsk.last_fei_raw;
+    s.last_rx_fei_hz = s.fsk.last_fei_hz;
+    const int64_t num = static_cast<int64_t>(s.fsk.last_fei_hz) * 10000LL;
+    const int64_t den = static_cast<int64_t>(freq_hz);
+    s.last_rx_fei_ppm_x10 = (den > 0)
+        ? static_cast<int32_t>((num >= 0) ? ((num + (den / 2)) / den)
+                                          : ((num - (den / 2)) / den))
+        : 0;
+    link_baseline_rx_window_frame(now_us());
+}
+
+static void deliver_valid_rx_pltu(RadioAo* me, const uint8_t* buf, uint8_t len) {
+    RadioAoState& s = me->state;
+    stage_t_log_rx(s.tx_active, s.last_rx_rssi, s.last_rx_snr, true, len, 0U);
+    if constexpr (job::kRole == job::DeviceRole::kRelay) {
+        handle_relay_forward(me, buf, len);
+        return;
+    }
+    rc::RadioRxEvt& evt = g_rxEvtPool[g_rxEvtIdx];
+    g_rxEvtIdx = static_cast<uint8_t>((g_rxEvtIdx + 1U) % kRxEvtPoolDepth);
+    evt.super.sig = rc::SIG_RADIO_RX;
+    evt.super.refCtr_ = 0;
+    memcpy(evt.buf, buf, len);
+    evt.len = len;
+    evt.rssi = s.last_rx_rssi;
+    evt.snr = s.last_rx_snr;
+    QActive_publish_(&evt.super, &me->super, me->super.prio);
+}
+
+static void on_fsk_rx_pltu(void* ctx, const uint8_t* pltu, uint16_t len) {
+    if ((ctx == nullptr) || (pltu == nullptr) || (len == 0U) || (len > 255U)) {
+        return;
+    }
+    auto* me = static_cast<RadioAo*>(ctx);
+    RadioAoState& s = me->state;
+    note_fsk_rx_meta(s);
+    rc::rx_quality_note(g_rxqOk, s.last_rx_rssi, s.last_rx_snr);
+    deliver_valid_rx_pltu(me, pltu, static_cast<uint8_t>(len));
+}
+
+static void handle_fsk_rx_poll(RadioAo* me, bool merge_sample) {
+    RadioAoState& s = me->state;
+    rc::radio_top::ModemSample polled{};
+    (void)rc::ao_radio_fsk_poll_rx(s.fsk, g_fskBridge, polled, &on_fsk_rx_pltu, me);
+    s.fsk_rx_overruns = g_fskBridge.rx_overruns;
+    s.fsk_stream_locked = starcom::ccsds::csRxStreamLocked(g_fskBridge.rx_sync);
+    if (g_fskBridge.last_poll_crc_errors > 0U) {
+        s.rx_crc_errors += g_fskBridge.last_poll_crc_errors;
+        for (uint32_t i = 0U; i < g_fskBridge.last_poll_crc_errors; ++i) {
+            link_baseline_note_crc_fail();
+            if constexpr (job::kRadioModeRx) {
+                radio_rate_inc_rx_crc_fail();
+            }
+        }
+    }
+    if (merge_sample) {
+        g_modemSample = rc::radio_top::merge(g_modemSample, polled);
+    }
+}
+
 static void handle_rx_poll(RadioAo* me) {
     rc::flash_gate_note_radio_poll();  // Measurement only (FSK item 2)
     RadioAoState& s = me->state;
+    if (s.active_modem == Sx1276Modem::kFsk) {
+        if (s.fsk.rx_streaming) {
+            handle_fsk_rx_poll(me, false);
+        }
+        return;
+    }
     if (!sx1276_lora_available(&s.radio)) { return; }
 
     uint8_t buf[128];
@@ -544,28 +780,8 @@ static void handle_rx_poll(RadioAo* me) {
         return;
     }
     rc::rx_quality_note(g_rxqOk, s.radio.last_rssi, s.radio.last_snr);
-
-    const bool state_at_rx = s.tx_active;
     note_rx_packet(s);
-    stage_t_log_rx(state_at_rx, s.last_rx_rssi, s.last_rx_snr,
-                   true, len, 0U);
-
-    if constexpr (job::kRole == job::DeviceRole::kRelay) {
-        handle_relay_forward(me, buf, len);
-        return;
-    }
-
-    // Station/Vehicle: publish SIG_RADIO_RX for decode + link-health tracking.
-    rc::RadioRxEvt& evt = g_rxEvtPool[g_rxEvtIdx];
-    g_rxEvtIdx = static_cast<uint8_t>((g_rxEvtIdx + 1U) % kRxEvtPoolDepth);
-    evt.super.sig = rc::SIG_RADIO_RX;
-    evt.super.refCtr_ = 0;
-    memcpy(evt.buf, buf, len);
-    evt.len = len;
-    evt.rssi = s.last_rx_rssi;
-    evt.snr = s.last_rx_snr;
-
-    QActive_publish_(&evt.super, &me->super, me->super.prio);
+    deliver_valid_rx_pltu(me, buf, len);
 }
 
 // ============================================================================
@@ -596,6 +812,15 @@ static QState radio_ao_initial(RadioAo * const me, QEvt const * const e) {
     (void)e;
     RadioAoState& s = me->state;
     s.active_modem = Sx1276Modem::kLoRa;
+    s.fsk_tx_idx = rc::kFskHailingCatalogIdx;
+    s.fsk_rx_idx = rc::kFskHailingCatalogIdx;
+    s.fsk_rx_overruns = 0U;
+    s.fsk_stream_locked = false;
+    g_txModem = Sx1276Modem::kLoRa;
+    g_stagedRxModem = Sx1276Modem::kLoRa;
+    g_stagedFskRxIdx = rc::kFskHailingCatalogIdx;
+    g_fskRxWritePending = false;
+    g_reqModem = Sx1276Modem::kLoRa;
     s.tx_consec_fail = 0;
     s.tx_bw_mode = 0;
     s.link_quality = 0;
@@ -720,6 +945,12 @@ static void radio_ao_housekeeping(RadioAo* me) {
 #endif
 }
 
+static bool ao_radio_rx_write_pending(const RadioAoState& s) {
+    return g_fskRxWritePending ||
+           ((s.active_modem == Sx1276Modem::kLoRa) &&
+            sx1276_lora_rx_write_pending(&s.radio));
+}
+
 static void radio_ao_rx_sample_and_poll(RadioAo* me) {
 #if defined(ROCKETCHIP_DEV_MODE)
     if (dio_bench_blocks_tx()) {
@@ -727,6 +958,19 @@ static void radio_ao_rx_sample_and_poll(RadioAo* me) {
     }
 #endif
     RadioAoState& s = me->state;
+    if (s.active_modem == Sx1276Modem::kFsk) {
+        if (!s.fsk.rx_streaming) {
+            (void)rc::ao_radio_fsk_ensure_rate(s.fsk, g_fskBridge, g_stagedFskRxIdx, true);
+            (void)sx1276_fsk_start_rx(&s.fsk);
+        }
+        if (s.fsk.rx_streaming) {
+            handle_fsk_rx_poll(me, true);
+        }
+        if (!s.tx_active) {
+            (void)try_start_held_tx(s);
+        }
+        return;
+    }
     if (s.radio.core.op_mode != sx1276::mode::kRxContinuous) {
         (void)sx1276_lora_start_rx(&s.radio);
     }
@@ -760,6 +1004,22 @@ static void enter_receive(RadioAoState& s) {
     if (!s.initialized || s.tx_active || !ao_radio_rx_allowed(s)) {
         return;
     }
+    const bool staged_fsk_pending = g_fskRxWritePending;
+    g_fskRxWritePending = false;
+    if (g_stagedRxModem == Sx1276Modem::kFsk) {
+        if (s.active_modem != Sx1276Modem::kFsk) {
+            (void)ao_radio_switch_hw_to_fsk(s, s.fsk_tx_idx, g_stagedFskRxIdx);
+        } else {
+            (void)rc::ao_radio_fsk_ensure_rate(s.fsk, g_fskBridge, g_stagedFskRxIdx, true);
+        }
+        if (staged_fsk_pending || !s.fsk.rx_streaming) {
+            (void)sx1276_fsk_start_rx(&s.fsk);
+        }
+        return;
+    }
+    if (s.active_modem != Sx1276Modem::kLoRa) {
+        (void)ao_radio_switch_hw_to_lora(s);
+    }
     if ((s.radio.core.op_mode == sx1276::mode::kRxContinuous) &&
         !sx1276_lora_rx_write_pending(&s.radio)) {
         return;
@@ -777,12 +1037,12 @@ static void radio_ao_receiver_off(RadioAo* me);
 static bool hsm_want_retune(const RadioAoState& s) {
     return s.initialized &&
            (g_hasRequestedConfig ||
-            (ao_radio_rx_allowed(s) && sx1276_lora_rx_write_pending(&s.radio)));
+            (ao_radio_rx_allowed(s) && ao_radio_rx_write_pending(s)));
 }
 
 static bool hsm_want_tx_carrier(const RadioAoState& s) {
     return s.initialized && !hsm_want_retune(s) &&
-           (s.active_modem == Sx1276Modem::kFsk) &&
+           (g_txModem == Sx1276Modem::kFsk) &&
            (rc::radio_top::transmitter_state(s.radio.top) ==
             rc::radio_top::TxState::carrier_only);
 }
@@ -817,14 +1077,24 @@ static void hsm_on_exit_rx(void* ctx) {
 
 static void hsm_on_enter_tx_carrier(void* ctx) {
     RadioAo* me = as_radio_ao(ctx);
-    if (me->state.initialized) {
+    RadioAoState& s = me->state;
+    if (s.initialized) {
         radio_ao_receiver_off(me);
+        if (s.active_modem == Sx1276Modem::kFsk) {
+            (void)ao_radio_ensure_tx_modem(s);
+            (void)rc::ao_radio_fsk_start_carrier(s.fsk, g_fskBridge, 200000ULL);
+        }
     }
     stage_t_log_state(false, true);
 }
 
 static void hsm_on_exit_tx_carrier(void* ctx) {
-    (void)ctx;
+    RadioAo* me = as_radio_ao(ctx);
+    RadioAoState& s = me->state;
+    if (s.initialized && (s.active_modem == Sx1276Modem::kFsk) &&
+        s.fsk.carrier_only_active) {
+        (void)sx1276_fsk_stop_tx(&s.fsk, true);
+    }
     stage_t_log_state(true, false);
 }
 
@@ -844,6 +1114,8 @@ static void hsm_on_enter_retune(void* ctx) {
     commit_requested_config(s);
     if (ao_radio_rx_allowed(s)) {
         enter_receive(s);
+    } else if (s.active_modem == Sx1276Modem::kFsk) {
+        (void)sx1276_fsk_stop_rx(&s.fsk);
     } else {
         (void)sx1276_lora_receiver_off(&s.radio);
     }
@@ -897,7 +1169,12 @@ static bool hsm_guard_want_tx_mod_start(void* ctx) {
 
 static bool hsm_guard_tx_hard_fault(void* ctx) {
     const RadioAoState& s = as_radio_ao(ctx)->state;
-    return s.initialized && sx1276_core_tx_hard_expired(&s.radio.core);
+    if (!s.initialized) {
+        return false;
+    }
+    return (s.active_modem == Sx1276Modem::kFsk)
+        ? sx1276_core_tx_hard_expired(&s.fsk.core)
+        : sx1276_core_tx_hard_expired(&s.radio.core);
 }
 
 static bool hsm_guard_tx_done_need_retune(void* ctx) {
@@ -988,7 +1265,7 @@ static void radio_ao_handle_tick(RadioAo* me) {
         handle_tx_poll(me);
     } else if ((cur == RADIO_HSM_RX_LISTENING) && s.initialized &&
                ao_radio_rx_allowed(s) &&
-               !sx1276_lora_rx_write_pending(&s.radio)) {
+               !ao_radio_rx_write_pending(s)) {
         radio_ao_rx_sample_and_poll(me);
     }
     radio_ao_housekeeping(me);
@@ -1052,6 +1329,15 @@ const RadioAoState* AO_Radio_get_state() {
 bool AO_Radio_restore_lora_rx() {
     RadioAoState& s = g_radioAo.state;
     s.tx_active = false;
+    if (s.active_modem == Sx1276Modem::kFsk) {
+        (void)sx1276_fsk_stop_tx(&s.fsk, true);
+        (void)sx1276_fsk_stop_rx(&s.fsk);
+        preserve_core_safety(s.radio.core, s.fsk.core);
+    }
+    s.active_modem = Sx1276Modem::kLoRa;
+    g_txModem = Sx1276Modem::kLoRa;
+    g_stagedRxModem = Sx1276Modem::kLoRa;
+    g_fskRxWritePending = false;
     const rc::radio_top::Controls saved_top = s.radio.top;
     const bool ok = sx1276_lora_init(&s.radio,
                                      s.radio.core.cs_pin,
@@ -1078,6 +1364,11 @@ bool AO_Radio_tx_active() {
 void AO_Radio_force_next_tx_timeout() {
     radio_tx_force_arm(g_txForce);
 }
+
+void AO_Radio_inject_brief_fade_ms(uint32_t duration_ms) {
+    const uint32_t clamped = (duration_ms > 3000U) ? 3000U : duration_ms;
+    g_briefFadeUntilMs = now_ms() + clamped;
+}
 #endif
 
 // W4. Receiver off on the TRANSMIT off-to-on edge (211.1-B-4 Table 3-3,
@@ -1085,8 +1376,19 @@ void AO_Radio_force_next_tx_timeout() {
 // chip leaves RX for Standby. No polling continues through the send contact.
 static void radio_ao_receiver_off(RadioAo* me) {
     RadioAoState& s = me->state;
-    if (!s.initialized || s.tx_active ||
-        (s.radio.core.op_mode != sx1276::mode::kRxContinuous)) {
+    if (!s.initialized || s.tx_active) {
+        return;
+    }
+    if (s.active_modem == Sx1276Modem::kFsk) {
+        if (s.fsk.rx_streaming) {
+            handle_rx_poll(me);
+            (void)sx1276_fsk_stop_rx(&s.fsk);
+        } else if (s.fsk.carrier_only_active) {
+            (void)sx1276_fsk_stop_tx(&s.fsk, true);
+        }
+        return;
+    }
+    if (s.radio.core.op_mode != sx1276::mode::kRxContinuous) {
         return;
     }
     handle_rx_poll(me);
@@ -1104,6 +1406,7 @@ void AO_Radio_set_controls(const rc::radio_top::Controls& c) {
     (void)sx1276_lora_set_duplex(dev, c.duplex);
     (void)sx1276_lora_set_transmit(dev, c.transmit);
     (void)sx1276_lora_set_modulation(dev, c.modulation);
+    s.fsk.top = dev->top;
     // W4: no receiver evidence crosses a TRANSMIT edge. After TRANSMIT goes
     // off, only polls taken after RX entry reach the MAC.
     if (rc::radio_top::receiver_off_for_transmit(dev->top) != off_was) {
@@ -1124,7 +1427,18 @@ rc::radio_top::ModemSample AO_Radio_take_modem_sample() {
 }
 
 void AO_Radio_request_config(const rc::RadioConfig& cfg) {
+    g_reqModem = Sx1276Modem::kLoRa;
     g_requestedConfig = cfg;
+    g_hasRequestedConfig = true;
+    QACTIVE_POST(&g_radioAo.super, &g_configApplyEvt, nullptr);
+}
+
+void AO_Radio_request_fsk_config(uint8_t tx_idx, uint8_t rx_idx) {
+    g_reqModem = Sx1276Modem::kFsk;
+    g_reqFskTxIdx = (tx_idx < rc::kFskCatalogSize)
+        ? tx_idx : rc::kFskHailingCatalogIdx;
+    g_reqFskRxIdx = (rx_idx < rc::kFskCatalogSize)
+        ? rx_idx : rc::kFskHailingCatalogIdx;
     g_hasRequestedConfig = true;
     QACTIVE_POST(&g_radioAo.super, &g_configApplyEvt, nullptr);
 }
@@ -1136,9 +1450,20 @@ void AO_Radio_load_rx_config(const rc::RadioConfig& cfg) {
                                                         sx1276::kLoRaBw125;
     // E63/E64: retune caller RX via active hold on the next start_rx,
     // leaving tx_set unchanged until E68.
+    g_stagedRxModem = Sx1276Modem::kLoRa;
+    g_fskRxWritePending = (s.active_modem != Sx1276Modem::kLoRa);
     sx1276_lora_hold_rx_settings(&s.radio, bw_reg, cfg.spreading_factor,
                                  cfg.coding_rate,
                                  static_cast<int8_t>(cfg.power_dbm));
+}
+
+void AO_Radio_load_fsk_rx_config(uint8_t rx_idx) {
+    const uint8_t clamped = (rx_idx < rc::kFskCatalogSize)
+        ? rx_idx : rc::kFskHailingCatalogIdx;
+    g_stagedRxModem = Sx1276Modem::kFsk;
+    g_stagedFskRxIdx = clamped;
+    g_fskRxWritePending = (g_radioAo.state.active_modem != Sx1276Modem::kFsk) ||
+                          (g_fskBridge.chip_idx != clamped);
 }
 
 RadioAoQState AO_Radio_qstate() {

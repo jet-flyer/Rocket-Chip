@@ -1163,6 +1163,25 @@ if(Python3_FOUND)
         rc_telemetry Starcom::starcom qep rc_log GTest::gtest_main)
     gtest_discover_tests(test_stage3a_fsk_catalog_and_guard)
 
+    # Stage 3b: AO_Radio FSK stream bridge, 16-phase loopback, asym, PIO2 SM3 recovery
+    add_executable(test_stage3b_fsk_radio_bridge
+        test_stage3b_fsk_radio_bridge.cpp
+        ${CMAKE_SOURCE_DIR}/src/active_objects/ao_radio_fsk.cpp
+        ${CMAKE_SOURCE_DIR}/src/drivers/sx1276_core.cpp
+        ${CMAKE_SOURCE_DIR}/src/drivers/sx1276_fsk.cpp
+        ${CMAKE_SOURCE_DIR}/src/drivers/sx1276_pio_dma.cpp
+        ${CMAKE_SOURCE_DIR}/src/safety/rf_tx_kill.cpp
+        ${CMAKE_SOURCE_DIR}/src/starcom_adapt/comm_catalog_map.cpp)
+    target_include_directories(test_stage3b_fsk_radio_bridge PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/host_stubs
+        ${RC_PROX_INCLUDE_DIRS}
+        ${CMAKE_SOURCE_DIR}/include
+        ${CMAKE_SOURCE_DIR}/src)
+    target_compile_definitions(test_stage3b_fsk_radio_bridge PRIVATE ROCKETCHIP_HOST_TEST=1)
+    target_link_libraries(test_stage3b_fsk_radio_bridge PRIVATE
+        Starcom::starcom rc_log GTest::gtest_main)
+    gtest_discover_tests(test_stage3b_fsk_radio_bridge)
+
     add_test(NAME fsk_catalog_generated_files
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/fsk_catalog/gen_fsk_catalog.py --check
         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})

@@ -15,6 +15,7 @@ extern "C" {
 }
 
 #include "rocketchip/radio_config.h"
+#include "drivers/sx1276_fsk.h"
 #include "drivers/sx1276_lora.h"
 #include "active_objects/ao_radio_qstate.h"
 
@@ -26,7 +27,12 @@ void AO_Radio_start(uint8_t prio, bool spi_ok);
 // CLI access — safe under QV cooperative scheduling (no preemption on Core 0)
 struct RadioAoState {
     Sx1276LoRa         radio;
+    Sx1276Fsk          fsk;
     Sx1276Modem        active_modem;
+    uint8_t            fsk_tx_idx;
+    uint8_t            fsk_rx_idx;
+    uint32_t           fsk_rx_overruns;
+    bool               fsk_stream_locked;
     bool               tx_active;    // send in flight; RX polled when false
     bool               initialized;
     uint8_t            tx_consec_fail;   // TX failure escalation counter
@@ -88,10 +94,12 @@ rc::radio_top::ModemSample AO_Radio_take_modem_sample();
 // Updates both RX and TX holds via radio_ao_retune (deferred across active TX).
 // Caller is responsible for validating the config BEFORE calling this.
 void AO_Radio_request_config(const rc::RadioConfig& cfg);
+void AO_Radio_request_fsk_config(uint8_t tx_idx, uint8_t rx_idx);
 
 // E63/E64: write the active RX hold for the next start_rx turnaround while
 // keeping the active TX hold untouched until E68 (AO_Radio_apply_config_now).
 void AO_Radio_load_rx_config(const rc::RadioConfig& cfg);
+void AO_Radio_load_fsk_rx_config(uint8_t rx_idx);
 
 RadioAoQState AO_Radio_qstate();
 Sx1276Modem AO_Radio_active_modem();
@@ -114,6 +122,8 @@ bool AO_Radio_consume_just_changed();
 #if defined(ROCKETCHIP_DEV_MODE)
 // Latch the next radio_start_tx send as one forced radio HW timeout.
 void AO_Radio_force_next_tx_timeout();
+// Suppress TX starts briefly to exercise K3 fade ride-out without losing link.
+void AO_Radio_inject_brief_fade_ms(uint32_t duration_ms);
 #endif
 
 #endif // ROCKETCHIP_AO_RADIO_H

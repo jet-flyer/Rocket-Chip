@@ -23,6 +23,7 @@
 #include "rocketchip/command_ack.h"
 #include "rocketchip/radio_config.h"
 #include "rocketchip/radio_config_table.h"
+#include "rocketchip/fsk_catalog_gen.h"
 #include "rocketchip/job.h"
 #include "starcom_adapt/sc_air.h"
 #include "starcom_adapt/prox_link_session.h"
@@ -259,6 +260,7 @@ static rc::RadioConfig radio_from_catalog(uint8_t idx) {
 
 static bool g_commChangeArmed = false;
 static rc::RadioConfig g_commChangePending = rc::kDefaultRocketRadioConfig;
+static rc::starcom_adapt::CommCatalogSelection g_commChangePendingSel{};
 static uint32_t g_pumpEventsLostLogged = 0;
 
 static bool starcom_tx_path_busy() {
@@ -287,14 +289,21 @@ static void starcom_end_hop(starcom::ccsds::MacNotify n) {
 // to the initial Hail settings (ruling HC1: the boot default).
 static void starcom_back_to_hail(bool limit) {
     g_commChangeArmed = false;
+    g_commChangePendingSel = rc::starcom_adapt::CommCatalogSelection{};
     if (limit) {
         rc::starcom_adapt::pump_cancel_comm_change(g_pump);
     } else {
         g_pump.local_comm_change = false;
     }
-    AO_Radio_request_config(
-        radio_from_catalog(
-            rc::starcom_adapt::pump_hail_catalog_idx(g_pump)));
+    if (g_pump.mac.hail_cv.has_pl_tx &&
+        rc::starcom_adapt::pl_ext_is_fsk(g_pump.mac.hail_cv.pl_tx)) {
+        AO_Radio_request_fsk_config(rc::kFskHailingCatalogIdx,
+                                    rc::kFskHailingCatalogIdx);
+    } else {
+        AO_Radio_request_config(
+            radio_from_catalog(
+                rc::starcom_adapt::pump_hail_catalog_idx(g_pump)));
+    }
     rc::rc_log(limit ? "[SC] token pass limit, back to hail\n"
                      : "[SC] COMM_CHANGE revert hail\n");
 }
@@ -302,18 +311,34 @@ static void starcom_back_to_hail(bool limit) {
 static void starcom_handle_mac_notify(starcom::ccsds::MacNotify n) {
     if (n == starcom::ccsds::MacNotify::comm_change_apply_rx &&
         g_pump.pending_catalog_valid) {
-        g_commChangePending = radio_from_catalog(g_pump.pending_catalog_idx);
+        g_commChangePendingSel = g_pump.pending_selection;
         g_commChangeArmed = true;
-        AO_Radio_load_rx_config(g_commChangePending);
-        rc::rc_log("[SC] COMM_CHANGE RX armed idx=%u BW=%u nav=%u\n",
-                   static_cast<unsigned>(g_pump.pending_catalog_idx),
-                   static_cast<unsigned>(g_commChangePending.bandwidth_khz),
-                   static_cast<unsigned>(g_commChangePending.nav_rate_hz));
+        if (g_commChangePendingSel.is_fsk) {
+            AO_Radio_load_fsk_rx_config(g_commChangePendingSel.tx_idx);
+            rc::rc_log("[SC] COMM_CHANGE FSK RX armed tx=%u rx=%u\n",
+                       static_cast<unsigned>(g_commChangePendingSel.tx_idx),
+                       static_cast<unsigned>(g_commChangePendingSel.rx_idx));
+        } else {
+            g_commChangePending = radio_from_catalog(g_pump.pending_catalog_idx);
+            AO_Radio_load_rx_config(g_commChangePending);
+            rc::rc_log("[SC] COMM_CHANGE RX armed idx=%u BW=%u nav=%u\n",
+                       static_cast<unsigned>(g_pump.pending_catalog_idx),
+                       static_cast<unsigned>(g_commChangePending.bandwidth_khz),
+                       static_cast<unsigned>(g_commChangePending.nav_rate_hz));
+        }
     } else if (n == starcom::ccsds::MacNotify::comm_change_ok) {
         g_pump.local_comm_change = false;
         g_commChangeArmed = false;
-        AO_Radio_request_config(g_commChangePending);
-        rc::rc_log("[SC] COMM_CHANGE ok\n");
+        if (g_commChangePendingSel.is_fsk) {
+            AO_Radio_request_fsk_config(g_commChangePendingSel.rx_idx,
+                                        g_commChangePendingSel.tx_idx);
+            rc::rc_log("[SC] COMM_CHANGE ok (FSK tx=%u rx=%u)\n",
+                       static_cast<unsigned>(g_commChangePendingSel.rx_idx),
+                       static_cast<unsigned>(g_commChangePendingSel.tx_idx));
+        } else {
+            AO_Radio_request_config(g_commChangePending);
+            rc::rc_log("[SC] COMM_CHANGE ok\n");
+        }
     } else if (n == starcom::ccsds::MacNotify::comm_change_revert ||
                n == starcom::ccsds::MacNotify::token_pass_limit) {
         const bool limit = (n == starcom::ccsds::MacNotify::token_pass_limit);
@@ -354,12 +379,17 @@ static void starcom_poll_mac_radio() {
     // E69 (ruling J4): responder applies TX and RX immediately upon COMM_CHANGE receipt.
     if (g_pump.remote_apply_now && g_pump.pending_catalog_valid) {
         const auto idx = g_pump.pending_catalog_idx;
+        const auto sel = g_pump.pending_selection;
         g_pump.remote_apply_now = false;
-        g_commChangePending = radio_from_catalog(idx);
         AO_Radio_set_controls(rc::starcom_adapt::pump_radio_controls(g_pump));
         rc::rc_log("[SC] COMM_CHANGE remote armed idx=%u\n",
                    static_cast<unsigned>(idx));
-        AO_Radio_request_config(g_commChangePending);
+        if (sel.is_fsk) {
+            AO_Radio_request_fsk_config(sel.tx_idx, sel.rx_idx);
+        } else {
+            g_commChangePending = radio_from_catalog(idx);
+            AO_Radio_request_config(g_commChangePending);
+        }
         rc::rc_log("[SC] COMM_CHANGE remote apply idx=%u\n",
                    static_cast<unsigned>(idx));
     }
@@ -843,13 +873,17 @@ uint8_t AO_Telemetry_cycle_rate() {
 static void power_on_starcom_session() {
     rc::starcom_adapt::pump_init_for_this_job(g_pump);
     constexpr bool kCaller = job::kRadioModeRx;
-    rc::starcom_adapt::pump_power_on_session(
-        g_pump, kCaller, static_cast<starcom::ccsds::Tick>(now_ms()));
+    constexpr starcom::ccsds::Tick kStationListenBeforeHailMs = 100U;
+    rc::starcom_adapt::pump_power_on_listen_before_hail(
+        g_pump, kCaller, static_cast<starcom::ccsds::Tick>(now_ms()),
+        kStationListenBeforeHailMs);
 }
 
 void AO_Telemetry_on_radio_phy_applied() {
 #ifndef ROCKETCHIP_HOST_TEST
     g_commChangeArmed = false;
+    (void)rc::starcom_adapt::pump_set_max_frame_length(
+        g_pump, AO_Radio_max_frame_length());
     starcom_take_modem_sample();
 #endif
     rc::starcom_adapt::pump_on_phy_applied(g_pump);
@@ -876,6 +910,28 @@ bool AO_Telemetry_request_comm_change(uint8_t catalog_idx) {
     (void)starcom_drain_to_radio();
     rc::rc_log("[SC] COMM_CHANGE queued idx=%u\n",
                static_cast<unsigned>(catalog_idx));
+    return true;
+}
+
+bool AO_Telemetry_request_fsk_comm_change(uint8_t tx_fsk_idx, uint8_t rx_fsk_idx) {
+#ifndef ROCKETCHIP_HOST_TEST
+    const bool tx_busy = starcom_tx_path_busy();
+#else
+    const bool tx_busy = (g_scTxRing.pending() != 0U) || g_pump.spdu_on_air;
+#endif
+    const bool ok = rc::starcom_adapt::pump_begin_fsk_comm_change(
+        g_pump, tx_fsk_idx, rx_fsk_idx,
+        static_cast<starcom::ccsds::Tick>(now_ms()), tx_busy);
+    if (!ok) {
+        return false;
+    }
+#ifndef ROCKETCHIP_HOST_TEST
+    starcom_poll_mac_radio();
+#endif
+    (void)starcom_drain_to_radio();
+    rc::rc_log("[SC] COMM_CHANGE FSK queued tx=%u rx=%u\n",
+               static_cast<unsigned>(tx_fsk_idx),
+               static_cast<unsigned>(rx_fsk_idx));
     return true;
 }
 

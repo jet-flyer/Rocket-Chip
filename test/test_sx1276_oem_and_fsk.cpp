@@ -73,6 +73,8 @@ void spi_bus_write_reg(uint8_t cs_pin, uint8_t reg, uint8_t val) {
             : static_cast<uint8_t>(val & static_cast<uint8_t>(~sx1276::kImageCalRunningMask));
     } else if (reg == sx1276::reg::kLna) {
         g_regs[reg] = static_cast<uint8_t>(val & sx1276::kLnaReadbackMask);
+    } else if (reg == sx1276::reg::kIrqFlags1) {
+        g_regs[reg] = static_cast<uint8_t>(g_regs[reg] & static_cast<uint8_t>(~val));
     } else {
         g_regs[reg] = val;
     }
@@ -267,7 +269,8 @@ TEST(Sx1276OemAndFsk, FskContinuousTxOokTransitionKillAndRxSample) {
     EXPECT_EQ(out_bytes[0], 0x35U);
     EXPECT_EQ(out_bytes[7], 0x44U);
 
-    g_regs[sx1276::reg::kIrqFlags1] = sx1276::fsk_irq1::kPreambleDetect;
+    g_regs[sx1276::reg::kIrqFlags1] =
+        sx1276::fsk_irq1::kPreambleDetect | sx1276::fsk_irq1::kRssi;
     g_regs[sx1276::reg::kRssiValue] = 160U;  // -80 dBm
     g_regs[sx1276::reg::kFskFeiMsb] = 0xFFU;
     g_regs[sx1276::reg::kFskFeiLsb] = 0x5CU;  // -164 * 61.035 = -10010 Hz
@@ -276,6 +279,17 @@ TEST(Sx1276OemAndFsk, FskContinuousTxOokTransitionKillAndRxSample) {
     EXPECT_TRUE(ms.lock_seen);
     EXPECT_EQ(fsk.last_rssi_dbm, -80);
     EXPECT_EQ(fsk.last_fei_hz, -10010);
+    // Sticky kPreambleDetect | kRssi were cleared via W1C; below-threshold RSSI drops carrier_seen.
+    EXPECT_EQ(g_regs[sx1276::reg::kIrqFlags1], 0U);
+    g_regs[sx1276::reg::kRssiValue] = 200U;  // -100 dBm < -90 dBm threshold
+    const rc::radio_top::ModemSample ms_quiet = sx1276_fsk_read_modem_sample(&fsk, false);
+    EXPECT_FALSE(ms_quiet.carrier_seen);
+    EXPECT_FALSE(ms_quiet.lock_seen);
+
+    // Live RSSI above -90 dBm sustains carrier_seen even if sticky flags already cleared.
+    g_regs[sx1276::reg::kRssiValue] = 140U;  // -70 dBm
+    const rc::radio_top::ModemSample ms_live = sx1276_fsk_read_modem_sample(&fsk, false);
+    EXPECT_TRUE(ms_live.carrier_seen);
 
     ASSERT_EQ(sx1276_fsk_stop_rx(&fsk), Sx1276Status::kOk);
     EXPECT_FALSE(fsk.rx_streaming);

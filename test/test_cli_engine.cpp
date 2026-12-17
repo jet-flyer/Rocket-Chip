@@ -87,6 +87,10 @@ TEST(CliEngine, VehicleSettingsCatalogKeys) {
     EXPECT_EQ(r.act, ActionId::kCatalogList);
     r = on_key(e, kVehicleItems, kVehicleItemCount, 'n');
     EXPECT_EQ(r.act, ActionId::kCatalogNavNext);
+    r = on_key(e, kVehicleItems, kVehicleItemCount, 'f');
+    EXPECT_EQ(r.act, ActionId::kCatalogFskNext);
+    r = on_key(e, kVehicleItems, kVehicleItemCount, 'm');
+    EXPECT_EQ(r.act, ActionId::kCatalogModemLora);
     r = on_key(e, kVehicleItems, kVehicleItemCount, kEsc);
     EXPECT_EQ(r.ev, Event::kPopped);
     EXPECT_EQ(top(e), MenuId::kMain);
@@ -198,7 +202,7 @@ TEST(CliEngine, VehicleDebugHasI2cKeysNoStationCalOrFlight) {
 
 #if defined(ROCKETCHIP_DEV_MODE)
 TEST(CliEngine, DebugOForcesOneTxTimeout) {
-    EXPECT_EQ(kVehicleItemCount, 65u);
+    EXPECT_EQ(kVehicleItemCount, 68u);
     Engine e{};
     init(e);
     on_key(e, kVehicleItems, kVehicleItemCount, 'q');
@@ -213,7 +217,7 @@ TEST(CliEngine, DebugOForcesOneTxTimeout) {
 }
 #else
 TEST(CliEngine, FieldDebugHasNoForceTxTimeout) {
-    EXPECT_EQ(kVehicleItemCount, 38u);
+    EXPECT_EQ(kVehicleItemCount, 40u);
     Engine e{};
     init(e);
     EXPECT_EQ(on_key(e, kVehicleItems, kVehicleItemCount, 'q').ev, Event::kUnknown);
@@ -298,6 +302,10 @@ TEST(CliEngine, StationSettingsHasQueryAndSetRadioKeys) {
               ActionId::kQueryVehicleRadio);
     EXPECT_EQ(on_key(s, kStationItems, kStationItemCount, 'r').act,
               ActionId::kSetVehicleRadio);
+    EXPECT_EQ(on_key(s, kStationItems, kStationItemCount, 'f').act,
+              ActionId::kCatalogFskNext);
+    EXPECT_EQ(on_key(s, kStationItems, kStationItemCount, 'm').act,
+              ActionId::kCatalogModemLora);
 
     Engine v{};
     init(v);

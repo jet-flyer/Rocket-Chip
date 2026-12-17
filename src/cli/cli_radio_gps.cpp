@@ -14,6 +14,7 @@
 #include "drivers/gps_pa1010d.h"
 #include "drivers/i2c_master.h"
 #include "drivers/sx1276_lora.h"
+#include "rocketchip/fsk_catalog_gen.h"
 #include "flight_director/flight_state.h"
 #include "rocketchip/job.h"
 #include "rocketchip/rc_log.h"
@@ -223,6 +224,19 @@ void cmd_radio_status() {
            static_cast<unsigned>(rs->runtime_config.coding_rate),
            static_cast<unsigned>(rs->runtime_config.nav_rate_hz),
            static_cast<unsigned>(rs->runtime_config.power_dbm));
+    if (rs->active_modem == Sx1276Modem::kFsk) {
+        const uint8_t ti = (rs->fsk_tx_idx < rc::kFskCatalogSize)
+            ? rs->fsk_tx_idx : rc::kFskHailingCatalogIdx;
+        const uint8_t ri = (rs->fsk_rx_idx < rc::kFskCatalogSize)
+            ? rs->fsk_rx_idx : rc::kFskHailingCatalogIdx;
+        rc::rc_log("FSK: tx_idx=%u(%luk) rx_idx=%u(%luk) ovr=%lu lock=%u\n",
+                   static_cast<unsigned>(ti),
+                   static_cast<unsigned long>(rc::kFskCatalogTable[ti].symbol_rate_bps / 1000U),
+                   static_cast<unsigned>(ri),
+                   static_cast<unsigned long>(rc::kFskCatalogTable[ri].symbol_rate_bps / 1000U),
+                   static_cast<unsigned long>(rs->fsk_rx_overruns),
+                   rs->fsk_stream_locked ? 1U : 0U);
+    }
 
     rc::rc_log("ID: flight-%s tree=%s\n", kGitHash, kFirmwareTreeId);
     print_pa_ocp(&rs->radio);

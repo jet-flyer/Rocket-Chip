@@ -16,6 +16,7 @@
 #include "active_objects/ao_telemetry.h"
 #include "rocketchip/radio_config.h"
 #include "rocketchip/radio_config_table.h"
+#include "rocketchip/fsk_catalog_gen.h"
 #include "rocketchip/version.h"
 #include "rocketchip/board.h"
 #include "pico/stdio_usb.h"
@@ -179,6 +180,45 @@ static void catalog_nav_next() {
                static_cast<unsigned>(e.sf),
                static_cast<unsigned>(next),
                static_cast<unsigned>(pct));
+}
+
+static void catalog_fsk_next() {
+    const RadioAoState* rs = AO_Radio_get_state();
+    if (rs == nullptr || !rs->initialized) {
+        rc::rc_log("FSK_PRESET: no radio\n");
+        return;
+    }
+    const uint8_t cur_idx = job::kRadioModeRx ? rs->fsk_rx_idx : rs->fsk_tx_idx;
+    const uint8_t next_tx = (rs->active_modem != Sx1276Modem::kFsk)
+        ? kFskHailingCatalogIdx
+        : static_cast<uint8_t>((cur_idx + 1U) % kFskCatalogSize);
+    const uint8_t next_rx = kFskCatalogTable[next_tx].vehicle_rx_ok
+        ? next_tx : kFskHailingCatalogIdx;
+    if (!AO_Telemetry_request_fsk_comm_change(next_tx, next_rx)) {
+        rc::rc_log("FSK_PRESET COMM_CHANGE refused tx=%u rx=%u\n",
+                   static_cast<unsigned>(next_tx),
+                   static_cast<unsigned>(next_rx));
+        return;
+    }
+    const auto& tx_e = kFskCatalogTable[next_tx];
+    const auto& rx_e = kFskCatalogTable[next_rx];
+    rc::rc_log("FSK_PRESET COMM_CHANGE tx=%u(%luk) rx=%u(%luk) nav=%uHz\n",
+               static_cast<unsigned>(next_tx),
+               static_cast<unsigned long>(tx_e.symbol_rate_bps / 1000U),
+               static_cast<unsigned>(next_rx),
+               static_cast<unsigned long>(rx_e.symbol_rate_bps / 1000U),
+               static_cast<unsigned>(tx_e.nav_rate_hz));
+}
+
+static void catalog_modem_lora() {
+    constexpr uint8_t kLoraHailIdx = 2U;
+    if (!AO_Telemetry_request_comm_change(kLoraHailIdx)) {
+        rc::rc_log("MODEM_PRESET COMM_CHANGE refused idx=%u\n",
+                   static_cast<unsigned>(kLoraHailIdx));
+        return;
+    }
+    rc::rc_log("MODEM_PRESET COMM_CHANGE LoRa idx=%u\n",
+               static_cast<unsigned>(kLoraHailIdx));
 }
 
 static void catalog_query_vehicle_radio() {
@@ -450,6 +490,28 @@ void run_action(ActionId act) {
             rc::rc_log("[SC] trace %s\n", on ? "ON" : "OFF");
             break;
         }
+        case ActionId::kDebugFskAsym: {
+            constexpr uint8_t kAsymTxIdx = 7U;  // 256 ksym/s Vehicle TX -> Station RX
+            constexpr uint8_t kAsymRxIdx = 3U;  // 16 ksym/s Station TX -> Vehicle RX
+            if (!AO_Telemetry_request_fsk_comm_change(kAsymTxIdx, kAsymRxIdx)) {
+                rc::rc_log("FSK_PRESET COMM_CHANGE refused tx=%u rx=%u\n",
+                           static_cast<unsigned>(kAsymTxIdx),
+                           static_cast<unsigned>(kAsymRxIdx));
+                break;
+            }
+            rc::rc_log("FSK_PRESET COMM_CHANGE tx=7(256k) rx=3(16k) nav=%uHz\n",
+                       static_cast<unsigned>(kFskCatalogTable[kAsymTxIdx].nav_rate_hz));
+            break;
+        }
+        case ActionId::kDebugBriefFade:
+            if constexpr (!job::kRadioModeRx) {
+                if (!inject_allowed()) {
+                    break;
+                }
+            }
+            AO_Radio_inject_brief_fade_ms(1200U);
+            rc::rc_log("RADIO: brief fade 1200ms armed\n");
+            break;
 #else
         case ActionId::kDebugSensors:
         case ActionId::kDebugI2cScan:
@@ -469,6 +531,12 @@ void run_action(ActionId act) {
             break;
         case ActionId::kCatalogNavNext:
             catalog_nav_next();
+            break;
+        case ActionId::kCatalogFskNext:
+            catalog_fsk_next();
+            break;
+        case ActionId::kCatalogModemLora:
+            catalog_modem_lora();
             break;
         case ActionId::kQueryVehicleRadio:
             catalog_query_vehicle_radio();

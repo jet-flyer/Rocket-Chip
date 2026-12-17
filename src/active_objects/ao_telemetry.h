@@ -40,6 +40,8 @@ void AO_Telemetry_set_rate(uint8_t rate_hz);
 void AO_Telemetry_on_radio_phy_applied();
 // 211.0 table 6-11. idx is kRadioConfigTable. False if ToA does not fit.
 bool AO_Telemetry_request_comm_change(uint8_t catalog_idx);
+// OD-3 / §B1.2.6: initiate LoRa->FSK or FSK->FSK COMM_CHANGE (tx=remote TX, rx=remote RX).
+bool AO_Telemetry_request_fsk_comm_change(uint8_t tx_fsk_idx, uint8_t rx_fsk_idx);
 
 // Stage T Batch B prelim fix: airtime-scaled tracked-command retry timeout.
 // Previously hardcoded `kAckRetryTimeoutMs = 500U` (IVP-T7 pinned for

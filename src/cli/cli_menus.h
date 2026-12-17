@@ -89,6 +89,8 @@ inline constexpr Item kVehicleItems[] = {
     {MenuId::kDebug, 'p', true,  "PIO2 RF kill",     MenuId::kNone, ActionId::kDebugRfKill},
     {MenuId::kDebug, 'o', true,  "force 1 TX timeout", MenuId::kNone,
      ActionId::kForceTxTimeout, Gate::kDevRuntime},
+    {MenuId::kDebug, 'g', true,  "brief fade 1.2s",    MenuId::kNone,
+     ActionId::kDebugBriefFade, Gate::kDevRuntime},
     {MenuId::kDebug, 't', true,  "SC trace",           MenuId::kNone,
      ActionId::kDebugScTrace},
     {MenuId::kDebug, 'h', true,  "help",       MenuId::kNone, ActionId::kHelp},
@@ -99,6 +101,8 @@ inline constexpr Item kVehicleItems[] = {
 
     {MenuId::kSettings, 'l', true,  "list catalog", MenuId::kNone, ActionId::kCatalogList},
     {MenuId::kSettings, 'n', true,  "next radio preset", MenuId::kNone, ActionId::kCatalogNavNext},
+    {MenuId::kSettings, 'f', true,  "next FSK preset",   MenuId::kNone, ActionId::kCatalogFskNext},
+    {MenuId::kSettings, 'm', true,  "LoRa modem preset", MenuId::kNone, ActionId::kCatalogModemLora},
     {MenuId::kSettings, 'h', true,  "help", MenuId::kNone, ActionId::kHelp},
     {MenuId::kSettings, '?', false, "help", MenuId::kNone, ActionId::kHelp},
     {MenuId::kSettings, 'z', true,  "back", MenuId::kNone, ActionId::kBack},
@@ -157,6 +161,8 @@ inline constexpr Item kStationItems[] = {
     // on the station's next TX start (a pad D DISARM starts one).
     {MenuId::kDebug, 'o', true,  "force 1 TX timeout", MenuId::kNone,
      ActionId::kForceTxTimeout, Gate::kDevRuntime},
+    {MenuId::kDebug, 'a', true,  "FSK asym 256k/16k",  MenuId::kNone,
+     ActionId::kDebugFskAsym},
     {MenuId::kDebug, 't', true,  "SC trace",           MenuId::kNone,
      ActionId::kDebugScTrace},
     {MenuId::kDebug, 'h', true,  "help",       MenuId::kNone, ActionId::kHelp},
@@ -167,6 +173,8 @@ inline constexpr Item kStationItems[] = {
 
     {MenuId::kSettings, 'l', true,  "list catalog", MenuId::kNone, ActionId::kCatalogList},
     {MenuId::kSettings, 'n', true,  "next radio preset", MenuId::kNone, ActionId::kCatalogNavNext},
+    {MenuId::kSettings, 'f', true,  "next FSK preset",     MenuId::kNone, ActionId::kCatalogFskNext},
+    {MenuId::kSettings, 'm', true,  "LoRa modem preset",   MenuId::kNone, ActionId::kCatalogModemLora},
     {MenuId::kSettings, 'q', true,  "query vehicle radio", MenuId::kNone, ActionId::kQueryVehicleRadio},
     {MenuId::kSettings, 'r', true,  "set vehicle radio",   MenuId::kNone, ActionId::kSetVehicleRadio},
     {MenuId::kSettings, 'h', true,  "help", MenuId::kNone, ActionId::kHelp},
