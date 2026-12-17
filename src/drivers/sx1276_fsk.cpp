@@ -14,10 +14,14 @@ constexpr uint8_t kPaRamp40Us = 0x09U;
 constexpr uint8_t kOokPeakBitSyncOn = 0x28U;
 constexpr uint8_t kRssiThreshMinus90dBm = 0xB4U;
 constexpr int16_t kRssiCarrierLiveMinDbm = -90;
+constexpr uint8_t kRssiInvalidZero = 0x00U;
 constexpr uint8_t kRssiInvalidRaw = 0xFFU;
 constexpr uint8_t kRxCfgPreambleAfcAgc = 0x1EU;
 constexpr uint8_t kRxCfgFixedAgc = 0x09U;
-constexpr uint8_t kPreDetTwoBytesOn = 0xAAU;
+// RegPreambleDetect (0x1F): On=1, Size=3 bytes (24 bits / 96 chips), Tol=4 chips.
+// TX always leads with 8 bytes (64 bits) of 0x55; 3-byte / 4-chip tolerance suppresses
+// false PreambleDetect triggers on white noise and off-mode LoRa chirps.
+constexpr uint8_t kPreDetThreeBytesOn = 0xC4U;
 constexpr uint8_t kPreDetDisabled = 0x2AU;
 constexpr uint8_t kAfcAutoClearOn = 0x01U;
 
@@ -44,7 +48,7 @@ bool program_fsk_rate_and_dev(Sx1276Core* core, const Sx1276FskConfig& cfg) {
 
 bool program_fsk_rx_chain(Sx1276Core* core, const Sx1276FskConfig& cfg) {
     const uint8_t rx_cfg = cfg.preamble_detect_afc ? kRxCfgPreambleAfcAgc : kRxCfgFixedAgc;
-    const uint8_t pre_det = cfg.preamble_detect_afc ? kPreDetTwoBytesOn : kPreDetDisabled;
+    const uint8_t pre_det = cfg.preamble_detect_afc ? kPreDetThreeBytesOn : kPreDetDisabled;
     const uint8_t afc_fei = cfg.preamble_detect_afc ? kAfcAutoClearOn : 0x00U;
 
     bool ok = sx1276_core_write_reg(core, sx1276::reg::kRxBw, cfg.rxbw_reg);
@@ -102,6 +106,7 @@ Sx1276Status sx1276_fsk_init(Sx1276Fsk* dev, uint8_t cs, uint8_t rst, uint8_t ir
     dev->carrier_only_active = false;
     dev->tx_streaming = false;
     dev->rx_streaming = false;
+    dev->rx_carrier_active = false;
     dev->last_rssi_dbm = 0;
     dev->last_fei_raw = 0;
     dev->last_fei_hz = 0;
@@ -283,6 +288,7 @@ Sx1276Status sx1276_fsk_start_rx(Sx1276Fsk* dev) {
     if (dev->tx_streaming || dev->carrier_only_active) {
         return Sx1276Status::kErrBusy;
     }
+    dev->rx_carrier_active = false;
     if (!rc::sx1276_pio_rx_start(dev->cfg.bitrate_bps)) {
         return Sx1276Status::kErrBusy;
     }
@@ -291,6 +297,10 @@ Sx1276Status sx1276_fsk_start_rx(Sx1276Fsk* dev) {
         rc::sx1276_pio_rx_stop();
         return Sx1276Status::kErrSpiVerify;
     }
+    spi_bus_write_reg(
+        dev->core.cs_pin, sx1276::reg::kIrqFlags1,
+        static_cast<uint8_t>(sx1276::fsk_irq1::kPreambleDetect |
+                             sx1276::fsk_irq1::kRssi));
     dev->rx_streaming = true;
     return Sx1276Status::kOk;
 }
@@ -307,6 +317,7 @@ Sx1276Status sx1276_fsk_stop_rx(Sx1276Fsk* dev) {
         &dev->core, static_cast<uint8_t>(sx1276::kFskMode | sx1276::mode::kStandby));
     rc::sx1276_pio_rx_stop();
     dev->rx_streaming = false;
+    dev->rx_carrier_active = false;
     return op_ok ? Sx1276Status::kOk : Sx1276Status::kErrSpiVerify;
 }
 
@@ -328,7 +339,10 @@ rc::radio_top::ModemSample sx1276_fsk_read_modem_sample(Sx1276Fsk* dev, bool str
     const uint8_t fei_msb = spi_bus_read_reg(dev->core.cs_pin, sx1276::reg::kFskFeiMsb);
     const uint8_t fei_lsb = spi_bus_read_reg(dev->core.cs_pin, sx1276::reg::kFskFeiLsb);
 
-    dev->last_rssi_dbm = -static_cast<int16_t>(raw_rssi / 2U);
+    const bool rssi_valid = (raw_rssi != kRssiInvalidZero) && (raw_rssi != kRssiInvalidRaw);
+    dev->last_rssi_dbm = rssi_valid
+        ? -static_cast<int16_t>(raw_rssi / 2U)
+        : static_cast<int16_t>(-127);
     dev->last_fei_raw = static_cast<int16_t>((static_cast<uint16_t>(fei_msb) << 8U) | fei_lsb);
     dev->last_fei_hz = sx1276::fsk_fei_error_hz(dev->last_fei_raw);
 
@@ -339,9 +353,19 @@ rc::radio_top::ModemSample sx1276_fsk_read_modem_sample(Sx1276Fsk* dev, bool str
         // (DS Rev. 4 p.103): write 1 to clear so silent ticks drop carrier_seen cleanly.
         spi_bus_write_reg(dev->core.cs_pin, sx1276::reg::kIrqFlags1, rx_flags);
     }
-    const bool live_rssi = (raw_rssi != kRssiInvalidRaw) &&
-                           (dev->last_rssi_dbm >= kRssiCarrierLiveMinDbm);
-    s.carrier_seen = (rx_flags != 0U) || live_rssi;
+    const bool has_preamble = (rx_flags & sx1276::fsk_irq1::kPreambleDetect) != 0U;
+    const bool has_rssi_irq = (rx_flags & sx1276::fsk_irq1::kRssi) != 0U;
+    const bool live_rssi = rssi_valid && (dev->last_rssi_dbm >= kRssiCarrierLiveMinDbm);
+    const bool preamble_qualified = has_preamble && (has_rssi_irq || live_rssi);
+    if (preamble_qualified) {
+        dev->rx_carrier_active = live_rssi;
+        s.carrier_seen = true;
+    } else if (dev->rx_carrier_active && live_rssi) {
+        s.carrier_seen = true;
+    } else {
+        dev->rx_carrier_active = false;
+        s.carrier_seen = false;
+    }
     s.lock_seen = stream_locked;
     return s;
 }

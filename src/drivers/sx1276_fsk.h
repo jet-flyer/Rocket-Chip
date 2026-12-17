@@ -24,7 +24,7 @@ struct Sx1276FskConfig {
     uint8_t afcbw_reg;            // SX1276 RegAfcBw (0x13)
     uint8_t bt_shaping;           // 0=off, 1=BT1.0, 2=BT0.5 (default), 3=BT0.3
     int8_t power_dbm;             // Must be <= kPart15FskMaxPowerDbm (2 dBm)
-    bool preamble_detect_afc;     // Gate AFC+AGC on PreambleDetect (0x1E/0xAA/0x01)
+    bool preamble_detect_afc;     // Gate AFC+AGC on PreambleDetect (0x1E/0xC4/0x01)
 };
 
 struct Sx1276Fsk {
@@ -33,6 +33,7 @@ struct Sx1276Fsk {
     bool carrier_only_active;
     bool tx_streaming;
     bool rx_streaming;
+    bool rx_carrier_active;
     int16_t last_rssi_dbm;
     int16_t last_fei_raw;
     int32_t last_fei_hz;

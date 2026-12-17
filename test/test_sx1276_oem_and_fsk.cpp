@@ -185,7 +185,7 @@ TEST(Sx1276OemAndFsk, ModemSwitchUsesSleepAndRuns915MHzImageCal) {
 
     EXPECT_EQ(g_regs[sx1276::reg::kPacketConfig2], 0x00U);  // DataMode = 0 Continuous
     EXPECT_EQ(g_regs[sx1276::reg::kRxConfig], 0x1EU);
-    EXPECT_EQ(g_regs[sx1276::reg::kPreambleDetect], 0xAAU);
+    EXPECT_EQ(g_regs[sx1276::reg::kPreambleDetect], 0xC4U);
     EXPECT_EQ(g_regs[sx1276::reg::kAfcFei], 0x01U);
     EXPECT_EQ(g_regs[sx1276::reg::kPaRamp], 0x49U);         // BT = 0.5 + 40 us
     EXPECT_EQ(g_regs[sx1276::reg::kOcp], sx1276::kOcpRegFor20dBm);
@@ -276,6 +276,27 @@ TEST(Sx1276OemAndFsk, FskContinuousTxOokTransitionKillAndRxSample) {
     EXPECT_EQ(out_bytes[0], 0x35U);
     EXPECT_EQ(out_bytes[7], 0x44U);
 
+    // 1. Fresh RX with raw_rssi = 0x00 (FsRx pre-measurement) must not assert carrier_seen.
+    g_regs[sx1276::reg::kIrqFlags1] = 0U;
+    g_regs[sx1276::reg::kRssiValue] = 0x00U;
+    const rc::radio_top::ModemSample ms_zero_rssi = sx1276_fsk_read_modem_sample(&fsk, false);
+    EXPECT_FALSE(ms_zero_rssi.carrier_seen);
+    EXPECT_EQ(fsk.last_rssi_dbm, -127);
+
+    // 2. Fresh RX with off-mode wideband RSSI (no PreambleDetect) stays false.
+    g_regs[sx1276::reg::kIrqFlags1] = sx1276::fsk_irq1::kRssi;
+    g_regs[sx1276::reg::kRssiValue] = 140U;  // -70 dBm LoRa/ISM energy
+    const rc::radio_top::ModemSample ms_rssi_only = sx1276_fsk_read_modem_sample(&fsk, false);
+    EXPECT_FALSE(ms_rssi_only.carrier_seen);
+    EXPECT_EQ(g_regs[sx1276::reg::kIrqFlags1], 0U);
+
+    // 3. Fresh RX with PreambleDetect alone below RSSI threshold stays false.
+    g_regs[sx1276::reg::kIrqFlags1] = sx1276::fsk_irq1::kPreambleDetect;
+    g_regs[sx1276::reg::kRssiValue] = 200U;  // -100 dBm
+    const rc::radio_top::ModemSample ms_pre_only = sx1276_fsk_read_modem_sample(&fsk, false);
+    EXPECT_FALSE(ms_pre_only.carrier_seen);
+
+    // 4. Qualified FSK preamble (kPreambleDetect | kRssi, -80 dBm) latches carrier_seen.
     g_regs[sx1276::reg::kIrqFlags1] =
         sx1276::fsk_irq1::kPreambleDetect | sx1276::fsk_irq1::kRssi;
     g_regs[sx1276::reg::kRssiValue] = 160U;  // -80 dBm
@@ -286,17 +307,33 @@ TEST(Sx1276OemAndFsk, FskContinuousTxOokTransitionKillAndRxSample) {
     EXPECT_TRUE(ms.lock_seen);
     EXPECT_EQ(fsk.last_rssi_dbm, -80);
     EXPECT_EQ(fsk.last_fei_hz, -10010);
-    // Sticky kPreambleDetect | kRssi were cleared via W1C; below-threshold RSSI drops carrier_seen.
     EXPECT_EQ(g_regs[sx1276::reg::kIrqFlags1], 0U);
+
+    // 5. While latched, live RSSI above -90 dBm sustains carrier_seen with flags cleared.
+    g_regs[sx1276::reg::kRssiValue] = 140U;  // -70 dBm
+    const rc::radio_top::ModemSample ms_live = sx1276_fsk_read_modem_sample(&fsk, false);
+    EXPECT_TRUE(ms_live.carrier_seen);
+
+    // 6. Below-threshold RSSI drops carrier_seen and clears rx_carrier_active.
     g_regs[sx1276::reg::kRssiValue] = 200U;  // -100 dBm < -90 dBm threshold
     const rc::radio_top::ModemSample ms_quiet = sx1276_fsk_read_modem_sample(&fsk, false);
     EXPECT_FALSE(ms_quiet.carrier_seen);
     EXPECT_FALSE(ms_quiet.lock_seen);
 
-    // Live RSSI above -90 dBm sustains carrier_seen even if sticky flags already cleared.
+    // 7. Subsequent raw RSSI without a new PreambleDetect stays false.
+    g_regs[sx1276::reg::kIrqFlags1] = sx1276::fsk_irq1::kRssi;
     g_regs[sx1276::reg::kRssiValue] = 140U;  // -70 dBm
-    const rc::radio_top::ModemSample ms_live = sx1276_fsk_read_modem_sample(&fsk, false);
-    EXPECT_TRUE(ms_live.carrier_seen);
+    const rc::radio_top::ModemSample ms_after_drop = sx1276_fsk_read_modem_sample(&fsk, false);
+    EXPECT_FALSE(ms_after_drop.carrier_seen);
+
+    // 8. Short burst already ended before poll: qualified sticky flags report true once, then drop.
+    g_regs[sx1276::reg::kIrqFlags1] =
+        sx1276::fsk_irq1::kPreambleDetect | sx1276::fsk_irq1::kRssi;
+    g_regs[sx1276::reg::kRssiValue] = 200U;  // -100 dBm
+    const rc::radio_top::ModemSample ms_short_burst = sx1276_fsk_read_modem_sample(&fsk, false);
+    EXPECT_TRUE(ms_short_burst.carrier_seen);
+    const rc::radio_top::ModemSample ms_post_burst = sx1276_fsk_read_modem_sample(&fsk, false);
+    EXPECT_FALSE(ms_post_burst.carrier_seen);
 
     ASSERT_EQ(sx1276_fsk_stop_rx(&fsk), Sx1276Status::kOk);
     EXPECT_FALSE(fsk.rx_streaming);
