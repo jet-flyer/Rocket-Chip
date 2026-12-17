@@ -741,6 +741,11 @@ static void radio_ao_housekeeping(RadioAo* me) {
 }
 
 static void radio_ao_rx_sample_and_poll(RadioAo* me) {
+#if defined(ROCKETCHIP_DEV_MODE)
+    if (dio_bench_blocks_tx()) {
+        return;
+    }
+#endif
     RadioAoState& s = me->state;
     if (s.radio.mode != rfm95w::mode::kRxContinuous) {
         (void)rfm95w_start_rx(&s.radio);

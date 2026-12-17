@@ -1,0 +1,73 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Copyright (c) 2025-2026 Rocket Chip Project
+;
+; Temporary Stage 0.5C DEV_MODE Continuous FSK Bitstream Spike on PIO1.
+; Removed in Stage 2c when production sx1276_fsk_bitstream.pio lands.
+;
+; fsk_spike_tx (3 instructions):
+;   SX1276 DS 4.2.12.2 Fig. 30: Radio outputs DCLK on DIO1 and samples DATA on
+;   DIO2 on DCLK rising edge. Wait for DCLK low, shift 1 MSB bit onto DATA, then
+;   wait for DCLK rising edge so data stays valid across the entire rising edge.
+;
+; fsk_spike_rx (4 instructions):
+;   SX1276 DS 4.2.12.3 Fig. 31: Radio updates DATA on DCLK falling edge and
+;   expects host to sample DATA on DCLK rising edge. Wait for DCLK low, wait for
+;   DCLK high, then sample 1 bit MSB-first with autopush 32.
+
+.program fsk_spike_tx
+.wrap_target
+    wait 0 pin 0        ; in_base = dclk_pin
+    out pins, 1         ; out_base = data_pin
+    wait 1 pin 0
+.wrap
+
+.program fsk_spike_rx
+.wrap_target
+wait_low:
+    jmp pin wait_low    ; jmp_pin = dclk_pin
+wait_high:
+    jmp pin sample
+    jmp wait_high
+sample:
+    in pins, 1          ; in_base = data_pin
+.wrap
+
+% c-sdk {
+static inline void fsk_spike_tx_program_init(PIO pio, uint sm, uint offset,
+                                             uint dclk_pin, uint data_pin) {
+    pio_sm_config c = fsk_spike_tx_program_get_default_config(offset);
+    sm_config_set_in_pins(&c, dclk_pin);
+    sm_config_set_out_pins(&c, data_pin, 1);
+    sm_config_set_out_shift(&c, false, true, 32);
+    sm_config_set_clkdiv(&c, 1.0f);
+
+    pio_gpio_init(pio, dclk_pin);
+    gpio_set_dir(dclk_pin, GPIO_IN);
+    gpio_pull_up(dclk_pin);
+
+    pio_gpio_init(pio, data_pin);
+    gpio_disable_pulls(data_pin);
+    pio_sm_set_consecutive_pindirs(pio, sm, dclk_pin, 1, false);
+    pio_sm_set_consecutive_pindirs(pio, sm, data_pin, 1, true);
+
+    pio_sm_init(pio, sm, offset, &c);
+}
+
+static inline void fsk_spike_rx_program_init(PIO pio, uint sm, uint offset,
+                                             uint dclk_pin, uint data_pin) {
+    pio_sm_config c = fsk_spike_rx_program_get_default_config(offset);
+    sm_config_set_jmp_pin(&c, dclk_pin);
+    sm_config_set_in_pins(&c, data_pin);
+    sm_config_set_in_shift(&c, false, true, 32);
+    sm_config_set_clkdiv(&c, 1.0f);
+
+    pio_gpio_init(pio, dclk_pin);
+    pio_gpio_init(pio, data_pin);
+    gpio_pull_up(dclk_pin);
+    gpio_pull_up(data_pin);
+    pio_sm_set_consecutive_pindirs(pio, sm, dclk_pin, 1, false);
+    pio_sm_set_consecutive_pindirs(pio, sm, data_pin, 1, false);
+
+    pio_sm_init(pio, sm, offset, &c);
+}
+%}

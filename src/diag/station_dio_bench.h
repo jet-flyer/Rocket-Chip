@@ -15,6 +15,8 @@
 void dio_bench_toggle_check();
 void dio_bench_fifo_depth();
 void dio_bench_rf_kill();
+void dio_bench_fsk_spike();
+bool dio_bench_fsk_spike_poll_input();
 
 // Radio AO 100 Hz tick: run the armed bench once the radio is idle, or
 // refuse after kIdleTimeoutTicks. No-op when the latch is clear.

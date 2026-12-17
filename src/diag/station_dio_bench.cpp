@@ -17,10 +17,12 @@
 #include "active_objects/ao_flight_director.h"
 #include "flight_director/flight_state.h"
 #include "drivers/spi_bus.h"
+#include "diag/fsk_physics_spike.h"
 #include "safety/rf_tx_kill.h"
 #include "rocketchip/board.h"
 #include "hardware/gpio.h"
 #include "hardware/sync.h"
+#include "pico/stdlib.h"
 #include "pico/time.h"
 
 namespace {
@@ -31,6 +33,10 @@ using rc::dio_bench::RequestAction;
 using rc::dio_bench::TickOutcome;
 
 Pending g_pending{};
+char g_fskSpikeCmd[80] = {};
+size_t g_fskCmdPos = 0U;
+bool g_fskAskActive = false;
+uint64_t g_fskAskDeadline = 0ULL;
 
 enum class Refuse : uint8_t {
     kOk = 0,
@@ -326,6 +332,12 @@ void run(Kind kind) {
         run_rf_kill_bench(cs);
         return;
     }
+    if (kind == Kind::kFskSpike) {
+        if (!rc::fsk_spike_start(cs, g_fskSpikeCmd)) {
+            restore_link();
+        }
+        return;
+    }
     init_dio_inputs();
     if (!enter_fsk_standby(cs)) {
         restore_link();
@@ -403,7 +415,55 @@ void dio_bench_rf_kill() {
     request(Kind::kRfKill);
 }
 
+void dio_bench_fsk_spike() {
+    if constexpr (!board::kRadioDioJumpered) {
+        rc::rc_log("DIO bench refused: no DIO jumpers on this board\n");
+        return;
+    }
+    while (getchar_timeout_us(0) != PICO_ERROR_TIMEOUT) {}
+    g_fskCmdPos = 0U;
+    g_fskAskActive = true;
+    g_fskAskDeadline = time_us_64() + 5000000ULL;
+    rc::rc_log("FSK_SPIKE> ");
+    rc_log_drain_to_cdc();
+}
+
+bool dio_bench_fsk_spike_poll_input() {
+    if (!g_fskAskActive) {
+        return false;
+    }
+    int ch = getchar_timeout_us(0);
+    while (ch != PICO_ERROR_TIMEOUT) {
+        if (ch == '\r' || ch == '\n') {
+            g_fskSpikeCmd[g_fskCmdPos] = '\0';
+            g_fskAskActive = false;
+            if (g_fskCmdPos == 0U) {
+                rc::rc_log("FSK_SPIKE: ERR empty\n");
+            } else {
+                request(Kind::kFskSpike);
+            }
+            return true;
+        }
+        if (g_fskCmdPos + 1U < sizeof(g_fskSpikeCmd) && ch >= 0x20 && ch <= 0x7E) {
+            g_fskSpikeCmd[g_fskCmdPos++] = static_cast<char>(ch);
+        }
+        ch = getchar_timeout_us(0);
+    }
+    if (time_us_64() >= g_fskAskDeadline) {
+        g_fskAskActive = false;
+        g_fskSpikeCmd[0] = '\0';
+        rc::rc_log("FSK_SPIKE: ERR timeout\n");
+    }
+    return true;
+}
+
 void dio_bench_pending_tick(bool tx_active) {
+    if (rc::fsk_spike_active()) {
+        if (rc::fsk_spike_tick()) {
+            restore_link();
+        }
+        return;
+    }
     const TickOutcome o = rc::dio_bench::step(g_pending, tx_active);
     if (o == TickOutcome::kReady) {
         const Kind kind = g_pending.kind;
@@ -419,5 +479,5 @@ void dio_bench_pending_tick(bool tx_active) {
 }
 
 bool dio_bench_blocks_tx() {
-    return rc::dio_bench::blocks_tx(g_pending);
+    return rc::dio_bench::blocks_tx(g_pending) || rc::fsk_spike_active();
 }

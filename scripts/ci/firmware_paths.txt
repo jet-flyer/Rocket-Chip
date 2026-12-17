@@ -524,6 +524,9 @@ src/diag/radio_rate_counters.cpp
 src/diag/radio_rate_counters.h
 src/diag/rx_quality_stats.cpp
 src/diag/rx_quality_stats.h
+pio/fsk_spike.pio
+src/diag/fsk_physics_spike.cpp
+src/diag/fsk_physics_spike.h
 src/diag/station_dio_bench.cpp
 src/diag/station_dio_bench.h
 src/diag/station_dio_eval.h

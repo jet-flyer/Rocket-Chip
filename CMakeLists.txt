@@ -746,8 +746,18 @@ else()
     # the object and symbols are not in the ELF. Appended before the
     # pedantic set_source_files_properties so a dev build still gates it.
     if(ROCKETCHIP_DEV_MODE)
-        target_sources(rocketchip PRIVATE src/diag/station_dio_bench.cpp)
-        list(APPEND ROCKETCHIP_SOURCES src/diag/station_dio_bench.cpp)
+        target_sources(rocketchip PRIVATE
+            src/diag/station_dio_bench.cpp
+            src/diag/fsk_physics_spike.cpp
+        )
+        list(APPEND ROCKETCHIP_SOURCES
+            src/diag/station_dio_bench.cpp
+            src/diag/fsk_physics_spike.cpp
+        )
+        pico_generate_pio_header(rocketchip
+            ${CMAKE_CURRENT_LIST_DIR}/pio/fsk_spike.pio
+        )
+        target_link_libraries(rocketchip hardware_dma)
     endif()
     if(ROCKETCHIP_ENABLE_PIO_BACKUP_TIMER AND NOT ROCKETCHIP_DEV_MODE)
         message(FATAL_ERROR

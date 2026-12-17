@@ -436,6 +436,9 @@ void run_action(ActionId act) {
         case ActionId::kDebugRfKill:
             dio_bench_rf_kill();
             break;
+        case ActionId::kDebugFskSpike:
+            dio_bench_fsk_spike();
+            break;
         case ActionId::kForceTxTimeout:
             if constexpr (!job::kRadioModeRx) {
                 if (!inject_allowed()) {
