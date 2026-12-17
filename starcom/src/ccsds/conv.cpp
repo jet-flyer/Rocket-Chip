@@ -7,14 +7,17 @@
 
 #include "starcom/ccsds/types.h"
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cstring>
 
 #if defined(__arm__) && defined(__ARM_FEATURE_DSP)
 #define STARCOM_TIME_CRITICAL __attribute__((section(".time_critical.starcom_conv")))
+#define STARCOM_DATA_SRAM __attribute__((section(".time_critical.starcom_conv_lut")))
 #else
 #define STARCOM_TIME_CRITICAL
+#define STARCOM_DATA_SRAM
 #endif
 
 namespace starcom::ccsds
@@ -131,10 +134,12 @@ consteval std::array<std::array<std::uint32_t, kConvGroups>, 4U> makeDistPacked1
   return tbl;
 }
 
-constexpr std::array<std::array<std::uint32_t, kConvGroups>, 4U> kDistPacked0 =
+constexpr std::array<std::array<std::uint32_t, kConvGroups>, 4U> kDistPacked0Init =
     makeDistPacked0();
-constexpr std::array<std::array<std::uint32_t, kConvGroups>, 4U> kDistPacked1 =
-    makeDistPacked1(kDistPacked0);
+alignas(4) STARCOM_DATA_SRAM std::array<std::array<std::uint32_t, kConvGroups>, 4U>
+    kDistPacked0 = kDistPacked0Init;
+alignas(4) STARCOM_DATA_SRAM std::array<std::array<std::uint32_t, kConvGroups>, 4U>
+    kDistPacked1 = makeDistPacked1(kDistPacked0Init);
 #endif
 
 void resetDecoderTrellis(ConvDec& dec) noexcept
@@ -346,6 +351,37 @@ std::uint8_t tracebackBit(std::array<std::uint32_t, kConvTbRing> const& tb_lo,
   return static_cast<std::uint8_t>((state >> 5U) & 1U);
 }
 
+STARCOM_TIME_CRITICAL
+std::uint16_t tracebackBatch(std::array<std::uint32_t, kConvTbRing> const& tb_lo,
+                             std::array<std::uint32_t, kConvTbRing> const& tb_hi,
+                             std::size_t start_pos,
+                             std::size_t state,
+                             std::uint8_t count) noexcept
+{
+  std::size_t idx = start_pos;
+  for (std::size_t k = 0U; k < kConvTraceback; ++k)
+  {
+    const std::uint32_t word = (state < kConvHalfStates) ? tb_lo[idx] : tb_hi[idx];
+    const std::size_t dec_bit = (word >> (state & 31U)) & 1U;
+    state = ((state << 1U) & 0x3EU) | dec_bit;
+    idx = (idx - 1U) & kConvTbMask;
+  }
+  std::uint16_t out = 0U;
+  for (std::uint8_t b = 0U; b < count; ++b)
+  {
+    const std::uint16_t bit = static_cast<std::uint16_t>((state >> 5U) & 1U);
+    out = static_cast<std::uint16_t>(out | (bit << b));
+    if ((b + 1U) < count)
+    {
+      const std::uint32_t word = (state < kConvHalfStates) ? tb_lo[idx] : tb_hi[idx];
+      const std::size_t dec_bit = (word >> (state & 31U)) & 1U;
+      state = ((state << 1U) & 0x3EU) | dec_bit;
+      idx = (idx - 1U) & kConvTbMask;
+    }
+  }
+  return out;
+}
+
 void recordNodeSyncError(ConvDec& dec, std::uint16_t min_metric) noexcept
 {
   if (dec.err_fill < kConvNodeWindow)
@@ -360,6 +396,65 @@ void recordNodeSyncError(ConvDec& dec, std::uint16_t min_metric) noexcept
   dec.err_ring[dec.err_pos] = sample;
   dec.err_sum = static_cast<std::uint16_t>(dec.err_sum + sample);
   dec.err_pos = static_cast<std::uint8_t>((dec.err_pos + 1U) % kConvNodeWindow);
+}
+
+STARCOM_TIME_CRITICAL
+std::size_t runQuadPairSteps(ConvDec& dec, std::uint32_t chan_word_be) noexcept
+{
+  std::uint32_t w = dec.has_pending_sym
+      ? ((static_cast<std::uint32_t>(dec.pending_sym) << 31U) | (chan_word_be >> 1U))
+      : chan_word_be;
+  if (dec.has_pending_sym)
+  {
+    dec.pending_sym = static_cast<std::uint8_t>(chan_word_be & 1U);
+  }
+  std::size_t last_write_pos = 0U;
+  for (std::size_t i = 0U; i < 16U; ++i)
+  {
+    const std::uint8_t sym = static_cast<std::uint8_t>(w >> 30U);
+    w <<= 2U;
+    const bool flip = ((dec.buf_idx & 1U) != 0U);
+    auto& cur_m = flip ? dec.next_metric : dec.metric;
+    auto& nxt_m = flip ? dec.metric : dec.next_metric;
+    std::uint32_t dec_lo = 0U;
+    std::uint32_t dec_hi = 0U;
+    stepButterflies(sym, cur_m, nxt_m, dec_lo, dec_hi);
+    last_write_pos = static_cast<std::size_t>(dec.tb_pos) & kConvTbMask;
+    dec.tb_lo[last_write_pos] = dec_lo;
+    dec.tb_hi[last_write_pos] = dec_hi;
+    dec.tb_pos = static_cast<std::uint8_t>((last_write_pos + 1U) & kConvTbMask);
+    dec.buf_idx = static_cast<std::uint8_t>(dec.buf_idx ^ 1U);
+  }
+  return last_write_pos;
+}
+
+STARCOM_TIME_CRITICAL
+bool finishQuadNodeSync(ConvDec& dec, std::uint32_t chan_word_be,
+                        std::uint8_t batch_err) noexcept
+{
+  for (std::size_t k = 0U; k < 16U; ++k)
+  {
+    const std::uint16_t val = (k == 0U) ? static_cast<std::uint16_t>(batch_err) : 0U;
+    recordNodeSyncError(dec, val);
+  }
+  if (dec.auto_node_sync && (dec.err_fill >= kConvNodeWindow) &&
+      (dec.err_sum >= kConvPhaseFlipThresh))
+  {
+    if (dec.has_pending_sym)
+    {
+      dec.has_pending_sym = false;
+    }
+    else
+    {
+      dec.pending_sym = static_cast<std::uint8_t>(chan_word_be & 1U);
+      dec.has_pending_sym = true;
+    }
+    dec.symbol_phase = static_cast<std::uint8_t>(dec.symbol_phase ^ 1U);
+    ++dec.phase_flips;
+    resetDecoderTrellis(dec);
+    return true;
+  }
+  return false;
 }
 
 }  // namespace
@@ -501,6 +596,41 @@ bool convDecodeSymbol(ConvDec& dec, std::uint8_t sym_bit, std::uint8_t& bit_out)
     return false;
   }
   return valid;
+}
+
+// Batch-decode 4 MSB-first channel octets (32 symbols = 16 pairs) in either symbol phase.
+STARCOM_TIME_CRITICAL
+std::uint8_t convDecodeQuadOctet(ConvDec& dec, std::uint32_t chan_word_be,
+                                 std::uint16_t& bits_out) noexcept
+{
+  const std::size_t last_write_pos = runQuadPairSteps(dec, chan_word_be);
+  auto& final_m = ((dec.buf_idx & 1U) != 0U) ? dec.next_metric : dec.metric;
+  std::uint8_t min_m = 0U;
+  const std::size_t best_state = findMinState(final_m, min_m);
+  const std::uint8_t batch_err = static_cast<std::uint8_t>(min_m - dec.prev_min_m);
+  if (min_m >= kConvRenormThresh)
+  {
+    renormalizeMetrics(final_m, min_m);
+    dec.prev_min_m = 0U;
+  }
+  else
+  {
+    dec.prev_min_m = min_m;
+  }
+  if (finishQuadNodeSync(dec, chan_word_be, batch_err))
+  {
+    return 0U;
+  }
+  dec.pairs_fed += 16U;
+  if (dec.pairs_fed <= kConvTraceback)
+  {
+    return 0U;
+  }
+  const std::uint8_t count =
+      static_cast<std::uint8_t>(std::min<std::uint32_t>(16U, dec.pairs_fed - kConvTraceback));
+  bits_out = tracebackBatch(dec.tb_lo, dec.tb_hi, last_write_pos,
+                            best_state & kConvStateMask, count);
+  return count;
 }
 
 // CCSDS 211.2-B-3 §3.6.2: octet-oriented streaming Viterbi decode helper.

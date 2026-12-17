@@ -81,6 +81,14 @@ void convDecodeInit(ConvDec& dec, bool auto_node_sync = true) noexcept;
 [[nodiscard]] bool convDecodeSymbol(ConvDec& dec, std::uint8_t sym_bit,
                                     std::uint8_t& bit_out) noexcept;
 
+// Batch-decode 4 MSB-first channel octets (32 symbols = 16 pairs) in either
+// symbol phase (handles dec.has_pending_sym cleanly). Writes up to 16 decoded
+// bits MSB-first into bits_out (oldest bit at bit (n - 1), newest at bit 0)
+// and returns the number of valid decoded bits emitted (0..16).
+[[nodiscard]] std::uint8_t convDecodeQuadOctet(ConvDec& dec,
+                                               std::uint32_t chan_word_be,
+                                               std::uint16_t& bits_out) noexcept;
+
 // Octet-level decode helper. Reads 2 * k octets after traceback warmup.
 // Returns Error::truncated when fewer than 2 channel octets are supplied; Error::buffer_too_small
 // if out cannot hold decoded octets.

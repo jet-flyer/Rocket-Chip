@@ -367,6 +367,27 @@ void pushChannelSymbol(CsRxSync& r, std::uint8_t sbit) noexcept
   writeRingBit(r, dec_bit);
 }
 
+void ingestDecodedQuad(CsRxSync& r, std::uint32_t chan_word_be) noexcept
+{
+  std::uint16_t bits16 = 0U;
+  const std::uint8_t n_bits = convDecodeQuadOctet(r.conv, chan_word_be, bits16);
+  r.channel_symbols_in += 32ULL;
+  if (n_bits == 0U)
+  {
+    return;
+  }
+  for (std::int32_t b = static_cast<std::int32_t>(n_bits) - 1; b >= 0; --b)
+  {
+    writeRingBit(r, static_cast<std::uint8_t>((bits16 >> static_cast<std::uint32_t>(b)) & 1U));
+  }
+  const std::uint64_t trace_syms = kConvPairWidth * kConvTraceback;
+  const std::uint64_t end_sym =
+      r.channel_symbols_in - 1ULL - (r.conv.has_pending_sym ? 1ULL : 0ULL);
+  r.last_decoded_write_bit = r.write_bit - 1ULL;
+  r.last_decoded_chan_sym = (end_sym >= trace_syms) ? (end_sym - trace_syms) : 0ULL;
+  r.has_decoded_sym = true;
+}
+
 std::uint64_t computeChannelAsmBit23(CsRxSync const& r, std::uint64_t decoded_bit23) noexcept
 {
   if (r.cfg.coding == CsCoding::uncoded)
@@ -705,16 +726,32 @@ CsRxStepResult csRxStep(CsRxSync& r, std::span<const std::byte> channel_octets,
   {
     return step;
   }
-  for (std::size_t i = 0U; i < channel_octets.size(); ++i)
+  for (std::size_t i = 0U; i < channel_octets.size();)
   {
-    const std::uint32_t value = std::to_integer<std::uint32_t>(channel_octets[i]);
-    for (std::int32_t b = static_cast<std::int32_t>(kOctetMsb); b >= 0; --b)
+    if ((r.cfg.coding == CsCoding::conv_k7_r12) && ((channel_octets.size() - i) >= 4U))
     {
-      const std::uint8_t sbit =
-          static_cast<std::uint8_t>((value >> static_cast<std::uint32_t>(b)) & 1U);
-      pushChannelSymbol(r, sbit);
+      const std::uint32_t w32 =
+          (static_cast<std::uint32_t>(std::to_integer<std::uint8_t>(channel_octets[i])) << 24U) |
+          (static_cast<std::uint32_t>(std::to_integer<std::uint8_t>(channel_octets[i + 1U]))
+           << 16U) |
+          (static_cast<std::uint32_t>(std::to_integer<std::uint8_t>(channel_octets[i + 2U]))
+           << 8U) |
+          static_cast<std::uint32_t>(std::to_integer<std::uint8_t>(channel_octets[i + 3U]));
+      ingestDecodedQuad(r, w32);
+      i += 4U;
     }
-    step.bytes_consumed = i + 1U;
+    else
+    {
+      const std::uint32_t value = std::to_integer<std::uint32_t>(channel_octets[i]);
+      for (std::int32_t b = static_cast<std::int32_t>(kOctetMsb); b >= 0; --b)
+      {
+        const std::uint8_t sbit =
+            static_cast<std::uint8_t>((value >> static_cast<std::uint32_t>(b)) & 1U);
+        pushChannelSymbol(r, sbit);
+      }
+      ++i;
+    }
+    step.bytes_consumed = i;
     if (tryScanRing(r, frame_out, step))
     {
       return step;
