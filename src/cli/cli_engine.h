@@ -87,6 +87,7 @@ enum class ActionId : uint8_t {
 #if defined(ROCKETCHIP_DEV_MODE)
     kDebugDioToggle,
     kDebugFifoDepth,
+    kDebugRfKill,
 #endif
     kCatalogList,
     kCatalogNavNext,

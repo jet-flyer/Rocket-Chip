@@ -433,6 +433,9 @@ void run_action(ActionId act) {
         case ActionId::kDebugFifoDepth:
             dio_bench_fifo_depth();
             break;
+        case ActionId::kDebugRfKill:
+            dio_bench_rf_kill();
+            break;
         case ActionId::kForceTxTimeout:
             if constexpr (!job::kRadioModeRx) {
                 if (!inject_allowed()) {

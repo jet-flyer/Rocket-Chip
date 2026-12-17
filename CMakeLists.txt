@@ -495,6 +495,7 @@ else()
 
         # IVP-88: PIO heartbeat watchdog (IVP-89 backup timer is WIP opt-in below)
         src/safety/pio_watchdog.cpp
+        src/safety/rf_tx_kill.cpp
         src/safety/pyro_edge_logger.cpp
         src/safety/fault_protection.cpp  # OPT-IVP-01: shared MPU + fault handlers
         src/safety/crash_record.cpp      # R-3 audit 2026-05-07: capture-state-then-reset + flight-in-progress sentinel
@@ -704,6 +705,7 @@ else()
         src/notify/notify_backend_led.cpp
         src/notify/notify_backend_audio.cpp
         src/safety/pio_watchdog.cpp
+        src/safety/rf_tx_kill.cpp
         src/safety/pyro_edge_logger.cpp
         src/safety/fault_protection.cpp  # OPT-IVP-01: shared MPU + fault handlers
         src/safety/crash_record.cpp      # R-3 audit 2026-05-07: capture-state-then-reset + flight-in-progress sentinel
@@ -824,6 +826,11 @@ else()
     # IVP-88: PIO heartbeat watchdog
     pico_generate_pio_header(rocketchip
         ${CMAKE_CURRENT_LIST_DIR}/pio/heartbeat_watchdog.pio
+    )
+
+    # K1.1 (Stage 0.5A): Autonomous RF TX kill watchdog on PIO2 SM3
+    pico_generate_pio_header(rocketchip
+        ${CMAKE_CURRENT_LIST_DIR}/pio/rf_tx_kill.pio
     )
 
     # IVP-89: PIO backup deployment timer (WIP opt-in, DEV_MODE only)

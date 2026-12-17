@@ -30,6 +30,7 @@
 #include "fusion/eskf_runner.h"
 #include "fusion/confidence_gate.h"
 #include "safety/pio_watchdog.h"
+#include "safety/rf_tx_kill.h"
 #include "safety/crash_record.h"    // [RESET] boot line peeks the record
 #if defined(ROCKETCHIP_PIO_BACKUP_TIMER_ENABLED)
 #include "safety/pio_backup_timer.h"
@@ -229,6 +230,12 @@ static void init_early_hw() {
     // Pack may release a shared peripheral RESET before I2C (no-op on Feather).
     board::board_release_peripheral_reset();
 
+    // K1.4: Force SX1276 NRESET LOW at earliest boot so a chip left transmitting
+    // across an ARM watchdog or AIRCR reset returns to Standby immediately.
+    if constexpr (board::kRadioAvailable) {
+        rc::rf_tx_kill_early_boot_reset(board::kRadioRstPin);
+    }
+
     g_neopixelInitialized = status_led_init() && status_led_ws2812_ready();
     (void)rc::mcu_temp_init();  // always true; ADC enable has no fail return
 }
@@ -340,6 +347,12 @@ static void init_pio_safety() {
     // Heartbeat watchdog — IRQ-based, no GPIO
     if (!rc::pio_watchdog_init()) {
         DBG_ERROR("PIO watchdog init failed — PIO2 SM unavailable");
+    }
+    // K1.1: Autonomous RF TX kill watchdog on PIO2 SM3 (claims SM3 explicitly)
+    if constexpr (board::kRadioAvailable) {
+        if (!rc::rf_tx_kill_init(board::kRadioRstPin)) {
+            DBG_ERROR("RF TX kill PIO2 SM3 init failed");
+        }
     }
 #if defined(ROCKETCHIP_PIO_BACKUP_TIMER_ENABLED)
     // WIP (R-39): unvetted backup deployment timers, opt-in DEV_MODE only.

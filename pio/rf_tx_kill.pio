@@ -1,0 +1,51 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Copyright (c) 2025-2026 Rocket Chip Project
+;
+; Autonomous RF TX Kill Watchdog on PIO2 SM3 (K1.1 / K1.4)
+;
+; Runs independently of ARM cores at 100 kHz (10 us per PIO cycle at 150 MHz).
+; Idle state: NRESET pin direction = input (high-Z), output register = 0.
+; Arming pushes a uint32 countdown tick count via TX FIFO.
+; Disarming before expiry resets the SM to entry_point without pulsing NRESET.
+; On expiry: drives NRESET LOW for 10.56 ms (matches rfm95w.cpp 10 ms pulse),
+; returns NRESET to high-Z input, latches PIO2 IRQ flag 2, and wraps to pull block.
+
+.program rf_tx_kill
+
+public entry_point:
+.wrap_target
+    set pindirs, 0          ; Release NRESET (high-Z input; pull-up holds HIGH)
+    pull block              ; Wait for armed timeout ticks in OSR
+    mov x, osr              ; Load countdown into X
+countdown:
+    jmp x-- countdown       ; 10 us per tick at 100 kHz SM clock
+    set y, 31               ; Hold NRESET LOW for 32 * 33 cycles = 10.56 ms
+reset_hold:
+    set pindirs, 1 [31]     ; Drive NRESET LOW (320 us per iteration)
+    jmp y-- reset_hold      ; 32 iterations -> 10.56 ms (>= 10 ms rfm95w.cpp)
+    set pindirs, 0          ; Release NRESET immediately after reset pulse
+    irq set 2               ; Latch PIO2 IRQ 2 fault flag (cleared only by ARM)
+.wrap
+
+% c-sdk {
+#include "hardware/clocks.h"
+
+static inline void rf_tx_kill_program_init(PIO pio, uint sm, uint offset, uint rst_pin) {
+    pio_sm_config c = rf_tx_kill_program_get_default_config(offset);
+    sm_config_set_set_pins(&c, rst_pin, 1);
+
+    // 100 kHz SM clock -> 10 us/tick; 32-cycle pulse = 320 us (> 100 us DS min)
+    float div = (float)clock_get_hz(clk_sys) / 100000.0f;
+    sm_config_set_clkdiv(&c, div);
+
+    pio_gpio_init(pio, rst_pin);
+    gpio_pull_up(rst_pin);
+
+    // Preload output latch LOW and pindir = input (high-Z) before starting SM
+    pio_sm_set_pins_with_mask(pio, sm, 0u, 1u << rst_pin);
+    pio_sm_set_consecutive_pindirs(pio, sm, rst_pin, 1, false);
+
+    pio_sm_init(pio, sm, offset + rf_tx_kill_offset_entry_point, &c);
+    pio_sm_set_enabled(pio, sm, true);
+}
+%}

@@ -390,6 +390,17 @@ target_include_directories(test_rf_link_health PRIVATE
     ${CMAKE_SOURCE_DIR}/include)
 gtest_discover_tests(test_rf_link_health)
 
+# Stage 0.5A: PIO2 SM3 autonomous RF TX kill watchdog (host test)
+add_executable(test_rf_tx_kill
+    test_rf_tx_kill.cpp
+    ${CMAKE_SOURCE_DIR}/src/safety/rf_tx_kill.cpp)
+target_link_libraries(test_rf_tx_kill PRIVATE GTest::gtest_main)
+target_include_directories(test_rf_tx_kill PRIVATE
+    ${CMAKE_SOURCE_DIR}/src
+    ${CMAKE_SOURCE_DIR}/include)
+target_compile_definitions(test_rf_tx_kill PRIVATE ROCKETCHIP_HOST_TEST=1)
+gtest_discover_tests(test_rf_tx_kill)
+
 # IVP-115: Notification engine resolver tests
 add_executable(test_notify
     test_notify.cpp

@@ -419,6 +419,9 @@ TX hard timeout, token-pass failure limit, and the forced-ACQ lost-link action. 
 
 | File | Why (what it does) | Hazard | Tag | 882E | Evidence |
 |---|---|---|---|---|---|
+| `src/safety/rf_tx_kill.cpp` | CPU-independent PIO2 SM3 TX kill watchdog and early-boot `NRESET` pulse (K1.1/K1.4) | H5, H7 | safety-critical | 1 | `src/safety/rf_tx_kill.cpp` `rf_tx_kill_init`, `rf_tx_kill_arm` |
+| `src/safety/rf_tx_kill.h` | Interface and TX kill ceiling/tick math (`10 s` <= 17 dBm, `100 ms` > 17 dBm) | H5, H7 | safety-critical | 1 | `src/safety/rf_tx_kill.h` `rf_tx_kill_compute_budget_ms` |
+| `pio/rf_tx_kill.pio` | PIO2 SM3 autonomous `NRESET` countdown and `IRQ 2` fault latch | H5, H7 | safety-critical | 1 | `pio/rf_tx_kill.pio` `countdown` |
 | `src/drivers/rfm95w.cpp` | hard TX timeout poll | H5, H7 | safety-critical | 2 | `src/drivers/rfm95w.cpp:515` |
 | `src/drivers/rfm95w.h` | TX timeout constant | H5, H7 | safety-critical | 2 | `src/drivers/rfm95w.h:111` |
 | `include/rocketchip/radio_top_edge.h` | Companion header of `rfm95w.h`, `phy_signal_bridge.h`, and `prox_link_session.h`: the radio top-edge types (MODE, TRANSMIT, MODULATION, carrier and lock signals) | H5, H7 | safety-critical | 2 | included by `src/drivers/rfm95w.h` and `src/starcom_adapt/phy_signal_bridge.h` |

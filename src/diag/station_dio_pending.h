@@ -19,6 +19,7 @@ enum class Kind : uint8_t {
     kNone = 0,
     kToggle,
     kDepth,
+    kRfKill,
 };
 
 enum class TickOutcome : uint8_t {

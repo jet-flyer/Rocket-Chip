@@ -244,24 +244,32 @@ static ws2812_rgb_t apply_brightness(ws2812_rgb_t color, float scale) {
 // ============================================================================
 
 bool ws2812_status_init(PIO pio, uint pin, uint8_t num_leds) {
-    if (g_state.initialized) {
-        return true;  // Already initialized
-    }
-    if (num_leds == 0U) {
-        return false;
+    if (g_state.initialized || pio == nullptr || num_leds == 0U) {
+        return g_state.initialized;
     }
     if (num_leds > kWs2812MaxLeds) {
         num_leds = kWs2812MaxLeds;
     }
 
-    // Claim a state machine and load the program
-    uint sm = 0;
-    uint offset = 0;
-
-    if (!pio_claim_free_sm_and_add_program_for_gpio_range(
-            &ws2812_program, &pio, &sm, &offset, pin, 1, true)) {
+    // Honor the caller's PIO instance (pio0) so GPIO 32+ on RP2350B never
+    // overflows into PIO2 via pio_claim_free_sm_and_add_program_for_gpio_range()
+    // and shifts PIO2 gpiobase away from safety-critical pins < 32.
+    const uint required_base = (pin >= 32U) ? 16U : 0U;
+    if (pio_get_gpio_base(pio) != required_base &&
+        pio_set_gpio_base(pio, required_base) != PICO_OK) {
         return false;
     }
+
+    const int claimed_sm = pio_claim_unused_sm(pio, false);
+    if (claimed_sm < 0) {
+        return false;
+    }
+    const uint sm = static_cast<uint>(claimed_sm);
+    if (!pio_can_add_program(pio, &ws2812_program)) {
+        pio_sm_unclaim(pio, sm);
+        return false;
+    }
+    const uint offset = pio_add_program(pio, &ws2812_program);
 
     // Initialize PIO program (800kHz, RGB mode)
     ws2812_program_init(pio, sm, offset, pin, kWs2812BitRate, false);

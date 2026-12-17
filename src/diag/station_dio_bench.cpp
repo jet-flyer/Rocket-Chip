@@ -17,8 +17,10 @@
 #include "active_objects/ao_flight_director.h"
 #include "flight_director/flight_state.h"
 #include "drivers/spi_bus.h"
+#include "safety/rf_tx_kill.h"
 #include "rocketchip/board.h"
 #include "hardware/gpio.h"
+#include "hardware/sync.h"
 #include "pico/time.h"
 
 namespace {
@@ -42,11 +44,18 @@ enum class Refuse : uint8_t {
 // 0x00 is FSK, high-frequency, Sleep. 0x01 is FSK Standby.
 // This bench never writes FSTx (0x02) or Tx (0x03).
 constexpr uint8_t kRegOpMode         = 0x01;
+constexpr uint8_t kRegFrMsb          = 0x06;
 constexpr uint8_t kRegFifo           = 0x00;
 constexpr uint8_t kRegPacketConfig2  = 0x31;
 constexpr uint8_t kRegFifoThresh     = 0x35;
 constexpr uint8_t kRegIrqFlags2      = 0x3F;
 constexpr uint8_t kRegDioMapping1    = 0x40;
+constexpr uint8_t kRegVersion        = 0x42;
+constexpr uint8_t kExpectedFrBefore  = 0xE4;
+constexpr uint8_t kExpectedPorFr     = 0x6C;
+constexpr uint8_t kExpectedPorOpMode = 0x09;
+constexpr uint8_t kExpectedVersion   = 0x12;
+constexpr uint32_t kKillSpinMs       = 90U;
 constexpr uint8_t kOpSleepLora       = 0x80;
 constexpr uint8_t kOpSleepFsk        = 0x00;
 constexpr uint8_t kOpStandbyFsk      = 0x01;
@@ -217,14 +226,89 @@ void restore_link() {
     }
 }
 
-void run(Kind kind) {
-    if constexpr (!board::kRadioDioJumpered) {
-        rc::rc_log("DIO bench refused: no DIO jumpers on this board\n");
+bool needs_dio_jumpers(Kind kind) {
+    return (kind == Kind::kToggle) || (kind == Kind::kDepth);
+}
+
+bool rf_kill_subtest_disarm(uint8_t cs, uint8_t fr_before) {
+    if (!rc::rf_tx_kill_arm(500U, 2)) {
+        return false;
+    }
+    busy_wait_ms(10U);
+    rc::rf_tx_kill_disarm();
+    const uint8_t fr_after = spi_bus_read_reg(cs, kRegFrMsb);
+    return !rc::rf_tx_kill_fired() &&
+           (fr_before == kExpectedFrBefore) &&
+           (fr_after == fr_before);
+}
+
+bool rf_kill_subtest_expiry(uint8_t cs,
+                            uint8_t* fr_after,
+                            uint8_t* op_after,
+                            uint8_t* ver_after,
+                            bool* irq2) {
+    rc::rf_tx_kill_clear_fault();
+    if (!rc::rf_tx_kill_arm(25U, 2)) {
+        return false;
+    }
+    // Disable ALL ARM interrupts while spinning longer than the 50 ms budget
+    // so PIO2 SM3 proves autonomous silicon reset without CPU or ISR help.
+    const uint32_t irq_state = save_and_disable_interrupts();
+    busy_wait_ms(kKillSpinMs);
+    restore_interrupts(irq_state);
+
+    *irq2 = rc::rf_tx_kill_fired();
+    *fr_after = spi_bus_read_reg(cs, kRegFrMsb);
+    *op_after = spi_bus_read_reg(cs, kRegOpMode);
+    *ver_after = spi_bus_read_reg(cs, kRegVersion);
+    rc::rf_tx_kill_clear_fault();
+    return *irq2 &&
+           (*fr_after == kExpectedPorFr) &&
+           (*op_after == kExpectedPorOpMode) &&
+           (*ver_after == kExpectedVersion);
+}
+
+void run_rf_kill_bench(uint8_t cs) {
+    if (!rc::rf_tx_kill_is_initialized()) {
+        rc::rc_log("RF_TX_KILL_BENCH: FAIL (not_init)\n");
         return;
     }
-    if (board::kRadioDio2Pin >= NUM_BANK0_GPIOS) {
-        rc::rc_log("DIO bench refused: GPIO bank too small\n");
-        return;
+    rc::rf_tx_kill_clear_fault();
+    const uint8_t fr_before = spi_bus_read_reg(cs, kRegFrMsb);
+    const bool disarm_ok = rf_kill_subtest_disarm(cs, fr_before);
+
+    uint8_t fr_after = 0U;
+    uint8_t op_after = 0U;
+    uint8_t ver_after = 0U;
+    bool irq2 = false;
+    const bool expiry_ok = rf_kill_subtest_expiry(
+        cs, &fr_after, &op_after, &ver_after, &irq2);
+
+    const bool restored = AO_Radio_restore_lora_rx();
+    const bool pass = disarm_ok && expiry_ok && restored;
+    rc::rc_log(
+        "RF_TX_KILL_BENCH: %s (disarm_ok=%u irq2=%u fr=0x%02x->0x%02x "
+        "op=0x%02x ver=0x%02x restored=%u)\n",
+        pass ? "PASS" : "FAIL",
+        disarm_ok ? 1U : 0U,
+        irq2 ? 1U : 0U,
+        static_cast<unsigned>(fr_before),
+        static_cast<unsigned>(fr_after),
+        static_cast<unsigned>(op_after),
+        static_cast<unsigned>(ver_after),
+        restored ? 1U : 0U);
+}
+
+void run(Kind kind) {
+    if (needs_dio_jumpers(kind)) {
+        if constexpr (!board::kRadioDioJumpered) {
+            rc::rc_log("DIO bench refused: no DIO jumpers on this board\n");
+            return;
+        }
+        if (board::kRadioDio2Pin >= NUM_BANK0_GPIOS) {
+            rc::rc_log("DIO bench refused: GPIO bank too small\n");
+            return;
+        }
     }
     const Refuse why = refuse_reason();
     if (why != Refuse::kOk) {
@@ -238,6 +322,10 @@ void run(Kind kind) {
         return;
     }
     const uint8_t cs = st->radio.cs_pin;
+    if (kind == Kind::kRfKill) {
+        run_rf_kill_bench(cs);
+        return;
+    }
     init_dio_inputs();
     if (!enter_fsk_standby(cs)) {
         restore_link();
@@ -273,13 +361,15 @@ void run(Kind kind) {
 constexpr bool kVehicleRole = (job::kRole == job::DeviceRole::kVehicle);
 
 void request(Kind kind) {
-    if constexpr (!board::kRadioDioJumpered) {
-        rc::rc_log("DIO bench refused: no DIO jumpers on this board\n");
-        return;
-    }
-    if (board::kRadioDio2Pin >= NUM_BANK0_GPIOS) {
-        rc::rc_log("DIO bench refused: GPIO bank too small\n");
-        return;
+    if (needs_dio_jumpers(kind)) {
+        if constexpr (!board::kRadioDioJumpered) {
+            rc::rc_log("DIO bench refused: no DIO jumpers on this board\n");
+            return;
+        }
+        if (board::kRadioDio2Pin >= NUM_BANK0_GPIOS) {
+            rc::rc_log("DIO bench refused: GPIO bank too small\n");
+            return;
+        }
     }
     const Refuse why = refuse_reason();
     if (why == Refuse::kTx) {
@@ -307,6 +397,10 @@ void dio_bench_toggle_check() {
 
 void dio_bench_fifo_depth() {
     request(Kind::kDepth);
+}
+
+void dio_bench_rf_kill() {
+    request(Kind::kRfKill);
 }
 
 void dio_bench_pending_tick(bool tx_active) {

@@ -86,6 +86,7 @@ inline constexpr Item kVehicleItems[] = {
 #endif
     {MenuId::kDebug, 'j', true,  "DIO1/DIO2 jumper", MenuId::kNone, ActionId::kDebugDioToggle},
     {MenuId::kDebug, 'n', true,  "Q31 FIFO depth",   MenuId::kNone, ActionId::kDebugFifoDepth},
+    {MenuId::kDebug, 'p', true,  "PIO2 RF kill",     MenuId::kNone, ActionId::kDebugRfKill},
     {MenuId::kDebug, 'o', true,  "force 1 TX timeout", MenuId::kNone,
      ActionId::kForceTxTimeout, Gate::kDevRuntime},
     {MenuId::kDebug, 't', true,  "SC trace",           MenuId::kNone,
@@ -151,6 +152,7 @@ inline constexpr Item kStationItems[] = {
     {MenuId::kDebug, 'w', true,  "flash stall", MenuId::kNone, ActionId::kDebugFlashStall},
     {MenuId::kDebug, 'j', true,  "DIO1/DIO2 jumper", MenuId::kNone, ActionId::kDebugDioToggle},
     {MenuId::kDebug, 'n', true,  "Q31 FIFO depth",   MenuId::kNone, ActionId::kDebugFifoDepth},
+    {MenuId::kDebug, 'p', true,  "PIO2 RF kill",     MenuId::kNone, ActionId::kDebugRfKill},
     // W2b (e): the same dev-only item as the vehicle debug menu. The latch fires
     // on the station's next TX start (a pad D DISARM starts one).
     {MenuId::kDebug, 'o', true,  "force 1 TX timeout", MenuId::kNone,

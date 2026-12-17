@@ -21,11 +21,12 @@ not raw SM count.
 
 | Block | Program / owner | SMs | Sources |
 |-------|-----------------|-----|---------|
-| PIO0 | WS2812 status LED | 1 (claimed via `pio_claim_free_sm_and_add_program_for_gpio_range`) | `src/drivers/ws2812_status.cpp`, SDK `ws2812.pio` |
+| PIO0 | WS2812 status LED | 1 (pinned to `pio0`; `gpiobase=16` when `pin >= 32`) | `src/drivers/ws2812_status.cpp`, SDK `ws2812.pio` |
 | PIO1 | *(empty on purpose)* | 0 / 4 free | Rule `60cc4ea4`; comment in `pio_watchdog.cpp`: PIO1 empty on purpose |
 | PIO2 | Heartbeat watchdog | 1 (`pio_claim_unused_sm`) | `pio/heartbeat_watchdog.pio`, `src/safety/pio_watchdog.*` |
 | PIO2 | Backup drogue + main timers | 2 (same `backup_timer` program, two SMs) | `pio/backup_timer.pio`, `src/safety/pio_backup_timer.*` |
-| PIO2 | *(free)* | **1 SM free** | — |
+| PIO2 | Autonomous RF TX kill watchdog (SM3) | 1 (`pio_sm_claim(pio2, 3)`) | `pio/rf_tx_kill.pio`, `src/safety/rf_tx_kill.*` |
+| PIO2 | *(full — 0 SMs free)* | **0 free** | — |
 
 Watchdog + backup both load programs into **PIO2 instruction memory** (shared 32-slot pool).
 
@@ -37,11 +38,10 @@ Rent PIO only for a real **independence or timing** win (same bar as PHY work).
 
 | Candidate | When it earns a sitting |
 |-----------|-------------------------|
-| **RF last-gasp beacon on PIO1** | Only if product need is **ARM cores hung, chip still powered → still chirp RF**. Not a completeness item. Arm canned SPI pattern while healthy; never steal PIO0/PIO2. |
 | **PIO WDT role policy** | Policy on the *existing* PIO2 WDT SM (Go/No-Go vs ARM) — not a new program. |
-| **FSK bitstream assist on PIO1** | Later Starcom sitting, and only if continuous DCLK/DATA clocking actually needs it. Bring PIO up *then*; leave LoRa packets on HW SPI. |
+| **FSK bitstream assist on PIO1** | Stage 2 continuous `DATA`/`DCLK` clocking on `PIO1` (`DataMode=0`); leaves LoRa packets on HW SPI. |
 
-If we decline ARM-dead RF, skip the beacon sitting — LED/`b` find-me + pyro PIO timers remain the hang coverage we already have.
+*(Retired per `OD-1` (2026-12-16): `"RF last-gasp beacon on PIO1"` — autonomous ARM-dead RF conflicts with the hard TX timeout enforced by `PIO2 SM3` `rf_tx_kill.pio`. LED/`b` find-me + pyro PIO timers remain the hang coverage.)*
 ## Leave alone
 
 - ESKF / fusion math, NeoPixel (done), HW SPI/I2C/UART workloads that already work.

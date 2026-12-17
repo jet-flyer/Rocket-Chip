@@ -104,6 +104,8 @@ include/rocketchip/board_fruit_jam*
 # CMakeLists.txt; Starcom linked into both). A change here is a RADIO PUSH:
 # bench BOTH boards and run the two-board radio round trip.
 src/drivers/rfm95w*
+src/safety/rf_tx_kill*
+pio/rf_tx_kill.pio
 src/active_objects/ao_radio*
 src/active_objects/ao_rf_manager*
 src/active_objects/ao_telemetry*
@@ -424,6 +426,9 @@ src/safety/fault_protection.h
 src/safety/qp_module_id.h
 
 # Tier 6: radio timeouts and lost-link failsafe
+src/safety/rf_tx_kill.cpp
+src/safety/rf_tx_kill.h
+pio/rf_tx_kill.pio
 src/drivers/rfm95w.cpp
 src/drivers/rfm95w.h
 # radio_top_edge.h: radio top-edge types shared by rfm95w.h and prox_link_session.h / phy_signal_bridge.h.
@@ -656,6 +661,8 @@ src/drivers/baro_dps310_limits.h
 [isolate:radio-adapter]
 src/starcom_adapt/
 src/drivers/rfm95w*
+src/safety/rf_tx_kill*
+pio/rf_tx_kill.pio
 src/active_objects/ao_radio*
 starcom/adapters/rp2350/
 
