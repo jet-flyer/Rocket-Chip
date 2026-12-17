@@ -302,7 +302,7 @@ def main() -> int:
 
         print('test_radio_push_warns_until_the_bench_script_exists')
         git(repo, 'checkout', '-q', '-b', 'radio', base)
-        rsha = commit(repo, 'src/drivers/rfm95w.cpp', '// radio', 'radio change')
+        rsha = commit(repo, 'src/drivers/sx1276_core.cpp', '// radio', 'radio change')
         rc, out = gate(repo, [f'refs/heads/radio {rsha} refs/heads/radio {ZERO}'])
         check('warns that the radio rule is not active',
               'NOT radio-benched' in out, out)
@@ -2218,7 +2218,7 @@ def irl_workflow_tests(repo: Path, pg, td: Path, base: str) -> None:
     print('test_option_p_shape')
     git(repo, 'checkout', '-q', '-b', 'shape', base)
     # starcom_diag_events.cpp: [isolate:radio-adapter] only (it is in [not-safety-critical]).
-    # prox_link_session.cpp, rc_sdu_codecs.cpp and rfm95w.cpp are also on the safety-critical list
+    # prox_link_session.cpp, rc_sdu_codecs.cpp and sx1276_core.cpp are also on the safety-critical list
     # (standards/SAFETY_CRITICAL_FILES.md, Tier 2 and Tier 6).
     radio = [commit(repo, 'src/starcom_adapt/starcom_diag_events.cpp', f'// r{i}', f'radio adapter {i}')
              for i in range(3)]
@@ -2243,7 +2243,7 @@ def irl_workflow_tests(repo: Path, pg, td: Path, base: str) -> None:
           plan.isolate.get(sc) == ['safety-critical'], str(plan.isolate))
     check('other firmware commit is in no isolation class',
           other not in plan.isolate, str(plan.isolate))
-    rf = commit(repo, 'src/drivers/rfm95w.cpp', '// t', 'tx timeout change')
+    rf = commit(repo, 'src/drivers/sx1276_core.cpp', '// t', 'tx timeout change')
     plan_rf = pg.make_plan(repo, 'origin', 'refs/heads/shape2', rf, sc)
     check('file in safety-critical and radio-adapter -> safety-critical goes alone',
           'safety-critical' in plan_rf.isolate.get(rf, []), str(plan_rf.isolate))

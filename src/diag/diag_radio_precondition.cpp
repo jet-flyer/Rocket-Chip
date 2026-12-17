@@ -4,7 +4,7 @@
 // [Radio] block of the T=0 preconditions. See diag_radio_precondition.h.
 
 #include "diag/diag_radio_precondition.h"
-#include "drivers/rfm95w.h"
+#include "drivers/sx1276_core.h"
 #include "rocketchip/board.h"
 #include "rocketchip/rc_log.h"
 #include "hardware/gpio.h"
@@ -18,7 +18,7 @@ void diag_log_radio_precondition(bool radio_fitted) {
     }
 
     // Radio direct readback: catches the original Frankenstein bug directly.
-    const uint8_t radio_version = rfm95w_read_version(board::kRadioCsPin);
+    const uint8_t radio_version = sx1276_read_version(board::kRadioCsPin);
     rc::rc_log("  RegVersion=0x%02x (expect 0x12)\n",
                static_cast<unsigned>(radio_version));
 

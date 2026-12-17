@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2025-2026 Rocket Chip Project
-// Host stub: counting GPIO calls used by spi_bus.cpp, rfm95w.cpp, diag and
+// Host stub: counting GPIO calls used by spi_bus.cpp, sx1276_{core,fsk}.cpp, diag and
 // board packs.
 
 #ifndef ROCKETCHIP_TEST_HOST_STUB_HARDWARE_GPIO_H

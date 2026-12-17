@@ -2,7 +2,7 @@
 // Copyright (c) 2025-2026 Rocket Chip Project
 // [Radio] T=0 precondition lines (src/diag/diag_radio_precondition.cpp).
 // Not fitted: one fitted=NO line and no RegVersion or IRQ read. Fitted: the
-// RegVersion and IRQ lines. rfm95w_read_version is a counting stub here.
+// RegVersion and IRQ lines. sx1276_read_version is a counting stub here.
 
 #include <gtest/gtest.h>
 #include <stddef.h>
@@ -10,7 +10,7 @@
 #include <string>
 
 #include "diag/diag_radio_precondition.h"
-#include "drivers/rfm95w.h"
+#include "drivers/sx1276_core.h"
 #include "rocketchip/rc_log.h"
 #include "host_stub_counters.h"
 
@@ -22,7 +22,7 @@ extern "C" void host_capture_reset();
 
 static uint32_t g_readVersionCalls = 0;
 
-uint8_t rfm95w_read_version(uint8_t cs) {
+uint8_t sx1276_read_version(uint8_t cs) {
     (void)cs;
     ++g_readVersionCalls;
     return 0x12U;

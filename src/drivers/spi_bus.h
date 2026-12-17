@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2025-2026 Rocket Chip Project
 // SX1276 register/FIFO SPI helper (not a multi-device SPI bus)
-// Sole production caller is rfm95w. GPIO CS is held across bursts because
+// Sole production caller is sx1276. GPIO CS is held across bursts because
 // SX1276 FIFO requires it (WN-109). Pins from board::.
 
 #ifndef ROCKETCHIP_SPI_BUS_H
@@ -34,7 +34,7 @@ bool spi_bus_init(void);
 // True once spi_bus_init() has run. Before that the SPI block is never
 // configured and an SDK transfer faults, so every register call below
 // refuses without touching GPIO or SPI: reads return kSpiBusNotReadyValue
-// (0x00, the no-chip value rfm95w_init already rejects), burst reads
+// (0x00, the no-chip value sx1276_core_detect already rejects), burst reads
 // zero-fill, writes do nothing. Each refusal adds 1 to g_spi_error_count.
 bool spi_bus_ready(void);
 

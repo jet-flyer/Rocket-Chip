@@ -133,7 +133,7 @@ fi
 # === TIER 3: RP2350 Bare-Metal Platform Constraints (Flight-Critical only) ===
 echo ""
 echo "=== Tier 3: RP2350 Platform Guards (Flight-Critical files only) ==="
-FLIGHT_CRITICAL_FILES=($(printf '%s\n' "${PRODUCTION_FILES[@]}" | grep -E 'src/(drivers/(icm20948|baro_dps310|i2c_bus|spi_bus|gps_|rfm95w)|flight_director)' || true))
+FLIGHT_CRITICAL_FILES=($(printf '%s\n' "${PRODUCTION_FILES[@]}" | grep -E 'src/(drivers/(icm20948|baro_dps310|i2c_bus|spi_bus|gps_|sx1276_)|flight_director)' || true))
 if [ ${#FLIGHT_CRITICAL_FILES[@]} -gt 0 ]; then
     if grep -n -E 'printf|cout|scanf' "${FLIGHT_CRITICAL_FILES[@]}" 2>/dev/null | \
        grep -vE 'DBG_PRINT|DBG_ERROR|#ifdef DEBUG|//|/\*|stdio_usb_connected|snprintf' \

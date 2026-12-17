@@ -14,7 +14,7 @@
 #include "drivers/gps_pa1010d.h"
 #include "drivers/i2c_master.h"
 #include "drivers/icm20948_fs.h"
-#include "drivers/rfm95w.h"
+#include "drivers/sx1276_lora.h"
 #include "drivers/status_led.h"
 #include "flight_director/flight_director.h"
 #include "flight_director/go_nogo_checks.h"
@@ -325,11 +325,11 @@ static void print_led_hw_status() {
 
 #if !defined(ROCKETCHIP_RADIO_OFF)
 static void print_radio_boot_line(const RadioAoState* rs) {
-    const int8_t pa_dbm = rfm95w_read_tx_power_dbm(&rs->radio);
-    const uint8_t ocp = rfm95w_read_ocp_reg(&rs->radio);
-    const unsigned long freq_khz = static_cast<unsigned long>(rfm95w_carrier_hz() / 1000U);
+    const int8_t pa_dbm = sx1276_core_read_tx_power_dbm(&rs->radio.core);
+    const uint8_t ocp = sx1276_core_read_ocp_reg(&rs->radio.core);
+    const unsigned long freq_khz = static_cast<unsigned long>(sx1276_default_carrier_hz() / 1000U);
     const unsigned sf = static_cast<unsigned>(rs->runtime_config.spreading_factor);
-    const unsigned imax = static_cast<unsigned>(rfm95w::ocp_imax_ma(ocp));
+    const unsigned imax = static_cast<unsigned>(sx1276::ocp_imax_ma(ocp));
     if (pa_dbm == -1 || pa_dbm == -2) {
         rc::rc_log("[PASS] Radio: RFM95W LoRa %lu kHz SF%u PA %s OCP=0x%02x Imax=%u mA (CS=%d RST=%d IRQ=%d)\n",
                    freq_khz, sf,
@@ -388,8 +388,8 @@ void cli_print_hw_status() {
                    AO_Telemetry_get_mavlink_output() ? " + USB MAVLink" : "");
         }
     } else if (g_spiInitialized) {
-        const rfm95w_t* radio = &AO_Radio_get_state()->radio;
-        if (rfm95w_chip_present(radio) && !rfm95w_reg_writes_ok(radio)) {
+        const Sx1276LoRa* radio = &AO_Radio_get_state()->radio;
+        if (radio->core.chip_present && !radio->core.reg_write_ok) {
             rc::rc_log("[----] Radio: config read-back failed\n");
         } else {
             rc::rc_log("[----] Radio: not detected (module unpopulated?)\n");

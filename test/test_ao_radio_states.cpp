@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2025-2026 Rocket Chip Project
 // Item 3 phase 3.3 step 1: AO_Radio QEP (idle/tx/rx/retune-in-progress)
-// and split RX/TX modem holds in rfm95w. Real src/drivers/rfm95w.cpp
-// against a register-recording spi_bus fake (same style as
-// test_rfm95w_register_layer.cpp). Host-only.
+// and split RX/TX modem holds in sx1276_lora.
 
 #include <gtest/gtest.h>
 #include <stdint.h>
@@ -12,8 +10,10 @@
 #include <vector>
 
 #include "active_objects/ao_radio_qstate.h"
-#include "drivers/rfm95w.h"
 #include "drivers/spi_bus.h"
+#include "drivers/sx1276_lora.h"
+#include "host_stub_counters.h"
+#include "safety/rf_tx_kill.h"
 
 namespace {
 
@@ -30,16 +30,21 @@ static constexpr uint8_t kOpModeStaleReads = 9;
 static constexpr uint8_t kOpModeModeMask = 0x07;
 constexpr uint8_t kCs = 10U;
 
-rfm95w_t make_dev(uint8_t mode) {
-    rfm95w_t dev{};
-    dev.cs_pin = kCs;
-    dev.initialized = true;
-    dev.mode = mode;
-    dev.reg_write_ok = true;
+Sx1276LoRa make_dev(uint8_t mode) {
+    Sx1276LoRa dev{};
+    dev.core.cs_pin = kCs;
+    dev.core.rst_pin = 11U;
+    dev.core.irq_pin = 12U;
+    dev.core.initialized = true;
+    dev.core.active_modem = Sx1276Modem::kLoRa;
+    dev.core.op_mode = mode;
+    dev.core.reg_write_ok = true;
     return dev;
 }
 
 void reset_fake() {
+    host_stub::reset();
+    rc::rf_tx_kill_test_reset();
     for (uint8_t& r : g_regs) { r = 0U; }
     g_writes.clear();
     g_opmode_stale_left = 0;
@@ -54,9 +59,9 @@ std::size_t modem_cfg_writes_since(std::size_t from) {
     std::size_t n = 0;
     for (std::size_t i = from; i < g_writes.size(); ++i) {
         const uint8_t r = g_writes[i].reg;
-        if ((r == rfm95w::reg::kModemConfig1) ||
-            (r == rfm95w::reg::kModemConfig2) ||
-            (r == rfm95w::reg::kModemConfig3)) {
+        if ((r == sx1276::reg::kModemConfig1) ||
+            (r == sx1276::reg::kModemConfig2) ||
+            (r == sx1276::reg::kModemConfig3)) {
             ++n;
         }
     }
@@ -70,7 +75,7 @@ bool spi_bus_init(void) { return true; }
 bool spi_bus_ready(void) { return true; }
 uint8_t spi_bus_read_reg(uint8_t cs_pin, uint8_t reg) {
     (void)cs_pin;
-    if (reg == rfm95w::reg::kOpMode && g_opmode_stale_left > 0U) {
+    if (reg == sx1276::reg::kOpMode && g_opmode_stale_left > 0U) {
         --g_opmode_stale_left;
         return g_opmode_stale_value;
     }
@@ -78,7 +83,7 @@ uint8_t spi_bus_read_reg(uint8_t cs_pin, uint8_t reg) {
 }
 void spi_bus_write_reg(uint8_t cs_pin, uint8_t reg, uint8_t val) {
     (void)cs_pin;
-    if (reg == rfm95w::reg::kOpMode) {
+    if (reg == sx1276::reg::kOpMode) {
         const uint8_t old_mode =
             static_cast<uint8_t>(g_regs[reg] & kOpModeModeMask);
         const uint8_t new_mode = static_cast<uint8_t>(val & kOpModeModeMask);
@@ -94,9 +99,9 @@ void spi_bus_write_reg(uint8_t cs_pin, uint8_t reg, uint8_t val) {
         return;
     }
     g_regs[reg] = val;
-    if (reg == rfm95w::reg::kLna) {
+    if (reg == sx1276::reg::kLna) {
         g_regs[reg] = static_cast<uint8_t>(
-            g_regs[reg] & rfm95w::kLnaReadbackMask);
+            g_regs[reg] & sx1276::kLnaReadbackMask);
     }
     g_writes.push_back({reg, val});
 }
@@ -130,114 +135,108 @@ TEST(AoRadioStates, NextQstateFollowsIdleTxRxRetune) {
 
 TEST(AoRadioStates, SwitchToRxWritesHeldRxSet) {
     reset_fake();
-    rfm95w_t dev = make_dev(rfm95w::mode::kStandby);
-    ASSERT_GE(rfm95w_apply_modem_config(&dev, rfm95w::kBw125, 7U, 5U, 15), 0);
+    Sx1276LoRa dev = make_dev(sx1276::mode::kStandby);
+    ASSERT_GE(sx1276_lora_apply_modem_config(&dev, sx1276::kLoRaBw125, 7U, 5U, 15), 0);
     const std::size_t after_apply = g_writes.size();
 
-    rfm95w_hold_rx_settings(&dev, rfm95w::kBw500, 7U, 5U, 15);
+    sx1276_lora_hold_rx_settings(&dev, sx1276::kLoRaBw500, 7U, 5U, 15);
     EXPECT_EQ(modem_cfg_writes_since(after_apply), 0U);
-    EXPECT_EQ(rfm95w_rx_settings(&dev)->bw, rfm95w::kBw500);
-    EXPECT_EQ(rfm95w_tx_settings(&dev)->bw, rfm95w::kBw125);
-    EXPECT_EQ(rfm95w_chip_settings(&dev)->bw, rfm95w::kBw125);
-    EXPECT_TRUE(rfm95w_rx_write_pending(&dev));
-    EXPECT_FALSE(rfm95w_tx_write_pending(&dev));
+    EXPECT_EQ(sx1276_lora_rx_settings(&dev)->bw, sx1276::kLoRaBw500);
+    EXPECT_EQ(sx1276_lora_tx_settings(&dev)->bw, sx1276::kLoRaBw125);
+    EXPECT_EQ(sx1276_lora_chip_settings(&dev)->bw, sx1276::kLoRaBw125);
+    EXPECT_TRUE(sx1276_lora_rx_write_pending(&dev));
+    EXPECT_FALSE(sx1276_lora_tx_write_pending(&dev));
 
-    ASSERT_TRUE(rfm95w_start_rx(&dev));
-    EXPECT_EQ(cfg1_bw(g_regs[rfm95w::reg::kModemConfig1]), rfm95w::kBw500);
-    EXPECT_EQ(rfm95w_chip_settings(&dev)->bw, rfm95w::kBw500);
-    EXPECT_EQ(rfm95w_tx_settings(&dev)->bw, rfm95w::kBw125);
-    EXPECT_FALSE(rfm95w_rx_write_pending(&dev));
+    ASSERT_TRUE(sx1276_lora_start_rx(&dev));
+    EXPECT_EQ(cfg1_bw(g_regs[sx1276::reg::kModemConfig1]), sx1276::kLoRaBw500);
+    EXPECT_EQ(sx1276_lora_chip_settings(&dev)->bw, sx1276::kLoRaBw500);
+    EXPECT_EQ(sx1276_lora_tx_settings(&dev)->bw, sx1276::kLoRaBw125);
+    EXPECT_FALSE(sx1276_lora_rx_write_pending(&dev));
     EXPECT_GE(modem_cfg_writes_since(after_apply), 1U);
 }
 
 TEST(AoRadioStates, RxRetuneWhileTxPendingLeavesTxSetIntact) {
     reset_fake();
-    rfm95w_t dev = make_dev(rfm95w::mode::kStandby);
-    ASSERT_GE(rfm95w_apply_modem_config(&dev, rfm95w::kBw125, 7U, 5U, 15), 0);
+    Sx1276LoRa dev = make_dev(sx1276::mode::kStandby);
+    ASSERT_GE(sx1276_lora_apply_modem_config(&dev, sx1276::kLoRaBw125, 7U, 5U, 15), 0);
 
-    // Active-hold retune: new RX (500 kHz) while a send is still going
-    // out on the old TX (125 kHz). E63/E64 themselves stage a pending
-    // set (see E63E64StagesPendingRxUntilEcho) and do not use this path.
-    rfm95w_hold_rx_settings(&dev, rfm95w::kBw500, 7U, 5U, 15);
+    sx1276_lora_hold_rx_settings(&dev, sx1276::kLoRaBw500, 7U, 5U, 15);
     uint8_t payload[4] = {1, 2, 3, 4};
-    ASSERT_TRUE(rfm95w_send_start(&dev, payload, sizeof(payload)));
+    ASSERT_TRUE(sx1276_lora_send_start(&dev, payload, sizeof(payload)));
 
-    EXPECT_EQ(rfm95w_tx_settings(&dev)->bw, rfm95w::kBw125);
-    EXPECT_EQ(rfm95w_chip_settings(&dev)->bw, rfm95w::kBw125);
-    EXPECT_EQ(cfg1_bw(g_regs[rfm95w::reg::kModemConfig1]), rfm95w::kBw125);
-    EXPECT_EQ(rfm95w_rx_settings(&dev)->bw, rfm95w::kBw500);
-    EXPECT_TRUE(rfm95w_rx_write_pending(&dev));
-    EXPECT_FALSE(rfm95w_tx_write_pending(&dev));
+    EXPECT_EQ(sx1276_lora_tx_settings(&dev)->bw, sx1276::kLoRaBw125);
+    EXPECT_EQ(sx1276_lora_chip_settings(&dev)->bw, sx1276::kLoRaBw125);
+    EXPECT_EQ(cfg1_bw(g_regs[sx1276::reg::kModemConfig1]), sx1276::kLoRaBw125);
+    EXPECT_EQ(sx1276_lora_rx_settings(&dev)->bw, sx1276::kLoRaBw500);
+    EXPECT_TRUE(sx1276_lora_rx_write_pending(&dev));
+    EXPECT_FALSE(sx1276_lora_tx_write_pending(&dev));
 }
 
 TEST(AoRadioStates, SwitchToTxWritesHeldTxSet) {
     reset_fake();
-    rfm95w_t dev = make_dev(rfm95w::mode::kStandby);
-    ASSERT_GE(rfm95w_apply_modem_config(&dev, rfm95w::kBw125, 7U, 5U, 15), 0);
-    rfm95w_hold_tx_settings(&dev, rfm95w::kBw250, 7U, 5U, 15);
-    rfm95w_hold_rx_settings(&dev, rfm95w::kBw500, 7U, 5U, 15);
-    EXPECT_TRUE(rfm95w_tx_write_pending(&dev));
-    EXPECT_TRUE(rfm95w_rx_write_pending(&dev));
+    Sx1276LoRa dev = make_dev(sx1276::mode::kStandby);
+    ASSERT_GE(sx1276_lora_apply_modem_config(&dev, sx1276::kLoRaBw125, 7U, 5U, 15), 0);
+    sx1276_lora_hold_tx_settings(&dev, sx1276::kLoRaBw250, 7U, 5U, 15);
+    sx1276_lora_hold_rx_settings(&dev, sx1276::kLoRaBw500, 7U, 5U, 15);
+    EXPECT_TRUE(sx1276_lora_tx_write_pending(&dev));
+    EXPECT_TRUE(sx1276_lora_rx_write_pending(&dev));
 
     uint8_t payload[4] = {1, 2, 3, 4};
-    ASSERT_TRUE(rfm95w_send_start(&dev, payload, sizeof(payload)));
-    EXPECT_EQ(cfg1_bw(g_regs[rfm95w::reg::kModemConfig1]), rfm95w::kBw250);
-    EXPECT_EQ(rfm95w_chip_settings(&dev)->bw, rfm95w::kBw250);
-    EXPECT_EQ(rfm95w_tx_settings(&dev)->bw, rfm95w::kBw250);
-    EXPECT_EQ(rfm95w_rx_settings(&dev)->bw, rfm95w::kBw500);
-    EXPECT_FALSE(rfm95w_tx_write_pending(&dev));
-    EXPECT_TRUE(rfm95w_rx_write_pending(&dev));
+    ASSERT_TRUE(sx1276_lora_send_start(&dev, payload, sizeof(payload)));
+    EXPECT_EQ(cfg1_bw(g_regs[sx1276::reg::kModemConfig1]), sx1276::kLoRaBw250);
+    EXPECT_EQ(sx1276_lora_chip_settings(&dev)->bw, sx1276::kLoRaBw250);
+    EXPECT_EQ(sx1276_lora_tx_settings(&dev)->bw, sx1276::kLoRaBw250);
+    EXPECT_EQ(sx1276_lora_rx_settings(&dev)->bw, sx1276::kLoRaBw500);
+    EXPECT_FALSE(sx1276_lora_tx_write_pending(&dev));
+    EXPECT_TRUE(sx1276_lora_rx_write_pending(&dev));
 }
 
 TEST(AoRadioStates, ApplyModemConfigSeedsBothHolds) {
     reset_fake();
-    rfm95w_t dev = make_dev(rfm95w::mode::kStandby);
-    ASSERT_GE(rfm95w_apply_modem_config(&dev, rfm95w::kBw250, 7U, 6U, 15), 0);
-    EXPECT_EQ(rfm95w_rx_settings(&dev)->bw, rfm95w::kBw250);
-    EXPECT_EQ(rfm95w_tx_settings(&dev)->bw, rfm95w::kBw250);
-    EXPECT_EQ(rfm95w_chip_settings(&dev)->bw, rfm95w::kBw250);
-    EXPECT_EQ(rfm95w_rx_settings(&dev)->cr, 6U);
-    EXPECT_FALSE(rfm95w_rx_write_pending(&dev));
-    EXPECT_FALSE(rfm95w_tx_write_pending(&dev));
+    Sx1276LoRa dev = make_dev(sx1276::mode::kStandby);
+    ASSERT_GE(sx1276_lora_apply_modem_config(&dev, sx1276::kLoRaBw250, 7U, 6U, 15), 0);
+    EXPECT_EQ(sx1276_lora_rx_settings(&dev)->bw, sx1276::kLoRaBw250);
+    EXPECT_EQ(sx1276_lora_tx_settings(&dev)->bw, sx1276::kLoRaBw250);
+    EXPECT_EQ(sx1276_lora_chip_settings(&dev)->bw, sx1276::kLoRaBw250);
+    EXPECT_EQ(sx1276_lora_rx_settings(&dev)->cr, 6U);
+    EXPECT_FALSE(sx1276_lora_rx_write_pending(&dev));
+    EXPECT_FALSE(sx1276_lora_tx_write_pending(&dev));
 }
 
 TEST(AoRadioStates, ErrataRegsFollowBandwidthAt915MHz) {
-    // Semtech SX1276/77/78 Errata Note Rev 1 §2.1. Bandwidth dependence is
-    // Buzz's room note: at 862-1020 MHz (default 915 MHz), BW500 writes
-    // 0x36=0x02 and 0x3A=0x64; any other BW writes 0x36=0x03.
     reset_fake();
-    rfm95w_t dev = make_dev(rfm95w::mode::kStandby);
-    ASSERT_GE(rfm95w_apply_modem_config(&dev, rfm95w::kBw125, 7U, 5U, 15), 0);
-    EXPECT_EQ(g_regs[rfm95w::reg::kErrataDetectOptimize], 0x03U);
-    EXPECT_EQ(rfm95w_rx_settings(&dev)->errata_0x36, 0x03U);
-    EXPECT_EQ(rfm95w_tx_settings(&dev)->errata_0x36, 0x03U);
+    Sx1276LoRa dev = make_dev(sx1276::mode::kStandby);
+    ASSERT_GE(sx1276_lora_apply_modem_config(&dev, sx1276::kLoRaBw125, 7U, 5U, 15), 0);
+    EXPECT_EQ(g_regs[sx1276::reg::kErrataDetectOptimize], 0x03U);
+    EXPECT_EQ(sx1276_lora_rx_settings(&dev)->errata_0x36, 0x03U);
+    EXPECT_EQ(sx1276_lora_tx_settings(&dev)->errata_0x36, 0x03U);
 
-    rfm95w_hold_rx_settings(&dev, rfm95w::kBw500, 7U, 5U, 15);
-    ASSERT_TRUE(rfm95w_start_rx(&dev));
-    EXPECT_EQ(g_regs[rfm95w::reg::kErrataDetectOptimize], 0x02U);
-    EXPECT_EQ(g_regs[rfm95w::reg::kErrataIfFreq2], 0x64U);
-    EXPECT_EQ(rfm95w_rx_settings(&dev)->errata_0x36, 0x02U);
-    EXPECT_EQ(rfm95w_rx_settings(&dev)->errata_0x3A, 0x64U);
-    EXPECT_EQ(rfm95w_tx_settings(&dev)->errata_0x36, 0x03U);
+    sx1276_lora_hold_rx_settings(&dev, sx1276::kLoRaBw500, 7U, 5U, 15);
+    ASSERT_TRUE(sx1276_lora_start_rx(&dev));
+    EXPECT_EQ(g_regs[sx1276::reg::kErrataDetectOptimize], 0x02U);
+    EXPECT_EQ(g_regs[sx1276::reg::kErrataIfFreq2], 0x64U);
+    EXPECT_EQ(sx1276_lora_rx_settings(&dev)->errata_0x36, 0x02U);
+    EXPECT_EQ(sx1276_lora_rx_settings(&dev)->errata_0x3A, 0x64U);
+    EXPECT_EQ(sx1276_lora_tx_settings(&dev)->errata_0x36, 0x03U);
 }
 
 TEST(AoRadioStates, SwitchGoesViaStandbyNeverSleep) {
     reset_fake();
-    rfm95w_t dev = make_dev(rfm95w::mode::kRxContinuous);
-    g_regs[rfm95w::reg::kOpMode] =
-        static_cast<uint8_t>(rfm95w::kLoRaMode | rfm95w::mode::kRxContinuous);
-    ASSERT_GE(rfm95w_apply_modem_config(&dev, rfm95w::kBw125, 7U, 5U, 15), 0);
-    rfm95w_hold_tx_settings(&dev, rfm95w::kBw250, 7U, 5U, 15);
+    Sx1276LoRa dev = make_dev(sx1276::mode::kRxContinuous);
+    g_regs[sx1276::reg::kOpMode] =
+        static_cast<uint8_t>(sx1276::kLoRaMode | sx1276::mode::kRxContinuous);
+    ASSERT_GE(sx1276_lora_apply_modem_config(&dev, sx1276::kLoRaBw125, 7U, 5U, 15), 0);
+    sx1276_lora_hold_tx_settings(&dev, sx1276::kLoRaBw250, 7U, 5U, 15);
     const std::size_t after_hold = g_writes.size();
     uint8_t payload[4] = {1, 2, 3, 4};
-    ASSERT_TRUE(rfm95w_send_start(&dev, payload, sizeof(payload)));
+    ASSERT_TRUE(sx1276_lora_send_start(&dev, payload, sizeof(payload)));
     const uint8_t sleep = static_cast<uint8_t>(
-        rfm95w::kLoRaMode | rfm95w::mode::kSleep);
+        sx1276::kLoRaMode | sx1276::mode::kSleep);
     bool saw_standby = false;
     for (std::size_t i = after_hold; i < g_writes.size(); ++i) {
-        if (g_writes[i].reg == rfm95w::reg::kOpMode) {
+        if (g_writes[i].reg == sx1276::reg::kOpMode) {
             EXPECT_NE(g_writes[i].val, sleep);
-            if ((g_writes[i].val & 0x07U) == rfm95w::mode::kStandby) {
+            if ((g_writes[i].val & 0x07U) == sx1276::mode::kStandby) {
                 saw_standby = true;
             }
         }
@@ -245,97 +244,85 @@ TEST(AoRadioStates, SwitchGoesViaStandbyNeverSleep) {
     EXPECT_TRUE(saw_standby);
 }
 
-// E63/E64 must not change the caller's live RX. Stage a pending RX set
-// only; the active RX hold and the next tx->rx turnaround stay on the
-// old settings. Both holds switch when apply_modem_config runs (echo).
 TEST(AoRadioStates, E63E64StagesPendingRxUntilEcho) {
     reset_fake();
-    rfm95w_t dev = make_dev(rfm95w::mode::kStandby);
-    ASSERT_GE(rfm95w_apply_modem_config(&dev, rfm95w::kBw250, 7U, 5U, 15), 0);
+    Sx1276LoRa dev = make_dev(sx1276::mode::kStandby);
+    ASSERT_GE(sx1276_lora_apply_modem_config(&dev, sx1276::kLoRaBw250, 7U, 5U, 15), 0);
     const std::size_t after_apply = g_writes.size();
 
-    rfm95w_stage_pending_rx_settings(&dev, rfm95w::kBw500, 7U, 5U, 15);
+    sx1276_lora_stage_pending_rx_settings(&dev, sx1276::kLoRaBw500, 7U, 5U, 15);
     EXPECT_EQ(modem_cfg_writes_since(after_apply), 0U);
-    EXPECT_TRUE(rfm95w_pending_rx_valid(&dev));
-    ASSERT_NE(rfm95w_pending_rx_settings(&dev), nullptr);
-    EXPECT_EQ(rfm95w_pending_rx_settings(&dev)->bw, rfm95w::kBw500);
-    EXPECT_EQ(rfm95w_rx_settings(&dev)->bw, rfm95w::kBw250);
-    EXPECT_EQ(rfm95w_tx_settings(&dev)->bw, rfm95w::kBw250);
-    EXPECT_EQ(rfm95w_chip_settings(&dev)->bw, rfm95w::kBw250);
-    EXPECT_FALSE(rfm95w_rx_write_pending(&dev));
+    EXPECT_TRUE(sx1276_lora_pending_rx_valid(&dev));
+    ASSERT_NE(sx1276_lora_pending_rx_settings(&dev), nullptr);
+    EXPECT_EQ(sx1276_lora_pending_rx_settings(&dev)->bw, sx1276::kLoRaBw500);
+    EXPECT_EQ(sx1276_lora_rx_settings(&dev)->bw, sx1276::kLoRaBw250);
+    EXPECT_EQ(sx1276_lora_tx_settings(&dev)->bw, sx1276::kLoRaBw250);
+    EXPECT_EQ(sx1276_lora_chip_settings(&dev)->bw, sx1276::kLoRaBw250);
+    EXPECT_FALSE(sx1276_lora_rx_write_pending(&dev));
 
     const std::size_t before_turnaround = g_writes.size();
-    ASSERT_TRUE(rfm95w_start_rx(&dev));
-    EXPECT_EQ(cfg1_bw(g_regs[rfm95w::reg::kModemConfig1]), rfm95w::kBw250);
-    EXPECT_EQ(rfm95w_chip_settings(&dev)->bw, rfm95w::kBw250);
-    EXPECT_EQ(rfm95w_rx_settings(&dev)->bw, rfm95w::kBw250);
-    EXPECT_EQ(rfm95w_tx_settings(&dev)->bw, rfm95w::kBw250);
-    EXPECT_TRUE(rfm95w_pending_rx_valid(&dev));
-    EXPECT_EQ(rfm95w_pending_rx_settings(&dev)->bw, rfm95w::kBw500);
+    ASSERT_TRUE(sx1276_lora_start_rx(&dev));
+    EXPECT_EQ(cfg1_bw(g_regs[sx1276::reg::kModemConfig1]), sx1276::kLoRaBw250);
+    EXPECT_EQ(sx1276_lora_chip_settings(&dev)->bw, sx1276::kLoRaBw250);
+    EXPECT_EQ(sx1276_lora_rx_settings(&dev)->bw, sx1276::kLoRaBw250);
+    EXPECT_EQ(sx1276_lora_tx_settings(&dev)->bw, sx1276::kLoRaBw250);
+    EXPECT_TRUE(sx1276_lora_pending_rx_valid(&dev));
+    EXPECT_EQ(sx1276_lora_pending_rx_settings(&dev)->bw, sx1276::kLoRaBw500);
     for (std::size_t i = before_turnaround; i < g_writes.size(); ++i) {
-        if (g_writes[i].reg == rfm95w::reg::kModemConfig1) {
-            EXPECT_EQ(cfg1_bw(g_writes[i].val), rfm95w::kBw250);
+        if (g_writes[i].reg == sx1276::reg::kModemConfig1) {
+            EXPECT_EQ(cfg1_bw(g_writes[i].val), sx1276::kLoRaBw250);
         }
     }
 
-    ASSERT_GE(rfm95w_apply_modem_config(&dev, rfm95w::kBw500, 7U, 5U, 15), 0);
-    EXPECT_FALSE(rfm95w_pending_rx_valid(&dev));
-    EXPECT_EQ(rfm95w_rx_settings(&dev)->bw, rfm95w::kBw500);
-    EXPECT_EQ(rfm95w_tx_settings(&dev)->bw, rfm95w::kBw500);
-    EXPECT_EQ(rfm95w_chip_settings(&dev)->bw, rfm95w::kBw500);
-    EXPECT_EQ(cfg1_bw(g_regs[rfm95w::reg::kModemConfig1]), rfm95w::kBw500);
+    ASSERT_GE(sx1276_lora_apply_modem_config(&dev, sx1276::kLoRaBw500, 7U, 5U, 15), 0);
+    EXPECT_FALSE(sx1276_lora_pending_rx_valid(&dev));
+    EXPECT_EQ(sx1276_lora_rx_settings(&dev)->bw, sx1276::kLoRaBw500);
+    EXPECT_EQ(sx1276_lora_tx_settings(&dev)->bw, sx1276::kLoRaBw500);
+    EXPECT_EQ(sx1276_lora_chip_settings(&dev)->bw, sx1276::kLoRaBw500);
+    EXPECT_EQ(cfg1_bw(g_regs[sx1276::reg::kModemConfig1]), sx1276::kLoRaBw500);
 }
 
-// W4. Receiver off (211.1-B-4 Table 3-3): the chip leaves RX Continuous for
-// Standby. Out of RX already, nothing is written.
 TEST(AoRadioStates, ReceiverOffLeavesRxForStandby) {
     reset_fake();
-    rfm95w_t dev = make_dev(rfm95w::mode::kRxContinuous);
-    g_regs[rfm95w::reg::kOpMode] = static_cast<uint8_t>(
-        rfm95w::kLoRaMode | rfm95w::mode::kRxContinuous);
-    EXPECT_TRUE(rfm95w_receiver_off(&dev));
-    EXPECT_EQ(dev.mode, rfm95w::mode::kStandby);
-    EXPECT_EQ(g_regs[rfm95w::reg::kOpMode] & kOpModeModeMask,
-              rfm95w::mode::kStandby);
+    Sx1276LoRa dev = make_dev(sx1276::mode::kRxContinuous);
+    g_regs[sx1276::reg::kOpMode] = static_cast<uint8_t>(
+        sx1276::kLoRaMode | sx1276::mode::kRxContinuous);
+    EXPECT_TRUE(sx1276_lora_receiver_off(&dev));
+    EXPECT_EQ(dev.core.op_mode, sx1276::mode::kStandby);
+    EXPECT_EQ(g_regs[sx1276::reg::kOpMode] & kOpModeModeMask,
+              sx1276::mode::kStandby);
 
     g_writes.clear();
-    EXPECT_TRUE(rfm95w_receiver_off(&dev));
+    EXPECT_TRUE(sx1276_lora_receiver_off(&dev));
     EXPECT_TRUE(g_writes.empty());
 }
 
-// Semtech SX1276/77/78 Errata Note Rev 1 §2.3: below 500 kHz clear bit 7 of
-// RegDetectOptimize (0x31) and write 0x2F=0x40, 0x30=0x00; at 500 kHz set
-// bit 7 of 0x31. Follows split RX/TX holds across switches.
 TEST(AoRadioStates, Errata23AutomaticIfFollowsBandwidth) {
     reset_fake();
-    g_regs[rfm95w::reg::kDetectOptimize] = 0x83U;
-    rfm95w_t dev = make_dev(rfm95w::mode::kStandby);
+    g_regs[sx1276::reg::kDetectOptimize] = 0x83U;
+    Sx1276LoRa dev = make_dev(sx1276::mode::kStandby);
 
-    ASSERT_GE(rfm95w_apply_modem_config(&dev, rfm95w::kBw250, 7U, 5U, 15), 0);
-    EXPECT_EQ(g_regs[rfm95w::reg::kDetectOptimize] & rfm95w::kDetectOptimizeAutoIfBit,
+    ASSERT_GE(sx1276_lora_apply_modem_config(&dev, sx1276::kLoRaBw250, 7U, 5U, 15), 0);
+    EXPECT_EQ(g_regs[sx1276::reg::kDetectOptimize] & sx1276::kDetectOptimizeAutoIfBit,
               0x00U);
-    EXPECT_EQ(g_regs[rfm95w::reg::kDetectOptimize], 0x03U);
-    EXPECT_EQ(g_regs[rfm95w::reg::kErrataIfFreq1], 0x40U);
-    EXPECT_EQ(g_regs[rfm95w::reg::kErrataIfFreq2Spur], 0x00U);
+    EXPECT_EQ(g_regs[sx1276::reg::kDetectOptimize], 0x03U);
+    EXPECT_EQ(g_regs[sx1276::reg::kErrataIfFreq1], 0x40U);
+    EXPECT_EQ(g_regs[sx1276::reg::kErrataIfFreq2Spur], 0x00U);
 
-    // Split RX hold at BW500 enables AutomaticIFOn only when entering RX;
-    // TX hold at BW125 clears it back and writes 0x2F/0x30 on send_start.
-    rfm95w_hold_rx_settings(&dev, rfm95w::kBw500, 7U, 5U, 15);
-    rfm95w_hold_tx_settings(&dev, rfm95w::kBw125, 7U, 5U, 15);
-    ASSERT_TRUE(rfm95w_start_rx(&dev));
-    EXPECT_EQ(g_regs[rfm95w::reg::kDetectOptimize] & rfm95w::kDetectOptimizeAutoIfBit,
-              rfm95w::kDetectOptimizeAutoIfBit);
+    sx1276_lora_hold_rx_settings(&dev, sx1276::kLoRaBw500, 7U, 5U, 15);
+    sx1276_lora_hold_tx_settings(&dev, sx1276::kLoRaBw125, 7U, 5U, 15);
+    ASSERT_TRUE(sx1276_lora_start_rx(&dev));
+    EXPECT_EQ(g_regs[sx1276::reg::kDetectOptimize] & sx1276::kDetectOptimizeAutoIfBit,
+              sx1276::kDetectOptimizeAutoIfBit);
 
     uint8_t payload[4] = {1, 2, 3, 4};
-    ASSERT_TRUE(rfm95w_send_start(&dev, payload, sizeof(payload)));
-    EXPECT_EQ(g_regs[rfm95w::reg::kDetectOptimize] & rfm95w::kDetectOptimizeAutoIfBit,
+    ASSERT_TRUE(sx1276_lora_send_start(&dev, payload, sizeof(payload)));
+    EXPECT_EQ(g_regs[sx1276::reg::kDetectOptimize] & sx1276::kDetectOptimizeAutoIfBit,
               0x00U);
-    EXPECT_EQ(g_regs[rfm95w::reg::kErrataIfFreq1], 0x40U);
-    EXPECT_EQ(g_regs[rfm95w::reg::kErrataIfFreq2Spur], 0x00U);
+    EXPECT_EQ(g_regs[sx1276::reg::kErrataIfFreq1], 0x40U);
+    EXPECT_EQ(g_regs[sx1276::reg::kErrataIfFreq2Spur], 0x00U);
 }
 
-// R-45 / W11: 211.1-B-4 Tables 3-2 & 3-3 hold across EVERY MODE (inactive,
-// connecting_l, connecting_t, active) for Prox-1 endpoints.
 TEST(AoRadioStates, GateEnforcesTable32And33AcrossEveryMode) {
     using namespace rc::radio_top;
     const Mode modes[] = {
@@ -348,37 +335,31 @@ TEST(AoRadioStates, GateEnforcesTable32And33AcrossEveryMode) {
             for (bool tx : {false, true}) {
                 for (bool mod : {false, true}) {
                     const Controls c{m, d, tx, mod};
-                    EXPECT_EQ(radio_ao_gate_rx_allowed(c, false),
-                              receiver_on(c));
+                    EXPECT_EQ(radio_ao_gate_rx_allowed(c, false), receiver_on(c));
                     EXPECT_EQ(radio_ao_gate_tx_allowed(c, false),
                               transmitter_state(c) != TxState::off);
                 }
             }
         }
     }
-    // Explicit 211.0-B-6 §6.2.2.1(b) / Table 6-4 / Table 6-10 connecting checks:
     EXPECT_FALSE(radio_ao_gate_rx_allowed(
         Controls{Mode::inactive, Duplex::half, false, false}, false));
     EXPECT_FALSE(radio_ao_gate_tx_allowed(
         Controls{Mode::inactive, Duplex::half, true, true}, false));
-    // S2 (connecting_l, half, !tx): RX on, TX off.
     EXPECT_TRUE(radio_ao_gate_rx_allowed(
         Controls{Mode::connecting_l, Duplex::half, false, false}, false));
     EXPECT_FALSE(radio_ao_gate_tx_allowed(
         Controls{Mode::connecting_l, Duplex::half, false, false}, false));
-    // S11-S14 (connecting_t, half, tx): RX off, TX on.
     EXPECT_FALSE(radio_ao_gate_rx_allowed(
         Controls{Mode::connecting_t, Duplex::half, true, true}, false));
     EXPECT_TRUE(radio_ao_gate_tx_allowed(
         Controls{Mode::connecting_t, Duplex::half, true, true}, false));
-    // S36 (connecting_t, half, !tx): RX on, TX off.
     EXPECT_TRUE(radio_ao_gate_rx_allowed(
         Controls{Mode::connecting_t, Duplex::half, false, false}, false));
     EXPECT_FALSE(radio_ao_gate_tx_allowed(
         Controls{Mode::connecting_t, Duplex::half, false, false}, false));
 }
 
-// Explicit non-Prox-1 Relay role policy: keeps RX/TX enabled in Mode::inactive.
 TEST(AoRadioStates, RelayRoleAllowsRxAndTxOutsideProx1) {
     using namespace rc::radio_top;
     const Controls inactive{Mode::inactive, Duplex::half, false, false};

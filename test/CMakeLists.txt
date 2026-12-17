@@ -184,7 +184,6 @@ set(RC_STARCOM_ADAPT_SESSION_SOURCES
     ${CMAKE_SOURCE_DIR}/src/starcom_adapt/comm_catalog_map.cpp
     ${CMAKE_SOURCE_DIR}/src/starcom_adapt/starcom_diag_events.cpp
     ${CMAKE_SOURCE_DIR}/src/starcom_adapt/prox_link_session.cpp
-    ${CMAKE_SOURCE_DIR}/src/drivers/rfm95w_airtime.cpp
 )
 
 add_executable(test_bearer_timing_t1a
@@ -413,6 +412,22 @@ target_include_directories(test_sx1276_pio_dma PRIVATE
 target_compile_definitions(test_sx1276_pio_dma PRIVATE ROCKETCHIP_HOST_TEST=1)
 gtest_discover_tests(test_sx1276_pio_dma)
 
+# Stage 2b: SX1276 OEM hardware safety bounds, 915 MHz ImageCal, DS Table 7 & FSK continuous driver
+add_executable(test_sx1276_oem_and_fsk
+    test_sx1276_oem_and_fsk.cpp
+    ${CMAKE_SOURCE_DIR}/src/drivers/sx1276_core.cpp
+    ${CMAKE_SOURCE_DIR}/src/drivers/sx1276_lora.cpp
+    ${CMAKE_SOURCE_DIR}/src/drivers/sx1276_fsk.cpp
+    ${CMAKE_SOURCE_DIR}/src/drivers/sx1276_pio_dma.cpp
+    ${CMAKE_SOURCE_DIR}/src/safety/rf_tx_kill.cpp)
+target_link_libraries(test_sx1276_oem_and_fsk PRIVATE rc_log GTest::gtest_main)
+target_include_directories(test_sx1276_oem_and_fsk PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/host_stubs
+    ${CMAKE_SOURCE_DIR}/src
+    ${CMAKE_SOURCE_DIR}/include)
+target_compile_definitions(test_sx1276_oem_and_fsk PRIVATE ROCKETCHIP_HOST_TEST=1)
+gtest_discover_tests(test_sx1276_oem_and_fsk)
+
 # IVP-115: Notification engine resolver tests
 add_executable(test_notify
     test_notify.cpp
@@ -441,7 +456,7 @@ add_executable(test_radio_pa_decode test_radio_pa_decode.cpp)
 target_link_libraries(test_radio_pa_decode PRIVATE GTest::gtest_main)
 target_include_directories(test_radio_pa_decode PRIVATE
     ${CMAKE_SOURCE_DIR}/src
-    ${CMAKE_SOURCE_DIR}/include)  # rfm95w.h includes rocketchip/radio_top_edge.h
+    ${CMAKE_SOURCE_DIR}/include)  # sx1276_regs.h includes rocketchip/radio_config_table.h
 gtest_discover_tests(test_radio_pa_decode)
 
 # Radio HW TX power clamp. Header-only plan. No SPI.
@@ -457,7 +472,7 @@ add_executable(test_radio_tx_power_allow20 test_radio_tx_power_allow20.cpp)
 target_link_libraries(test_radio_tx_power_allow20 PRIVATE GTest::gtest_main)
 target_include_directories(test_radio_tx_power_allow20 PRIVATE
     ${CMAKE_SOURCE_DIR}/src
-    ${CMAKE_SOURCE_DIR}/include)  # rfm95w.h includes rocketchip/radio_top_edge.h
+    ${CMAKE_SOURCE_DIR}/include)  # sx1276_regs.h includes rocketchip/radio_config_table.h
 target_compile_definitions(test_radio_tx_power_allow20 PRIVATE
     RC_RFM95_ALLOW_20DBM=1)
 gtest_discover_tests(test_radio_tx_power_allow20)
@@ -562,40 +577,41 @@ target_include_directories(test_spi_bus_guard PRIVATE
 target_compile_definitions(test_spi_bus_guard PRIVATE ROCKETCHIP_HOST_TEST=1)
 gtest_discover_tests(test_spi_bus_guard)
 
-# R-35: config apply goes RX -> Standby -> writes -> RX. Real rfm95w.cpp
+# R-35: config apply goes RX -> Standby -> writes -> RX. Real sx1276_lora.cpp
 # against a register-recording fake of spi_bus (SX1276 Rev. 4 p.38).
-add_executable(test_rfm95w_config_standby
-    test_rfm95w_config_standby.cpp
-    ${CMAKE_SOURCE_DIR}/src/drivers/rfm95w.cpp
-    ${CMAKE_SOURCE_DIR}/src/drivers/rfm95w_airtime.cpp)
-target_link_libraries(test_rfm95w_config_standby PRIVATE rc_log GTest::gtest_main)
-target_include_directories(test_rfm95w_config_standby PRIVATE
+add_executable(test_sx1276_config_standby
+    test_sx1276_config_standby.cpp
+    ${CMAKE_SOURCE_DIR}/src/drivers/sx1276_core.cpp
+    ${CMAKE_SOURCE_DIR}/src/drivers/sx1276_lora.cpp
+    ${CMAKE_SOURCE_DIR}/src/safety/rf_tx_kill.cpp)
+target_link_libraries(test_sx1276_config_standby PRIVATE rc_log GTest::gtest_main)
+target_include_directories(test_sx1276_config_standby PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/host_stubs
     ${CMAKE_SOURCE_DIR}/src
     ${CMAKE_SOURCE_DIR}/include)
-target_compile_definitions(test_rfm95w_config_standby PRIVATE ROCKETCHIP_HOST_TEST=1)
-gtest_discover_tests(test_rfm95w_config_standby)
+target_compile_definitions(test_sx1276_config_standby PRIVATE ROCKETCHIP_HOST_TEST=1)
+gtest_discover_tests(test_sx1276_config_standby)
 
-# Item 3 phase 3.2: register read-back, LDRO, airtime (CR and LDRO), RegOcp.
-# Real rfm95w.cpp against a register-recording fake of spi_bus.
-add_executable(test_rfm95w_register_layer
-    test_rfm95w_register_layer.cpp
-    ${CMAKE_SOURCE_DIR}/src/drivers/rfm95w.cpp
-    ${CMAKE_SOURCE_DIR}/src/drivers/rfm95w_airtime.cpp)
-target_link_libraries(test_rfm95w_register_layer PRIVATE rc_log GTest::gtest_main)
-target_include_directories(test_rfm95w_register_layer PRIVATE
+# Register read-back, LDRO, airtime (CR and LDRO), RegOcp.
+add_executable(test_sx1276_register_layer
+    test_sx1276_register_layer.cpp
+    ${CMAKE_SOURCE_DIR}/src/drivers/sx1276_core.cpp
+    ${CMAKE_SOURCE_DIR}/src/drivers/sx1276_lora.cpp
+    ${CMAKE_SOURCE_DIR}/src/safety/rf_tx_kill.cpp)
+target_link_libraries(test_sx1276_register_layer PRIVATE rc_log GTest::gtest_main)
+target_include_directories(test_sx1276_register_layer PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/host_stubs
     ${CMAKE_SOURCE_DIR}/src
     ${CMAKE_SOURCE_DIR}/include)
-target_compile_definitions(test_rfm95w_register_layer PRIVATE ROCKETCHIP_HOST_TEST=1)
-gtest_discover_tests(test_rfm95w_register_layer)
+target_compile_definitions(test_sx1276_register_layer PRIVATE ROCKETCHIP_HOST_TEST=1)
+gtest_discover_tests(test_sx1276_register_layer)
 
 # Item 3 phase 3.3 step 1: AO_Radio QEP states and split RX/TX settings.
-# Real rfm95w.cpp against a register-recording fake of spi_bus.
 add_executable(test_ao_radio_states
     test_ao_radio_states.cpp
-    ${CMAKE_SOURCE_DIR}/src/drivers/rfm95w.cpp
-    ${CMAKE_SOURCE_DIR}/src/drivers/rfm95w_airtime.cpp)
+    ${CMAKE_SOURCE_DIR}/src/drivers/sx1276_core.cpp
+    ${CMAKE_SOURCE_DIR}/src/drivers/sx1276_lora.cpp
+    ${CMAKE_SOURCE_DIR}/src/safety/rf_tx_kill.cpp)
 target_link_libraries(test_ao_radio_states PRIVATE rc_log GTest::gtest_main)
 target_include_directories(test_ao_radio_states PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/host_stubs
@@ -613,18 +629,18 @@ target_include_directories(test_radio_top_edge PRIVATE ${CMAKE_SOURCE_DIR}/inclu
 gtest_discover_tests(test_radio_top_edge)
 
 # 3.1 driver half: RegModemStat bits 0 and 1, ValidHeader fallback, controls.
-# Real rfm95w.cpp against a register-recording fake of spi_bus.
-add_executable(test_rfm95w_top_edge
-    test_rfm95w_top_edge.cpp
-    ${CMAKE_SOURCE_DIR}/src/drivers/rfm95w.cpp
-    ${CMAKE_SOURCE_DIR}/src/drivers/rfm95w_airtime.cpp)
-target_link_libraries(test_rfm95w_top_edge PRIVATE rc_log GTest::gtest_main)
-target_include_directories(test_rfm95w_top_edge PRIVATE
+add_executable(test_sx1276_top_edge
+    test_sx1276_top_edge.cpp
+    ${CMAKE_SOURCE_DIR}/src/drivers/sx1276_core.cpp
+    ${CMAKE_SOURCE_DIR}/src/drivers/sx1276_lora.cpp
+    ${CMAKE_SOURCE_DIR}/src/safety/rf_tx_kill.cpp)
+target_link_libraries(test_sx1276_top_edge PRIVATE rc_log GTest::gtest_main)
+target_include_directories(test_sx1276_top_edge PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/host_stubs
     ${CMAKE_SOURCE_DIR}/src
     ${CMAKE_SOURCE_DIR}/include)
-target_compile_definitions(test_rfm95w_top_edge PRIVATE ROCKETCHIP_HOST_TEST=1)
-gtest_discover_tests(test_rfm95w_top_edge)
+target_compile_definitions(test_sx1276_top_edge PRIVATE ROCKETCHIP_HOST_TEST=1)
+gtest_discover_tests(test_sx1276_top_edge)
 
 # 3.1 MAC half: the byte pump consumes the two signals (E47, E45, E50; X31).
 add_executable(test_starcom_top_edge_signals

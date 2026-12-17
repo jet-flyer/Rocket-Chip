@@ -9,7 +9,7 @@
 //
 // Stand-ins (project substitutions, item 3 plan rows C2, C3, C4, C6). This
 // header names no chip register: the radio driver maps its modem onto
-// ModemSample (on the SX1276, rfm95w_read_modem_sample), and everything above
+// ModemSample (on the SX1276, sx1276_{lora,fsk}_read_modem_sample), and everything above
 // the driver uses only ModemSample.
 // - C2: CARRIER_ACQUIRED from ModemSample::carrier_seen.
 // - C3: SYMBOL_INLOCK_STATUS from ModemSample::lock_seen, with header_seen
@@ -22,7 +22,7 @@
 //   caller can see it; the LoRa transmitter treats it as on with no frame.
 //
 // Pure logic, no SPI and no SDK calls, and no radio type: the driver
-// (rfm95w) and the MAC adapter (byte_pump) both include it. Host tests too.
+// (sx1276) and the MAC adapter (byte_pump) both include it. Host tests too.
 
 #ifndef ROCKETCHIP_RADIO_TOP_EDGE_H
 #define ROCKETCHIP_RADIO_TOP_EDGE_H
@@ -108,7 +108,7 @@ constexpr bool lora_supports(Controls const& c) noexcept {
 // or continuous mode, fills the same fields from its own registers in the
 // driver, and nothing above the driver changes.
 //
-// Chip mapping (driver side, rfm95w_read_modem_sample):
+// Chip mapping (driver side, sx1276_lora_read_modem_sample):
 //   field          SX1276 LoRa (in use)              SX1276 FSK (not built)
 //   carrier_seen   RegModemStat 0x18 bit 0           RegIrqFlags1 0x3E bit 1
 //                  'signal detected'                 PreambleDetect (0x02)

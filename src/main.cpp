@@ -42,7 +42,7 @@
 #include "fusion/mahony_ahrs.h"
 #include "fusion/wmm_tables.h"
 #include "drivers/spi_bus.h"
-#include "drivers/rfm95w.h"
+#include "drivers/sx1276_core.h"
 #include "logging/psram_init.h"
 #include "logging/flash_gate.h"  // FSK item 2: JEDEC ID at boot
 #include "logging/ring_buffer.h"

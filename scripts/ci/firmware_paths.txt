@@ -103,7 +103,6 @@ include/rocketchip/board_fruit_jam*
 # Radio / link code. Built into BOTH images (one source list in
 # CMakeLists.txt; Starcom linked into both). A change here is a RADIO PUSH:
 # bench BOTH boards and run the two-board radio round trip.
-src/drivers/rfm95w*
 src/drivers/sx1276*
 src/safety/rf_tx_kill*
 pio/rf_tx_kill.pio
@@ -434,10 +433,16 @@ pio/rf_tx_kill.pio
 src/drivers/sx1276_pio_dma.cpp
 src/drivers/sx1276_pio_dma.h
 pio/sx1276_fsk_bitstream.pio
-src/drivers/rfm95w.cpp
-src/drivers/rfm95w.h
-# radio_top_edge.h: radio top-edge types shared by rfm95w.h and prox_link_session.h / phy_signal_bridge.h.
+src/drivers/sx1276_regs.h
+src/drivers/sx1276_core.h
+src/drivers/sx1276_core.cpp
+src/drivers/sx1276_lora.h
+src/drivers/sx1276_lora.cpp
+src/drivers/sx1276_fsk.h
+src/drivers/sx1276_fsk.cpp
+# radio_top_edge.h: radio top-edge types shared by sx1276_{lora,fsk}.h and prox_link_session.h / phy_signal_bridge.h.
 include/rocketchip/radio_top_edge.h
+include/rocketchip/radio_config_airtime.h
 src/starcom_adapt/bearer_timing.cpp
 src/starcom_adapt/bearer_timing.h
 src/starcom_adapt/phy_signal_bridge.cpp
@@ -445,9 +450,6 @@ src/starcom_adapt/phy_signal_bridge.h
 src/starcom_adapt/comm_catalog_map.cpp
 src/starcom_adapt/comm_catalog_map.h
 src/active_objects/ao_radio.cpp
-# rfm95w_airtime.cpp sets the TX timeout (ao_radio.cpp:408-412) and the
-# ACK-retry timeout (ao_radio.cpp:418-426).
-src/drivers/rfm95w_airtime.cpp
 starcom/src/ccsds/mac.cpp
 starcom/include/starcom/ccsds/mac.h
 src/safety/rf_link_health.h
@@ -670,7 +672,6 @@ src/drivers/baro_dps310_limits.h
 
 [isolate:radio-adapter]
 src/starcom_adapt/
-src/drivers/rfm95w*
 src/drivers/sx1276*
 src/safety/rf_tx_kill*
 pio/rf_tx_kill.pio

@@ -4,24 +4,24 @@
 
 #include <gtest/gtest.h>
 
-#include "drivers/rfm95w.h"
+#include "drivers/sx1276_regs.h"
 
 TEST(RadioPaDecode, DefaultDacFullByteIs2Dbm) {
-    EXPECT_EQ(rfm95w_decode_tx_power_dbm(0xF0, 0x84), 2);
+    EXPECT_EQ(sx1276::decode_tx_power_dbm(0xF0U, 0x84U), 2);
 }
 
 TEST(RadioPaDecode, DefaultDacMaskedFieldIs2Dbm) {
-    EXPECT_EQ(rfm95w_decode_tx_power_dbm(0xF0, 0x04), 2);
+    EXPECT_EQ(sx1276::decode_tx_power_dbm(0xF0U, 0x04U), 2);
 }
 
 TEST(RadioPaDecode, Plus20EncodingIs20Dbm) {
-    EXPECT_EQ(rfm95w_decode_tx_power_dbm(0xFF, 0x87), 20);
+    EXPECT_EQ(sx1276::decode_tx_power_dbm(0xFFU, 0x87U), 20);
 }
 
 TEST(RadioPaDecode, Plus20DacOtherOutputIsUnverified) {
-    EXPECT_EQ(rfm95w_decode_tx_power_dbm(0xFA, 0x87), -2);
+    EXPECT_EQ(sx1276::decode_tx_power_dbm(0xFAU, 0x87U), -2);
 }
 
 TEST(RadioPaDecode, BoostClearIsUnread) {
-    EXPECT_EQ(rfm95w_decode_tx_power_dbm(0x70, 0x84), -1);
+    EXPECT_EQ(sx1276::decode_tx_power_dbm(0x70U, 0x84U), -1);
 }

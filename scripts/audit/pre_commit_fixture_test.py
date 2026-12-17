@@ -163,7 +163,7 @@ FIXTURES = [
     ('starcom core (radio push)',
      ['starcom/src/ccsds/mac.cpp'], True, True),
     ('radio driver (radio push)',
-     ['src/drivers/rfm95w.cpp'], True, True),
+     ['src/drivers/sx1276_core.cpp'], True, True),
     ('starcom adapter (radio push)',
      ['src/starcom_adapt/prox_link_session.cpp'], True, True),
     # Starcom docs do not reach the image.

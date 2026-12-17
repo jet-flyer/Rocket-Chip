@@ -18,7 +18,7 @@ call diag_stats_t0_preconditions()
 
 # Direct register reads (in case printf didn't flush to serial)
 printf "\n[GDB-direct readbacks]\n"
-printf "rfm95w RegVersion: 0x%x\n", rfm95w_read_version(10)
+printf "sx1276 RegVersion: 0x%x\n", sx1276_read_version(10)
 printf "kBuildForFlight:   %d\n", (int)kBuildForFlight
 printf "g_spi_error_count: %lu\n", (unsigned long)g_spi_error_count._M_i
 

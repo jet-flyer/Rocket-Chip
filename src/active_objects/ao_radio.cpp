@@ -3,7 +3,7 @@
 //============================================================================
 // AO_Radio — Radio Hardware Active Object
 //
-// Owns radio hardware (RFM95W). Protocol-agnostic: posts SIG_RADIO_RX
+// Owns radio hardware (SX1276). Protocol-agnostic: posts SIG_RADIO_RX
 // with raw bytes, receives SIG_RADIO_TX with encoded packets.
 //
 // 100 Hz. Idle ~10 µs. tx_active: one-deep hold, else drop. After TxDone
@@ -145,9 +145,9 @@ static void stage_t_log_tx_start(uint8_t len) {
                static_cast<unsigned>(len),
                static_cast<unsigned long>(stage_t_now_us()));
 }
-static void stage_t_log_tx_done(TxPollResult result) {
-    const char* r = (result == TxPollResult::kDone) ? "done"
-                  : (result == TxPollResult::kTimeout) ? "timeout"
+static void stage_t_log_tx_done(Sx1276TxPollResult result) {
+    const char* r = (result == Sx1276TxPollResult::kDone) ? "done"
+                  : (result == Sx1276TxPollResult::kTimeout) ? "timeout"
                   : "busy";
     rc::rc_log("[STAGE_T] tx_poll result=%s t=%lu\n",
                r, static_cast<unsigned long>(stage_t_now_us()));
@@ -157,7 +157,7 @@ static inline void stage_t_log_state(bool, bool) {}
 static inline void stage_t_log_rx(bool, int, int, bool,
                                   uint8_t, uint16_t) {}
 static inline void stage_t_log_tx_start(uint8_t) {}
-static inline void stage_t_log_tx_done(TxPollResult) {}
+static inline void stage_t_log_tx_done(Sx1276TxPollResult) {}
 #endif
 
 static rc::RadioTxHold g_txHold;
@@ -189,7 +189,7 @@ static bool ao_radio_tx_allowed(const RadioAoState& s) {
     return radio_ao_gate_tx_allowed(s.radio.top, kRelay);
 }
 
-// SX1276 Rev 7 §4.1.1.6 via rfm95w_airtime_us (CR and LDRO included).
+// SX1276 Rev 7 §4.1.1.6 via sx1276::lora_airtime_us (CR and LDRO included).
 // bytes is the modem payload length. A timeout does not add.
 static void note_completed_air(const RadioAoState& s) {
     const uint8_t len = g_onairLen;
@@ -197,7 +197,7 @@ static void note_completed_air(const RadioAoState& s) {
     if (len == 0U) {
         return;
     }
-    const uint32_t us = rfm95w_airtime_us(
+    const uint32_t us = sx1276::lora_airtime_us(
         s.runtime_config.spreading_factor,
         s.runtime_config.bandwidth_khz,
         len,
@@ -212,7 +212,7 @@ static bool radio_start_tx(RadioAoState& s, const uint8_t* buf, uint8_t len) {
         return false;
     }
 #endif
-    if (rfm95w_send_start(&s.radio, buf, len)) {
+    if (sx1276_lora_send_start(&s.radio, buf, len)) {
         s.tx_active = true;
         g_onairLen = len;
 #if defined(ROCKETCHIP_DEV_MODE)
@@ -346,9 +346,9 @@ static void handle_tx_timeout(RadioAoState& s) {
     } else if (s.tx_consec_fail >= kTxFailReinitThresh) {
         DBG_ERROR("RADIO: %u consecutive TX failures — reinit attempt",
                   static_cast<unsigned>(s.tx_consec_fail));
-        rfm95w_init(&s.radio,
-                    s.radio.cs_pin, s.radio.rst_pin, s.radio.irq_pin);
-        // rfm95w_init() writes compile-time modem defaults.
+        sx1276_lora_init(&s.radio,
+                         s.radio.core.cs_pin, s.radio.core.rst_pin, s.radio.core.irq_pin);
+        // sx1276_lora_init() writes compile-time modem defaults.
         ao_radio_apply_runtime_config(s);
     } else if (s.tx_consec_fail >= kTxFailLogThresh) {
         DBG_ERROR("RADIO: TX timeout (%u consecutive)",
@@ -367,20 +367,20 @@ static void handle_tx_timeout(RadioAoState& s) {
 
 static void handle_tx_poll(RadioAo* me) {
     RadioAoState& s = me->state;
-    const TxPollResult result = rfm95w_send_poll(&s.radio);
-    if (result != TxPollResult::kBusy) {
+    const Sx1276TxPollResult result = sx1276_lora_send_poll(&s.radio);
+    if (result != Sx1276TxPollResult::kBusy) {
         stage_t_log_tx_done(result);
     }
-    if (result == TxPollResult::kDone) {
+    if (result == Sx1276TxPollResult::kDone) {
         handle_tx_done(me);
-    } else if (result == TxPollResult::kTimeout) {
+    } else if (result == Sx1276TxPollResult::kTimeout) {
         handle_tx_timeout(s);
     }
 }
 
 // Apply runtime radio config to the SX1276.
 // Called from BOTH RadioAo_initial (fresh boot) AND the reinit-recovery branch
-// in handle_tx_poll() — without this, rfm95w_init() during TX-fail recovery
+// in handle_tx_poll() — without this, sx1276_lora_init() during TX-fail recovery
 // silently snapped radio back to configure_modem() compile-time defaults
 // (SF7/BW125/CR5/+15 dBm) while RuntimeRadioConfig tracked something else.
 // Setters only, no reinit. From RX the driver goes to Standby for the
@@ -393,17 +393,17 @@ static void handle_tx_poll(RadioAo* me) {
 static void ao_radio_apply_runtime_config(RadioAoState& s) {
     const rc::RadioConfig& rc = s.runtime_config;
     // BW: SX1276 register encoding (7=125kHz, 8=250kHz, 9=500kHz)
-    uint8_t bw_reg = (rc.bandwidth_khz >= 500) ? rfm95w::kBw500 :
-                     (rc.bandwidth_khz >= 250) ? rfm95w::kBw250 :
-                                                 rfm95w::kBw125;
+    uint8_t bw_reg = (rc.bandwidth_khz >= 500) ? sx1276::kLoRaBw500 :
+                     (rc.bandwidth_khz >= 250) ? sx1276::kLoRaBw250 :
+                                                 sx1276::kLoRaBw125;
     // 3.1: sample the receiver on the old settings before the retune, so
     // its counts reach the contact that the PHY apply ends. The
     // driver also folds its chip counters on every mode change.
     g_modemSample = rc::radio_top::merge(g_modemSample,
-                                         rfm95w_read_modem_sample(&s.radio));
+                                         sx1276_lora_read_modem_sample(&s.radio));
     // Power LAST inside the driver call — per correctness council edit #3.
     // Store the dBm the driver wrote. CFG and the saved config read it.
-    const int8_t applied = rfm95w_apply_modem_config(
+    const int8_t applied = sx1276_lora_apply_modem_config(
         &s.radio, bw_reg, rc.spreading_factor, rc.coding_rate,
         static_cast<int8_t>(rc.power_dbm));
     if (applied >= 0) {
@@ -423,24 +423,24 @@ static void ao_radio_apply_runtime_config(RadioAoState& s) {
     }
 
     // Stage T Batch B prelim: airtime-scaled TX timeout. Replaces hardcoded
-    // 150 ms kTxTimeoutUs (over-generous for BW500, too tight if SF ever
-    // rises). Use worst-case payload (128 B max per rfm95w::kMaxPayload)
+    // 150 ms kDefaultLoRaTxTimeoutUs (over-generous for BW500, too tight if SF ever
+    // rises). Use worst-case payload (128 B max per sx1276::kLoRaMaxPayload)
     // * 2 safety factor. At SF7/BW500/128B: ~70ms * 2 = 140ms; at
     // SF7/BW125/128B: ~270ms * 2 = 540ms.
-    uint32_t airtime_worst_us = rfm95w_airtime_us(rc.spreading_factor,
-                                                   rc.bandwidth_khz,
-                                                   rfm95w::kMaxPayload,
-                                                   rc.coding_rate);
-    rfm95w_set_tx_timeout_us(&s.radio, airtime_worst_us * 2U);
+    uint32_t airtime_worst_us = sx1276::lora_airtime_us(rc.spreading_factor,
+                                                        rc.bandwidth_khz,
+                                                        sx1276::kLoRaMaxPayload,
+                                                        rc.coding_rate);
+    sx1276_lora_set_tx_timeout_us(&s.radio, airtime_worst_us * 2U);
     // Also inform AO_Telemetry so its ACK-retry timeout scales with airtime.
     // ACK-retry should be ≥ 2× round-trip worst case. With current 22 B ACK
     // the round trip is ~(tx airtime) + (RX decode) + (tx airtime) + margin.
     // Use 4× single-airtime + 50 ms guard as a coarse scaling, with a
     // 200 ms floor (for short airtimes) and 1000 ms ceiling (for SF12 edge).
-    uint32_t single_airtime_us = rfm95w_airtime_us(rc.spreading_factor,
-                                                    rc.bandwidth_khz,
-                                                    rfm95w::kMaxPayload,
-                                                    rc.coding_rate);
+    uint32_t single_airtime_us = sx1276::lora_airtime_us(rc.spreading_factor,
+                                                         rc.bandwidth_khz,
+                                                         sx1276::kLoRaMaxPayload,
+                                                         rc.coding_rate);
     uint32_t ack_retry_ms = (single_airtime_us * 4U) / 1000U + 50U;
     if (ack_retry_ms < 200U)  { ack_retry_ms = 200U; }
     if (ack_retry_ms > 1000U) { ack_retry_ms = 1000U; }
@@ -473,7 +473,7 @@ static void commit_requested_config(RadioAoState& s) {
 }
 
 // Relay dedup: last relayed PLTU (211.2-B-3 bit-exact repeatPltu).
-static uint8_t g_lastRelayPltu[rfm95w::kMaxPayload] = {};
+static uint8_t g_lastRelayPltu[sx1276::kLoRaMaxPayload] = {};
 static uint8_t g_lastRelayLen = 0;
 
 // FSK open item C: packet RSSI/SNR for chip-CRC-good packets and for
@@ -490,7 +490,7 @@ static uint8_t g_rxEvtIdx = 0U;
 // handle_relay_forward repeatPltu) owns 211.2-B-3 CRC-32 validation and
 // rx_crc_ok_n counting so Station does not double-count raw RX.
 static void note_rx_packet(RadioAoState& s) {
-    s.last_rx_rssi = rfm95w_rssi(&s.radio);
+    s.last_rx_rssi = s.radio.last_rssi;
     s.last_rx_snr = s.radio.last_snr;
     s.last_rx_ms = now_ms();
     s.rx_count++;
@@ -498,10 +498,11 @@ static void note_rx_packet(RadioAoState& s) {
     s.last_rx_fei_raw = s.radio.last_fei_raw;
     if (s.last_rx_fei_valid) {
         const uint32_t freq_hz =
-            (s.radio.freq_hz != 0U) ? s.radio.freq_hz : rfm95w_carrier_hz();
-        s.last_rx_fei_hz = rfm95w::fei_error_hz(
+            (s.radio.core.freq_hz != 0U) ? s.radio.core.freq_hz
+                                         : sx1276_default_carrier_hz();
+        s.last_rx_fei_hz = sx1276::fei_error_hz(
             s.last_rx_fei_raw, s.runtime_config.bandwidth_khz);
-        s.last_rx_fei_ppm_x10 = rfm95w::fei_error_ppm_x10(
+        s.last_rx_fei_ppm_x10 = sx1276::fei_error_ppm_x10(
             s.last_rx_fei_raw, s.runtime_config.bandwidth_khz, freq_hz);
     }
     link_baseline_rx_window_frame(now_us());
@@ -510,7 +511,7 @@ static void note_rx_packet(RadioAoState& s) {
 // Relay: validate 211.2-B-3 PLTU (CRC-32) via repeatPltu, dedup, and re-TX.
 static void handle_relay_forward(RadioAo* me, const uint8_t* buf, uint8_t len) {
     RadioAoState& s = me->state;
-    uint8_t out_u8[rfm95w::kMaxPayload] = {};
+    uint8_t out_u8[sx1276::kLoRaMaxPayload] = {};
     const auto in_span = std::as_bytes(std::span<const uint8_t>(buf, len));
     const auto out_span =
         std::as_writable_bytes(std::span<uint8_t>(out_u8, sizeof(out_u8)));
@@ -543,10 +544,10 @@ static void handle_relay_forward(RadioAo* me, const uint8_t* buf, uint8_t len) {
 static void handle_rx_poll(RadioAo* me) {
     rc::flash_gate_note_radio_poll();  // Measurement only (FSK item 2)
     RadioAoState& s = me->state;
-    if (!rfm95w_available(&s.radio)) { return; }
+    if (!sx1276_lora_available(&s.radio)) { return; }
 
     uint8_t buf[128];
-    uint8_t len = rfm95w_recv(&s.radio, buf, sizeof(buf));
+    uint8_t len = sx1276_lora_recv(&s.radio, buf, sizeof(buf));
     if (len == 0) {
         s.rx_crc_errors++;  // empty/CRC-fail RxDone is not counted by the driver
         link_baseline_note_crc_fail();
@@ -567,7 +568,7 @@ static void handle_rx_poll(RadioAo* me) {
         }
         return;
     }
-    rc::rx_quality_note(g_rxqOk, rfm95w_rssi(&s.radio), s.radio.last_snr);
+    rc::rx_quality_note(g_rxqOk, s.radio.last_rssi, s.radio.last_snr);
 
     const bool state_at_rx = s.tx_active;
     note_rx_packet(s);
@@ -603,12 +604,12 @@ static void ao_radio_boot_seed_runtime_config(RadioAoState& s) {
     DBG_PRINT("RADIO: boot on kDefaultRocketRadioConfig");
 }
 
-static void radio_ao_log_init_idle(const rfm95w_t* radio) {
+static void radio_ao_log_init_idle(const Sx1276LoRa* radio) {
 #if defined(ROCKETCHIP_RADIO_OFF)
     (void)radio;
     DBG_PRINT("RADIO: OFF (ROCKETCHIP_RADIO_OFF bench build) — AO_Radio idle");
 #else
-    if (rfm95w_chip_present(radio) && !rfm95w_reg_writes_ok(radio)) {
+    if (radio->core.chip_present && !radio->core.reg_write_ok) {
         DBG_PRINT("RADIO: config read-back failed — AO_Radio idle");
     } else {
         DBG_PRINT("RADIO: not detected — AO_Radio idle");
@@ -629,7 +630,7 @@ static QState radio_ao_initial(RadioAo * const me, QEvt const * const e) {
     ao_radio_boot_seed_runtime_config(s);
 
     // Initialize radio hardware (owned by this AO)
-    if (g_spiOk && rfm95w_init(&s.radio,
+    if (g_spiOk && sx1276_lora_init(&s.radio,
             board::kRadioCsPin,
             board::kRadioRstPin,
             board::kRadioIrqPin)) {
@@ -642,7 +643,7 @@ static QState radio_ao_initial(RadioAo * const me, QEvt const * const e) {
         // and station. Snapshot into state for cmd_radio_status() display
         // (`t` command) — DBG_PRINT at this point in boot isn't visible on
         // USB CDC because the terminal isn't yet connected.
-        rfm95w_read_audit(&s.radio, &s.boot_audit);
+        sx1276_lora_read_audit(&s.radio, &s.boot_audit);
         s.boot_audit_valid = true;
 
         s.tx_active = false;
@@ -747,14 +748,14 @@ static void radio_ao_rx_sample_and_poll(RadioAo* me) {
     }
 #endif
     RadioAoState& s = me->state;
-    if (s.radio.mode != rfm95w::mode::kRxContinuous) {
-        (void)rfm95w_start_rx(&s.radio);
+    if (s.radio.core.op_mode != sx1276::mode::kRxContinuous) {
+        (void)sx1276_lora_start_rx(&s.radio);
     }
     // 3.1 rows C2, C3: poll the receiver status before RxDone is read
-    // (rfm95w_recv clears every IRQ flag, ValidHeader too).
-    if (s.radio.mode == rfm95w::mode::kRxContinuous) {
+    // (sx1276_lora_recv clears every IRQ flag, ValidHeader too).
+    if (s.radio.core.op_mode == sx1276::mode::kRxContinuous) {
         const rc::radio_top::ModemSample polled =
-            rfm95w_read_modem_sample(&s.radio);
+            sx1276_lora_read_modem_sample(&s.radio);
 #if defined(ROCKETCHIP_DEV_MODE)
         if (post_tx_lock_note_poll(g_postTxLock, polled.carrier_seen,
                                    polled.lock_seen, polled.header_seen,
@@ -780,11 +781,11 @@ static void enter_receive(RadioAoState& s) {
     if (!s.initialized || s.tx_active || !ao_radio_rx_allowed(s)) {
         return;
     }
-    if ((s.radio.mode == rfm95w::mode::kRxContinuous) &&
-        !rfm95w_rx_write_pending(&s.radio)) {
+    if ((s.radio.core.op_mode == sx1276::mode::kRxContinuous) &&
+        !sx1276_lora_rx_write_pending(&s.radio)) {
         return;
     }
-    (void)rfm95w_start_rx(&s.radio);
+    (void)sx1276_lora_start_rx(&s.radio);
 }
 
 // Forward declaration needed by radio_ao_active / idle / tx / rx / retune.
@@ -801,7 +802,7 @@ static QState radio_ao_idle_check_work(RadioAo * const me) {
     if (!s.initialized) { return Q_HANDLED(); }
     if (try_start_held_tx(s)) { return Q_TRAN(&radio_ao_tx); }
     if (ao_radio_rx_allowed(s)) {
-        return Q_TRAN(rfm95w_rx_write_pending(&s.radio)
+        return Q_TRAN(sx1276_lora_rx_write_pending(&s.radio)
                           ? &radio_ao_retune : &radio_ao_rx);
     }
     return Q_HANDLED();
@@ -854,7 +855,7 @@ static QState radio_ao_tx(RadioAo * const me, QEvt const * const e) {
         if (s.tx_active) { return Q_HANDLED(); }
         if (g_hasRequestedConfig) { return Q_TRAN(&radio_ao_retune); }
         if (ao_radio_rx_allowed(s)) {
-            return Q_TRAN(rfm95w_rx_write_pending(&s.radio)
+            return Q_TRAN(sx1276_lora_rx_write_pending(&s.radio)
                               ? &radio_ao_retune : &radio_ao_rx);
         }
         return Q_TRAN(&radio_ao_idle);
@@ -884,7 +885,7 @@ static QState radio_ao_rx(RadioAo * const me, QEvt const * const e) {
             radio_ao_receiver_off(me);
             return Q_TRAN(&radio_ao_idle);
         }
-        return rfm95w_rx_write_pending(&s.radio)
+        return sx1276_lora_rx_write_pending(&s.radio)
                    ? Q_TRAN(&radio_ao_retune) : Q_HANDLED();
     case SIG_RADIO_TICK:
         if (!ao_radio_rx_allowed(s)) {
@@ -892,7 +893,7 @@ static QState radio_ao_rx(RadioAo * const me, QEvt const * const e) {
             radio_ao_housekeeping(me);
             return Q_TRAN(&radio_ao_idle);
         }
-        if (rfm95w_rx_write_pending(&s.radio)) {
+        if (sx1276_lora_rx_write_pending(&s.radio)) {
             radio_ao_housekeeping(me);
             return Q_TRAN(&radio_ao_retune);
         }
@@ -913,7 +914,7 @@ static QState radio_ao_retune(RadioAo * const me, QEvt const * const e) {
         if (ao_radio_rx_allowed(s)) {
             enter_receive(s);
         } else {
-            (void)rfm95w_receiver_off(&s.radio);
+            (void)sx1276_lora_receiver_off(&s.radio);
         }
         QACTIVE_POST_LIFO(&me->super, &g_retuneDoneEvt);
         return Q_HANDLED();
@@ -962,7 +963,7 @@ void AO_Radio_rx_quality_dump() {
     print_rxq("chip_crc_err", g_rxqCrcErr);
     rc::rc_log("[RXQ] rx_crc_errors=%lu freq_hz=%lu\n",
                static_cast<unsigned long>(g_radioAo.state.rx_crc_errors),
-               static_cast<unsigned long>(rfm95w_carrier_hz()));
+               static_cast<unsigned long>(sx1276_default_carrier_hz()));
 }
 
 const RadioAoState* AO_Radio_get_state() {
@@ -974,10 +975,10 @@ bool AO_Radio_restore_lora_rx() {
     RadioAoState& s = g_radioAo.state;
     s.tx_active = false;
     const rc::radio_top::Controls saved_top = s.radio.top;
-    const bool ok = rfm95w_init(&s.radio,
-                                 s.radio.cs_pin,
-                                 s.radio.rst_pin,
-                                 s.radio.irq_pin);
+    const bool ok = sx1276_lora_init(&s.radio,
+                                     s.radio.core.cs_pin,
+                                     s.radio.core.rst_pin,
+                                     s.radio.core.irq_pin);
     s.radio.top = saved_top;
     if (!ok) {
         s.initialized = false;
@@ -1007,24 +1008,24 @@ void AO_Radio_force_next_tx_timeout() {
 static void radio_ao_receiver_off(RadioAo* me) {
     RadioAoState& s = me->state;
     if (!s.initialized || s.tx_active ||
-        (s.radio.mode != rfm95w::mode::kRxContinuous)) {
+        (s.radio.core.op_mode != sx1276::mode::kRxContinuous)) {
         return;
     }
     handle_rx_poll(me);
-    (void)rfm95w_receiver_off(&s.radio);
+    (void)sx1276_lora_receiver_off(&s.radio);
 }
 
 void AO_Radio_set_controls(const rc::radio_top::Controls& c) {
     RadioAoState& s = g_radioAo.state;
-    rfm95w_t* dev = &s.radio;
+    Sx1276LoRa* dev = &s.radio;
     const bool rx_was_allowed = ao_radio_rx_allowed(s);
     const bool off_was = rc::radio_top::receiver_off_for_transmit(dev->top);
     // A false return is the Table 3-2 carrier-only state, which LoRa cannot
     // radiate (row C6). ao_radio_tx_allowed runs it as on with no frame.
-    (void)rfm95w_set_mode(dev, c.mode);
-    (void)rfm95w_set_duplex(dev, c.duplex);
-    (void)rfm95w_set_transmit(dev, c.transmit);
-    (void)rfm95w_set_modulation(dev, c.modulation);
+    (void)sx1276_lora_set_mode(dev, c.mode);
+    (void)sx1276_lora_set_duplex(dev, c.duplex);
+    (void)sx1276_lora_set_transmit(dev, c.transmit);
+    (void)sx1276_lora_set_modulation(dev, c.modulation);
     // W4: no receiver evidence crosses a TRANSMIT edge. After TRANSMIT goes
     // off, only polls taken after RX entry reach the MAC.
     if (rc::radio_top::receiver_off_for_transmit(dev->top) != off_was) {
@@ -1052,14 +1053,14 @@ void AO_Radio_request_config(const rc::RadioConfig& cfg) {
 
 void AO_Radio_load_rx_config(const rc::RadioConfig& cfg) {
     RadioAoState& s = g_radioAo.state;
-    const uint8_t bw_reg = (cfg.bandwidth_khz >= 500) ? rfm95w::kBw500 :
-                           (cfg.bandwidth_khz >= 250) ? rfm95w::kBw250 :
-                                                       rfm95w::kBw125;
+    const uint8_t bw_reg = (cfg.bandwidth_khz >= 500) ? sx1276::kLoRaBw500 :
+                           (cfg.bandwidth_khz >= 250) ? sx1276::kLoRaBw250 :
+                                                        sx1276::kLoRaBw125;
     // E63/E64: retune caller RX via active hold on the next start_rx,
     // leaving tx_set unchanged until E68.
-    rfm95w_hold_rx_settings(&s.radio, bw_reg, cfg.spreading_factor,
-                            cfg.coding_rate,
-                            static_cast<int8_t>(cfg.power_dbm));
+    sx1276_lora_hold_rx_settings(&s.radio, bw_reg, cfg.spreading_factor,
+                                 cfg.coding_rate,
+                                 static_cast<int8_t>(cfg.power_dbm));
 }
 
 RadioAoQState AO_Radio_qstate() {
@@ -1081,7 +1082,7 @@ const rc::RadioConfig* AO_Radio_get_runtime_config() {
 }
 
 bool AO_Radio_tx_high_power_enabled() {
-    return g_radioAo.state.radio.tx_power_allow_20;
+    return g_radioAo.state.radio.core.tx_power_allow_20;
 }
 
 bool AO_Radio_consume_just_changed() {

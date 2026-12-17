@@ -3,7 +3,7 @@
 //============================================================================
 // AO_Radio — Radio Hardware Active Object
 //
-// Owns RFM95W radio driver. Protocol-agnostic: receives encoded packets
+// Owns SX1276 radio driver. Protocol-agnostic: receives encoded packets
 // via SIG_RADIO_TX, posts raw received bytes via SIG_RADIO_RX.
 // tx_active is chip-busy (do not start a second send). COP-P owns retry.
 //============================================================================
@@ -15,7 +15,7 @@ extern "C" {
 }
 
 #include "rocketchip/radio_config.h"
-#include "drivers/rfm95w.h"
+#include "drivers/sx1276_lora.h"
 #include "active_objects/ao_radio_qstate.h"
 
 extern QActive * const AO_Radio;
@@ -25,7 +25,7 @@ void AO_Radio_start(uint8_t prio, bool spi_ok);
 
 // CLI access — safe under QV cooperative scheduling (no preemption on Core 0)
 struct RadioAoState {
-    rfm95w_t           radio;
+    Sx1276LoRa         radio;
     bool               tx_active;    // send in flight; RX polled when false
     bool               initialized;
     uint8_t            tx_consec_fail;   // TX failure escalation counter
@@ -44,7 +44,7 @@ struct RadioAoState {
     uint32_t           relay_count;      // Packets relayed (relay mode)
     uint8_t            link_quality;     // 0=no radio, 1=lost, 2=gap, 3=receiving
     // Mutable current config. Initialized to kDefaultRocketRadioConfig at
-    // boot. Survives rfm95w_init() reinit-recovery via
+    // boot. Survives sx1276_lora_init() reinit-recovery via
     // ao_radio_apply_runtime_config() — without this, recovery snapped
     // radio back to compile-time defaults.
     rc::RadioConfig    runtime_config;
@@ -53,7 +53,7 @@ struct RadioAoState {
     // Values match kAudit*Expected constants when the driver configured the
     // radio correctly. Exposed via cmd_radio_status() so the Batch A gate
     // ("RegInvertIQ=0x27, CRC on, LNA=0x23, CFG3=0x04") is visible via `t`.
-    rfm95w_audit_t     boot_audit;
+    Sx1276Audit        boot_audit;
     bool               boot_audit_valid;
 };
 

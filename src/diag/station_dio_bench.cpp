@@ -97,7 +97,7 @@ void log_refuse(Refuse why) {
 
 Refuse refuse_reason() {
     const RadioAoState* st = AO_Radio_get_state();
-    if (st == nullptr || !st->initialized || !st->radio.initialized) {
+    if (st == nullptr || !st->initialized || !st->radio.core.initialized) {
         return Refuse::kNoRadio;
     }
     if (st->tx_active) {
@@ -327,7 +327,7 @@ void run(Kind kind) {
         rc::rc_log("DIO bench refused: radio absent\n");
         return;
     }
-    const uint8_t cs = st->radio.cs_pin;
+    const uint8_t cs = st->radio.core.cs_pin;
     if (kind == Kind::kRfKill) {
         run_rf_kill_bench(cs);
         return;

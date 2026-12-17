@@ -172,7 +172,6 @@ if(BUILD_TESTS)
         src/starcom_adapt/comm_catalog_map.cpp
         src/starcom_adapt/starcom_diag_events.cpp
         src/starcom_adapt/prox_link_session.cpp
-        src/drivers/rfm95w_airtime.cpp
         ${RC_PROX_C_SOURCES}
         ${RC_PROX_CXX_SOURCES}
     )
@@ -527,8 +526,9 @@ else()
         # Stage 7: Radio & Telemetry (IVP-57, IVP-58, IVP-59)
         # -------------------------------------------------------------------------
         src/drivers/spi_bus.cpp
-        src/drivers/rfm95w.cpp
-        src/drivers/rfm95w_airtime.cpp
+        src/drivers/sx1276_core.cpp
+        src/drivers/sx1276_lora.cpp
+        src/drivers/sx1276_fsk.cpp
         src/telemetry/mavlink_encoder.cpp
         src/telemetry/mavlink_rx.cpp
         src/telemetry/starcom_log_printer.cpp
@@ -642,8 +642,9 @@ else()
         src/drivers/gps_uart.cpp
         src/drivers/mcu_temp.cpp
         src/drivers/spi_bus.cpp
-        src/drivers/rfm95w.cpp
-        src/drivers/rfm95w_airtime.cpp
+        src/drivers/sx1276_core.cpp
+        src/drivers/sx1276_lora.cpp
+        src/drivers/sx1276_fsk.cpp
         src/calibration/calibration_data.cpp
         src/calibration/cal_apply.cpp
         src/calibration/cal_storage.cpp
@@ -923,7 +924,7 @@ else()
     target_link_options(rocketchip PRIVATE
         -Wl,--undefined=diag_stats_t0_preconditions
         -Wl,--undefined=diag_stats_dump
-        -Wl,--undefined=rfm95w_read_version
+        -Wl,--undefined=sx1276_read_version
         -Wl,--undefined=fault_force_eskf_unhealthy
         -Wl,--undefined=fault_force_core0_stall
         -Wl,--undefined=fault_force_core0_stall_clear
@@ -970,7 +971,7 @@ else()
         message(STATUS "ROCKETCHIP_FLASH_STALL_SCRATCH: ON (TEST BUILD: scratch flash loop, smaller log region)")
     endif()
 
-    # Bench isolation build: radio fully off. No SPI/RFM95W init (so no
+    # Bench isolation build: radio fully off. No SPI/SX1276 init (so no
     # SX1276 IRQ or polling) and no Starcom MAC pump. OFF adds no define,
     # so normal images do not change. Never for flight.
     if(ROCKETCHIP_RADIO_OFF)
@@ -988,7 +989,7 @@ else()
     # Bench channel override (CRC-burst A/B on a second channel). Default
     # 915000000 adds no define, so normal images do not change. Set the
     # same value on the vehicle and the station. Limits: 902.3-927.7 MHz
-    # (BW500 edge, standards/RF_COMPLIANCE.md); rfm95w.cpp asserts it too.
+    # (BW500 edge, standards/RF_COMPLIANCE.md); sx1276_core.cpp asserts it too.
     set(RC_RADIO_FREQ_HZ "915000000" CACHE STRING "LoRa carrier frequency in Hz (902300000-927700000)")
     if(NOT RC_RADIO_FREQ_HZ MATCHES "^[0-9]+$"
        OR RC_RADIO_FREQ_HZ LESS 902300000 OR RC_RADIO_FREQ_HZ GREATER 927700000)

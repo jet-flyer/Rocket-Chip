@@ -13,7 +13,7 @@
 #include "diag/radio_rate_counters.h"
 #include "drivers/gps_pa1010d.h"
 #include "drivers/i2c_master.h"
-#include "drivers/rfm95w.h"
+#include "drivers/sx1276_lora.h"
 #include "flight_director/flight_state.h"
 #include "rocketchip/job.h"
 #include "rocketchip/rc_log.h"
@@ -32,10 +32,10 @@ static constexpr double kGpsCoordScale = 1e7;
 static constexpr float kGpsCountsToDegrees = 1.0F / static_cast<float>(kGpsCoordScale);
 static constexpr uint16_t kMavCmdSetHome = 179;  // MAV_CMD_DO_SET_HOME
 
-static void print_pa_ocp(const rfm95w_t* radio) {
-    const int8_t pa_dbm = rfm95w_read_tx_power_dbm(radio);
-    const uint8_t ocp = rfm95w_read_ocp_reg(radio);
-    const unsigned imax = static_cast<unsigned>(rfm95w::ocp_imax_ma(ocp));
+static void print_pa_ocp(const Sx1276LoRa* radio) {
+    const int8_t pa_dbm = sx1276_core_read_tx_power_dbm(&radio->core);
+    const uint8_t ocp = sx1276_core_read_ocp_reg(&radio->core);
+    const unsigned imax = static_cast<unsigned>(sx1276::ocp_imax_ma(ocp));
     if (pa_dbm == -1) {
         rc::rc_log("PA: unread  OCP=0x%02x Imax=%u mA\n",
                    static_cast<unsigned>(ocp), imax);
@@ -230,12 +230,12 @@ void cmd_radio_status() {
 
     // Boot-register audit on every `t` (InvertIQ / CRC / LNA / CFG3).
     if (rs->boot_audit_valid) {
-        const rfm95w_audit_t& a = rs->boot_audit;
-        bool iq_ok   = (a.invert_iq == kAuditInvertIqExpected);
-        bool crc_ok  = (a.modem_config2 & kAuditModemCfg2CrcBitMask) != 0;
-        bool lna_ok  = ((a.lna & rfm95w::kLnaReadbackMask) ==
-                        (kAuditLnaExpected & rfm95w::kLnaReadbackMask));
-        bool cfg3_ok = (a.modem_config3 == kAuditModemCfg3Expected);
+        const Sx1276Audit& a = rs->boot_audit;
+        bool iq_ok   = (a.invert_iq == sx1276::kAuditInvertIqExpected);
+        bool crc_ok  = (a.modem_config2 & sx1276::kAuditModemCfg2CrcBitMask) != 0;
+        bool lna_ok  = ((a.lna & sx1276::kLnaReadbackMask) ==
+                        (sx1276::kAuditLnaExpected & sx1276::kLnaReadbackMask));
+        bool cfg3_ok = (a.modem_config3 == sx1276::kAuditModemCfg3Expected);
         rc::rc_log("Audit: IQ=0x%02x(%s) CFG2=0x%02x CRC=%s LNA=0x%02x(%s) CFG3=0x%02x(%s)\n",
                a.invert_iq,     iq_ok   ? "OK" : "MISMATCH",
                a.modem_config2, crc_ok  ? "on" : "OFF",
