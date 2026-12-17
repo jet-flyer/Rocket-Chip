@@ -1132,6 +1132,17 @@ if(Python3_FOUND)
     set_tests_properties(stars_prox_generated_files stars_prox_book_check stars_prox_book_check_negative
         stars_prox_rulings_exercised PROPERTIES LABELS "python")
 
+    # Stage 2c: STARS RadioTransceiver HSM exhaustive tests + per-modem MTU + generated-file check.
+    add_executable(test_radio_transceiver_hsm test_radio_transceiver_hsm.cpp)
+    target_link_libraries(test_radio_transceiver_hsm PRIVATE
+        rc_radio_hsm rc_telemetry Starcom::starcom qep rc_log GTest::gtest_main)
+    gtest_discover_tests(test_radio_transceiver_hsm)
+
+    add_test(NAME stars_radio_generated_files
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/stars_radio/check_committed.py
+        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+    set_tests_properties(stars_radio_generated_files PROPERTIES LABELS "python")
+
     # Step 4.4b: C++ rc_sdu_codecs -> Yamcs 660.0-B-2 XTCE parity + live Yamcs Docker oracle
     add_executable(emit_sdu_vectors emit_sdu_vectors.cpp)
     target_link_libraries(emit_sdu_vectors PRIVATE rc_telemetry Starcom::starcom)

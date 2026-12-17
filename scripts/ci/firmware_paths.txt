@@ -108,6 +108,8 @@ src/safety/rf_tx_kill*
 pio/rf_tx_kill.pio
 pio/sx1276_fsk_bitstream.pio
 src/active_objects/ao_radio*
+src/active_objects/radio_gen/
+src/active_objects/radio_hsm/
 src/active_objects/ao_rf_manager*
 src/active_objects/ao_telemetry*
 src/telemetry/
@@ -459,6 +461,12 @@ src/active_objects/ao_radio.h
 # ao_radio_qstate.h: AO_Radio QEP state enum and follow table, included by ao_radio.h.
 src/active_objects/ao_radio_qstate.h
 src/active_objects/ao_radio_tx_hold.h
+src/active_objects/radio_gen/RadioTransceiver.c
+src/active_objects/radio_gen/RadioTransceiver.h
+src/active_objects/radio_gen/StatechartSignals.h
+src/active_objects/radio_hsm/RadioTransceiverImpl.h
+src/active_objects/radio_hsm/radio_hsm_run.h
+src/active_objects/radio_hsm/radio_hsm_run.c
 include/rocketchip/radio_config.h
 include/rocketchip/radio_config_table.h
 
@@ -531,9 +539,6 @@ src/diag/radio_rate_counters.cpp
 src/diag/radio_rate_counters.h
 src/diag/rx_quality_stats.cpp
 src/diag/rx_quality_stats.h
-pio/fsk_spike.pio
-src/diag/fsk_physics_spike.cpp
-src/diag/fsk_physics_spike.h
 src/diag/station_dio_bench.cpp
 src/diag/station_dio_bench.h
 src/diag/station_dio_eval.h
@@ -677,6 +682,8 @@ src/safety/rf_tx_kill*
 pio/rf_tx_kill.pio
 pio/sx1276_fsk_bitstream.pio
 src/active_objects/ao_radio*
+src/active_objects/radio_gen/
+src/active_objects/radio_hsm/
 starcom/adapters/rp2350/
 
 [isolate:turnaround]

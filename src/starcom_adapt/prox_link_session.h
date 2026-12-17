@@ -47,6 +47,10 @@ inline constexpr std::uint16_t kSpaceSeqMask = starcom::ccsds::kSpacePacketSeqMa
 // Bounded managed Space Packet endpoint capacity (Nav, Cmd, CmdAck + Diag room).
 inline constexpr std::size_t kProxSpPathCap = 4U;
 
+// 211.0-B-6 DLL-167 per-modem V-3 Maximum_Frame_Length (C5 / §4.3).
+inline constexpr std::uint16_t kLoRaMaxFrameLength = 248U;
+inline constexpr std::uint16_t kFskMaxFrameLength = 2048U;
+
 struct ProxLinkSession {
   starcom::ccsds::CoppEndpoint copp{};
   starcom::ccsds::MacSession mac{};
@@ -166,6 +170,9 @@ void pump_cancel_comm_change(ProxLinkSession& p) noexcept;
 std::uint8_t pump_catalog_from_pl(
     starcom::ccsds::MacPlExt const& pl) noexcept;
 std::uint8_t pump_hail_catalog_idx(ProxLinkSession const& p) noexcept;
+bool pump_set_max_frame_length(ProxLinkSession& p,
+                               std::uint16_t max_len) noexcept;
+std::uint16_t pump_max_frame_length(ProxLinkSession const& p) noexcept;
 bool pump_take_event(ProxLinkSession& p, PumpEvent& out) noexcept;
 
 }  // namespace rc::starcom_adapt

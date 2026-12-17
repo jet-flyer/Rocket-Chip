@@ -5,9 +5,6 @@
 
 #include "cli/rc_os_debug.h"
 #include "cli/rc_os_commands.h"
-#if defined(ROCKETCHIP_DEV_MODE)
-#include "diag/station_dio_bench.h"
-#endif
 #include "pico/stdlib.h"
 #include "pico/time.h"
 #include "rocketchip/rc_log.h"
@@ -24,11 +21,6 @@ void cli_debug_start_eskf_live() {
 }
 
 bool debug_eskf_live_poll() {
-#if defined(ROCKETCHIP_DEV_MODE)
-    if (dio_bench_fsk_spike_poll_input()) {
-        return true;
-    }
-#endif
     if (!g_eskfLiveActive) { return false; }
     int c = getchar_timeout_us(0);
     if (c != PICO_ERROR_TIMEOUT) {

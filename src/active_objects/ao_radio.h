@@ -26,6 +26,7 @@ void AO_Radio_start(uint8_t prio, bool spi_ok);
 // CLI access — safe under QV cooperative scheduling (no preemption on Core 0)
 struct RadioAoState {
     Sx1276LoRa         radio;
+    Sx1276Modem        active_modem;
     bool               tx_active;    // send in flight; RX polled when false
     bool               initialized;
     uint8_t            tx_consec_fail;   // TX failure escalation counter
@@ -93,6 +94,8 @@ void AO_Radio_request_config(const rc::RadioConfig& cfg);
 void AO_Radio_load_rx_config(const rc::RadioConfig& cfg);
 
 RadioAoQState AO_Radio_qstate();
+Sx1276Modem AO_Radio_active_modem();
+uint16_t AO_Radio_max_frame_length();
 
 // Stage T IVP-T5.5: read-only access to the AO's current runtime config.
 const rc::RadioConfig* AO_Radio_get_runtime_config();

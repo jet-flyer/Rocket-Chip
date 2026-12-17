@@ -151,8 +151,6 @@ TEST(CliEngine, VehicleDebugHasI2cKeysNoStationCalOrFlight) {
     EXPECT_EQ(r.act, ActionId::kDebugFifoDepth);
     r = on_key(e, kVehicleItems, kVehicleItemCount, 'p');
     EXPECT_EQ(r.act, ActionId::kDebugRfKill);
-    r = on_key(e, kVehicleItems, kVehicleItemCount, 'm');
-    EXPECT_EQ(r.act, ActionId::kDebugFskSpike);
 #else
     auto r = on_key(e, kVehicleItems, kVehicleItemCount, 'q');
     EXPECT_EQ(r.ev, Event::kUnknown);
@@ -183,8 +181,6 @@ TEST(CliEngine, VehicleDebugHasI2cKeysNoStationCalOrFlight) {
               ActionId::kDebugFifoDepth);
     EXPECT_EQ(on_key(s, kStationItems, kStationItemCount, 'p').act,
               ActionId::kDebugRfKill);
-    EXPECT_EQ(on_key(s, kStationItems, kStationItemCount, 'm').act,
-              ActionId::kDebugFskSpike);
     EXPECT_EQ(on_key(s, kStationItems, kStationItemCount, 'b').act,
               ActionId::kDebugBootHw);
     EXPECT_EQ(on_key(s, kStationItems, kStationItemCount, 'k').act,
@@ -202,7 +198,7 @@ TEST(CliEngine, VehicleDebugHasI2cKeysNoStationCalOrFlight) {
 
 #if defined(ROCKETCHIP_DEV_MODE)
 TEST(CliEngine, DebugOForcesOneTxTimeout) {
-    EXPECT_EQ(kVehicleItemCount, 66u);
+    EXPECT_EQ(kVehicleItemCount, 65u);
     Engine e{};
     init(e);
     on_key(e, kVehicleItems, kVehicleItemCount, 'q');

@@ -88,7 +88,6 @@ enum class ActionId : uint8_t {
     kDebugDioToggle,
     kDebugFifoDepth,
     kDebugRfKill,
-    kDebugFskSpike,
 #endif
     kCatalogList,
     kCatalogNavNext,

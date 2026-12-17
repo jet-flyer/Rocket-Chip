@@ -448,6 +448,12 @@ TX hard timeout, token-pass failure limit, and the forced-ACQ lost-link action. 
 | `src/active_objects/ao_rf_manager.h` | RF manager interface | H7 | safety-critical | 2 | interface for the tick and state |
 | `src/active_objects/ao_radio.h` | Companion header of `ao_radio.cpp` | H5, H7 | safety-critical | 2 | interface of `ao_radio.cpp` |
 | `src/active_objects/ao_radio_qstate.h` | Companion header of `ao_radio.h`: the AO_Radio QEP state enum (`RadioAoQState`) and the follow table (`radio_ao_next_qstate`) that decide idle, tx, rx or retune | H5, H7 | safety-critical | 2 | included by `src/active_objects/ao_radio.h:19` |
+| `src/active_objects/radio_gen/RadioTransceiver.c` | STARS-generated QEP HSM dispatch handlers for `AO_Radio` (CCSDS 211.1-B-4 Tables 3-2 & 3-3) | H5, H7 | safety-critical | 2 | `tools/stars_radio/RadioTransceiver.plantuml` |
+| `src/active_objects/radio_gen/RadioTransceiver.h` | STARS-generated `RadioTransceiver` state enum and QEP state handler declarations | H5, H7 | safety-critical | 2 | included by `src/active_objects/radio_hsm/radio_hsm_run.c` |
+| `src/active_objects/radio_gen/StatechartSignals.h` | STARS-generated signal enum for `RadioTransceiver` (`EV_CONTROLS_SIG`, `EV_TX_REQ_SIG`, `EV_CONFIG_REQ_SIG`, `EV_RETUNE_DONE_SIG`, `EV_TICK_SIG`) | H5, H7 | safety-critical | 2 | included by `src/active_objects/radio_gen/RadioTransceiver.h` |
+| `src/active_objects/radio_hsm/RadioTransceiverImpl.h` | Inline bridge from STARS-generated `RadioTransceiver` callbacks to `RadioHsmHooks` | H5, H7 | safety-critical | 2 | included by `src/active_objects/radio_gen/RadioTransceiver.h` |
+| `src/active_objects/radio_hsm/radio_hsm_run.h` | Public opaque C facade over `RadioTransceiver` isolating signal namespaces | H5, H7 | safety-critical | 2 | included by `src/active_objects/ao_radio.h` |
+| `src/active_objects/radio_hsm/radio_hsm_run.c` | QEP constructor, seed, and event dispatcher for `RadioTransceiver` | H5, H7 | safety-critical | 2 | `src/active_objects/radio_hsm/radio_hsm_run.c` |
 | `include/rocketchip/radio_config.h` | Radio settings the TX path reads | H7 | safety-critical | 2 | eval doc G3 |
 | `include/rocketchip/radio_config_table.h` | Rate table the TX timeouts use | H7 | safety-critical | 2 | eval doc G3 |
 

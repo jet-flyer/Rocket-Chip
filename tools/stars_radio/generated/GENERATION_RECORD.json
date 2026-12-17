@@ -1,0 +1,36 @@
+{
+ "stars": {
+  "url": "https://github.com/fprime-community/STARS",
+  "commit": "b2f356d99f3a35596631adb63ab51d5ba2af9e51",
+  "license": "Apache-2.0",
+  "used": "fetched at tool time"
+ },
+ "patches": {
+  "patches/01-qf-guard-bubble.patch": "8d85d3e7cc4e3b6dea04c38be3f8452d146c4dba1d8d0b179435ebc5e8e32e2f",
+  "patches/02-qf-guarded-internal-handled.patch": "6bb21fa132a07f16cedc76e104f3bd30961a8839f784cae9dcb1bf65223283af",
+  "patches/03-uml-parse-all.patch": "f965e42d76638e8d3d25869b3b0081dcd82f1ec2c3ac1da9ab557468fc449d25"
+ },
+ "tools": {
+  "regenerate.py": "e45e3528567bede036891d5cca9948ec51bd33980b26b4a898563a84993c496d",
+  "check_committed.py": "75545fee885e741a5548ae9016341cc739e0b62f12065154e53078992c1c947e"
+ },
+ "python": "Python 3.13.5",
+ "pip_freeze_sha256": "b2ebde8d1af02137d1a577eebe15eba4354203ddb01811ed86e5185277eb2ebb",
+ "inputs": {
+  "tools/stars_radio/RadioTransceiver.plantuml": "9d68965018fd824ac09dc4a9b1cd5754e60b0068137d6475385cfc86ce67a88c"
+ },
+ "counts": {
+  "plant_rows": 37,
+  "external_rows": 31,
+  "hooks": 27,
+  "signals": 5,
+  "states": 6,
+  "q_tran": 33,
+  "handlers": 7
+ },
+ "outputs": {
+  "src/active_objects/radio_gen/RadioTransceiver.c": "ab952a95ed6c3b4a97739a53faf26800b03341c891e8d97c96ab2f88ae50e59b",
+  "src/active_objects/radio_gen/RadioTransceiver.h": "08800daf1664b7c2dfe09fcd397613c7bf61f1d1a0d65d8cd08a365871c04ca6",
+  "src/active_objects/radio_gen/StatechartSignals.h": "421cc2262ecdbf52d73c89e6611d8d64f435c31f3601523624272556539223c7"
+ }
+}

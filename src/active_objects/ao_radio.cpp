@@ -13,6 +13,7 @@
 
 #include "ao_radio.h"
 #include "ao_radio_tx_hold.h"
+#include "active_objects/radio_hsm/radio_hsm_run.h"
 #include "ao_telemetry.h"         // set_rate / drain_after_tx
 #include "ao_rf_manager.h"        // nav period for station LQ / Lost
 #include "rocketchip/ao_signals.h"
@@ -76,13 +77,15 @@ struct RadioAo {
     QActive         super;
     QTimeEvt        tick_timer;     // 100Hz (every 1 tick at 100Hz base)
     RadioAoState    state;
+    RadioHsmHandle  hsm;
+    const rc::RadioTxEvt* cur_tx_evt;
 };
 
 static RadioAo g_radioAo;
 static QEvtPtr  g_radioAoQueue[32]; // Match other AOs — 100Hz tick needs headroom
 
 // Event-driven runtime radio config request (AO_Radio_request_config).
-// Committed in radio_ao_retune entry; deferred across active TX.
+// Committed in RADIO_HSM_RETUNE entry; deferred across active TX.
 static rc::RadioConfig g_requestedConfig = {};
 static bool            g_hasRequestedConfig = false;
 
@@ -91,11 +94,7 @@ static bool g_configJustChanged = false;
 
 // Forward declarations
 static QState radio_ao_initial(RadioAo * const me, QEvt const * const e);
-static QState radio_ao_active(RadioAo * const me, QEvt const * const e);
-static QState radio_ao_idle(RadioAo * const me, QEvt const * const e);
-static QState radio_ao_tx(RadioAo * const me, QEvt const * const e);
-static QState radio_ao_rx(RadioAo * const me, QEvt const * const e);
-static QState radio_ao_retune(RadioAo * const me, QEvt const * const e);
+static QState radio_ao_running(RadioAo * const me, QEvt const * const e);
 static void enter_receive(RadioAoState& s);
 static void ao_radio_apply_runtime_config(RadioAoState& s);
 static void commit_requested_config(RadioAoState& s);
@@ -274,30 +273,6 @@ static bool handle_tx_idle_start(RadioAo* me, const rc::RadioTxEvt* tx_evt) {
         return false;
     }
     return true;
-}
-
-static void handle_tx_event(RadioAo* me, const rc::RadioTxEvt* tx_evt) {
-    AO_Telemetry_tx_event_taken();
-    RadioAoState& s = me->state;
-
-    // 211.0 E43 / 211.1 T3-2: receive contact — do not start a send.
-    if (!ao_radio_tx_allowed(s)) {
-        if (tx_evt->len > 0 && !g_txHold.store(tx_evt->buf, tx_evt->len)) {
-            radio_rate_inc_tx_busy_drop();
-        }
-        return;
-    }
-
-    // One-deep hold while TX is in flight. Drop only if already holding.
-    if (s.tx_active) {
-        if (tx_evt->len > 0 && !g_txHold.store(tx_evt->buf, tx_evt->len)) {
-            radio_rate_inc_tx_busy_drop();
-            DBG_PRINT("RADIO: TX busy, dropping packet (%u bytes)", tx_evt->len);
-        }
-        return;
-    }
-
-    (void)handle_tx_idle_start(me, tx_evt);
 }
 
 static void handle_tx_done(RadioAo* me) {
@@ -620,10 +595,12 @@ static void radio_ao_log_init_idle(const Sx1276LoRa* radio) {
 static QState radio_ao_initial(RadioAo * const me, QEvt const * const e) {
     (void)e;
     RadioAoState& s = me->state;
+    s.active_modem = Sx1276Modem::kLoRa;
     s.tx_consec_fail = 0;
     s.tx_bw_mode = 0;
     s.link_quality = 0;
     s.boot_audit_valid = false;
+    me->cur_tx_evt = nullptr;
 
     // Boot stays on kDefaultRocketRadioConfig / the hail default (HC1) until G6.
     s.runtime_config = rc::kDefaultRocketRadioConfig;
@@ -666,10 +643,12 @@ static QState radio_ao_initial(RadioAo * const me, QEvt const * const e) {
     // 100Hz tick (every 1 tick at 100Hz base) [C3-R1]
     QTimeEvt_armX(&me->tick_timer, 1U, 1U);
 
+    extern const RadioHsmHooks* radio_ao_hsm_hooks();
+    radio_hsm_init(&me->hsm, radio_ao_hsm_hooks(), me);
     if (s.initialized && ao_radio_rx_allowed(s)) {
-        return Q_TRAN(&radio_ao_rx);
+        (void)radio_hsm_dispatch(&me->hsm, RADIO_HSM_EV_CONTROLS);
     }
-    return Q_TRAN(&radio_ao_idle);
+    return Q_TRAN(&radio_ao_running);
 }
 
 // Rotating static pool for published SIG_RADIO_STATUS events (R-70 sibling).
@@ -788,159 +767,258 @@ static void enter_receive(RadioAoState& s) {
     (void)sx1276_lora_start_rx(&s.radio);
 }
 
-// Forward declaration needed by radio_ao_active / idle / tx / rx / retune.
+// Forward declaration needed by STARS RadioTransceiver HSM hooks.
 static void radio_ao_receiver_off(RadioAo* me);
 
-static QState radio_ao_active(RadioAo * const me, QEvt const * const e) {
-    (void)me;
-    (void)e;
-    return Q_SUPER(&QHsm_top);
+// ============================================================================
+// STARS RadioTransceiver HSM hooks & running dispatcher
+// ============================================================================
+
+static bool hsm_want_retune(const RadioAoState& s) {
+    return s.initialized &&
+           (g_hasRequestedConfig ||
+            (ao_radio_rx_allowed(s) && sx1276_lora_rx_write_pending(&s.radio)));
 }
 
-static QState radio_ao_idle_check_work(RadioAo * const me) {
+static bool hsm_want_tx_carrier(const RadioAoState& s) {
+    return s.initialized && !hsm_want_retune(s) &&
+           (s.active_modem == Sx1276Modem::kFsk) &&
+           (rc::radio_top::transmitter_state(s.radio.top) ==
+            rc::radio_top::TxState::carrier_only);
+}
+
+static bool hsm_want_rx(const RadioAoState& s) {
+    return s.initialized && !hsm_want_retune(s) &&
+           !hsm_want_tx_carrier(s) && ao_radio_rx_allowed(s);
+}
+
+static RadioAo* as_radio_ao(void* ctx) {
+    return static_cast<RadioAo*>(ctx);
+}
+
+static void hsm_on_enter_off(void* ctx) {
+    RadioAo* me = as_radio_ao(ctx);
     RadioAoState& s = me->state;
-    if (!s.initialized) { return Q_HANDLED(); }
-    if (try_start_held_tx(s)) { return Q_TRAN(&radio_ao_tx); }
+    if (s.initialized && !s.tx_active && !ao_radio_rx_allowed(s)) {
+        radio_ao_receiver_off(me);
+    }
+}
+
+static void hsm_on_enter_rx(void* ctx) {
+    RadioAo* me = as_radio_ao(ctx);
+    enter_receive(me->state);
+    link_baseline_rx_window_begin(now_us());
+}
+
+static void hsm_on_exit_rx(void* ctx) {
+    (void)ctx;
+    link_baseline_rx_window_end();
+}
+
+static void hsm_on_enter_tx_carrier(void* ctx) {
+    RadioAo* me = as_radio_ao(ctx);
+    if (me->state.initialized) {
+        radio_ao_receiver_off(me);
+    }
+    stage_t_log_state(false, true);
+}
+
+static void hsm_on_exit_tx_carrier(void* ctx) {
+    (void)ctx;
+    stage_t_log_state(true, false);
+}
+
+static void hsm_on_enter_tx_mod(void* ctx) {
+    (void)ctx;
+    stage_t_log_state(false, true);
+}
+
+static void hsm_on_exit_tx_mod(void* ctx) {
+    (void)ctx;
+    stage_t_log_state(true, false);
+}
+
+static void hsm_on_enter_retune(void* ctx) {
+    RadioAo* me = as_radio_ao(ctx);
+    RadioAoState& s = me->state;
+    commit_requested_config(s);
     if (ao_radio_rx_allowed(s)) {
-        return Q_TRAN(sx1276_lora_rx_write_pending(&s.radio)
-                          ? &radio_ao_retune : &radio_ao_rx);
-    }
-    return Q_HANDLED();
-}
-
-static QState radio_ao_idle(RadioAo * const me, QEvt const * const e) {
-    RadioAoState& s = me->state;
-    switch (e->sig) {
-    case Q_ENTRY_SIG:
-        if (s.initialized && !s.tx_active && !ao_radio_rx_allowed(s)) {
-            radio_ao_receiver_off(me);
-        }
-        return Q_HANDLED();
-    case rc::SIG_RADIO_TX:
-        handle_tx_event(me, rc::evt_cast<rc::RadioTxEvt>(e));
-        return s.tx_active ? Q_TRAN(&radio_ao_tx) : Q_HANDLED();
-    case rc::SIG_RADIO_CONFIG_APPLY:
-        return s.initialized ? Q_TRAN(&radio_ao_retune) : Q_HANDLED();
-    case SIG_RADIO_CONTROLS:
-        return radio_ao_idle_check_work(me);
-    case SIG_RADIO_TICK:
-        radio_ao_housekeeping(me);
-        return radio_ao_idle_check_work(me);
-    default:
-        break;
-    }
-    return Q_SUPER(&radio_ao_active);
-}
-
-static QState radio_ao_tx(RadioAo * const me, QEvt const * const e) {
-    RadioAoState& s = me->state;
-    switch (e->sig) {
-    case Q_ENTRY_SIG:
-        stage_t_log_state(false, true);
-        return Q_HANDLED();
-    case Q_EXIT_SIG:
-        stage_t_log_state(true, false);
-        return Q_HANDLED();
-    case rc::SIG_RADIO_TX:
-        handle_tx_event(me, rc::evt_cast<rc::RadioTxEvt>(e));
-        return Q_HANDLED();
-    case rc::SIG_RADIO_CONFIG_APPLY:
-    case SIG_RADIO_CONTROLS:
-        return Q_HANDLED();  // Deferred until active TX completes.
-    case SIG_RADIO_TICK:
-        if (s.tx_active) {
-            handle_tx_poll(me);
-        }
-        radio_ao_housekeeping(me);
-        if (s.tx_active) { return Q_HANDLED(); }
-        if (g_hasRequestedConfig) { return Q_TRAN(&radio_ao_retune); }
-        if (ao_radio_rx_allowed(s)) {
-            return Q_TRAN(sx1276_lora_rx_write_pending(&s.radio)
-                              ? &radio_ao_retune : &radio_ao_rx);
-        }
-        return Q_TRAN(&radio_ao_idle);
-    default:
-        break;
-    }
-    return Q_SUPER(&radio_ao_active);
-}
-
-static QState radio_ao_rx(RadioAo * const me, QEvt const * const e) {
-    RadioAoState& s = me->state;
-    switch (e->sig) {
-    case Q_ENTRY_SIG:
         enter_receive(s);
-        link_baseline_rx_window_begin(now_us());
-        return Q_HANDLED();
-    case Q_EXIT_SIG:
-        link_baseline_rx_window_end();
-        return Q_HANDLED();
-    case rc::SIG_RADIO_TX:
-        handle_tx_event(me, rc::evt_cast<rc::RadioTxEvt>(e));
-        return s.tx_active ? Q_TRAN(&radio_ao_tx) : Q_HANDLED();
-    case rc::SIG_RADIO_CONFIG_APPLY:
-        return Q_TRAN(&radio_ao_retune);
-    case SIG_RADIO_CONTROLS:
-        if (!ao_radio_rx_allowed(s)) {
-            radio_ao_receiver_off(me);
-            return Q_TRAN(&radio_ao_idle);
-        }
-        return sx1276_lora_rx_write_pending(&s.radio)
-                   ? Q_TRAN(&radio_ao_retune) : Q_HANDLED();
-    case SIG_RADIO_TICK:
-        if (!ao_radio_rx_allowed(s)) {
-            radio_ao_receiver_off(me);
-            radio_ao_housekeeping(me);
-            return Q_TRAN(&radio_ao_idle);
-        }
-        if (sx1276_lora_rx_write_pending(&s.radio)) {
-            radio_ao_housekeeping(me);
-            return Q_TRAN(&radio_ao_retune);
-        }
-        radio_ao_rx_sample_and_poll(me);
-        radio_ao_housekeeping(me);
-        return s.tx_active ? Q_TRAN(&radio_ao_tx) : Q_HANDLED();
-    default:
-        break;
+    } else {
+        (void)sx1276_lora_receiver_off(&s.radio);
     }
-    return Q_SUPER(&radio_ao_active);
+    QACTIVE_POST_LIFO(&me->super, &g_retuneDoneEvt);
 }
 
-static QState radio_ao_retune(RadioAo * const me, QEvt const * const e) {
-    RadioAoState& s = me->state;
-    switch (e->sig) {
-    case Q_ENTRY_SIG:
-        commit_requested_config(s);
-        if (ao_radio_rx_allowed(s)) {
-            enter_receive(s);
-        } else {
-            (void)sx1276_lora_receiver_off(&s.radio);
+static bool hsm_guard_initialized(void* ctx) {
+    return as_radio_ao(ctx)->state.initialized;
+}
+
+static bool hsm_guard_can_start_tx(void* ctx) {
+    const RadioAo* me = as_radio_ao(ctx);
+    const RadioAoState& s = me->state;
+    return s.initialized && !s.tx_active && ao_radio_tx_allowed(s) &&
+           (me->cur_tx_evt != nullptr) && (me->cur_tx_evt->len > 0U);
+}
+
+static bool hsm_guard_want_retune(void* ctx) {
+    return hsm_want_retune(as_radio_ao(ctx)->state);
+}
+
+static bool hsm_guard_want_tx_carrier(void* ctx) {
+    return hsm_want_tx_carrier(as_radio_ao(ctx)->state);
+}
+
+static bool hsm_guard_want_rx(void* ctx) {
+    return hsm_want_rx(as_radio_ao(ctx)->state);
+}
+
+static bool hsm_guard_want_off(void* ctx) {
+    const RadioAoState& s = as_radio_ao(ctx)->state;
+    return !hsm_want_retune(s) && !hsm_want_tx_carrier(s) && !hsm_want_rx(s);
+}
+
+static bool hsm_guard_has_held_tx_ready(void* ctx) {
+    const RadioAoState& s = as_radio_ao(ctx)->state;
+    return s.initialized && !s.tx_active && ao_radio_tx_allowed(s) &&
+           g_txHold.has_frame();
+}
+
+static bool hsm_guard_rx_tick_started_tx(void* ctx) {
+    return as_radio_ao(ctx)->state.tx_active;
+}
+
+static bool hsm_guard_want_tx_mod_start(void* ctx) {
+    const RadioAoState& s = as_radio_ao(ctx)->state;
+    return s.initialized && !hsm_want_retune(s) && !s.tx_active &&
+           ao_radio_tx_allowed(s) && s.radio.top.modulation &&
+           g_txHold.has_frame();
+}
+
+static bool hsm_guard_tx_hard_fault(void* ctx) {
+    const RadioAoState& s = as_radio_ao(ctx)->state;
+    return s.initialized && sx1276_core_tx_hard_expired(&s.radio.core);
+}
+
+static bool hsm_guard_tx_done_need_retune(void* ctx) {
+    const RadioAoState& s = as_radio_ao(ctx)->state;
+    return !s.tx_active && hsm_want_retune(s);
+}
+
+static bool hsm_guard_tx_done_want_carrier(void* ctx) {
+    const RadioAoState& s = as_radio_ao(ctx)->state;
+    return !s.tx_active && hsm_want_tx_carrier(s);
+}
+
+static bool hsm_guard_tx_done_want_rx(void* ctx) {
+    const RadioAoState& s = as_radio_ao(ctx)->state;
+    return !s.tx_active && hsm_want_rx(s);
+}
+
+static bool hsm_guard_tx_done_want_off(void* ctx) {
+    const RadioAoState& s = as_radio_ao(ctx)->state;
+    return !s.tx_active && hsm_guard_want_off(ctx);
+}
+
+static void hsm_act_hold_tx(void* ctx) {
+    const RadioAo* me = as_radio_ao(ctx);
+    const rc::RadioTxEvt* tx_evt = me->cur_tx_evt;
+    if ((tx_evt != nullptr) && (tx_evt->len > 0U) &&
+        !g_txHold.store(tx_evt->buf, tx_evt->len)) {
+        radio_rate_inc_tx_busy_drop();
+        if (me->state.tx_active) {
+            DBG_PRINT("RADIO: TX busy, dropping packet (%u bytes)", tx_evt->len);
         }
-        QACTIVE_POST_LIFO(&me->super, &g_retuneDoneEvt);
+    }
+}
+
+static void hsm_act_start_tx(void* ctx) {
+    RadioAo* me = as_radio_ao(ctx);
+    if (me->cur_tx_evt != nullptr) {
+        (void)handle_tx_idle_start(me, me->cur_tx_evt);
+    }
+}
+
+static void hsm_act_start_held_tx(void* ctx) {
+    (void)try_start_held_tx(as_radio_ao(ctx)->state);
+}
+
+static void hsm_act_handle_tx_fault(void* ctx) {
+    handle_tx_timeout(as_radio_ao(ctx)->state);
+}
+
+static constexpr RadioHsmHooks kRadioHsmHooks = {
+    hsm_on_enter_off,
+    hsm_on_enter_rx,
+    hsm_on_exit_rx,
+    hsm_on_enter_tx_carrier,
+    hsm_on_exit_tx_carrier,
+    hsm_on_enter_tx_mod,
+    hsm_on_exit_tx_mod,
+    hsm_on_enter_retune,
+    hsm_guard_initialized,
+    hsm_guard_can_start_tx,
+    hsm_guard_want_retune,
+    hsm_guard_want_tx_carrier,
+    hsm_guard_want_rx,
+    hsm_guard_want_off,
+    hsm_guard_has_held_tx_ready,
+    hsm_guard_rx_tick_started_tx,
+    hsm_guard_want_tx_mod_start,
+    hsm_guard_tx_hard_fault,
+    hsm_guard_tx_done_need_retune,
+    hsm_guard_tx_done_want_carrier,
+    hsm_guard_tx_done_want_rx,
+    hsm_guard_tx_done_want_off,
+    hsm_act_hold_tx,
+    hsm_act_start_tx,
+    hsm_act_start_held_tx,
+    hsm_act_start_held_tx,
+    hsm_act_handle_tx_fault,
+};
+
+const RadioHsmHooks* radio_ao_hsm_hooks() {
+    return &kRadioHsmHooks;
+}
+
+static void radio_ao_handle_tick(RadioAo* me) {
+    RadioAoState& s = me->state;
+    const RadioHsmState cur = radio_hsm_state(&me->hsm);
+    if ((cur == RADIO_HSM_TX_MODULATED) && s.tx_active) {
+        handle_tx_poll(me);
+    } else if ((cur == RADIO_HSM_RX_LISTENING) && s.initialized &&
+               ao_radio_rx_allowed(s) &&
+               !sx1276_lora_rx_write_pending(&s.radio)) {
+        radio_ao_rx_sample_and_poll(me);
+    }
+    radio_ao_housekeeping(me);
+    (void)radio_hsm_dispatch(&me->hsm, RADIO_HSM_EV_TICK);
+}
+
+static QState radio_ao_running(RadioAo * const me, QEvt const * const e) {
+    switch (e->sig) {
+    case rc::SIG_RADIO_TX:
+        AO_Telemetry_tx_event_taken();
+        me->cur_tx_evt = rc::evt_cast<rc::RadioTxEvt>(e);
+        (void)radio_hsm_dispatch(&me->hsm, RADIO_HSM_EV_TX_REQ);
+        me->cur_tx_evt = nullptr;
+        return Q_HANDLED();
+    case rc::SIG_RADIO_CONFIG_APPLY:
+        (void)radio_hsm_dispatch(&me->hsm, RADIO_HSM_EV_CONFIG_REQ);
+        return Q_HANDLED();
+    case SIG_RADIO_CONTROLS:
+        (void)radio_hsm_dispatch(&me->hsm, RADIO_HSM_EV_CONTROLS);
         return Q_HANDLED();
     case SIG_RADIO_RETUNE_DONE:
-        if (try_start_held_tx(s)) { return Q_TRAN(&radio_ao_tx); }
-        return ao_radio_rx_allowed(s)
-                   ? Q_TRAN(&radio_ao_rx) : Q_TRAN(&radio_ao_idle);
-    case rc::SIG_RADIO_TX: {
-        AO_Telemetry_tx_event_taken();
-        const auto* tx_evt = rc::evt_cast<rc::RadioTxEvt>(e);
-        if (tx_evt->len > 0 && !g_txHold.store(tx_evt->buf, tx_evt->len)) {
-            radio_rate_inc_tx_busy_drop();
-        }
-        return Q_HANDLED();
-    }
-    case rc::SIG_RADIO_CONFIG_APPLY:
-        return Q_TRAN(&radio_ao_retune);
-    case SIG_RADIO_CONTROLS:
+        (void)radio_hsm_dispatch(&me->hsm, RADIO_HSM_EV_RETUNE_DONE);
         return Q_HANDLED();
     case SIG_RADIO_TICK:
-        radio_ao_housekeeping(me);
+        radio_ao_handle_tick(me);
         return Q_HANDLED();
     default:
         break;
     }
-    return Q_SUPER(&radio_ao_active);
+    return Q_SUPER(&QHsm_top);
 }
 
 // ============================================================================
@@ -1064,17 +1142,26 @@ void AO_Radio_load_rx_config(const rc::RadioConfig& cfg) {
 }
 
 RadioAoQState AO_Radio_qstate() {
-    const QStateHandler cur = QHsm_state(Q_HSM_UPCAST(&g_radioAo.super));
-    if (cur == Q_STATE_CAST(&radio_ao_tx)) {
+    switch (radio_hsm_state(&g_radioAo.hsm)) {
+    case RADIO_HSM_TX_CARRIER_ONLY:
+    case RADIO_HSM_TX_MODULATED:
         return RadioAoQState::tx;
-    }
-    if (cur == Q_STATE_CAST(&radio_ao_rx)) {
+    case RADIO_HSM_RX_LISTENING:
         return RadioAoQState::rx;
-    }
-    if (cur == Q_STATE_CAST(&radio_ao_retune)) {
+    case RADIO_HSM_RETUNE:
         return RadioAoQState::retune_in_progress;
+    case RADIO_HSM_OFF:
+    default:
+        return RadioAoQState::idle;
     }
-    return RadioAoQState::idle;
+}
+
+Sx1276Modem AO_Radio_active_modem() {
+    return g_radioAo.state.active_modem;
+}
+
+uint16_t AO_Radio_max_frame_length() {
+    return sx1276::max_frame_length_for_modem(g_radioAo.state.active_modem);
 }
 
 const rc::RadioConfig* AO_Radio_get_runtime_config() {

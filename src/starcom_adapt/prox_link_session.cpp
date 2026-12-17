@@ -349,7 +349,7 @@ void pump_init(ProxLinkSession& p, starcom::ccsds::Scid local,
   mib.transmission_window = 4;
   mib.synch_timeout = pump_synch_timeout_ms();
   mib.resync_local = true;
-  mib.maximum_packet_size = static_cast<std::uint16_t>(kMaxAirSduBytes);
+  mib.maximum_packet_size = 0U;
   const std::uint32_t retransmit_n = p.copp.retransmit_n;
   const std::uint32_t sync_loss_n = p.copp.sync_loss_n;
   const std::uint32_t plcw_tx_n = p.copp.plcw_tx_n;
@@ -362,6 +362,7 @@ void pump_init(ProxLinkSession& p, starcom::ccsds::Scid local,
   proxBindMacChart(p.mac);
   starcom::ccsds::macLoadHailCommValue(
       p.mac, comm_value_for_catalog_idx(prox::kHailingCatalogIdx));
+  (void)pump_set_max_frame_length(p, kLoRaMaxFrameLength);
   p.ev_state = p.mac.state;
   p.s50_open = false;
 }
@@ -663,6 +664,17 @@ std::uint8_t pump_catalog_from_pl(
 std::uint8_t pump_hail_catalog_idx(ProxLinkSession const& p) noexcept {
   return p.mac.hail_cv.has_pl_tx ? catalog_idx_from_pl_ext(p.mac.hail_cv.pl_tx)
                                  : kNoCatalogIdx;
+}
+
+bool pump_set_max_frame_length(ProxLinkSession& p,
+                               std::uint16_t max_len) noexcept {
+  const auto copp_r = starcom::ccsds::coppSetMaxFrameLength(p.copp, max_len);
+  const auto mac_r = starcom::ccsds::macSetMaxFrameLength(p.mac, max_len);
+  return copp_r.has_value() && mac_r.has_value();
+}
+
+std::uint16_t pump_max_frame_length(ProxLinkSession const& p) noexcept {
+  return static_cast<std::uint16_t>(starcom::ccsds::macMaxFrameLength(p.mac));
 }
 
 bool pump_take_event(ProxLinkSession& p, PumpEvent& out) noexcept {

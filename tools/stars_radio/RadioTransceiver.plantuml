@@ -1,0 +1,58 @@
+@startuml
+' RadioTransceiver HSM (CCSDS 211.1-B-4 Tables 3-2 & 3-3), hand-written STARS input.
+' STARS makes src/active_objects/radio_gen from this file; tools/stars_radio/regenerate.py checks it.
+[*] --> Active
+state Active {
+    [*] --> Off
+    state Off {
+        Off : Entry: on_enter_off()
+    }
+    state RxListening {
+        RxListening : Entry: on_enter_rx()
+        RxListening : Exit: on_exit_rx()
+    }
+    state TxCarrierOnly {
+        TxCarrierOnly : Entry: on_enter_tx_carrier()
+        TxCarrierOnly : Exit: on_exit_tx_carrier()
+    }
+    state TxModulated {
+        TxModulated : Entry: on_enter_tx_mod()
+        TxModulated : Exit: on_exit_tx_mod()
+    }
+    state Retune {
+        Retune : Entry: on_enter_retune()
+    }
+    Active : Internal: EV_TX_REQ / act_hold_tx()
+    Off --> Retune : EV_CONFIG_REQ [guard_initialized()]
+    Off --> TxModulated : EV_TX_REQ [guard_can_start_tx()] / act_start_tx()
+    Off --> Retune : EV_CONTROLS [guard_want_retune()]
+    Off --> TxCarrierOnly : EV_CONTROLS [guard_want_tx_carrier()]
+    Off --> RxListening : EV_CONTROLS [guard_want_rx()]
+    Off --> TxModulated : EV_TICK [guard_has_held_tx_ready()] / act_start_held_tx()
+    Off --> RxListening : EV_TICK [guard_want_rx()]
+    RxListening --> Retune : EV_CONFIG_REQ
+    RxListening --> TxModulated : EV_TX_REQ [guard_can_start_tx()] / act_start_tx()
+    RxListening --> TxCarrierOnly : EV_CONTROLS [guard_want_tx_carrier()]
+    RxListening --> Off : EV_CONTROLS [guard_want_off()]
+    RxListening --> Retune : EV_CONTROLS [guard_want_retune()]
+    RxListening --> Off : EV_TICK [guard_want_off()]
+    RxListening --> Retune : EV_TICK [guard_want_retune()]
+    RxListening --> TxModulated : EV_TICK [guard_rx_tick_started_tx()]
+    TxCarrierOnly --> TxModulated : EV_CONTROLS [guard_want_tx_mod_start()] / act_start_tx_from_carrier()
+    TxCarrierOnly --> Retune : EV_CONTROLS [guard_want_retune()]
+    TxCarrierOnly --> RxListening : EV_CONTROLS [guard_want_rx()]
+    TxCarrierOnly --> Off : EV_CONTROLS [guard_want_off()]
+    TxCarrierOnly --> Off : EV_TICK [guard_tx_hard_fault()] / act_handle_tx_fault()
+    TxCarrierOnly --> TxModulated : EV_TICK [guard_want_tx_mod_start()] / act_start_tx_from_carrier()
+    TxCarrierOnly --> Off : EV_TICK [guard_want_off()]
+    TxModulated --> Retune : EV_TICK [guard_tx_done_need_retune()]
+    TxModulated --> TxCarrierOnly : EV_TICK [guard_tx_done_want_carrier()]
+    TxModulated --> RxListening : EV_TICK [guard_tx_done_want_rx()]
+    TxModulated --> Off : EV_TICK [guard_tx_done_want_off()]
+    Retune --> Retune : EV_CONFIG_REQ
+    Retune --> TxModulated : EV_RETUNE_DONE [guard_has_held_tx_ready()] / act_start_held_tx()
+    Retune --> TxCarrierOnly : EV_RETUNE_DONE [guard_want_tx_carrier()]
+    Retune --> RxListening : EV_RETUNE_DONE [guard_want_rx()]
+    Retune --> Off : EV_RETUNE_DONE [guard_want_off()]
+}
+@enduml

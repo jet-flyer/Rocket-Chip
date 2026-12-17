@@ -194,10 +194,16 @@ constexpr uint32_t kFskTable7MaxSumHz     = 250000U;      // FDA + BRF/2 <= 250 
 constexpr uint8_t kImageCalStartCmd       = 0x41U;        // TempMonitorOff=1, AutoImageCalOn=0
 constexpr uint8_t kImageCalRunningMask    = 0x20U;
 
-// LoRa operational constants
+// LoRa operational constants & per-modem V-3 Maximum_Frame_Length (DLL-167)
 constexpr uint8_t kLoRaMaxPayload         = 128U;
 constexpr uint8_t kLoRaChipMaxPayload     = 255U;
+constexpr uint16_t kLoRaMaxV3FrameLen     = 248U;   // 255 B PLTU - 7 B ASM/CRC32
+constexpr uint16_t kFskMaxV3FrameLen      = 2048U;  // 2055 B PLTU
 constexpr uint32_t kDefaultLoRaTxTimeoutUs = 150000U;
+
+inline constexpr uint16_t max_frame_length_for_modem(Sx1276Modem modem) {
+    return (modem == Sx1276Modem::kFsk) ? kFskMaxV3FrameLen : kLoRaMaxV3FrameLen;
+}
 constexpr uint8_t kLoRaBw125              = 0x07U;
 constexpr uint8_t kLoRaBw250              = 0x08U;
 constexpr uint8_t kLoRaBw500              = 0x09U;

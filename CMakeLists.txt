@@ -55,6 +55,16 @@ set(RC_PROX_INCLUDE_DIRS
     ${CMAKE_CURRENT_LIST_DIR}/src/starcom_adapt/prox/compat
     ${CMAKE_CURRENT_LIST_DIR}/src/starcom_adapt/prox_gen)
 
+# RadioTransceiver HSM (Stage 2c): STARS-generated radio_gen/ (never hand-edited) + opaque radio_hsm/ C facade.
+# Kept in a separate static library so radio_gen/StatechartSignals.h never collides with prox_gen/StatechartSignals.h.
+set(RC_RADIO_HSM_C_SOURCES
+    ${CMAKE_CURRENT_LIST_DIR}/src/active_objects/radio_gen/RadioTransceiver.c
+    ${CMAKE_CURRENT_LIST_DIR}/src/active_objects/radio_hsm/radio_hsm_run.c)
+set(RC_RADIO_HSM_INCLUDE_DIRS
+    ${CMAKE_CURRENT_LIST_DIR}/src/active_objects/radio_hsm
+    ${CMAKE_CURRENT_LIST_DIR}/src/active_objects/radio_gen
+    ${CMAKE_CURRENT_LIST_DIR}/src/starcom_adapt/prox/compat)
+
 if(BUILD_TESTS)
     # ========================================================================
     # Host Build: Pure C++ libraries + Google Test (no Pico SDK)
@@ -210,6 +220,18 @@ if(BUILD_TESTS)
         ${CMAKE_CURRENT_LIST_DIR}/lib/qep
     )
     target_compile_definitions(qep PUBLIC ROCKETCHIP_HOST_TEST=1)
+
+    add_library(rc_radio_hsm STATIC ${RC_RADIO_HSM_C_SOURCES})
+    target_include_directories(rc_radio_hsm PRIVATE
+        ${RC_RADIO_HSM_INCLUDE_DIRS}
+        ${CMAKE_CURRENT_LIST_DIR}/include
+        ${CMAKE_CURRENT_LIST_DIR}/src
+    )
+    if(NOT MSVC)
+        target_compile_options(rc_radio_hsm PRIVATE
+            -Wall -Wextra -Werror -Wno-unused-parameter -Wpedantic -Wshadow -Wfloat-equal)
+    endif()
+    target_link_libraries(rc_radio_hsm PRIVATE qep)
 
     # ------------------------------------------------------------------
     # Flight Director library (IVP-68, QEP-based HSM + flight state)
@@ -751,14 +773,9 @@ else()
     if(ROCKETCHIP_DEV_MODE)
         target_sources(rocketchip PRIVATE
             src/diag/station_dio_bench.cpp
-            src/diag/fsk_physics_spike.cpp
         )
         list(APPEND ROCKETCHIP_SOURCES
             src/diag/station_dio_bench.cpp
-            src/diag/fsk_physics_spike.cpp
-        )
-        pico_generate_pio_header(rocketchip
-            ${CMAKE_CURRENT_LIST_DIR}/pio/fsk_spike.pio
         )
     endif()
     if(ROCKETCHIP_ENABLE_PIO_BACKUP_TIMER AND NOT ROCKETCHIP_DEV_MODE)
@@ -857,8 +874,28 @@ else()
         )
     endif()
 
+    # RadioTransceiver HSM (Stage 2c): dedicated static target isolates radio_gen/StatechartSignals.h
+    # from rocketchip's prox_gen/StatechartSignals.h while carrying full C warning gates.
+    add_library(rc_radio_hsm STATIC ${RC_RADIO_HSM_C_SOURCES})
+    target_include_directories(rc_radio_hsm PRIVATE
+        ${RC_RADIO_HSM_INCLUDE_DIRS}
+        ${CMAKE_CURRENT_LIST_DIR}/include
+        ${CMAKE_CURRENT_LIST_DIR}/src
+    )
+    target_include_directories(rc_radio_hsm SYSTEM PRIVATE
+        ${CMAKE_CURRENT_LIST_DIR}/lib/qep
+    )
+    set_source_files_properties(
+        ${RC_RADIO_HSM_C_SOURCES}
+        PROPERTIES COMPILE_OPTIONS "-Wpedantic;-Wshadow;-Wfloat-equal"
+    )
+    target_link_libraries(rc_radio_hsm PRIVATE
+        pico_stdlib
+    )
+
     # Link libraries
     target_link_libraries(rocketchip
+        rc_radio_hsm
         pico_stdlib
         hardware_gpio
         hardware_pio         # For NeoPixel/WS2812 & SX1276 FSK PIO1
