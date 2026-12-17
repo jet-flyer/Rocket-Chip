@@ -21,6 +21,7 @@ namespace starcom::ccsds
 // Encodes/decodes the whole C&S stream (ASM and Idle included, 211.2 section 3.4.3.2 NOTE 2).
 
 inline constexpr std::size_t kConvStates = 64U;
+inline constexpr std::size_t kConvTbRing = 64U;
 inline constexpr std::size_t kConvTraceback = 35U;
 inline constexpr std::size_t kConvNodeWindow = 64U;
 inline constexpr std::uint8_t kConvPhaseFlipThresh = 12U;
@@ -32,17 +33,18 @@ struct ConvEnc
 
 struct ConvDec
 {
-  std::array<std::uint16_t, kConvStates> metric{};
-  std::array<std::uint16_t, kConvStates> next_metric{};
-  std::array<std::uint64_t, kConvStates> path{};
-  std::array<std::uint64_t, kConvStates> next_path{};
+  alignas(4) std::array<std::uint8_t, kConvStates> metric{};
+  alignas(4) std::array<std::uint8_t, kConvStates> next_metric{};
+  std::array<std::uint32_t, kConvTbRing> tb_lo{};
+  std::array<std::uint32_t, kConvTbRing> tb_hi{};
   std::array<std::uint8_t, kConvNodeWindow> err_ring{};
   std::uint32_t pairs_fed = 0U;
   std::uint16_t err_sum = 0U;
-  std::uint16_t prev_min_m = 0U;
+  std::uint8_t prev_min_m = 0U;
   std::uint8_t err_pos = 0U;
   std::uint8_t err_fill = 0U;
   std::uint8_t pending_sym = 0U;
+  std::uint8_t tb_pos = 0U;
   std::uint8_t buf_idx = 0U;
   bool has_pending_sym = false;
   std::uint8_t symbol_phase = 0U;  // 0 or 1 mod 2 (1-symbol boundary slips)

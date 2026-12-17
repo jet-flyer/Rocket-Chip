@@ -364,3 +364,65 @@ TEST(Stage3bFskRadioBridge, CallerVsResponderAsymmetricDirectionMapping) {
     EXPECT_EQ(rc::kFskCatalogTable[sel.rx_idx].symbol_rate_bps, 16000U);
     EXPECT_EQ(rc::kFskCatalogTable[sel.tx_idx].symbol_rate_bps, 256000U);
 }
+
+TEST(Stage3bFskRadioBridge, K7SurvivorRenormalizationAndPhaseFlipRecovery) {
+    reset_hw(false);
+    Sx1276Fsk fsk{};
+    ASSERT_EQ(sx1276_fsk_init(&fsk, kCs, kRst, kIrq,
+                              rc::ao_radio_fsk_cfg_from_idx(7U)),
+              Sx1276Status::kOk);
+    rc::ao_radio_fsk_bridge_init(g_tx_bridge, 7U, 7U);
+    rc::ao_radio_fsk_bridge_init(g_rx_bridge, 7U, 7U);
+    g_tx_bridge.chip_idx = 7U;
+    g_rx_bridge.chip_idx = 7U;
+    ASSERT_EQ(sx1276_fsk_start_rx(&fsk), Sx1276Status::kOk);
+
+    // Encode 8 long PLTUs (> 1600 info bytes -> > 12800 bits) and inject 1-symbol slip + periodic
+    // channel bit errors to trigger multiple uint8_t metric >= 128 renormalizations and phase flip.
+    std::vector<std::vector<uint8_t>> expected_pltus;
+    std::vector<uint8_t> combined_chan;
+    for (uint8_t f = 0U; f < 8U; ++f) {
+        std::vector<uint8_t> pltu = build_test_pltu(static_cast<uint8_t>(20U + f), 1U, 200U);
+        expected_pltus.push_back(pltu);
+        ASSERT_TRUE(rc::ao_radio_fsk_start_tx(fsk, g_tx_bridge, pltu.data(),
+                                              static_cast<uint16_t>(pltu.size()), false));
+        rc::sx1276_pio_test_advance_tx_words(g_tx_bridge.tx_expected_words, 10000ULL + f);
+        rc::sx1276_pio_test_tx_dma_complete();
+        ASSERT_EQ(rc::ao_radio_fsk_poll_tx(fsk, g_tx_bridge), Sx1276TxPollResult::kDone);
+        const size_t nbytes = g_tx_bridge.tx_expected_words * 4U;
+        const uint8_t* raw = reinterpret_cast<const uint8_t*>(g_tx_bridge.tx_octets);
+        combined_chan.insert(combined_chan.end(),
+                             raw + rc::kFskDefaultPreambleOctets, raw + nbytes);
+    }
+
+    // Inject sparse channel errors (1 bit every 29 bytes) inside stream to force >= 128 renorm.
+    for (size_t i = 40U; i < combined_chan.size(); i += 29U) {
+        combined_chan[i] ^= 0x04U;
+    }
+
+    // Shift by 1 symbol (odd phase) with leading noise word to force auto node-sync flip.
+    std::vector<uint32_t> rx_words;
+    shift_bytes_to_rx_words(combined_chan.data(), combined_chan.size(), 1U, true, rx_words);
+    ASSERT_EQ(sx1276_fsk_start_rx(&fsk), Sx1276Status::kOk);
+    g_regs[sx1276::reg::kIrqFlags1] =
+        sx1276::fsk_irq1::kPreambleDetect | sx1276::fsk_irq1::kRssi;
+    g_regs[sx1276::reg::kRssiValue] = 150U;
+
+    CaptureCtx cap{};
+    rc::radio_top::ModemSample ms{};
+    size_t fed = 0U;
+    while (fed < rx_words.size()) {
+        const size_t chunk = std::min<size_t>(16U, rx_words.size() - fed);
+        rc::sx1276_pio_test_push_rx_words(
+            &rx_words[fed], static_cast<uint32_t>(chunk), 20000ULL + fed);
+        fed += chunk;
+        g_regs[sx1276::reg::kRssiValue] = 150U;
+        (void)rc::ao_radio_fsk_poll_rx(fsk, g_rx_bridge, ms, &on_pltu_cb, &cap);
+    }
+    for (int flush = 0; flush < 4; ++flush) {
+        (void)rc::ao_radio_fsk_poll_rx(fsk, g_rx_bridge, ms, &on_pltu_cb, &cap);
+    }
+    EXPECT_GT(g_rx_bridge.rx_sync.conv.phase_flips, 0U);
+    EXPECT_GE(cap.pltus.size(), 6U);
+    EXPECT_EQ(g_rx_bridge.rx_overruns, 0U);
+}

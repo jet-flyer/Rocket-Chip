@@ -11,6 +11,12 @@
 #include <bit>
 #include <cstring>
 
+#if defined(__arm__) && defined(__ARM_FEATURE_DSP)
+#define STARCOM_TIME_CRITICAL __attribute__((section(".time_critical.starcom_conv")))
+#else
+#define STARCOM_TIME_CRITICAL
+#endif
+
 namespace starcom::ccsds
 {
 namespace
@@ -22,9 +28,10 @@ constexpr std::uint32_t kG2 = 0b1011011U;
 constexpr std::uint32_t kConvRegMask = 0x3FU;
 constexpr std::size_t kConvBranchTableSize = 128U;
 constexpr std::uint8_t kConvPairMask = 0x03U;
-constexpr std::uint16_t kConvMaxMetric = 0xFFFFU;
-constexpr std::uint16_t kConvRenormThresh = 0x4000U;
+constexpr std::uint8_t kConvRenormThresh = 128U;
 constexpr std::size_t kConvHalfStates = kConvStates / 2U;
+constexpr std::size_t kConvTbMask = kConvTbRing - 1U;
+constexpr std::size_t kConvStateMask = kConvStates - 1U;
 
 consteval std::array<std::uint8_t, kConvBranchTableSize> makeBranchTable() noexcept
 {
@@ -65,82 +72,278 @@ consteval bool verifyButterflyTable() noexcept
 static_assert(verifyButterflyTable(), "K=7 G1/G2 butterfly symmetry invariant broken");
 
 // 131.0-B-6 §4.3.1: 2-bit hard-decision Hamming distance.
-constexpr std::uint16_t kHamming2[4U][4U] = {
+constexpr std::uint8_t kHamming2[4U][4U] = {
     {0U, 1U, 1U, 2U},
     {1U, 0U, 2U, 1U},
     {1U, 2U, 0U, 1U},
     {2U, 1U, 1U, 0U},
 };
 
+consteval std::array<std::array<std::uint8_t, kConvHalfStates>, 4U> makeDistTable() noexcept
+{
+  std::array<std::array<std::uint8_t, kConvHalfStates>, 4U> tbl{};
+  for (std::size_t sym = 0U; sym < 4U; ++sym)
+  {
+    for (std::size_t s = 0U; s < kConvHalfStates; ++s)
+    {
+      tbl[sym][s] = kHamming2[sym][kBranchOut[s << 1U]];
+    }
+  }
+  return tbl;
+}
+
+constexpr std::array<std::array<std::uint8_t, kConvHalfStates>, 4U> kDistTable =
+    makeDistTable();
+
+#if defined(__arm__) && defined(__ARM_FEATURE_DSP)
+constexpr std::size_t kConvGroups = kConvHalfStates / 4U;
+
+consteval std::array<std::array<std::uint32_t, kConvGroups>, 4U> makeDistPacked0() noexcept
+{
+  std::array<std::array<std::uint32_t, kConvGroups>, 4U> tbl{};
+  for (std::size_t sym = 0U; sym < 4U; ++sym)
+  {
+    for (std::size_t g = 0U; g < kConvGroups; ++g)
+    {
+      std::uint32_t w = 0U;
+      for (std::size_t lane = 0U; lane < 4U; ++lane)
+      {
+        const std::uint32_t d0 = kDistTable[sym][(g * 4U) + lane];
+        w |= (d0 << (lane * 8U));
+      }
+      tbl[sym][g] = w;
+    }
+  }
+  return tbl;
+}
+
+consteval std::array<std::array<std::uint32_t, kConvGroups>, 4U> makeDistPacked1(
+    std::array<std::array<std::uint32_t, kConvGroups>, 4U> const& p0) noexcept
+{
+  std::array<std::array<std::uint32_t, kConvGroups>, 4U> tbl{};
+  for (std::size_t sym = 0U; sym < 4U; ++sym)
+  {
+    for (std::size_t g = 0U; g < kConvGroups; ++g)
+    {
+      tbl[sym][g] = 0x02020202U - p0[sym][g];
+    }
+  }
+  return tbl;
+}
+
+constexpr std::array<std::array<std::uint32_t, kConvGroups>, 4U> kDistPacked0 =
+    makeDistPacked0();
+constexpr std::array<std::array<std::uint32_t, kConvGroups>, 4U> kDistPacked1 =
+    makeDistPacked1(kDistPacked0);
+#endif
+
 void resetDecoderTrellis(ConvDec& dec) noexcept
 {
   dec.metric.fill(0U);
   dec.next_metric.fill(0U);
-  dec.path.fill(0ULL);
-  dec.next_path.fill(0ULL);
+  dec.tb_lo.fill(0U);
+  dec.tb_hi.fill(0U);
   dec.err_ring.fill(0U);
   dec.pairs_fed = 0U;
   dec.err_sum = 0U;
   dec.prev_min_m = 0U;
   dec.err_pos = 0U;
   dec.err_fill = 0U;
+  dec.tb_pos = 0U;
   dec.buf_idx = 0U;
 }
 
-void renormalizeMetrics(std::array<std::uint16_t, kConvStates>& m, std::uint16_t min_m) noexcept
+STARCOM_TIME_CRITICAL
+void renormalizeMetrics(std::array<std::uint8_t, kConvStates>& m, std::uint8_t min_m) noexcept
 {
   for (std::size_t s = 0U; s < kConvStates; ++s)
   {
-    m[s] = static_cast<std::uint16_t>(m[s] - min_m);
+    m[s] = static_cast<std::uint8_t>(m[s] - min_m);
   }
 }
 
-std::size_t stepButterflies(std::uint8_t sym,
-                            std::array<std::uint16_t, kConvStates> const& cur_m,
-                            std::array<std::uint64_t, kConvStates> const& cur_p,
-                            std::array<std::uint16_t, kConvStates>& nxt_m,
-                            std::array<std::uint64_t, kConvStates>& nxt_p,
-                            std::uint16_t& min_m_out) noexcept
+#if defined(__arm__) && defined(__ARM_FEATURE_DSP)
+STARCOM_TIME_CRITICAL
+std::uint32_t simdMinU8(std::uint32_t acc, std::uint32_t v) noexcept
 {
-  std::uint16_t min_lo = kConvMaxMetric;
-  std::uint16_t min_hi = kConvMaxMetric;
-  std::size_t best_lo = 0U;
-  std::size_t best_hi = kConvHalfStates;
+  std::uint32_t diff = 0U;
+  std::uint32_t out = 0U;
+  asm(
+      "usub8 %[diff], %[acc], %[v]\n\t"
+      "sel %[out], %[v], %[acc]"
+      : [diff] "=&r"(diff), [out] "=r"(out)
+      : [acc] "r"(acc), [v] "r"(v)
+      : "cc");
+  return out;
+}
+
+STARCOM_TIME_CRITICAL
+void stepButterflies(std::uint8_t sym,
+                     std::array<std::uint8_t, kConvStates> const& cur_m,
+                     std::array<std::uint8_t, kConvStates>& nxt_m,
+                     std::uint32_t& dec_lo_out,
+                     std::uint32_t& dec_hi_out) noexcept
+{
+  std::uint32_t dec_lo = 0U;
+  std::uint32_t dec_hi = 0U;
+  for (std::size_t g = 0U; g < kConvGroups; ++g)
+  {
+    std::uint32_t w0 = 0U;
+    std::uint32_t w1 = 0U;
+    std::memcpy(&w0, &cur_m[g * 8U], 4U);
+    std::memcpy(&w1, &cur_m[(g * 8U) + 4U], 4U);
+    const std::uint32_t p0_4 = (w0 & 0x000000FFU) | ((w0 >> 8U) & 0x0000FF00U) |
+                               ((w1 & 0x000000FFU) << 16U) | ((w1 & 0x00FF0000U) << 8U);
+    const std::uint32_t p1_4 = ((w0 >> 8U) & 0x000000FFU) | ((w0 >> 16U) & 0x0000FF00U) |
+                               ((w1 << 8U) & 0x00FF0000U) | (w1 & 0xFF000000U);
+    const std::uint32_t d0_4 = kDistPacked0[sym][g];
+    const std::uint32_t d1_4 = kDistPacked1[sym][g];
+
+    std::uint32_t a0 = 0U;
+    std::uint32_t a1 = 0U;
+    std::uint32_t diff_lo = 0U;
+    std::uint32_t min_lo4 = 0U;
+    std::uint32_t apsr_lo = 0U;
+    asm(
+        "uadd8 %[a0], %[p0], %[d0]\n\t"
+        "uadd8 %[a1], %[p1], %[d1]\n\t"
+        "usub8 %[diff], %[a1], %[a0]\n\t"
+        "sel %[min4], %[a0], %[a1]\n\t"
+        "mrs %[apsr], apsr"
+        : [a0] "=&r"(a0), [a1] "=&r"(a1), [diff] "=&r"(diff_lo),
+          [min4] "=&r"(min_lo4), [apsr] "=r"(apsr_lo)
+        : [p0] "r"(p0_4), [p1] "r"(p1_4), [d0] "r"(d0_4), [d1] "r"(d1_4)
+        : "cc");
+
+    std::uint32_t b0 = 0U;
+    std::uint32_t b1 = 0U;
+    std::uint32_t diff_hi = 0U;
+    std::uint32_t min_hi4 = 0U;
+    std::uint32_t apsr_hi = 0U;
+    asm(
+        "uadd8 %[b0], %[p0], %[d1]\n\t"
+        "uadd8 %[b1], %[p1], %[d0]\n\t"
+        "usub8 %[diff], %[b1], %[b0]\n\t"
+        "sel %[min4], %[b0], %[b1]\n\t"
+        "mrs %[apsr], apsr"
+        : [b0] "=&r"(b0), [b1] "=&r"(b1), [diff] "=&r"(diff_hi),
+          [min4] "=&r"(min_hi4), [apsr] "=r"(apsr_hi)
+        : [p0] "r"(p0_4), [p1] "r"(p1_4), [d0] "r"(d0_4), [d1] "r"(d1_4)
+        : "cc");
+
+    std::memcpy(&nxt_m[g * 4U], &min_lo4, 4U);
+    std::memcpy(&nxt_m[kConvHalfStates + (g * 4U)], &min_hi4, 4U);
+    dec_lo |= (((apsr_lo >> 16U) & 0xFU) ^ 0xFU) << (g * 4U);
+    dec_hi |= (((apsr_hi >> 16U) & 0xFU) ^ 0xFU) << (g * 4U);
+  }
+  dec_lo_out = dec_lo;
+  dec_hi_out = dec_hi;
+}
+
+STARCOM_TIME_CRITICAL
+std::size_t findMinState(std::array<std::uint8_t, kConvStates> const& m,
+                         std::uint8_t& min_m_out) noexcept
+{
+  std::uint32_t acc = 0U;
+  std::memcpy(&acc, m.data(), 4U);
+  for (std::size_t i = 1U; i < 16U; ++i)
+  {
+    std::uint32_t w = 0U;
+    std::memcpy(&w, &m[i * 4U], 4U);
+    acc = simdMinU8(acc, w);
+  }
+  acc = simdMinU8(acc, (acc >> 16U) | (acc << 16U));
+  acc = simdMinU8(acc, acc >> 8U);
+  const std::uint8_t min_val = static_cast<std::uint8_t>(acc & 0xFFU);
+  min_m_out = min_val;
+
+  const std::uint32_t min4 = static_cast<std::uint32_t>(min_val) * 0x01010101U;
+  for (std::size_t i = 0U; i < 16U; ++i)
+  {
+    std::uint32_t w = 0U;
+    std::memcpy(&w, &m[i * 4U], 4U);
+    const std::uint32_t x = w ^ min4;
+    const std::uint32_t z = (x - 0x01010101U) & (~x) & 0x80808080U;
+    if (z != 0U)
+    {
+      return (i * 4U) + static_cast<std::size_t>(std::countr_zero(z) >> 3U);
+    }
+  }
+  return 0U;
+}
+#else
+STARCOM_TIME_CRITICAL
+void stepButterflies(std::uint8_t sym,
+                     std::array<std::uint8_t, kConvStates> const& cur_m,
+                     std::array<std::uint8_t, kConvStates>& nxt_m,
+                     std::uint32_t& dec_lo_out,
+                     std::uint32_t& dec_hi_out) noexcept
+{
+  std::uint32_t dec_lo = 0U;
+  std::uint32_t dec_hi = 0U;
   for (std::size_t s = 0U; s < kConvHalfStates; ++s)
   {
     const std::size_t p0 = s << 1U;
     const std::size_t p1 = p0 | 1U;
-    const std::uint16_t d0 = kHamming2[sym][kBranchOut[p0]];
-    const std::uint16_t d1 = static_cast<std::uint16_t>(2U - d0);
+    const std::uint8_t d0 = kDistTable[sym][s];
+    const std::uint8_t d1 = static_cast<std::uint8_t>(2U - d0);
 
-    const std::uint16_t m0 = static_cast<std::uint16_t>(cur_m[p0] + d0);
-    const std::uint16_t m1 = static_cast<std::uint16_t>(cur_m[p1] + d1);
-    const bool lo_p0 = (m0 <= m1);
-    const std::uint16_t cm_lo = lo_p0 ? m0 : m1;
-    nxt_m[s] = cm_lo;
-    nxt_p[s] = cur_p[lo_p0 ? p0 : p1] << 1ULL;
-    if (cm_lo < min_lo)
+    const std::uint8_t a0 = static_cast<std::uint8_t>(cur_m[p0] + d0);
+    const std::uint8_t a1 = static_cast<std::uint8_t>(cur_m[p1] + d1);
+    const bool lo_p1 = (a1 < a0);
+    nxt_m[s] = lo_p1 ? a1 : a0;
+    if (lo_p1)
     {
-      min_lo = cm_lo;
-      best_lo = s;
+      dec_lo |= (1U << s);
     }
 
-    const std::uint16_t n0 = static_cast<std::uint16_t>(cur_m[p0] + d1);
-    const std::uint16_t n1 = static_cast<std::uint16_t>(cur_m[p1] + d0);
-    const bool hi_p0 = (n0 <= n1);
-    const std::uint16_t cm_hi = hi_p0 ? n0 : n1;
-    const std::size_t s_hi = s + kConvHalfStates;
-    nxt_m[s_hi] = cm_hi;
-    nxt_p[s_hi] = (cur_p[hi_p0 ? p0 : p1] << 1ULL) | 1ULL;
-    if (cm_hi < min_hi)
+    const std::uint8_t b0 = static_cast<std::uint8_t>(cur_m[p0] + d1);
+    const std::uint8_t b1 = static_cast<std::uint8_t>(cur_m[p1] + d0);
+    const bool hi_p1 = (b1 < b0);
+    nxt_m[s + kConvHalfStates] = hi_p1 ? b1 : b0;
+    if (hi_p1)
     {
-      min_hi = cm_hi;
-      best_hi = s_hi;
+      dec_hi |= (1U << s);
     }
   }
-  const bool take_hi = (min_hi < min_lo);
-  min_m_out = take_hi ? min_hi : min_lo;
-  return take_hi ? best_hi : best_lo;
+  dec_lo_out = dec_lo;
+  dec_hi_out = dec_hi;
+}
+
+STARCOM_TIME_CRITICAL
+std::size_t findMinState(std::array<std::uint8_t, kConvStates> const& m,
+                         std::uint8_t& min_m_out) noexcept
+{
+  std::uint8_t min_m = 0xFFU;
+  std::size_t best_state = 0U;
+  for (std::size_t s = 0U; s < kConvStates; ++s)
+  {
+    if (m[s] < min_m)
+    {
+      min_m = m[s];
+      best_state = s;
+    }
+  }
+  min_m_out = min_m;
+  return best_state;
+}
+#endif
+
+STARCOM_TIME_CRITICAL
+std::uint8_t tracebackBit(std::array<std::uint32_t, kConvTbRing> const& tb_lo,
+                          std::array<std::uint32_t, kConvTbRing> const& tb_hi,
+                          std::size_t start_pos,
+                          std::size_t state) noexcept
+{
+  std::size_t idx = start_pos;
+  for (std::size_t k = 0U; k < kConvTraceback; ++k)
+  {
+    const std::uint32_t word = (state < kConvHalfStates) ? tb_lo[idx] : tb_hi[idx];
+    const std::size_t dec_bit = (word >> (state & 31U)) & 1U;
+    state = ((state << 1U) & 0x3EU) | dec_bit;
+    idx = (idx - 1U) & kConvTbMask;
+  }
+  return static_cast<std::uint8_t>((state >> 5U) & 1U);
 }
 
 void recordNodeSyncError(ConvDec& dec, std::uint16_t min_metric) noexcept
@@ -227,19 +430,28 @@ void convDecodeInit(ConvDec& dec, bool auto_node_sync) noexcept
   dec.auto_node_sync = auto_node_sync;
 }
 
-// CCSDS 211.2-B-3 §3.6.2 / §3.4.3: 64-state register-exchange Viterbi step on one symbol pair.
+// CCSDS 211.2-B-3 §3.6.2 / §3.4.3: 64-state SIMD survivor-bit Viterbi step on one symbol pair.
+STARCOM_TIME_CRITICAL
 bool convDecodePair(ConvDec& dec, std::uint8_t rx_pair, std::uint8_t& bit_out) noexcept
 {
   const std::uint8_t sym = static_cast<std::uint8_t>(rx_pair & kConvPairMask);
   const bool flip = ((dec.buf_idx & 1U) != 0U);
   auto& cur_m = flip ? dec.next_metric : dec.metric;
   auto& nxt_m = flip ? dec.metric : dec.next_metric;
-  auto& cur_p = flip ? dec.next_path : dec.path;
-  auto& nxt_p = flip ? dec.path : dec.next_path;
 
-  std::uint16_t min_m = kConvMaxMetric;
-  const std::size_t best_state = stepButterflies(sym, cur_m, cur_p, nxt_m, nxt_p, min_m);
-  const std::uint16_t step_err = static_cast<std::uint16_t>(min_m - dec.prev_min_m);
+  std::uint32_t dec_lo = 0U;
+  std::uint32_t dec_hi = 0U;
+  stepButterflies(sym, cur_m, nxt_m, dec_lo, dec_hi);
+
+  const std::size_t write_pos = static_cast<std::size_t>(dec.tb_pos) & kConvTbMask;
+  dec.tb_lo[write_pos] = dec_lo;
+  dec.tb_hi[write_pos] = dec_hi;
+  dec.tb_pos = static_cast<std::uint8_t>((write_pos + 1U) & kConvTbMask);
+
+  std::uint8_t min_m = 0U;
+  const std::size_t best_state = findMinState(nxt_m, min_m);
+  const std::uint16_t step_err =
+      static_cast<std::uint16_t>(static_cast<std::uint8_t>(min_m - dec.prev_min_m));
   if (min_m >= kConvRenormThresh)
   {
     renormalizeMetrics(nxt_m, min_m);
@@ -257,11 +469,12 @@ bool convDecodePair(ConvDec& dec, std::uint8_t rx_pair, std::uint8_t& bit_out) n
   {
     return false;
   }
-  bit_out = static_cast<std::uint8_t>((nxt_p[best_state] >> kConvTraceback) & 1ULL);
+  bit_out = tracebackBit(dec.tb_lo, dec.tb_hi, write_pos, best_state & kConvStateMask);
   return true;
 }
 
 // CCSDS 211.2-B-3 §3.6.2 / §3.3.3.1: pair channel symbols and auto-track node sync phase.
+STARCOM_TIME_CRITICAL
 bool convDecodeSymbol(ConvDec& dec, std::uint8_t sym_bit, std::uint8_t& bit_out) noexcept
 {
   const std::uint8_t sbit = static_cast<std::uint8_t>(sym_bit & 1U);
