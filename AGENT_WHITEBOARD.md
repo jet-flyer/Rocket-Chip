@@ -487,6 +487,21 @@ Follow-ups surfaced while adopting the Rule-of-Three `probation` procedure (`doc
 6. **Validation script tiering (`standards/AUDIT_GUIDANCE.md` §Hardware Validation Scripts):** Rank deterministic fault-window host unit tests + short active contention/warm-reset checks ahead of long passive bench soaks for dev/PR verification, reserving passive soaks for pre-flight pad-hold qualification.
 7. **Automated `.git/rc-probation.jsonl` exposure tracker (`pre_push_gate.py` / role bench scripts):** Mechanize `probation` cycle and runtime counting locally in `.git/rc-probation.jsonl` (same local pattern as `.git/rc-bench-flaky.log`, zero `.md` commit churn) by sampling pre-flash / bench `Up s` and sticky diagnostic counters, with three anti-false-count guards: (a) **image provenance:** banner `flight-<sha>` must be clean (not `-dirty`) and satisfy `git merge-base --is-ancestor <probation_since_sha> <running_sha>` on `main` so scratch/worktree/old images score zero; (b) **active positive-control proof (`HW_GATE_DISCIPLINE.md` Rule 1):** runtime counts only when the subsystem's activity counter moved commensurately with `Up s` (e.g., `G` advancing for `R-75`, never parked/disabled idle time); (c) **boot deduplication:** count `+1` boot only on a verified `Up s` reset and track `delta_Up` within a single boot so repeated reads without a reset never double-count.
 
+### Build-matrix tiering & HW-agnostic cross-compile workflow (LATER) (2026-12-17)
+
+Current `scripts/hooks/pre-commit` Gate 4 runs a sequential loop over 4 hard-coded RP2350 builds (`vehicle`/`station` × `DEV_MODE=ON`/`OFF`) on every `[elf]` commit, then runs `check_elf_paths.py`, `check_field_elf_symbols.py`, and `check_elf_budget.py`. This already omits `vehicle-tiny` (`CMakePresets.json`), `board_pico2.h`, and `job_relay.h`, and scales poorly (`boards × roles × flavors`) as more boards and MCUs are added.
+
+**When scheduled, align with standard embedded / flight-SW practice (ArduPilot / PX4 / Betaflight model):**
+1. **Tier the build matrix by stage (matching the bench split in `scripts/ci/pre_commit_matrix.py`):**
+   - `pre-commit`: keep fast (`<stdio.h>` ban, `clang-tidy`, host `ctest`, plus at most 1 fast canary cross-compile — e.g. `vehicle-flight` desk, or `station-flight` for `[station-only]` changes).
+   - `pre-push` / CI: run the representative `MCU family × active role × desk/field` matrix and field audits (`check_elf_paths.py`, `check_field_elf_symbols.py`, `check_elf_budget.py`) once per push.
+   - Nightly / release: compile the full board list (`vehicle-tiny`, `pico2`, etc.); run hardware bench tests only on reference boards.
+2. **Drive the matrix from one manifest + speed up builds:** generate targets from `CMakePresets.json` (or a single build-matrix manifest) instead of hard-coding paths in `scripts/hooks/pre-commit`; parallelize builds and evaluate `ccache`/`sccache`.
+3. **Eliminate redundant same-MCU recompiles (HW-agnostic architecture):**
+   - Compile board-independent core libraries (`esekf`, `flight_director`, `starcom`, telemetry, fusion) once per target CPU/ABI instead of once per board; keep board differences in thin link-time descriptors or runtime board config (Unified Target model for boards sharing an MCU).
+   - Replace scattered `ROCKETCHIP_DEV_MODE` `#ifdef` guards with a narrow link-time seam (`dev_hooks_desk.cpp` vs `dev_hooks_field_stub.cpp`) so desk and field builds share compiled object files and only re-link twice while keeping `check_field_elf_symbols.py` and `check_elf_budget.py` intact.
+4. **Related rows:** `Verification pipeline IRL refresh & standards/ consolidation` (item 5) and `Pre-commit hook positive controls + gaps`. Note: changing `scripts/hooks/pre-commit` or `scripts/ci/pre_commit_matrix.py` is a `[gate]` change requiring a 2-board push bench.
+
 ### Mermaid diagrams across architecture, project, and CCSDS docs (LATER) (2026-12-15)
 
 Antigravity and GitHub render fenced ```` ```mermaid ```` blocks natively, and AI agents can edit and diff them as plain Markdown text (install `bierner.markdown-mermaid` for local VS Code / Antigravity `Ctrl+Shift+V` preview). First used in `docs/plans/historical/R75_I2C_ASYNC_AND_PA1010D_REWRITE_PLAN_2026-12-15.md`.
