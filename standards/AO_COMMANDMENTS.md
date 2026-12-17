@@ -46,7 +46,7 @@ This document now lives in `standards/` as the project rule set for application 
 
 ### IV. Never block inside a handler. Period.
 **Source:** Samek, Application Note PDF — "Active objects should not block internally, period."
-**How to apply:** No `sleep_ms()`, no busy-wait on hardware, no I2C reads that could take >1 ms, no `flash_safe_execute()`, no serial writes that could stall. If the peripheral is slow, use start/poll. If you must wait on time, use `QTimeEvt`.
+**How to apply:** No `sleep_ms()`, no busy-wait on hardware, no I2C reads that could take >1 ms, no `flash_safe_execute()`, no serial writes that could stall, and no blocking CLI or `[debug]` diagnostic loops (including serial input waits like `getchar_timeout_us()` or bench RF/DIO captures inside `AO_RCOS` or `AO_Radio`). If the peripheral or bench command is slow, use DMA or start/poll driven by a tick hook. If you must wait on time, use `QTimeEvt`.
 **Why:** Under our cooperative QV scheduler, a blocked handler stalls the entire dispatch loop. Timer ISRs keep firing and post events; queues fill up; we assert on `qf_actq` overflow. See LL Entry 32.
 
 ### V. Read-only `const*` accessors are safe **only** within cooperative single-core dispatch context.
@@ -118,4 +118,5 @@ If fewer than three hold, it's a module.
 ## Revision history
 
 - **2026-04-21** — Initial authoring. Stage T Batch B prelim.
+- **2026-12-16** — Explicitly included CLI and `[debug]` diagnostic handlers in Commandment IV (triggered by Stage 0.5C `AO_Telemetry` `qf_actq id=130` queue overflow).
 - **2026-11-26** — Moved from `docs/decisions/AO_COMMANDMENTS.md` to `standards/AO_COMMANDMENTS.md`.

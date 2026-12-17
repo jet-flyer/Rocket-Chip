@@ -68,6 +68,12 @@ Moved from the root board 2026-10-21 (root row: COP-P open checks, item 4, "lock
 
 ---
 
+## CCSDS-driven LED and notification bridge (OPEN) (2026-12-16)
+
+Replace the Station LoRa-only RSSI LED bar logic (`src/active_objects/ao_radio.cpp` `handle_rssi_bar()` -> `AO_LedEngine`) with a CCSDS-driven link-state notification surface (MAC hailing/connecting, active session, COP-P sync/loss, and signal quality across both LoRa and FSK bearers). Keep Starcom core (`starcom/src/ccsds/`) strictly protocol-pure; place the CCSDS-to-notification mapping in a non-core Starcom layer (adapter/helper) so RocketChip's `AO_LedEngine` only renders hardware LEDs. Tied to `COP-P sync indication` above.
+
+---
+
 ## Prox-1 timing services and time correlation (OPEN) (2026-12-12)
 
 Not implemented. 211.0-B-6 §5 gives time tag collection and correlation (§5.2 M, §5.3 O) and time distribution (§5.4.1 M, TIME DISTRIBUTION directive, time in CUC per §5.4.2). The time reference point is "defined by the enterprise" (§5.2.4), so it also belongs on the "Project choices" row. Today the core has none of it: `docs/CONFORMANCE.md` DLL-55 to DLL-60 are Gaps (register X22-X26), `docs/COVERAGE.md` §5 is 0, and the 211.2-B-3 §3.5.6 / §3.6.8 time tags are 0. This is the CCSDS route for a vehicle with no GPS: the station distributes time, or the ground correlates the clock count after the flight. Tied to the RC time rule (root whiteboard, "Time rule: internal time follows the aerospace standard"; `docs/reports/2026-12-12_item4-plan-review.md`, Time section). Needs Nathan's go before a plan step.
