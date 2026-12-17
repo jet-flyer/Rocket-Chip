@@ -19,7 +19,9 @@ constexpr uint32_t kModeSettleMs = 10U;
 
 constexpr uint8_t kOpModeCompareMask = 0x87U;
 constexpr uint8_t kOpModePollMax = 64U;
-constexpr uint32_t kOpModePollUs = 1000U;
+constexpr uint32_t kOpModePollUs = 3000U;
+constexpr uint64_t kOpModePollStepUs = 50ULL;
+constexpr uint64_t kFskRxFsRxSettleUs = 500ULL;
 
 constexpr uint8_t kImageCalPollMax = 128U;
 constexpr uint32_t kImageCalTimeoutUs = 20000U;
@@ -45,6 +47,13 @@ uint8_t readback_mask_for(uint8_t reg) {
 
 uint8_t modem_lrm_bit(Sx1276Modem modem) {
     return (modem == Sx1276Modem::kLoRa) ? sx1276::kLoRaMode : sx1276::kFskMode;
+}
+
+void record_opmode_state(Sx1276Core* core, uint8_t opmode_val) {
+    core->op_mode = static_cast<uint8_t>(opmode_val & sx1276::kModeMask);
+    core->active_modem = ((opmode_val & sx1276::kLoRaMode) != 0U)
+        ? Sx1276Modem::kLoRa
+        : Sx1276Modem::kFsk;
 }
 
 }  // namespace
@@ -119,17 +128,52 @@ bool sx1276_core_write_opmode(Sx1276Core* core, uint8_t val) {
     for (uint8_t i = 0U; i < kOpModePollMax; ++i) {
         got = spi_bus_read_reg(core->cs_pin, sx1276::reg::kOpMode);
         if ((got & kOpModeCompareMask) == (val & kOpModeCompareMask)) {
-            core->op_mode = static_cast<uint8_t>(val & sx1276::kModeMask);
-            core->active_modem = ((val & sx1276::kLoRaMode) != 0U)
-                ? Sx1276Modem::kLoRa
-                : Sx1276Modem::kFsk;
+            record_opmode_state(core, val);
             return true;
         }
         if ((time_us_64() - t0) >= kOpModePollUs) {
             break;
         }
+        busy_wait_us(kOpModePollStepUs);
     }
     log_write_mismatch(sx1276::reg::kOpMode, val, got);
+    core->reg_write_ok = false;
+    return false;
+}
+
+bool sx1276_core_enter_fsk_rx(Sx1276Core* core) {
+    if (core == nullptr) {
+        return false;
+    }
+    constexpr uint8_t want =
+        static_cast<uint8_t>(sx1276::kFskMode | sx1276::mode::kRxContinuous);
+    constexpr uint8_t fsrx =
+        static_cast<uint8_t>(sx1276::kFskMode | sx1276::mode::kFsRx);
+    spi_bus_write_reg(core->cs_pin, sx1276::reg::kOpMode, want);
+    const uint64_t t0 = time_us_64();
+    uint8_t got = 0U;
+    for (uint8_t i = 0U; i < kOpModePollMax; ++i) {
+        got = spi_bus_read_reg(core->cs_pin, sx1276::reg::kOpMode);
+        const uint8_t masked = static_cast<uint8_t>(got & kOpModeCompareMask);
+        if (masked == want) {
+            record_opmode_state(core, want);
+            return true;
+        }
+        const uint64_t elapsed_us = time_us_64() - t0;
+        if ((masked == fsrx) && (elapsed_us >= kFskRxFsRxSettleUs)) {
+            record_opmode_state(core, want);
+            return true;
+        }
+        if (elapsed_us >= kOpModePollUs) {
+            break;
+        }
+        busy_wait_us(kOpModePollStepUs);
+    }
+    if ((got & kOpModeCompareMask) == fsrx) {
+        record_opmode_state(core, want);
+        return true;
+    }
+    log_write_mismatch(sx1276::reg::kOpMode, want, got);
     core->reg_write_ok = false;
     return false;
 }

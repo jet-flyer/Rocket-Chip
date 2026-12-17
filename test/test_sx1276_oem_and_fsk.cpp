@@ -29,6 +29,8 @@ struct RegWrite {
 uint8_t g_regs[256] = {};
 std::vector<RegWrite> g_writes;
 bool g_image_cal_stuck = false;
+bool g_force_opmode_readback = false;
+uint8_t g_forced_opmode_val = 0U;
 constexpr uint8_t kCs = 10U;
 constexpr uint8_t kRst = 11U;
 constexpr uint8_t kIrq = 12U;
@@ -40,6 +42,8 @@ void reset_fake() {
     for (uint8_t& r : g_regs) { r = 0U; }
     g_writes.clear();
     g_image_cal_stuck = false;
+    g_force_opmode_readback = false;
+    g_forced_opmode_val = 0U;
     g_regs[sx1276::reg::kVersion] = sx1276::kVersionExpected;
 }
 
@@ -63,6 +67,9 @@ bool spi_bus_init(void) { return true; }
 bool spi_bus_ready(void) { return true; }
 uint8_t spi_bus_read_reg(uint8_t cs_pin, uint8_t reg) {
     (void)cs_pin;
+    if ((reg == sx1276::reg::kOpMode) && g_force_opmode_readback) {
+        return g_forced_opmode_val;
+    }
     return g_regs[reg];
 }
 void spi_bus_write_reg(uint8_t cs_pin, uint8_t reg, uint8_t val) {
@@ -293,4 +300,32 @@ TEST(Sx1276OemAndFsk, FskContinuousTxOokTransitionKillAndRxSample) {
 
     ASSERT_EQ(sx1276_fsk_stop_rx(&fsk), Sx1276Status::kOk);
     EXPECT_FALSE(fsk.rx_streaming);
+}
+
+TEST(Sx1276OemAndFsk, FskStartRxAcceptsFsRxPreCarrierAndRejectsBadMode) {
+    reset_fake();
+    Sx1276Fsk fsk{};
+    ASSERT_EQ(sx1276_fsk_init(&fsk, kCs, kRst, kIrq, make_256k_h05_cfg()), Sx1276Status::kOk);
+
+    // Pre-carrier SX1276 continuous FSK with RxTrigger=PreambleDetect reads 0x04 (FsRx).
+    g_force_opmode_readback = true;
+    g_forced_opmode_val = static_cast<uint8_t>(sx1276::kFskMode | sx1276::mode::kFsRx);
+    EXPECT_EQ(sx1276_fsk_start_rx(&fsk), Sx1276Status::kOk);
+    EXPECT_TRUE(fsk.rx_streaming);
+    EXPECT_TRUE(fsk.core.reg_write_ok);
+    EXPECT_EQ(fsk.core.op_mode, sx1276::mode::kRxContinuous);
+    EXPECT_EQ(fsk.core.active_modem, Sx1276Modem::kFsk);
+    g_force_opmode_readback = false;
+    ASSERT_EQ(sx1276_fsk_stop_rx(&fsk), Sx1276Status::kOk);
+
+    // Standby, LoRa mode, or 0xFF bus glitch must fail kErrSpiVerify and stop PIO RX.
+    for (uint8_t bad_val : {uint8_t{0x01U}, uint8_t{0x85U}, uint8_t{0xFFU}}) {
+        g_force_opmode_readback = true;
+        g_forced_opmode_val = bad_val;
+        EXPECT_EQ(sx1276_fsk_start_rx(&fsk), Sx1276Status::kErrSpiVerify);
+        EXPECT_FALSE(fsk.rx_streaming);
+        EXPECT_FALSE(fsk.core.reg_write_ok);
+        EXPECT_EQ(rc::sx1276_pio_mode(), rc::Sx1276PioMode::kIdle);
+    }
+    g_force_opmode_readback = false;
 }

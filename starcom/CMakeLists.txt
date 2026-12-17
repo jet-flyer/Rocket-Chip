@@ -60,6 +60,11 @@ target_include_directories(starcom
 starcom_set_core_flags(starcom)
 starcom_apply_sanitizer(starcom)
 
+set_source_files_properties(
+  src/ccsds/conv.cpp
+  src/ccsds/cs_stream.cpp
+  PROPERTIES COMPILE_OPTIONS "$<$<CXX_COMPILER_ID:GNU,Clang>:-O3>")
+
 if(STARCOM_BUILD_HOST_ADAPTERS)
   add_subdirectory(adapters/host)
 endif()

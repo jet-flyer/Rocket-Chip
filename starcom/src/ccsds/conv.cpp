@@ -22,9 +22,9 @@ constexpr std::uint32_t kG2 = 0b1011011U;
 constexpr std::uint32_t kConvRegMask = 0x3FU;
 constexpr std::size_t kConvBranchTableSize = 128U;
 constexpr std::uint8_t kConvPairMask = 0x03U;
-constexpr std::size_t kConvStatePreMask = 0x3EU;
-constexpr std::uint32_t kConvInBitShift = 5U;
 constexpr std::uint16_t kConvMaxMetric = 0xFFFFU;
+constexpr std::uint16_t kConvRenormThresh = 0x4000U;
+constexpr std::size_t kConvHalfStates = kConvStates / 2U;
 
 consteval std::array<std::uint8_t, kConvBranchTableSize> makeBranchTable() noexcept
 {
@@ -40,6 +40,29 @@ consteval std::array<std::uint8_t, kConvBranchTableSize> makeBranchTable() noexc
 }
 
 constexpr std::array<std::uint8_t, kConvBranchTableSize> kBranchOut = makeBranchTable();
+
+consteval bool verifyButterflyTable() noexcept
+{
+  for (std::size_t s = 0U; s < kConvHalfStates; ++s)
+  {
+    const std::uint8_t b = kBranchOut[s << 1U];
+    if (kBranchOut[(s << 1U) | 1U] != static_cast<std::uint8_t>(b ^ 3U))
+    {
+      return false;
+    }
+    if (kBranchOut[(s + kConvHalfStates) << 1U] != static_cast<std::uint8_t>(b ^ 3U))
+    {
+      return false;
+    }
+    if (kBranchOut[((s + kConvHalfStates) << 1U) | 1U] != b)
+    {
+      return false;
+    }
+  }
+  return true;
+}
+
+static_assert(verifyButterflyTable(), "K=7 G1/G2 butterfly symmetry invariant broken");
 
 // 131.0-B-6 §4.3.1: 2-bit hard-decision Hamming distance.
 constexpr std::uint16_t kHamming2[4U][4U] = {
@@ -58,8 +81,66 @@ void resetDecoderTrellis(ConvDec& dec) noexcept
   dec.err_ring.fill(0U);
   dec.pairs_fed = 0U;
   dec.err_sum = 0U;
+  dec.prev_min_m = 0U;
   dec.err_pos = 0U;
   dec.err_fill = 0U;
+  dec.buf_idx = 0U;
+}
+
+void renormalizeMetrics(std::array<std::uint16_t, kConvStates>& m, std::uint16_t min_m) noexcept
+{
+  for (std::size_t s = 0U; s < kConvStates; ++s)
+  {
+    m[s] = static_cast<std::uint16_t>(m[s] - min_m);
+  }
+}
+
+std::size_t stepButterflies(std::uint8_t sym,
+                            std::array<std::uint16_t, kConvStates> const& cur_m,
+                            std::array<std::uint64_t, kConvStates> const& cur_p,
+                            std::array<std::uint16_t, kConvStates>& nxt_m,
+                            std::array<std::uint64_t, kConvStates>& nxt_p,
+                            std::uint16_t& min_m_out) noexcept
+{
+  std::uint16_t min_lo = kConvMaxMetric;
+  std::uint16_t min_hi = kConvMaxMetric;
+  std::size_t best_lo = 0U;
+  std::size_t best_hi = kConvHalfStates;
+  for (std::size_t s = 0U; s < kConvHalfStates; ++s)
+  {
+    const std::size_t p0 = s << 1U;
+    const std::size_t p1 = p0 | 1U;
+    const std::uint16_t d0 = kHamming2[sym][kBranchOut[p0]];
+    const std::uint16_t d1 = static_cast<std::uint16_t>(2U - d0);
+
+    const std::uint16_t m0 = static_cast<std::uint16_t>(cur_m[p0] + d0);
+    const std::uint16_t m1 = static_cast<std::uint16_t>(cur_m[p1] + d1);
+    const bool lo_p0 = (m0 <= m1);
+    const std::uint16_t cm_lo = lo_p0 ? m0 : m1;
+    nxt_m[s] = cm_lo;
+    nxt_p[s] = cur_p[lo_p0 ? p0 : p1] << 1ULL;
+    if (cm_lo < min_lo)
+    {
+      min_lo = cm_lo;
+      best_lo = s;
+    }
+
+    const std::uint16_t n0 = static_cast<std::uint16_t>(cur_m[p0] + d1);
+    const std::uint16_t n1 = static_cast<std::uint16_t>(cur_m[p1] + d0);
+    const bool hi_p0 = (n0 <= n1);
+    const std::uint16_t cm_hi = hi_p0 ? n0 : n1;
+    const std::size_t s_hi = s + kConvHalfStates;
+    nxt_m[s_hi] = cm_hi;
+    nxt_p[s_hi] = (cur_p[hi_p0 ? p0 : p1] << 1ULL) | 1ULL;
+    if (cm_hi < min_hi)
+    {
+      min_hi = cm_hi;
+      best_hi = s_hi;
+    }
+  }
+  const bool take_hi = (min_hi < min_lo);
+  min_m_out = take_hi ? min_hi : min_lo;
+  return take_hi ? best_hi : best_lo;
 }
 
 void recordNodeSyncError(ConvDec& dec, std::uint16_t min_metric) noexcept
@@ -150,43 +231,33 @@ void convDecodeInit(ConvDec& dec, bool auto_node_sync) noexcept
 bool convDecodePair(ConvDec& dec, std::uint8_t rx_pair, std::uint8_t& bit_out) noexcept
 {
   const std::uint8_t sym = static_cast<std::uint8_t>(rx_pair & kConvPairMask);
+  const bool flip = ((dec.buf_idx & 1U) != 0U);
+  auto& cur_m = flip ? dec.next_metric : dec.metric;
+  auto& nxt_m = flip ? dec.metric : dec.next_metric;
+  auto& cur_p = flip ? dec.next_path : dec.path;
+  auto& nxt_p = flip ? dec.path : dec.next_path;
+
   std::uint16_t min_m = kConvMaxMetric;
-  std::size_t best_state = 0U;
-
-  for (std::size_t s = 0U; s < kConvStates; ++s)
+  const std::size_t best_state = stepButterflies(sym, cur_m, cur_p, nxt_m, nxt_p, min_m);
+  const std::uint16_t step_err = static_cast<std::uint16_t>(min_m - dec.prev_min_m);
+  if (min_m >= kConvRenormThresh)
   {
-    const std::size_t p0 = (s << 1U) & kConvStatePreMask;
-    const std::size_t p1 = p0 | 1U;
-    const std::uint64_t in_bit = (static_cast<std::uint64_t>(s) >> kConvInBitShift) & 1ULL;
-    const std::uint8_t out0 = kBranchOut[s << 1U];
-    const std::uint8_t out1 = kBranchOut[(s << 1U) | 1U];
-    const std::uint16_t m0 = static_cast<std::uint16_t>(dec.metric[p0] + kHamming2[sym][out0]);
-    const std::uint16_t m1 = static_cast<std::uint16_t>(dec.metric[p1] + kHamming2[sym][out1]);
-    const bool take_p0 = m0 <= m1;
-    const std::uint16_t chosen_m = take_p0 ? m0 : m1;
-    const std::size_t win = take_p0 ? p0 : p1;
-    dec.next_metric[s] = chosen_m;
-    dec.next_path[s] = (dec.path[win] << 1ULL) | in_bit;
-    if (chosen_m < min_m)
-    {
-      min_m = chosen_m;
-      best_state = s;
-    }
+    renormalizeMetrics(nxt_m, min_m);
+    dec.prev_min_m = 0U;
   }
-
-  for (std::size_t s = 0U; s < kConvStates; ++s)
+  else
   {
-    dec.metric[s] = static_cast<std::uint16_t>(dec.next_metric[s] - min_m);
-    dec.path[s] = dec.next_path[s];
+    dec.prev_min_m = min_m;
   }
+  dec.buf_idx = static_cast<std::uint8_t>(dec.buf_idx ^ 1U);
 
-  recordNodeSyncError(dec, min_m);
+  recordNodeSyncError(dec, step_err);
   ++dec.pairs_fed;
   if (dec.pairs_fed <= kConvTraceback)
   {
     return false;
   }
-  bit_out = static_cast<std::uint8_t>((dec.path[best_state] >> kConvTraceback) & 1ULL);
+  bit_out = static_cast<std::uint8_t>((nxt_p[best_state] >> kConvTraceback) & 1ULL);
   return true;
 }
 

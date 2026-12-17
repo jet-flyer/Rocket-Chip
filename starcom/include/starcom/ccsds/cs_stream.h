@@ -149,6 +149,8 @@ struct CsRxSync
   bool carrier_present = true;
   bool stream_locked = false;
   std::uint32_t bits_since_lock = 0U;
+  std::uint32_t scan_win = 0U;
+  bool scan_win_valid = false;
   CsRxStats stats{};
 };
 

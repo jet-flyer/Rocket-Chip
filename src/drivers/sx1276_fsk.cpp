@@ -287,8 +287,7 @@ Sx1276Status sx1276_fsk_start_rx(Sx1276Fsk* dev) {
         return Sx1276Status::kErrBusy;
     }
     sx1276_core_begin_writes(&dev->core);
-    if (!sx1276_core_write_opmode(
-            &dev->core, static_cast<uint8_t>(sx1276::kFskMode | sx1276::mode::kRxContinuous))) {
+    if (!sx1276_core_enter_fsk_rx(&dev->core)) {
         rc::sx1276_pio_rx_stop();
         return Sx1276Status::kErrSpiVerify;
     }

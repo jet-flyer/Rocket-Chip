@@ -234,6 +234,7 @@ void writeRingBit(CsRxSync& r, std::uint8_t bit) noexcept
   if (r.write_bit - r.scan_bit > kCsRxRingBits)
   {
     r.scan_bit = r.write_bit - kCsRxRingBits;
+    r.scan_win_valid = false;
   }
 }
 
@@ -383,8 +384,7 @@ std::uint64_t computeChannelAsmBit23(CsRxSync const& r, std::uint64_t decoded_bi
 
 void updateIdleLock(CsRxSync& r) noexcept
 {
-  if ((r.write_bit - r.scan_bit) >= kCsIdlePnBits &&
-      readRingBits(r, r.scan_bit, kCsIdlePnBits) == kCsIdlePn)
+  if (r.scan_win == kCsIdlePn)
   {
     ++r.stats.idle_pn_hits;
     if (r.carrier_present)
@@ -405,6 +405,14 @@ void advanceScanNoMatch(CsRxSync& r) noexcept
     {
       r.stream_locked = false;
     }
+  }
+  if ((r.write_bit - r.scan_bit) >= kCsIdlePnBits)
+  {
+    r.scan_win = (r.scan_win << 1U) | readRingBit(r, r.scan_bit + (kCsIdlePnBits - 1U));
+  }
+  else
+  {
+    r.scan_win_valid = false;
   }
 }
 
@@ -429,6 +437,7 @@ bool tryValidateCandidate(CsRxSync& r, std::uint64_t asm_bit, std::uint8_t hd,
   {
     ++r.stats.bad_crc_count;
     r.scan_bit = asm_bit + 1ULL;  // Rewind to ASM+1 on CRC error
+    r.scan_win_valid = false;
     return false;
   }
   ++r.stats.frames_ok;
@@ -442,6 +451,7 @@ bool tryValidateCandidate(CsRxSync& r, std::uint64_t asm_bit, std::uint8_t hd,
   step.frame.asm_bit_errors = hd;
   step.frame.bit_phase = static_cast<std::uint8_t>(asm_bit & kOctetBitMask);
   r.scan_bit = frame_bit + ((frame_len + kPltuCrcSize) * 8U);
+  r.scan_win_valid = false;
   return true;
 }
 
@@ -451,8 +461,13 @@ bool tryScanRing(CsRxSync& r, std::span<std::byte> frame_out,
   const std::size_t max_len = normalizeMaxFrameLen(r.cfg.max_frame_length);
   while ((r.write_bit - r.scan_bit) >= kCsIdlePnBits)
   {
+    if (!r.scan_win_valid)
+    {
+      r.scan_win = readRingBits(r, r.scan_bit, kCsIdlePnBits);
+      r.scan_win_valid = true;
+    }
     updateIdleLock(r);
-    const std::uint32_t w24 = readRingBits(r, r.scan_bit, kCsAsmBits);
+    const std::uint32_t w24 = r.scan_win >> 8U;
     const std::uint8_t hd =
         static_cast<std::uint8_t>(std::popcount((w24 ^ kCsAsm24) & kMask24));
     const std::uint8_t max_err =
@@ -482,6 +497,7 @@ bool tryScanRing(CsRxSync& r, std::span<std::byte> frame_out,
         ++r.stats.bad_length_count;
       }
       r.scan_bit = asm_bit + 1ULL;  // Rewind to ASM+1 on invalid header
+      r.scan_win_valid = false;
       continue;
     }
     if ((r.write_bit - frame_bit) < ((frame_len + kPltuCrcSize) * 8U))
@@ -659,6 +675,8 @@ void csRxReset(CsRxSync& r) noexcept
   r.has_decoded_sym = false;
   r.stream_locked = false;
   r.bits_since_lock = 0U;
+  r.scan_win = 0U;
+  r.scan_win_valid = false;
   convDecodeInit(r.conv, true);
 }
 

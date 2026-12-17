@@ -51,6 +51,9 @@ void sx1276_core_begin_writes(Sx1276Core* core);
 // Polled RegOpMode write comparing LongRangeMode | Mode[2:0] (mask 0x87).
 bool sx1276_core_write_opmode(Sx1276Core* core, uint8_t val);
 
+// Enter FSK continuous RX (0x05), allowing post-settle FsRx (0x04) pre-carrier.
+bool sx1276_core_enter_fsk_rx(Sx1276Core* core);
+
 // Checked register write with per-register read-back mask (RegLna 0x1F).
 bool sx1276_core_write_reg(Sx1276Core* core, uint8_t reg, uint8_t val);
 

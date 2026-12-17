@@ -39,9 +39,11 @@ struct ConvDec
   std::array<std::uint8_t, kConvNodeWindow> err_ring{};
   std::uint32_t pairs_fed = 0U;
   std::uint16_t err_sum = 0U;
+  std::uint16_t prev_min_m = 0U;
   std::uint8_t err_pos = 0U;
   std::uint8_t err_fill = 0U;
   std::uint8_t pending_sym = 0U;
+  std::uint8_t buf_idx = 0U;
   bool has_pending_sym = false;
   std::uint8_t symbol_phase = 0U;  // 0 or 1 mod 2 (1-symbol boundary slips)
   std::uint32_t phase_flips = 0U;
