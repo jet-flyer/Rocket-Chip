@@ -185,7 +185,7 @@ TEST(Sx1276OemAndFsk, ModemSwitchUsesSleepAndRuns915MHzImageCal) {
 
     EXPECT_EQ(g_regs[sx1276::reg::kPacketConfig2], 0x00U);  // DataMode = 0 Continuous
     EXPECT_EQ(g_regs[sx1276::reg::kRxConfig], 0x1EU);
-    EXPECT_EQ(g_regs[sx1276::reg::kPreambleDetect], 0xC4U);
+    EXPECT_EQ(g_regs[sx1276::reg::kPreambleDetect], 0xCFU);
     EXPECT_EQ(g_regs[sx1276::reg::kAfcFei], 0x01U);
     EXPECT_EQ(g_regs[sx1276::reg::kPaRamp], 0x49U);         // BT = 0.5 + 40 us
     EXPECT_EQ(g_regs[sx1276::reg::kOcp], sx1276::kOcpRegFor20dBm);

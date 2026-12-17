@@ -102,6 +102,11 @@ bool ao_radio_fsk_ensure_rate(Sx1276Fsk& dev, RadioFskBridge& b,
                               std::uint8_t target_idx, bool for_rx) {
     const std::uint8_t clamped = clamp_fsk_idx(target_idx);
     if (b.chip_idx == clamped) {
+        if (for_rx && !dev.rx_streaming) {
+            starcom::ccsds::csRxSetCarrierPresent(b.rx_sync, false);
+            starcom::ccsds::csRxReset(b.rx_sync);
+            b.carrier_hold_ticks = 0U;
+        }
         return true;
     }
     const Sx1276FskConfig cfg = ao_radio_fsk_cfg_from_idx(clamped, dev.core.freq_hz);

@@ -18,10 +18,10 @@ constexpr uint8_t kRssiInvalidZero = 0x00U;
 constexpr uint8_t kRssiInvalidRaw = 0xFFU;
 constexpr uint8_t kRxCfgPreambleAfcAgc = 0x1EU;
 constexpr uint8_t kRxCfgFixedAgc = 0x09U;
-// RegPreambleDetect (0x1F): On=1, Size=3 bytes (24 bits / 96 chips), Tol=4 chips.
-// TX always leads with 8 bytes (64 bits) of 0x55; 3-byte / 4-chip tolerance suppresses
-// false PreambleDetect triggers on white noise and off-mode LoRa chirps.
-constexpr uint8_t kPreDetThreeBytesOn = 0xC4U;
+// RegPreambleDetect (0x1F): On=1, Size=3 bytes (24 bits / 96 chips), Tol=15 chips
+// (15.625%, matching Semtech's 10/64 default for pre-AFC pull-in at 2k fdev=2 kHz
+// while requiring 24 alternating bits to reject off-mode LoRa chirps).
+constexpr uint8_t kPreDetThreeBytesOn = 0xCFU;
 constexpr uint8_t kPreDetDisabled = 0x2AU;
 constexpr uint8_t kAfcAutoClearOn = 0x01U;
 

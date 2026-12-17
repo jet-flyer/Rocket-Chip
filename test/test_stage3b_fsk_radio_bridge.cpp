@@ -244,8 +244,12 @@ TEST(Stage3bFskRadioBridge, AsymmetricRatesAndChipCacheSkipRedundantSpiWrites) {
     EXPECT_GT(g_bitrate_writes, bw_before_rx);
 
     const uint32_t bw_repeat_rx = g_bitrate_writes;
+    g_tx_bridge.rx_sync.stream_locked = true;
+    g_tx_bridge.carrier_hold_ticks = 3U;
     ASSERT_TRUE(rc::ao_radio_fsk_ensure_rate(fsk, g_tx_bridge, 3U, true));
     EXPECT_EQ(g_bitrate_writes, bw_repeat_rx);  // no redundant SPI rewrite
+    EXPECT_FALSE(starcom::ccsds::csRxStreamLocked(g_tx_bridge.rx_sync));
+    EXPECT_EQ(g_tx_bridge.carrier_hold_ticks, 0U);
 }
 
 TEST(Stage3bFskRadioBridge, ForcedPio2Sm3TimeoutRecoversAndResumesTxRx) {
