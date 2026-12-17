@@ -1,0 +1,93 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Copyright (c) 2025-2026 Rocket Chip Project
+;
+; Production SX1276 Continuous FSK Bitstream Engine on PIO1 (Stage 2a).
+; Uses 13 of 32 shared instruction slots (SM0 TX = 6, SM1 RX = 7).
+;
+; sx1276_fsk_tx (SM0, 6 instructions):
+;   SX1276 DS Rev. 4 §4.2.12.2 Fig. 30: radio outputs DCLK on DIO1 and samples
+;   DATA on DIO2 on DCLK rising edge. Shift 1 MSB-first bit on DCLK low, wait
+;   for DCLK rising edge, and pulse PIO1 IRQ flag 0 at every 32-bit word end
+;   so ISR latches time_us_64() directly against DCLK bit 31.
+;
+; sx1276_fsk_rx (SM1, 7 instructions):
+;   SX1276 DS Rev. 4 §4.2.12.3 Fig. 31: radio updates DATA on DCLK falling
+;   edge and host samples DATA on DCLK rising edge. Wait for DCLK low, wait for
+;   DCLK rising edge, sample 1 MSB-first bit (autopush 32), and pulse PIO1
+;   IRQ flag 1 at every 32-bit word boundary.
+
+.program sx1276_fsk_tx
+.wrap_target
+    set x, 31           ; 32 bits per TX word
+bitloop:
+    wait 0 pin 0        ; in_base = dclk_pin (DIO1)
+    out pins, 1         ; out_base = data_pin (DIO2), autopull 32 MSB-first
+    wait 1 pin 0        ; hold stable across DCLK rising edge
+    jmp x-- bitloop
+    irq 0               ; latch word-end DCLK timestamp in PIO1_IRQ_0
+.wrap
+
+.program sx1276_fsk_rx
+.wrap_target
+    set x, 31           ; 32 bits per RX word
+bitloop:
+    jmp pin bitloop     ; wait for DCLK low (jmp_pin = dclk_pin)
+wait_high:
+    jmp pin sample      ; sample DATA on DCLK rising edge
+    jmp wait_high
+sample:
+    in pins, 1          ; in_base = data_pin (DIO2), autopush 32 MSB-first
+    jmp x-- bitloop
+    irq 1               ; latch word-end DCLK timestamp in PIO1_IRQ_1
+.wrap
+
+% c-sdk {
+static inline void sx1276_fsk_tx_program_init(PIO pio, uint sm, uint offset,
+                                              uint dclk_pin, uint data_pin,
+                                              bool apply_e9_pullup) {
+    pio_sm_config c = sx1276_fsk_tx_program_get_default_config(offset);
+    sm_config_set_in_pins(&c, dclk_pin);
+    sm_config_set_out_pins(&c, data_pin, 1);
+    sm_config_set_out_shift(&c, false, true, 32);
+    sm_config_set_clkdiv(&c, 1.0f);
+
+    pio_gpio_init(pio, dclk_pin);
+    gpio_set_dir(dclk_pin, GPIO_IN);
+    if (apply_e9_pullup) {
+        gpio_pull_up(dclk_pin);
+    } else {
+        gpio_disable_pulls(dclk_pin);
+    }
+
+    pio_gpio_init(pio, data_pin);
+    gpio_disable_pulls(data_pin);
+    pio_sm_set_consecutive_pindirs(pio, sm, dclk_pin, 1, false);
+    pio_sm_set_consecutive_pindirs(pio, sm, data_pin, 1, true);
+
+    pio_sm_init(pio, sm, offset, &c);
+}
+
+static inline void sx1276_fsk_rx_program_init(PIO pio, uint sm, uint offset,
+                                              uint dclk_pin, uint data_pin,
+                                              bool apply_e9_pullup) {
+    pio_sm_config c = sx1276_fsk_rx_program_get_default_config(offset);
+    sm_config_set_jmp_pin(&c, dclk_pin);
+    sm_config_set_in_pins(&c, data_pin);
+    sm_config_set_in_shift(&c, false, true, 32);
+    sm_config_set_clkdiv(&c, 1.0f);
+
+    pio_gpio_init(pio, dclk_pin);
+    pio_gpio_init(pio, data_pin);
+    if (apply_e9_pullup) {
+        gpio_pull_up(dclk_pin);
+        gpio_pull_up(data_pin);
+    } else {
+        gpio_disable_pulls(dclk_pin);
+        gpio_disable_pulls(data_pin);
+    }
+    pio_sm_set_consecutive_pindirs(pio, sm, dclk_pin, 1, false);
+    pio_sm_set_consecutive_pindirs(pio, sm, data_pin, 1, false);
+
+    pio_sm_init(pio, sm, offset, &c);
+}
+%}

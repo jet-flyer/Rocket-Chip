@@ -496,6 +496,7 @@ else()
         # IVP-88: PIO heartbeat watchdog (IVP-89 backup timer is WIP opt-in below)
         src/safety/pio_watchdog.cpp
         src/safety/rf_tx_kill.cpp
+        src/drivers/sx1276_pio_dma.cpp
         src/safety/pyro_edge_logger.cpp
         src/safety/fault_protection.cpp  # OPT-IVP-01: shared MPU + fault handlers
         src/safety/crash_record.cpp      # R-3 audit 2026-05-07: capture-state-then-reset + flight-in-progress sentinel
@@ -706,6 +707,7 @@ else()
         src/notify/notify_backend_audio.cpp
         src/safety/pio_watchdog.cpp
         src/safety/rf_tx_kill.cpp
+        src/drivers/sx1276_pio_dma.cpp
         src/safety/pyro_edge_logger.cpp
         src/safety/fault_protection.cpp  # OPT-IVP-01: shared MPU + fault handlers
         src/safety/crash_record.cpp      # R-3 audit 2026-05-07: capture-state-then-reset + flight-in-progress sentinel
@@ -757,7 +759,6 @@ else()
         pico_generate_pio_header(rocketchip
             ${CMAKE_CURRENT_LIST_DIR}/pio/fsk_spike.pio
         )
-        target_link_libraries(rocketchip hardware_dma)
     endif()
     if(ROCKETCHIP_ENABLE_PIO_BACKUP_TIMER AND NOT ROCKETCHIP_DEV_MODE)
         message(FATAL_ERROR
@@ -843,6 +844,11 @@ else()
         ${CMAKE_CURRENT_LIST_DIR}/pio/rf_tx_kill.pio
     )
 
+    # Stage 2a: Production SX1276 Continuous FSK Bitstream PIO1 TX/RX
+    pico_generate_pio_header(rocketchip
+        ${CMAKE_CURRENT_LIST_DIR}/pio/sx1276_fsk_bitstream.pio
+    )
+
     # IVP-89: PIO backup deployment timer (WIP opt-in, DEV_MODE only)
     if(ROCKETCHIP_DEV_MODE AND ROCKETCHIP_ENABLE_PIO_BACKUP_TIMER)
         pico_generate_pio_header(rocketchip
@@ -854,7 +860,9 @@ else()
     target_link_libraries(rocketchip
         pico_stdlib
         hardware_gpio
-        hardware_pio         # For NeoPixel/WS2812 PIO driver
+        hardware_pio         # For NeoPixel/WS2812 & SX1276 FSK PIO1
+        hardware_dma         # For SX1276 FSK PIO1 TX/RX DMA rings
+        hardware_irq         # For PIO1 word-boundary timestamp ISR
         hardware_pwm         # For discrete RGB status LED
         hardware_clocks      # For clock_get_hz()
         hardware_i2c         # For I2C/QWIIC sensors
@@ -894,7 +902,7 @@ else()
     # `tinyusb_common` are the SDK-public wrappers. Marking them all
     # belt-and-suspenders ensures tinyusb never leaks -I into user code.
     set(PICO_SDK_INTERFACE_LIBS
-        pico_stdlib hardware_gpio hardware_pio hardware_pwm hardware_clocks hardware_i2c
+        pico_stdlib hardware_gpio hardware_pio hardware_dma hardware_irq hardware_pwm hardware_clocks hardware_i2c
         hardware_uart hardware_flash pico_flash pico_multicore
         hardware_exception hardware_watchdog pico_rand hardware_spi
         hardware_xip_cache hardware_adc

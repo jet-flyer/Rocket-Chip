@@ -401,6 +401,18 @@ target_include_directories(test_rf_tx_kill PRIVATE
 target_compile_definitions(test_rf_tx_kill PRIVATE ROCKETCHIP_HOST_TEST=1)
 gtest_discover_tests(test_rf_tx_kill)
 
+# Stage 2a: SX1276 PIO1 + DMA continuous FSK bitstream engine (host test)
+add_executable(test_sx1276_pio_dma
+    test_sx1276_pio_dma.cpp
+    ${CMAKE_SOURCE_DIR}/src/drivers/sx1276_pio_dma.cpp
+    ${CMAKE_SOURCE_DIR}/src/safety/rf_tx_kill.cpp)
+target_link_libraries(test_sx1276_pio_dma PRIVATE Starcom::starcom GTest::gtest_main)
+target_include_directories(test_sx1276_pio_dma PRIVATE
+    ${CMAKE_SOURCE_DIR}/src
+    ${CMAKE_SOURCE_DIR}/include)
+target_compile_definitions(test_sx1276_pio_dma PRIVATE ROCKETCHIP_HOST_TEST=1)
+gtest_discover_tests(test_sx1276_pio_dma)
+
 # IVP-115: Notification engine resolver tests
 add_executable(test_notify
     test_notify.cpp
