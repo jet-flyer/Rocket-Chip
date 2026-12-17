@@ -1152,6 +1152,25 @@ if(Python3_FOUND)
     gtest_discover_tests(test_cs_stream_replay
         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 
+    # Stage 3a: FSK catalog codegen, §B1.2.6 / OD-3 comm map, FSK bearer timing, §9.5 LBH, §3.6(1) guard
+    add_executable(test_stage3a_fsk_catalog_and_guard test_stage3a_fsk_catalog_and_guard.cpp)
+    target_include_directories(test_stage3a_fsk_catalog_and_guard PRIVATE
+        ${RC_PROX_INCLUDE_DIRS}
+        ${RC_VERSION_GENERATED_DIR}
+        ${CMAKE_SOURCE_DIR}/include
+        ${CMAKE_SOURCE_DIR}/src)
+    target_link_libraries(test_stage3a_fsk_catalog_and_guard PRIVATE
+        rc_telemetry Starcom::starcom qep rc_log GTest::gtest_main)
+    gtest_discover_tests(test_stage3a_fsk_catalog_and_guard)
+
+    add_test(NAME fsk_catalog_generated_files
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/fsk_catalog/gen_fsk_catalog.py --check
+        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+    add_test(NAME fsk_catalog_validation
+        COMMAND ${Python3_EXECUTABLE} -m unittest discover -s ${CMAKE_SOURCE_DIR}/tools/fsk_catalog -p "test_*.py" -v
+        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+    set_tests_properties(fsk_catalog_generated_files fsk_catalog_validation PROPERTIES LABELS "python")
+
     add_test(NAME yamcs_mdb_parity
         COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_SOURCE_DIR}/docs/gcs/yamcs/tests/verify_xtce_parity.py

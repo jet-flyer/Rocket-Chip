@@ -456,6 +456,7 @@ TX hard timeout, token-pass failure limit, and the forced-ACQ lost-link action. 
 | `src/active_objects/radio_hsm/radio_hsm_run.c` | QEP constructor, seed, and event dispatcher for `RadioTransceiver` | H5, H7 | safety-critical | 2 | `src/active_objects/radio_hsm/radio_hsm_run.c` |
 | `include/rocketchip/radio_config.h` | Radio settings the TX path reads | H7 | safety-critical | 2 | eval doc G3 |
 | `include/rocketchip/radio_config_table.h` | Rate table the TX timeouts use | H7 | safety-critical | 2 | eval doc G3 |
+| `include/rocketchip/fsk_catalog_gen.h` | Generated 8-rate FSK catalog (`tools/fsk_catalog/gen_fsk_catalog.py`), DS Table 7 & `§3.6(1)` Part 15 power bounds | H7 | safety-critical | 2 | `include/rocketchip/fsk_catalog_gen.h` `kFskCatalogTable` |
 
 The rest of link-state numbers, Prox-1, and COP-P framing carry or display information and do not command. They are in `[not-safety-critical]` because nothing in them arms, deploys or aborts (the NASA 4.2 test), not because of an 882E category. They are still graded SwCI 3 or 4 and not dismissed.
 

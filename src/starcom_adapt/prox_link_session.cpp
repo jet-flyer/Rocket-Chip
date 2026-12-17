@@ -3,6 +3,7 @@
 
 #include "starcom_adapt/prox_link_session.h"
 
+#include "rocketchip/fsk_catalog_gen.h"
 #include "rocketchip/host_build.h"
 #include "rocketchip/job.h"
 #include "starcom/error.h"
@@ -30,26 +31,36 @@ void copy_user(std::span<std::byte> dst, const uint8_t* src,
   }
 }
 
-void load_pending_from_idx(ProxLinkSession& p, std::uint8_t idx) noexcept {
-  p.pending_catalog_idx = idx;
+void load_pending_selection(ProxLinkSession& p,
+                            CommCatalogSelection const& sel) noexcept {
+  p.pending_selection = sel;
+  p.pending_catalog_idx = sel.tx_idx;
   p.pending_catalog_valid = true;
   starcom::ccsds::macLoadPendingCommValue(p.mac,
-                                          comm_value_for_catalog_idx(idx));
+                                          comm_value_for_selection(sel));
 }
 
-bool dispatch_local_comm_change(ProxLinkSession& p, std::uint8_t idx,
+bool selection_valid_for_comm_change(CommCatalogSelection const& sel) noexcept {
+  if (sel.is_fsk) {
+    return fsk_rate_pair_valid(sel.tx_idx, sel.rx_idx, true);
+  }
+  return catalog_idx_fits_nav_rate(sel.tx_idx);
+}
+
+bool dispatch_local_comm_change(ProxLinkSession& p,
+                                CommCatalogSelection const& sel,
                                 starcom::ccsds::Tick now) noexcept {
-  const auto r =
-      proxLocalCommChange(p.mac, comm_value_for_catalog_idx(idx));
+  const auto r = proxLocalCommChange(p.mac, comm_value_for_selection(sel));
   if (!r.routed) {
-    load_pending_from_idx(p, idx);
+    load_pending_selection(p, sel);
     starcom::ccsds::macLocalCommChange(p.mac, now);
     return true;
   }
   if (r.refused) {
     return false;
   }
-  p.pending_catalog_idx = idx;
+  p.pending_selection = sel;
+  p.pending_catalog_idx = sel.tx_idx;
   p.pending_catalog_valid = true;
   return true;
 }
@@ -57,11 +68,34 @@ bool dispatch_local_comm_change(ProxLinkSession& p, std::uint8_t idx,
 void release_held_comm_change(ProxLinkSession& p, starcom::ccsds::Tick now,
                               bool tx_busy) noexcept {
   p.cc_held = false;
-  if (!dispatch_local_comm_change(p, p.cc_held_idx, now)) {
+  if (!dispatch_local_comm_change(p, p.cc_held_selection, now)) {
     p.local_comm_change = false;
     return;
   }
   pump_check_no_frames_pending(p, now, tx_busy);
+}
+
+void clear_lbh(ProxLinkSession& p) noexcept {
+  p.lbh_active = false;
+  p.lbh_carrier_heard = false;
+  p.lbh_deadline = 0U;
+}
+
+void update_lbh_tick(ProxLinkSession& p, starcom::ccsds::Tick now) noexcept {
+  if (!p.lbh_active) {
+    return;
+  }
+  if (p.mac.state != starcom::ccsds::MacState::s80) {
+    p.lbh_active = false;
+    return;
+  }
+  if (now < p.lbh_deadline) {
+    return;
+  }
+  p.lbh_active = false;
+  if (!p.lbh_carrier_heard) {
+    pump_start_session(p, true, now);
+  }
 }
 
 DiagRingRef ring_ref(ProxLinkSession& p) noexcept {
@@ -120,7 +154,7 @@ DirectiveRole classify_directive(ProxLinkSession const& p) noexcept {
 }
 
 void on_comm_change_spdu(ProxLinkSession& p, starcom::ccsds::Tick now,
-                         bool have_pl, starcom::ccsds::MacPlExt const* pl,
+                         CommCatalogSelection const* sel,
                          SpduPos const& at, bool& state_accepted) noexcept {
   if (state_accepted) {
     return;
@@ -131,8 +165,8 @@ void on_comm_change_spdu(ProxLinkSession& p, starcom::ccsds::Tick now,
       state_accepted = true;
       break;
     case DirectiveRole::comm_change:
-      if (have_pl && pl != nullptr) {
-        load_pending_from_idx(p, catalog_idx_from_pl_ext(*pl));
+      if (sel != nullptr) {
+        load_pending_selection(p, *sel);
       }
       starcom::ccsds::macOnRemoteCommChange(p.mac, now);
       if (p.mac.state == starcom::ccsds::MacState::s51) {
@@ -177,8 +211,11 @@ bool dispatch_p_frame_spdu(ProxLinkSession& p, std::span<const std::byte> data,
   bool consumed = false;
   bool state_accepted = false;
   const auto fd = starcom::ccsds::extractType1Directives(data);
+  CommCatalogSelection decoded_sel{};
+  const bool has_sel = decode_comm_directives(fd, decoded_sel);
+  const CommCatalogSelection* sel_ptr = has_sel ? &decoded_sel : nullptr;
   SpduPos at{};
-  at.idx = first_catalog_idx_in_directives(fd);
+  at.idx = has_sel ? decoded_sel.tx_idx : kNoCatalogIdx;
   at.n = static_cast<std::uint8_t>(fd.n);
   for (std::size_t i = 0; i < fd.n; ++i) {
     const auto chunk = fd.d[i];
@@ -189,14 +226,14 @@ bool dispatch_p_frame_spdu(ProxLinkSession& p, std::span<const std::byte> data,
       const auto pl = starcom::ccsds::decodeSetPlExt(chunk);
       if (pl) {
         consumed = true;
-        on_comm_change_spdu(p, now, true, &*pl, at, state_accepted);
+        on_comm_change_spdu(p, now, sel_ptr, at, state_accepted);
       }
     } else if (type == starcom::ccsds::kSetTxDirectiveType ||
                type == starcom::ccsds::kSetRxDirectiveType) {
       bool is_tx = false;
       if (starcom::ccsds::decodeSetPhy(chunk, &is_tx)) {
         consumed = true;
-        on_comm_change_spdu(p, now, false, nullptr, at, state_accepted);
+        on_comm_change_spdu(p, now, sel_ptr, at, state_accepted);
       }
     } else if (type == starcom::ccsds::kSetControlDirectiveType) {
       dispatch_set_control(p, chunk, now, consumed);
@@ -333,9 +370,12 @@ void pump_init(ProxLinkSession& p, starcom::ccsds::Scid local,
   p.local_scid = local;
   p.remote_scid = remote;
   p.pending_catalog_valid = false;
+  p.pending_selection = CommCatalogSelection{};
   p.remote_apply_now = false;
   p.local_comm_change = false;
   p.cc_held = false;
+  p.cc_held_selection = CommCatalogSelection{};
+  clear_lbh(p);
   p.air_heard = false;
   p.last_air_tick = 0;
   p.rx_off_for_tx = false;
@@ -494,6 +534,9 @@ void pump_note_modem_sample(ProxLinkSession& p,
                             starcom::ccsds::Tick now) noexcept {
   const auto t = phy_bridge_advance_clock(p.phy_now, now);
   phy_bridge_note_evidence(p.phy, p.rx_off_for_tx, p.phy_now, p.mac, s, t);
+  if (p.lbh_active && p.mac.carrier_acquired) {
+    p.lbh_carrier_heard = true;
+  }
   note_state(p);
 }
 
@@ -502,6 +545,11 @@ void pump_cancel_comm_change(ProxLinkSession& p) noexcept {
   p.cc_held = false;
   p.remote_apply_now = false;
   p.pending_catalog_valid = false;
+  p.pending_selection = CommCatalogSelection{};
+  if (p.mac.hail_cv.has_pl_tx && pl_ext_is_fsk(p.mac.hail_cv.pl_tx)) {
+    starcom::ccsds::macLoadHailCommValue(p.mac, p.mac.hail_cv);
+    return;
+  }
   starcom::ccsds::macLoadHailCommValue(
       p.mac, comm_value_for_catalog_idx(pump_hail_catalog_idx(p)));
 }
@@ -533,6 +581,7 @@ void pump_tick(ProxLinkSession& p, starcom::ccsds::Tick now,
   const auto notify_before = p.mac.notify;
   starcom::ccsds::macTick(p.mac, now);
   diag_note_tick_turn(ring_ref(p), p.turn_cause, p.mac, before, notify_before);
+  update_lbh_tick(p, now);
   note_state(p);
   if (p.mac.resync_abort) {
     starcom::ccsds::coppInitialize(p.copp);
@@ -555,6 +604,7 @@ starcom::ccsds::Tick pump_synch_timeout_ms() noexcept {
 
 void pump_power_on_session(ProxLinkSession& p, bool caller,
                            starcom::ccsds::Tick now) noexcept {
+  clear_lbh(p);
   if (!caller) {
     pump_start_session(p, false, now);
     return;
@@ -566,6 +616,21 @@ void pump_power_on_session(ProxLinkSession& p, bool caller,
   note_state(p);
 }
 
+void pump_power_on_listen_before_hail(
+    ProxLinkSession& p, bool caller, starcom::ccsds::Tick now,
+    starcom::ccsds::Tick listen_window_ms) noexcept {
+  if (!caller) {
+    pump_start_session(p, false, now);
+    return;
+  }
+  pump_power_on_session(p, true, now);
+  if (listen_window_ms > 0U) {
+    p.lbh_active = true;
+    p.lbh_carrier_heard = false;
+    p.lbh_deadline = now + listen_window_ms;
+  }
+}
+
 void pump_on_phy_applied(ProxLinkSession& p) noexcept {
   pump_cancel_comm_change(p);
   rc::radio_top::tracker_roll_contact(p.phy);
@@ -573,6 +638,7 @@ void pump_on_phy_applied(ProxLinkSession& p) noexcept {
 
 void pump_start_session(ProxLinkSession& p, bool caller,
                         starcom::ccsds::Tick now) noexcept {
+  clear_lbh(p);
   p.local_comm_change = false;
   p.cc_held = false;
   p.remote_apply_now = false;
@@ -630,9 +696,11 @@ bool pump_catalog_fits(std::uint8_t idx) noexcept {
   return catalog_idx_fits_nav_rate(idx);
 }
 
-bool pump_begin_comm_change(ProxLinkSession& p, std::uint8_t idx,
-                            starcom::ccsds::Tick now, bool tx_busy) noexcept {
-  if (!catalog_idx_fits_nav_rate(idx)) {
+bool pump_begin_modem_comm_change(ProxLinkSession& p,
+                                  CommCatalogSelection const& sel,
+                                  starcom::ccsds::Tick now,
+                                  bool tx_busy) noexcept {
+  if (!selection_valid_for_comm_change(sel)) {
     return false;
   }
   if (p.cc_held) {
@@ -641,12 +709,13 @@ bool pump_begin_comm_change(ProxLinkSession& p, std::uint8_t idx,
   if (p.mac.duplex == starcom::ccsds::MacDuplex::half &&
       p.mac.state == starcom::ccsds::MacState::s56 && p.mac.y == 0) {
     p.cc_held = true;
-    p.cc_held_idx = idx;
+    p.cc_held_idx = sel.tx_idx;
+    p.cc_held_selection = sel;
     p.local_comm_change = true;
     p.remote_apply_now = false;
     return true;
   }
-  if (!dispatch_local_comm_change(p, idx, now)) {
+  if (!dispatch_local_comm_change(p, sel, now)) {
     return false;
   }
   p.local_comm_change = true;
@@ -656,14 +725,35 @@ bool pump_begin_comm_change(ProxLinkSession& p, std::uint8_t idx,
   return true;
 }
 
+bool pump_begin_comm_change(ProxLinkSession& p, std::uint8_t idx,
+                            starcom::ccsds::Tick now, bool tx_busy) noexcept {
+  return pump_begin_modem_comm_change(
+      p, CommCatalogSelection{false, idx, idx}, now, tx_busy);
+}
+
+bool pump_begin_fsk_comm_change(ProxLinkSession& p, std::uint8_t tx_fsk_idx,
+                                std::uint8_t rx_fsk_idx,
+                                starcom::ccsds::Tick now,
+                                bool tx_busy) noexcept {
+  return pump_begin_modem_comm_change(
+      p, CommCatalogSelection{true, tx_fsk_idx, rx_fsk_idx}, now, tx_busy);
+}
+
 std::uint8_t pump_catalog_from_pl(
     starcom::ccsds::MacPlExt const& pl) noexcept {
   return catalog_idx_from_pl_ext(pl);
 }
 
 std::uint8_t pump_hail_catalog_idx(ProxLinkSession const& p) noexcept {
-  return p.mac.hail_cv.has_pl_tx ? catalog_idx_from_pl_ext(p.mac.hail_cv.pl_tx)
-                                 : kNoCatalogIdx;
+  if (!p.mac.hail_cv.has_pl_tx) {
+    return kNoCatalogIdx;
+  }
+  if (pl_ext_is_fsk(p.mac.hail_cv.pl_tx)) {
+    return rc::fsk_catalog_find_by_phy(
+        p.mac.hail_cv.tx.data_rate, p.mac.hail_cv.tx.encoding,
+        p.mac.hail_cv.pl_tx.rate_table);
+  }
+  return catalog_idx_from_pl_ext(p.mac.hail_cv.pl_tx);
 }
 
 bool pump_set_max_frame_length(ProxLinkSession& p,

@@ -43,4 +43,9 @@ starcom::ccsds::MacMib flight_mac_mib(starcom::ccsds::Scid local) noexcept {
   return build_prox_mib(kLoraBearerTiming, local);
 }
 
+starcom::ccsds::MacMib flight_mac_mib_for_modem(
+    starcom::ccsds::Scid local, bool fsk) noexcept {
+  return build_prox_mib(fsk ? kFskBearerTiming : kLoraBearerTiming, local);
+}
+
 }  // namespace rc::starcom_adapt

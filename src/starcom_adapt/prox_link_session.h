@@ -61,11 +61,17 @@ struct ProxLinkSession {
   starcom::ccsds::Scid remote_scid{};
   std::uint8_t pending_catalog_idx = 0;
   bool pending_catalog_valid = false;
+  CommCatalogSelection pending_selection{};
   bool remote_apply_now = false;
   bool local_comm_change = false;
   // Local COMM_CHANGE held while S56 with Y=0 finishes (released on pump_tick).
   bool cc_held = false;
   std::uint8_t cc_held_idx = 0;
+  CommCatalogSelection cc_held_selection{};
+  // §9.5 Station listen-before-hail state while waiting in S80.
+  bool lbh_active = false;
+  bool lbh_carrier_heard = false;
+  starcom::ccsds::Tick lbh_deadline = 0;
   bool air_heard = false;
   starcom::ccsds::Tick last_air_tick = 0;
   // 211.1-B-4 §3.2 CARRIER_ACQUIRED and SYMBOL_INLOCK_STATUS tracker.
@@ -148,6 +154,11 @@ void pump_start_session(ProxLinkSession& p, bool caller,
                         starcom::ccsds::Tick now) noexcept;
 void pump_power_on_session(ProxLinkSession& p, bool caller,
                            starcom::ccsds::Tick now) noexcept;
+// §9.5 Listen-Before-Hail: caller enters S80 and listens for listen_window_ms;
+// quiet channel hails immediately, heard carrier completes full reconnect_wait.
+void pump_power_on_listen_before_hail(
+    ProxLinkSession& p, bool caller, starcom::ccsds::Tick now,
+    starcom::ccsds::Tick listen_window_ms) noexcept;
 void pump_on_phy_applied(ProxLinkSession& p) noexcept;
 starcom::ccsds::Tick pump_reconnect_wait_ms() noexcept;
 starcom::ccsds::Tick pump_synch_timeout_ms() noexcept;
@@ -166,6 +177,14 @@ bool pump_catalog_fits(std::uint8_t idx) noexcept;
 bool pump_begin_comm_change(ProxLinkSession& p, std::uint8_t idx,
                             starcom::ccsds::Tick now,
                             bool tx_busy = false) noexcept;
+bool pump_begin_fsk_comm_change(ProxLinkSession& p, std::uint8_t tx_fsk_idx,
+                                std::uint8_t rx_fsk_idx,
+                                starcom::ccsds::Tick now,
+                                bool tx_busy = false) noexcept;
+bool pump_begin_modem_comm_change(ProxLinkSession& p,
+                                  CommCatalogSelection const& sel,
+                                  starcom::ccsds::Tick now,
+                                  bool tx_busy = false) noexcept;
 void pump_cancel_comm_change(ProxLinkSession& p) noexcept;
 std::uint8_t pump_catalog_from_pl(
     starcom::ccsds::MacPlExt const& pl) noexcept;

@@ -16,6 +16,7 @@
 #include "drivers/sx1276_fsk.h"
 #include "drivers/sx1276_lora.h"
 #include "host_stub_counters.h"
+#include "rocketchip/fsk_catalog_gen.h"
 #include "safety/rf_tx_kill.h"
 
 namespace {
@@ -203,6 +204,20 @@ TEST(Sx1276OemAndFsk, FskRejectsTable7OverflowAndPart15Power) {
         EXPECT_EQ(sx1276_fsk_validate_config(bad_pwr), Sx1276Status::kErrRegulatoryLocked);
         EXPECT_EQ(sx1276_fsk_init(&fsk, kCs, kRst, kIrq, bad_pwr),
                   Sx1276Status::kErrRegulatoryLocked);
+    }
+
+    for (size_t i = 0U; i < rc::kFskCatalogSize; ++i) {
+        const auto& e = rc::kFskCatalogTable[i];
+        Sx1276FskConfig cat_cfg{};
+        cat_cfg.freq_hz = 915000000U;
+        cat_cfg.bitrate_bps = e.symbol_rate_bps;
+        cat_cfg.fdev_hz = e.fdev_hz;
+        cat_cfg.rxbw_reg = e.rxbw_reg;
+        cat_cfg.afcbw_reg = e.afcbw_reg;
+        cat_cfg.bt_shaping = e.bt_shaping;
+        cat_cfg.power_dbm = e.power_dbm;
+        cat_cfg.preamble_detect_afc = e.preamble_detect_afc;
+        EXPECT_EQ(sx1276_fsk_validate_config(cat_cfg), Sx1276Status::kOk);
     }
 }
 

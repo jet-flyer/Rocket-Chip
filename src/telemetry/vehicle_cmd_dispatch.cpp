@@ -49,7 +49,9 @@ bool vehicle_set_radio_power_ok(VehicleCmdState& st, const VehicleCmdEnv& env,
                                 uint8_t new_pwr) {
     const bool allow = (env.tx_high_power_enabled != nullptr) &&
                        env.tx_high_power_enabled(env.ctx);
-    const RadioPowerReject why = radio_power_reject(new_pwr, allow);
+    const bool is_fsk = (env.is_fsk_modem != nullptr) &&
+                        env.is_fsk_modem(env.ctx);
+    const RadioPowerReject why = radio_power_reject_for_modem(new_pwr, allow, is_fsk);
     if (why == RadioPowerReject::kOk) {
         st.reject_reason = 0;
         return true;

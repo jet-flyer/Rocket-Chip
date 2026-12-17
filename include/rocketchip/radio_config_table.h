@@ -65,6 +65,7 @@ enum class RadioPowerReject : uint8_t {
     kOutOfRange = 1,       // below 2 dBm or above 20 dBm
     kNoRegisterCode = 2,   // 18 dBm or 19 dBm
     kOptInRequired = 3,    // 20 dBm and the high-power opt-in is off
+    kRegulatoryLocked = 4, // > 2 dBm narrowband FSK blocked under §3.6(1) Part 15 guard
 };
 
 inline constexpr RadioPowerReject radio_power_reject(uint8_t power_dbm,
@@ -81,6 +82,15 @@ inline constexpr RadioPowerReject radio_power_reject(uint8_t power_dbm,
     return RadioPowerReject::kOk;
 }
 
+inline constexpr RadioPowerReject radio_power_reject_for_modem(uint8_t power_dbm,
+                                                               bool allow_20,
+                                                               bool is_fsk) {
+    if (is_fsk && (power_dbm > 2U)) {
+        return RadioPowerReject::kRegulatoryLocked;
+    }
+    return radio_power_reject(power_dbm, allow_20);
+}
+
 inline const char* radio_power_reject_text(RadioPowerReject why) {
     switch (why) {
     case RadioPowerReject::kOk:
@@ -91,9 +101,20 @@ inline const char* radio_power_reject_text(RadioPowerReject why) {
         return "18-19 not programmable";
     case RadioPowerReject::kOptInRequired:
         return "20 needs opt-in";
+    case RadioPowerReject::kRegulatoryLocked:
+        return "part 15 fsk power locked <= 2 dBm";
     }
     return "unknown";
 }
+
+static_assert(radio_power_reject_for_modem(2, false, true) == RadioPowerReject::kOk,
+              "FSK 2 dBm stays allowed under Part 15");
+static_assert(radio_power_reject_for_modem(3, true, true) == RadioPowerReject::kRegulatoryLocked,
+              "FSK > 2 dBm blocked even with allow_20");
+static_assert(radio_power_reject_for_modem(17, false, true) == RadioPowerReject::kRegulatoryLocked,
+              "FSK 17 dBm blocked under Part 15 guard");
+static_assert(radio_power_reject_for_modem(17, false, false) == RadioPowerReject::kOk,
+              "LoRa 17 dBm stays allowed");
 
 // SX1276 gate: BW 125/250/500, SF 7-12, CR 5-8, power 2-17 or 20, nav 1-50 Hz.
 // 18 dBm and 19 dBm are not legal. 20 dBm still needs the opt-in at SET.

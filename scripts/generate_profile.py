@@ -152,6 +152,17 @@ def parse_cfg(filepath):
     return name, params
 
 
+def validate_radio_regulatory(radio_modem, power_dbm):
+    """Enforce §3.6(1) Part 15 unlicensed narrowband FSK cap (<= 2 dBm)."""
+    if radio_modem == 1 and power_dbm > 2:
+        return (
+            f'RADIO_POWER_DBM = {power_dbm}: narrowband FSK (RADIO_MODEM=1) '
+            f'is locked to <= 2 dBm under §3.6(1) Part 15 guard '
+            f'(kErrRegulatoryLocked)'
+        )
+    return None
+
+
 def validate_and_convert(params):
     """Validate all fields and convert to typed values. Returns (scalars, qr) or exits."""
     result = {}
@@ -266,11 +277,24 @@ def validate_and_convert(params):
         else:
             radio_cfg[cfg_name] = default_val
 
+    radio_modem = 0
+    if 'RADIO_MODEM' in params:
+        try:
+            radio_modem = int(params['RADIO_MODEM'][0])
+            if radio_modem not in (0, 1):
+                errors.append(f'RADIO_MODEM = {radio_modem}: must be 0 (LoRa) or 1 (FSK)')
+        except ValueError:
+            errors.append('RADIO_MODEM: invalid integer')
+    reg_err = validate_radio_regulatory(radio_modem, radio_cfg['RADIO_POWER_DBM'])
+    if reg_err:
+        errors.append(reg_err)
+
     # Check for unknown fields
     known = {f[0] for f in FIELDS}
     known.update(f[3][0] for f in FIELDS if f[2] == 'opt_float')
     known.update(f[0] for f in QR_FIELDS)
     known.update(f[0] for f in RADIO_FIELDS)
+    known.add('RADIO_MODEM')
     known.add('QR_RAMP_STEPS')
     known.add('MET_START')
     known.add('MET_DAYS')

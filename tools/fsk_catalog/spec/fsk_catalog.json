@@ -1,0 +1,137 @@
+{
+  "schema_version": 1,
+  "fxosc_hz": 32000000,
+  "crystal_pair_ppm": 20.0,
+  "carrier_hz_nominal": 915000000,
+  "default_coding": "conv_k7_r12",
+  "default_bt_shaping": 2,
+  "default_preamble_octets": 8,
+  "default_acq_info_bits": 128,
+  "default_tail_info_bits": 128,
+  "default_preamble_detect_afc": true,
+  "hailing_idx": 4,
+  "catalog": [
+    {
+      "name": "fsk_2k",
+      "symbol_rate_bps": 2000,
+      "info_rate_bps": 1000,
+      "fdev_hz": 2000,
+      "rxbw_khz": 25.0,
+      "afcbw_khz": 41.7,
+      "power_dbm": 2,
+      "extended_rate_table": true,
+      "nav_rate_hz": 1,
+      "vehicle_rx_ok": true
+    },
+    {
+      "name": "fsk_4k",
+      "symbol_rate_bps": 4000,
+      "info_rate_bps": 2000,
+      "fdev_hz": 4000,
+      "rxbw_khz": 25.0,
+      "afcbw_khz": 50.0,
+      "power_dbm": 2,
+      "extended_rate_table": false,
+      "nav_rate_hz": 2,
+      "vehicle_rx_ok": true
+    },
+    {
+      "name": "fsk_8k",
+      "symbol_rate_bps": 8000,
+      "info_rate_bps": 4000,
+      "fdev_hz": 4000,
+      "rxbw_khz": 31.25,
+      "afcbw_khz": 50.0,
+      "power_dbm": 2,
+      "extended_rate_table": false,
+      "nav_rate_hz": 5,
+      "vehicle_rx_ok": true
+    },
+    {
+      "name": "fsk_16k",
+      "symbol_rate_bps": 16000,
+      "info_rate_bps": 8000,
+      "fdev_hz": 8000,
+      "rxbw_khz": 41.7,
+      "afcbw_khz": 62.5,
+      "power_dbm": 2,
+      "extended_rate_table": false,
+      "nav_rate_hz": 5,
+      "vehicle_rx_ok": true
+    },
+    {
+      "name": "fsk_32k_hail",
+      "symbol_rate_bps": 32000,
+      "info_rate_bps": 16000,
+      "fdev_hz": 16000,
+      "rxbw_khz": 62.5,
+      "afcbw_khz": 83.3,
+      "power_dbm": 2,
+      "extended_rate_table": false,
+      "nav_rate_hz": 10,
+      "vehicle_rx_ok": true
+    },
+    {
+      "name": "fsk_64k",
+      "symbol_rate_bps": 64000,
+      "info_rate_bps": 32000,
+      "fdev_hz": 32000,
+      "rxbw_khz": 83.3,
+      "afcbw_khz": 125.0,
+      "power_dbm": 2,
+      "extended_rate_table": false,
+      "nav_rate_hz": 10,
+      "vehicle_rx_ok": false
+    },
+    {
+      "name": "fsk_128k",
+      "symbol_rate_bps": 128000,
+      "info_rate_bps": 64000,
+      "fdev_hz": 32000,
+      "rxbw_khz": 125.0,
+      "afcbw_khz": 166.7,
+      "power_dbm": 2,
+      "extended_rate_table": false,
+      "nav_rate_hz": 10,
+      "vehicle_rx_ok": false
+    },
+    {
+      "name": "fsk_256k",
+      "symbol_rate_bps": 256000,
+      "info_rate_bps": 128000,
+      "fdev_hz": 64000,
+      "rxbw_khz": 250.0,
+      "afcbw_khz": 250.0,
+      "power_dbm": 2,
+      "extended_rate_table": false,
+      "nav_rate_hz": 10,
+      "vehicle_rx_ok": false
+    }
+  ],
+  "bench_points": [
+    {
+      "name": "bench_4k8",
+      "symbol_rate_bps": 4800,
+      "info_rate_bps": 2400,
+      "fdev_hz": 4800,
+      "rxbw_khz": 31.25,
+      "afcbw_khz": 50.0,
+      "power_dbm": 2,
+      "extended_rate_table": false,
+      "nav_rate_hz": 2,
+      "vehicle_rx_ok": true
+    },
+    {
+      "name": "bench_38k4",
+      "symbol_rate_bps": 38400,
+      "info_rate_bps": 19200,
+      "fdev_hz": 19200,
+      "rxbw_khz": 62.5,
+      "afcbw_khz": 83.3,
+      "power_dbm": 2,
+      "extended_rate_table": false,
+      "nav_rate_hz": 10,
+      "vehicle_rx_ok": true
+    }
+  ]
+}

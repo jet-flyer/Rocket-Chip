@@ -156,6 +156,14 @@ static bool env_tx_high_power_enabled(void* /*ctx*/) {
     return AO_Radio_tx_high_power_enabled();
 }
 
+static bool env_is_fsk_modem(void* /*ctx*/) {
+#ifndef ROCKETCHIP_HOST_TEST
+    return AO_Radio_active_modem() == Sx1276Modem::kFsk;
+#else
+    return false;
+#endif
+}
+
 static const rc::RadioConfig* env_get_runtime_config(void* /*ctx*/) {
     return AO_Radio_get_runtime_config();
 }
@@ -172,6 +180,7 @@ static rc::VehicleCmdEnv make_vehicle_cmd_env(TelemAo* me) {
     env.publish_beacon_manual = &env_publish_beacon_manual;
     env.is_ground_state       = &env_is_ground_state;
     env.tx_high_power_enabled = &env_tx_high_power_enabled;
+    env.is_fsk_modem          = &env_is_fsk_modem;
     env.get_runtime_config    = &env_get_runtime_config;
     env.request_radio_config  = &env_request_radio_config;
     env.get_gps_sod           = &read_gps_sod;

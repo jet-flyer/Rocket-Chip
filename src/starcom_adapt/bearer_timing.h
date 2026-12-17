@@ -10,8 +10,10 @@
 
 #include "flight_director/mission_profile.h"
 #include "flight_director/mission_profile_data.h"
+#include "rocketchip/fsk_catalog_gen.h"
 #include "rocketchip/radio_config_table.h"
 #include "starcom/ccsds/copp.h"
+#include "starcom/ccsds/cs_stream.h"
 #include "starcom/ccsds/mac.h"
 #include "starcom/ccsds/pltu.h"
 #include "starcom/ccsds/spdu.h"
@@ -238,6 +240,51 @@ constexpr BearerTimingProfile fsk_stub_bearer_timing() noexcept {
   return p;
 }
 
+constexpr starcom::ccsds::Tick fsk_preset_airtime_ms(
+    rc::FskCatalogEntry const& e, std::uint16_t octets) noexcept {
+  const std::uint32_t us = rc::fsk_pltu_airtime_us(e, octets);
+  const starcom::ccsds::Tick ms =
+      static_cast<starcom::ccsds::Tick>((us + 999U) / 1000U);
+  return (ms == 0U) ? 1U : ms;
+}
+
+// Production FSK bearer timing profile derived from generated fsk_catalog_gen.h.
+constexpr BearerTimingProfile fsk_bearer_timing(
+    std::uint8_t hail_fsk_idx = rc::kFskHailingCatalogIdx,
+    std::uint8_t worst_fsk_idx = rc::kFskHailingCatalogIdx) noexcept {
+  const std::uint8_t hail_i =
+      (hail_fsk_idx < rc::kFskCatalogSize) ? hail_fsk_idx
+                                           : rc::kFskHailingCatalogIdx;
+  const std::uint8_t worst_i =
+      (worst_fsk_idx < rc::kFskCatalogSize) ? worst_fsk_idx
+                                            : rc::kFskHailingCatalogIdx;
+  const rc::FskCatalogEntry& hail = rc::kFskCatalogTable[hail_i];
+  const rc::FskCatalogEntry& worst = rc::kFskCatalogTable[worst_i];
+
+  BearerTimingProfile p{};
+  p.carrier_only_ms = kCarrierOnlyMs;
+  p.acquisition_idle_ms = kPeerDeafWindowMs;
+  p.tail_idle_ms = kMacIdleTickMs;
+  p.nav_interval_ms = (hail.nav_rate_hz == 0U)
+      ? 200U
+      : static_cast<starcom::ccsds::Tick>(1000U / hail.nav_rate_hz);
+  p.hail_nav_air_ms =
+      fsk_preset_airtime_ms(hail, rc::kRadioConfigNavPltuBytes);
+  p.worst_nav_air_ms =
+      fsk_preset_airtime_ms(worst, rc::kRadioConfigNavPltuBytes);
+  p.worst_report_air_ms = fsk_preset_airtime_ms(worst, kReportPltuBytes);
+  p.worst_token_air_ms = fsk_preset_airtime_ms(worst, kTokenPltuBytes);
+  p.hail_wait_ms =
+      p.nav_interval_ms +
+      (2U * (p.carrier_only_ms + p.acquisition_idle_ms + p.worst_nav_air_ms)) +
+      kPeerDeafWindowMs + kHailWaitSlackMs;
+  p.hail_lifetime_ms = kHailLifetimeMs;
+  p.los_timeout_ms = kLosTimeoutMs;
+  p.comm_change_lifetime = kCommChangeLifetime;
+  p.air_mtu_bytes = starcom::ccsds::kCsMaxPltuBytes;
+  return p;
+}
+
 constexpr MacSessionWindows compute_mac_windows(
     BearerTimingProfile const& prof) noexcept {
   const starcom::ccsds::Tick turn_ms =
@@ -271,6 +318,9 @@ constexpr MacSessionWindows compute_mac_windows(
 inline constexpr BearerTimingProfile kLoraBearerTiming = lora_bearer_timing();
 inline constexpr MacSessionWindows kLoraMacWindows =
     compute_mac_windows(kLoraBearerTiming);
+inline constexpr BearerTimingProfile kFskBearerTiming = fsk_bearer_timing();
+inline constexpr MacSessionWindows kFskMacWindows =
+    compute_mac_windows(kFskBearerTiming);
 
 static_assert(kLoraBearerTiming.hail_wait_ms == 918U,
               "LoRa bearer Hail_Wait_Duration drifted from 918 ms");
@@ -281,6 +331,16 @@ static_assert(kLoraMacWindows.max_failed_token_passes == 3U,
 static_assert(static_cast<unsigned>(kCommChangeLifetime) + 1U <
                   static_cast<unsigned>(kLoraMacWindows.max_failed_token_passes),
               "Comm_Change_Lifetime + 1 must stay strictly below Maximum_Failed_Token_Passes");
+
+static_assert(kFskBearerTiming.air_mtu_bytes == 2055U,
+              "FSK bearer air MTU must support 2055 B continuous PLTUs");
+static_assert(kFskBearerTiming.hail_wait_ms < kLoraBearerTiming.hail_wait_ms,
+              "FSK hail wait should be shorter than LoRa hail wait");
+static_assert(kFskMacWindows.token_cycle < kLoraMacWindows.token_cycle,
+              "FSK token cycle should be shorter than LoRa token cycle");
+static_assert(static_cast<unsigned>(kCommChangeLifetime) + 1U <
+                  static_cast<unsigned>(kFskMacWindows.max_failed_token_passes),
+              "FSK Comm_Change_Lifetime + 1 must stay strictly below Maximum_Failed_Token_Passes");
 
 // Compatibility aliases preserving existing constant names.
 inline constexpr starcom::ccsds::Tick kDefaultTokenCycleMs =
@@ -294,6 +354,10 @@ starcom::ccsds::MacMib build_prox_mib(BearerTimingProfile const& prof,
 
 // Convenience wrapper using the active LoRa bearer profile.
 starcom::ccsds::MacMib flight_mac_mib(starcom::ccsds::Scid local) noexcept;
+
+// Modem-selected MacMib wrapper (LoRa or FSK).
+starcom::ccsds::MacMib flight_mac_mib_for_modem(
+    starcom::ccsds::Scid local, bool fsk) noexcept;
 
 }  // namespace rc::starcom_adapt
 

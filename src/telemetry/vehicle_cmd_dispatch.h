@@ -47,6 +47,7 @@ struct VehicleCmdEnv {
     void (*publish_beacon_manual)(void* ctx) = nullptr;
     bool (*is_ground_state)(void* ctx) = nullptr;
     bool (*tx_high_power_enabled)(void* ctx) = nullptr;
+    bool (*is_fsk_modem)(void* ctx) = nullptr;
     const RadioConfig* (*get_runtime_config)(void* ctx) = nullptr;
     void (*request_radio_config)(const RadioConfig& cfg, void* ctx) = nullptr;
     bool (*get_gps_sod)(uint32_t* sod_out, void* ctx) = nullptr;
