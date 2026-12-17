@@ -24,6 +24,27 @@ inline constexpr std::size_t kRadioFskRxDrainCap = 512U;
 inline constexpr std::size_t kRadioFskRxFrameCap = 2056U;
 inline constexpr std::uint8_t kRadioFskCarrierHoldTicks = 5U;
 inline constexpr std::uint8_t kRadioFskPollMaxFrames = 4U;
+inline constexpr std::uint32_t kRadioFskLowRateMaxBps = 4000U;
+inline constexpr std::uint32_t kRadioFskLowRateIdleBits = 64U;
+
+inline constexpr std::uint32_t ao_radio_fsk_idle_info_bits(
+    std::uint32_t sym_bps) {
+    return (sym_bps <= kRadioFskLowRateMaxBps)
+        ? kRadioFskLowRateIdleBits
+        : kFskDefaultAcqInfoBits;
+}
+
+inline constexpr std::uint32_t ao_radio_fsk_frame_air_ms(
+    std::uint32_t sym_bps, std::uint16_t pltu_bytes) {
+    if (sym_bps == 0U) {
+        return 0U;
+    }
+    const std::uint32_t idle = ao_radio_fsk_idle_info_bits(sym_bps);
+    const std::uint32_t syms =
+        (static_cast<std::uint32_t>(kFskDefaultPreambleOctets) * 8U) +
+        ((idle + (static_cast<std::uint32_t>(pltu_bytes) * 8U) + idle) * 2U);
+    return ((syms * 1000U) + (sym_bps - 1U)) / sym_bps;
+}
 
 struct RadioFskBridge {
     starcom::ccsds::CsTxStream tx_stream{};

@@ -13,6 +13,7 @@
 #include "ao_telemetry.h"
 #include "ao_telemetry_tx.h"
 #include "ao_radio.h"
+#include "active_objects/ao_radio_fsk.h"
 #include "ao_rf_manager.h"
 #include "ao_notify.h"
 #include "ao_flight_director.h"
@@ -522,12 +523,67 @@ static bool starcom_tx_held_to_spdu() {
     return false;
 }
 
+static uint32_t fsk_active_s50_sym_bps() {
+#ifndef ROCKETCHIP_HOST_TEST
+    const RadioAoState* rs = AO_Radio_get_state();
+    if ((rs == nullptr) || (rs->active_modem != Sx1276Modem::kFsk) ||
+        (g_pump.mac.mode != starcom::ccsds::MacMode::active) ||
+        (g_pump.mac.state != starcom::ccsds::MacState::s50) ||
+        !g_pump.mac.wait_armed) {
+        return 0U;
+    }
+    const uint8_t idx = (rs->fsk_tx_idx < rc::kFskCatalogSize)
+        ? rs->fsk_tx_idx : rc::kFskHailingCatalogIdx;
+    return rc::kFskCatalogTable[idx].symbol_rate_bps;
+#else
+    return 0U;
+#endif
+}
+
+// At 2k/4k FSK, flush an imminent PLCW just before Send_Duration expires so
+// plcw_repeat_interval cannot expire mid-token in S56 and collide with Station's turn.
+static void fsk_s50_flush_imminent_plcw() {
+#ifndef ROCKETCHIP_HOST_TEST
+    const uint32_t sym_bps = fsk_active_s50_sym_bps();
+    if ((sym_bps == 0U) || (sym_bps > rc::kRadioFskLowRateMaxBps) ||
+        g_pump.mac.persistence || g_pump.copp.sys.need_plcw) {
+        return;
+    }
+    const uint32_t guard_ms =
+        rc::ao_radio_fsk_frame_air_ms(sym_bps, 15U) + 80U;
+    if ((g_pump.mac.wait_left <= guard_ms) &&
+        (g_pump.mac.plcw_left <= guard_ms)) {
+        starcom::ccsds::macSetNeedPlcw(g_pump.mac, true);
+    }
+#endif
+}
+
+// Slow FSK (2..16 ksym/s): avoid starting a nav U-frame that would overrun
+// Send_Duration (wait_left) or pipeline behind an active slow TX.
+static bool fsk_s50_nav_fits_send_duration() {
+#ifndef ROCKETCHIP_HOST_TEST
+    const uint32_t sym_bps = fsk_active_s50_sym_bps();
+    if ((sym_bps == 0U) || (sym_bps > 16000U)) {
+        return true;
+    }
+    if (AO_Radio_tx_active() || (g_scTxRing.pending() != 0U)) {
+        return false;
+    }
+    const uint32_t nav_air_ms = rc::ao_radio_fsk_frame_air_ms(
+        sym_bps, rc::kRadioConfigNavPltuBytes);
+    return g_pump.mac.wait_left >= (nav_air_ms + 80U);
+#else
+    return true;
+#endif
+}
+
 static void encode_and_send(TelemAo* me) {
     if (starcom_tx_held_to_spdu()) {
         return;
     }
 
     send_pending_ack_if_any();
+    fsk_s50_flush_imminent_plcw();
 
     // 211.0 table 6-14: NEED_PLCW / seq / exp before a new nav submit.
     if (g_pump.copp.seq_n != 0 || g_pump.copp.exp_full ||
@@ -558,6 +614,9 @@ static void encode_and_send(TelemAo* me) {
     }
     if (!g_scTxRing.room()) {
         // Two frames already posted this run: nav waits one tick (still due next tick).
+        return;
+    }
+    if (!fsk_s50_nav_fits_send_duration()) {
         return;
     }
     g_navTickAcc = 0;

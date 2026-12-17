@@ -145,9 +145,11 @@ bool ao_radio_fsk_start_tx(Sx1276Fsk& dev, RadioFskBridge& b,
     tx_cfg.coding = (entry.phy_encoding == kPhyEncodingConvK7)
         ? starcom::ccsds::CsCoding::conv_k7_r12
         : starcom::ccsds::CsCoding::uncoded;
+    const std::uint32_t idle_bits =
+        ao_radio_fsk_idle_info_bits(entry.symbol_rate_bps);
     tx_cfg.preamble_octets = kFskDefaultPreambleOctets;
-    tx_cfg.acq_bits = kFskDefaultAcqInfoBits;
-    tx_cfg.tail_bits = kFskDefaultTailInfoBits;
+    tx_cfg.acq_bits = idle_bits;
+    tx_cfg.tail_bits = idle_bits;
     starcom::ccsds::csTxStart(b.tx_stream, tx_cfg);
 
     const std::span<const std::byte> pltu_span(

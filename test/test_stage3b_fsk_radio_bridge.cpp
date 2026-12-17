@@ -426,3 +426,49 @@ TEST(Stage3bFskRadioBridge, K7SurvivorRenormalizationAndPhaseFlipRecovery) {
     EXPECT_GE(cap.pltus.size(), 6U);
     EXPECT_EQ(g_rx_bridge.rx_overruns, 0U);
 }
+
+TEST(Stage3bFskRadioBridge, LowRateFskUsesCompactIdleBitsAndFitsTokenWindow) {
+    EXPECT_EQ(rc::ao_radio_fsk_idle_info_bits(2000U), 64U);
+    EXPECT_EQ(rc::ao_radio_fsk_idle_info_bits(4000U), 64U);
+    EXPECT_EQ(rc::ao_radio_fsk_idle_info_bits(8000U), 128U);
+    EXPECT_LE(rc::ao_radio_fsk_frame_air_ms(2000U, 15U), 300U);
+
+    reset_hw();
+    Sx1276Fsk fsk{};
+    ASSERT_EQ(sx1276_fsk_init(&fsk, kCs, kRst, kIrq, rc::ao_radio_fsk_cfg_from_idx(0U)),
+              Sx1276Status::kOk);
+    rc::ao_radio_fsk_bridge_init(g_tx_bridge, 0U, 0U);
+    rc::ao_radio_fsk_bridge_init(g_rx_bridge, 0U, 0U);
+    g_tx_bridge.chip_idx = 0U;
+    g_rx_bridge.chip_idx = 0U;
+
+    const std::vector<uint8_t> pltu = build_test_pltu(91U, 0U, 3U);
+    EXPECT_EQ(pltu.size(), 15U);
+    ASSERT_TRUE(rc::ao_radio_fsk_start_tx(fsk, g_tx_bridge, pltu.data(),
+                                          static_cast<uint16_t>(pltu.size()), false));
+    EXPECT_LE(g_tx_bridge.tx_last_air_us, 310000U);
+    rc::sx1276_pio_test_advance_tx_words(g_tx_bridge.tx_expected_words, 1000ULL);
+    rc::sx1276_pio_test_tx_dma_complete();
+    ASSERT_EQ(rc::ao_radio_fsk_poll_tx(fsk, g_tx_bridge), Sx1276TxPollResult::kDone);
+
+    std::vector<uint32_t> rx_words;
+    const size_t nbytes = g_tx_bridge.tx_expected_words * 4U;
+    const uint8_t* raw = reinterpret_cast<const uint8_t*>(g_tx_bridge.tx_octets);
+    shift_bytes_to_rx_words(raw + rc::kFskDefaultPreambleOctets,
+                            nbytes - rc::kFskDefaultPreambleOctets, 0U, false, rx_words);
+    ASSERT_EQ(sx1276_fsk_start_rx(&fsk), Sx1276Status::kOk);
+    g_regs[sx1276::reg::kIrqFlags1] =
+        sx1276::fsk_irq1::kPreambleDetect | sx1276::fsk_irq1::kRssi;
+    g_regs[sx1276::reg::kRssiValue] = 156U;
+
+    CaptureCtx cap{};
+    rc::radio_top::ModemSample ms{};
+    rc::sx1276_pio_test_push_rx_words(rx_words.data(), static_cast<uint32_t>(rx_words.size()),
+                                      2000ULL);
+    (void)rc::ao_radio_fsk_poll_rx(fsk, g_rx_bridge, ms, &on_pltu_cb, &cap);
+    for (int flush = 0; flush < 3 && cap.pltus.empty(); ++flush) {
+        (void)rc::ao_radio_fsk_poll_rx(fsk, g_rx_bridge, ms, &on_pltu_cb, &cap);
+    }
+    ASSERT_EQ(cap.pltus.size(), 1U);
+    EXPECT_EQ(cap.pltus[0], pltu);
+}
