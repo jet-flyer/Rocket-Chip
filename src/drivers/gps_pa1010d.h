@@ -39,5 +39,6 @@ void gps_pa1010d_init_start(void);
 [[nodiscard]] bool gps_pa1010d_get_last_raw(const uint8_t** buf, size_t* len);
 [[nodiscard]] uint16_t gps_pa1010d_reboot_count(void);
 void gps_pa1010d_get_debug_status(char* buf, size_t len);
+void gps_pa1010d_get_event_trace(char* buf, size_t len);
 
 #endif

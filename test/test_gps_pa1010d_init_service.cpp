@@ -33,6 +33,7 @@ struct FakeI2cBus {
     bool busy_once = false;
     bool in_flight = false;
     bool in_flight_write = false;
+    uint32_t last_abort = 0U;
     uint8_t* active_rx = nullptr;
     size_t active_len = 0;
     std::vector<std::string> written_payloads;
@@ -49,6 +50,7 @@ struct FakeI2cBus {
         busy_once = false;
         in_flight = false;
         in_flight_write = false;
+        last_abort = 0U;
         active_rx = nullptr;
         active_len = 0;
         written_payloads.clear();
@@ -106,6 +108,10 @@ bool pump_poll_cycle(int max_steps = 40) {
 
 bool i2c_master_lines_idle() {
     return g_bus.lines_idle;
+}
+
+uint32_t i2c_master_last_abort_source() {
+    return g_bus.last_abort;
 }
 
 bool i2c_master_reset() {
@@ -378,4 +384,55 @@ TEST_F(GpsPa1010dInitServiceTest, MidSessionPmtk010AcrossBoundaryWaits100msAndRe
         (void)gps_pa1010d_service();
     }
     EXPECT_EQ(g_bus.write_async_starts, writes_after_init + 3);
+}
+
+TEST_F(GpsPa1010dInitServiceTest, Pmtk010Subtype002DoesNotTriggerReinitOrIncrementRst) {
+    push_happy_init_outcomes();
+    gps_pa1010d_init_start();
+    ASSERT_EQ(run_until_terminal(), GpsPa1010dInitStatus::kDone);
+    const int writes_after_init = g_bus.write_async_starts;
+
+    advance_us(600000ULL);
+    g_bus.read_outcomes.push_back({1, 255, make_nmea_packet("$PMTK010,002*2D\r\n")});
+    ASSERT_TRUE(pump_poll_cycle());
+    EXPECT_EQ(gps_pa1010d_reboot_count(), 0U);
+
+    for (int i = 0; i < 25; ++i) {
+        advance_us(15000ULL);
+        (void)gps_pa1010d_service();
+    }
+    EXPECT_EQ(g_bus.write_async_starts, writes_after_init);
+
+    char trace[96] = {};
+    gps_pa1010d_get_event_trace(trace, sizeof(trace));
+    EXPECT_NE(strstr(trace, "010=@"), nullptr);
+    EXPECT_NE(strstr(trace, "(002)"), nullptr);
+    EXPECT_NE(strstr(trace, "o010=1"), nullptr);
+}
+
+TEST_F(GpsPa1010dInitServiceTest, FirstErrorRecordsTimestampStateAndAbortSnapshot) {
+    push_happy_init_outcomes();
+    gps_pa1010d_init_start();
+    ASSERT_EQ(run_until_terminal(), GpsPa1010dInitStatus::kDone);
+
+    advance_us(600000ULL);
+    g_bus.last_abort = 0x07800001U;
+    g_bus.read_outcomes.push_back({-1, -1, {}});
+    ASSERT_TRUE(pump_poll_cycle());
+    EXPECT_FALSE(gps_pa1010d_consume_read_ok());
+
+    char trace1[96] = {};
+    gps_pa1010d_get_event_trace(trace1, sizeof(trace1));
+    EXPECT_NE(strstr(trace1, "err0=@"), nullptr);
+    EXPECT_NE(strstr(trace1, "st=10"), nullptr);
+    EXPECT_NE(strstr(trace1, "ab=0x07800001"), nullptr);
+
+    advance_us(600000ULL);
+    g_bus.last_abort = 0x00010000U;
+    g_bus.read_outcomes.push_back({-1, -1, {}});
+    ASSERT_TRUE(pump_poll_cycle());
+
+    char trace2[96] = {};
+    gps_pa1010d_get_event_trace(trace2, sizeof(trace2));
+    EXPECT_STREQ(trace1, trace2);
 }

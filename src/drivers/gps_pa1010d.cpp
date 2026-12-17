@@ -35,8 +35,11 @@ constexpr uint32_t kSyncInitSleepMs    = 1U;
 constexpr uint32_t kSyncInitMaxSlices  = 1500U;      // P10-2 bound (~1.5 s cap)
 constexpr size_t   kPmtk314Len         = 51U;
 constexpr size_t   kPmtk220Len         = 18U;
-constexpr char     kStartupBanner[]    = "$PMTK010"; // MediaTek startup notice
-constexpr size_t   kStartupBannerLen   = sizeof(kStartupBanner) - 1U;
+constexpr char     kStartupPrefix[]    = "$PMTK010,"; // MediaTek sys msg prefix
+constexpr size_t   kStartupPrefixLen   = sizeof(kStartupPrefix) - 1U;
+constexpr size_t   kStartupCodeLen     = 3U;          // 3-digit subtype (001/002/...)
+constexpr size_t   kStartupBannerLen   = kStartupPrefixLen + kStartupCodeLen;
+constexpr uint32_t kUsPerMs32          = 1000U;
 
 constexpr uint8_t nmea_checksum_constexpr(const char* body) {
     uint8_t c = 0U;
@@ -85,6 +88,14 @@ static bool g_initStartFailed = false;
 static bool g_readFailed = false;
 static int g_pmtkWriteResults[kPmtkCount] = {kPmtkUnset, kPmtkUnset, kPmtkUnset};
 static uint16_t g_rebootCount = 0U;
+static uint16_t g_other010Count = 0U;
+static bool g_hasFirst010 = false;
+static uint32_t g_first010Ms = 0U;
+static char g_last010Code[kStartupCodeLen + 1U] = "---";
+static bool g_hasFirstErr = false;
+static uint32_t g_firstErrMs = 0U;
+static uint8_t g_firstErrState = 0U;
+static uint32_t g_firstErrAbrt = 0U;
 static uint64_t g_nextReinitAllowedUs = 0U;
 static absolute_time_t g_deadline{};
 static uint32_t g_lastPollUs = 0U;
@@ -158,6 +169,43 @@ static void update_from_lwgps() {
     g_data.rmcValid = (lwgps_is_valid(&g_gps) != 0U);
 }
 
+static void record_first_err(GpsState st) {
+    if (g_hasFirstErr) {
+        return;
+    }
+    g_hasFirstErr = true;
+    g_firstErrMs = static_cast<uint32_t>(time_us_64() / kUsPerMs32);
+    g_firstErrState = static_cast<uint8_t>(st);
+    g_firstErrAbrt = i2c_master_last_abort_source();
+}
+
+static void append_hex32(etl::istring& out, uint32_t val) {
+    static constexpr char kHex[] = "0123456789abcdef";
+    for (int shift = 28; shift >= 0; shift -= 4) {
+        const char ch = kHex[(val >> static_cast<unsigned>(shift)) & 0xFU];
+        out.push_back(ch);
+    }
+}
+
+static bool handle_startup_banner_match() {
+    if (memcmp(g_bannerWin, kStartupPrefix, kStartupPrefixLen) != 0) {
+        return false;
+    }
+    memcpy(g_last010Code, g_bannerWin + kStartupPrefixLen, kStartupCodeLen);
+    g_last010Code[kStartupCodeLen] = '\0';
+    if (!g_hasFirst010) {
+        g_hasFirst010 = true;
+        g_first010Ms = static_cast<uint32_t>(time_us_64() / kUsPerMs32);
+    }
+    g_bannerFill = 0U;
+    if (memcmp(g_last010Code, "001", kStartupCodeLen) == 0) {
+        g_rebootCount++;
+        return true;
+    }
+    g_other010Count++;
+    return false;
+}
+
 static bool scan_startup_banner(const uint8_t* data, size_t len) {
     bool found = false;
     for (size_t i = 0; i < len; i++) {
@@ -169,10 +217,7 @@ static bool scan_startup_banner(const uint8_t* data, size_t len) {
             memmove(g_bannerWin, g_bannerWin + 1, kStartupBannerLen - 1U);
             g_bannerWin[kStartupBannerLen - 1U] = ch;
         }
-        if ((g_bannerFill == kStartupBannerLen) &&
-            (memcmp(g_bannerWin, kStartupBanner, kStartupBannerLen) == 0)) {
-            g_rebootCount++;
-            g_bannerFill = 0U;
+        if ((g_bannerFill == kStartupBannerLen) && handle_startup_banner_match()) {
             found = true;
         }
     }
@@ -259,6 +304,9 @@ static GpsPa1010dInitStatus step_pmtk_xfer() {
     }
     if (g_pmtkIdx < kPmtkCount) {
         g_pmtkWriteResults[g_pmtkIdx] = (st > 0) ? res : ((res < 0) ? res : -1);
+    }
+    if ((st < 0) || (res < 0)) {
+        record_first_err(GpsState::kPmtkXfer);
     }
     g_deadline = make_timeout_time_us(static_cast<uint64_t>(kPmtkGapMs) * kUsPerMs);
     g_state = GpsState::kPmtkGap;
@@ -410,6 +458,7 @@ static bool step_poll_idle() {
     g_lastPollUs = now_us;
     if (!i2c_master_read_async_start(kGpsPa1010dAddr, g_raw, kGpsMaxRead,
                                      kGpsReadTimeoutUs)) {
+        record_first_err(GpsState::kRunning);
         g_readFailed = true;
         return true;
     }
@@ -425,6 +474,7 @@ static bool step_poll_xfer() {
     }
     g_state = GpsState::kRunning;
     if ((st < 0) || (result < 0)) {
+        record_first_err(GpsState::kPollXfer);
         g_readFailed = true;
         return true;
     }
@@ -441,6 +491,7 @@ static bool step_poll_refill() {
     g_state = GpsState::kRunning;
     const int len = filter_nmea(g_asyncCount, g_buffer, kGpsMaxRead);
     if (len < 0) {
+        record_first_err(GpsState::kPollRefill);
         g_readFailed = true;
         return true;
     }
@@ -459,6 +510,14 @@ void gps_pa1010d_init_start() {
     g_pmtkWindowHit = false;
     g_readFailed = false;
     g_rebootCount = 0U;
+    g_other010Count = 0U;
+    g_hasFirst010 = false;
+    g_first010Ms = 0U;
+    memcpy(g_last010Code, "---", kStartupCodeLen + 1U);
+    g_hasFirstErr = false;
+    g_firstErrMs = 0U;
+    g_firstErrState = 0U;
+    g_firstErrAbrt = 0U;
     g_nextReinitAllowedUs = 0U;
     g_lastReadLen = 0U;
     for (uint8_t i = 0U; i < kPmtkCount; i++) {
@@ -601,6 +660,38 @@ void gps_pa1010d_get_debug_status(char* buf, size_t len) {
     etl::to_string(g_initialized ? 1 : 0, tmp, true);
     tmp.append("  rst:");
     etl::to_string(static_cast<unsigned>(g_rebootCount), tmp, true);
+    const size_t n = (tmp.size() < (len - 1U)) ? tmp.size() : (len - 1U);
+    memcpy(buf, tmp.data(), n);
+    buf[n] = '\0';
+}
+
+void gps_pa1010d_get_event_trace(char* buf, size_t len) {
+    if ((buf == nullptr) || (len == 0U)) {
+        return;
+    }
+    etl::string<96> tmp;
+    if (!g_hasFirstErr) {
+        tmp.append("err0=none");
+    } else {
+        tmp.append("err0=@");
+        etl::to_string(static_cast<unsigned long>(g_firstErrMs), tmp, true);
+        tmp.append("ms(st=");
+        etl::to_string(static_cast<unsigned>(g_firstErrState), tmp, true);
+        tmp.append(",ab=0x");
+        append_hex32(tmp, g_firstErrAbrt);
+        tmp.append(")");
+    }
+    if (!g_hasFirst010) {
+        tmp.append("  010=none");
+    } else {
+        tmp.append("  010=@");
+        etl::to_string(static_cast<unsigned long>(g_first010Ms), tmp, true);
+        tmp.append("ms(");
+        tmp.append(g_last010Code);
+        tmp.append(")");
+    }
+    tmp.append("  o010=");
+    etl::to_string(static_cast<unsigned>(g_other010Count), tmp, true);
     const size_t n = (tmp.size() < (len - 1U)) ? tmp.size() : (len - 1U);
     memcpy(buf, tmp.data(), n);
     buf[n] = '\0';

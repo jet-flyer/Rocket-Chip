@@ -283,6 +283,10 @@ void cmd_station_gps() {
                static_cast<unsigned long>(i2c_master_last_abort_source()),
                static_cast<unsigned>(i2c_master_last_abort_addr()));
 
+    char gps_trace[96] = { 0 };
+    gps_pa1010d_get_event_trace(gps_trace, sizeof(gps_trace));
+    rc::rc_log("  %s\n", gps_trace);
+
     shared_sensor_data_t snap = {};
     (void)seqlock_read(&g_sensorSeqlock, &snap);
     rc::rc_log("  G=%lu E=%lu RMC=%c GGA=%u sats=%u valid=%u time=%u\n",
