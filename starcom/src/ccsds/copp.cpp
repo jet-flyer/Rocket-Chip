@@ -361,11 +361,74 @@ std::uint8_t coppNextExpFsn(CoppEndpoint& e) noexcept
 std::size_t coppMaxPacketSize(CoppEndpoint const& e) noexcept
 {
   const std::size_t mib_max = e.fop.mib.maximum_packet_size;
-  if (mib_max == 0U || mib_max > kCoppTxSduCap)
+  const std::size_t cap =
+      (mib_max == 0U || mib_max > kCoppTxSduCap) ? kCoppTxSduCap : mib_max;
+  if (e.uslp)
   {
-    return kCoppTxSduCap;
+    return cap;
   }
-  return mib_max;
+  const std::size_t max_frame = coppMaxFrameLength(e);
+  const std::size_t frame_data_cap =
+      (max_frame > kV3HeaderSize) ? (max_frame - kV3HeaderSize) : 0U;
+  return (frame_data_cap < cap) ? frame_data_cap : cap;
+}
+
+// CCSDS 211.0-B-6 §3.2.3.1 c / Annex C (DLL-167): effective Maximum_Frame_Length.
+std::size_t coppMaxFrameLength(CoppEndpoint const& e) noexcept
+{
+  const std::size_t raw = e.fop.mib.maximum_frame_length;
+  if (raw == 0U || raw > kTransferFrameMax)
+  {
+    return kTransferFrameMax;
+  }
+  if (raw < kTransferFrameMin)
+  {
+    return kTransferFrameMin;
+  }
+  return raw;
+}
+
+// CCSDS 211.0-B-6 §3.2.3.1 c / Annex C (DLL-167): update MTU and flush oversized queued SDUs.
+Result<std::size_t> coppSetMaxFrameLength(CoppEndpoint& e,
+                                          std::uint16_t max_frame_len) noexcept
+{
+  if (max_frame_len != 0U &&
+      (max_frame_len < kTransferFrameMin || max_frame_len > kTransferFrameMax))
+  {
+    return tl::unexpected(Error::v3_length_oob);
+  }
+  const std::uint16_t norm =
+      (max_frame_len == 0U) ? static_cast<std::uint16_t>(kTransferFrameMax) : max_frame_len;
+  e.fop.mib.maximum_frame_length = norm;
+  const std::size_t max_sdu = coppMaxPacketSize(e);
+  std::size_t flushed = 0U;
+  if (e.exp_full && e.exp_len > max_sdu)
+  {
+    e.exp_full = false;
+    e.exp_len = 0U;
+    e.exp_user_defined = false;
+    ++flushed;
+  }
+  std::uint8_t keep = 0U;
+  for (std::uint8_t i = 0U; i < e.seq_n; ++i)
+  {
+    if (e.seq_len[i] <= max_sdu)
+    {
+      if (keep != i)
+      {
+        e.seq_q[keep] = e.seq_q[i];
+        e.seq_len[keep] = e.seq_len[i];
+        e.seq_user_defined[keep] = e.seq_user_defined[i];
+      }
+      ++keep;
+    }
+    else
+    {
+      ++flushed;
+    }
+  }
+  e.seq_n = keep;
+  return flushed;
 }
 
 void coppSetRxSink(CoppEndpoint& e, CoppRxSink sink, void* ctx) noexcept
@@ -431,6 +494,14 @@ CoppMib coppClampMib(CoppMib mib) noexcept
   if (mib.maximum_packet_size == 0U || mib.maximum_packet_size > kCoppTxSduCap)
   {
     mib.maximum_packet_size = static_cast<std::uint16_t>(kCoppTxSduCap);
+  }
+  if (mib.maximum_frame_length == 0U || mib.maximum_frame_length > kTransferFrameMax)
+  {
+    mib.maximum_frame_length = static_cast<std::uint16_t>(kTransferFrameMax);
+  }
+  else if (mib.maximum_frame_length < kTransferFrameMin)
+  {
+    mib.maximum_frame_length = static_cast<std::uint16_t>(kTransferFrameMin);
   }
   return mib;
 }
@@ -700,6 +771,11 @@ void coppReceiveUslp(CoppEndpoint& e, PltuView const& pltu) noexcept
 
 void coppReceiveV3(CoppEndpoint& e, PltuView const& pltu) noexcept
 {
+  if (pltu.frame.size() > coppMaxFrameLength(e))
+  {
+    (void)farmPOnFrame(e.farm, e.sys, false, false, 0);
+    return;
+  }
   const auto v3 = decodeV3(pltu.frame);
   if (!v3)
   {

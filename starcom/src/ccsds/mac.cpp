@@ -973,6 +973,14 @@ void macInit(MacSession& m, MacMib const& mib, MacDuplex duplex,
 {
   m = MacSession{};
   m.mib = mib;
+  if (m.mib.maximum_frame_length == 0U || m.mib.maximum_frame_length > kTransferFrameMax)
+  {
+    m.mib.maximum_frame_length = static_cast<std::uint16_t>(kTransferFrameMax);
+  }
+  else if (m.mib.maximum_frame_length < kTransferFrameMin)
+  {
+    m.mib.maximum_frame_length = static_cast<std::uint16_t>(kTransferFrameMin);
+  }
   m.duplex = duplex;
   m.copp = copp;
   m.sys = (copp != nullptr) ? &copp->sys : sys;
@@ -1678,6 +1686,45 @@ void macLoadHailCommValue(MacSession& m, MacCommValue const& cv) noexcept
 void macSetChartDispatch(MacSession& m, MacChartDispatch fn) noexcept
 {
   m.chart_dispatch = fn;
+}
+
+// CCSDS 211.0-B-6 §3.2.3.1 c / Annex C (DLL-167): effective Maximum_Frame_Length.
+std::size_t macMaxFrameLength(MacSession const& m) noexcept
+{
+  const std::size_t raw = m.mib.maximum_frame_length;
+  if (raw == 0U || raw > kTransferFrameMax)
+  {
+    return kTransferFrameMax;
+  }
+  if (raw < kTransferFrameMin)
+  {
+    return kTransferFrameMin;
+  }
+  return raw;
+}
+
+// CCSDS 211.0-B-6 §3.2.3.1 c / Annex C (DLL-167): update dynamic Maximum_Frame_Length.
+Result<std::size_t> macSetMaxFrameLength(MacSession& m, std::uint16_t max_frame_len) noexcept
+{
+  if (max_frame_len != 0U &&
+      (max_frame_len < kTransferFrameMin || max_frame_len > kTransferFrameMax))
+  {
+    return tl::unexpected(Error::v3_length_oob);
+  }
+  const std::uint16_t norm =
+      (max_frame_len == 0U) ? static_cast<std::uint16_t>(kTransferFrameMax) : max_frame_len;
+  m.mib.maximum_frame_length = norm;
+  if (m.copp == nullptr)
+  {
+    return std::size_t{0U};
+  }
+  const auto res = coppSetMaxFrameLength(*m.copp, max_frame_len);
+  if (res)
+  {
+    m.sdu_pending = m.copp->exp_full || m.copp->seq_n != 0U ||
+                    seqLt(m.copp->fop.nn_r, m.copp->fop.v_s);
+  }
+  return res;
 }
 
 void macLoadPendingCommValue(MacSession& m, MacCommValue const& cv) noexcept

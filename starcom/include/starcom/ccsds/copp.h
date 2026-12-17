@@ -45,6 +45,9 @@ struct CoppMib
   // 211.0-B-6 §4.4.2.1 b / Annex C (DLL-168): maximum SDU/packet octets accepted
   // for transfer. 0 resolves to the endpoint's compiled SDU capacity (kCoppTxSduCap).
   std::uint16_t maximum_packet_size = 0;
+  // 211.0-B-6 §3.2.3.1 c / Annex C (DLL-167): maximum Transfer Frame octets
+  // allowed on TX and RX (5..2048; 0 resolves to kTransferFrameMax).
+  std::uint16_t maximum_frame_length = 0;
 };
 
 enum class FarmPDisposition : std::uint8_t
@@ -277,6 +280,15 @@ std::uint8_t coppNextExpFsn(CoppEndpoint& e) noexcept;
 
 // 211.0-B-6 §4.4.2.1 b (DLL-168): effective Maximum_Packet_Size in octets.
 std::size_t coppMaxPacketSize(CoppEndpoint const& e) noexcept;
+
+// 211.0-B-6 §3.2.3.1 c / Annex C (DLL-167): effective Maximum_Frame_Length in octets.
+std::size_t coppMaxFrameLength(CoppEndpoint const& e) noexcept;
+
+// 211.0-B-6 §3.2.3.1 c / Annex C (DLL-167): dynamically update Maximum_Frame_Length
+// (5..2048; 0 -> kTransferFrameMax) and flush any oversized queued TX SDUs.
+// Returns the count of flushed SDUs.
+[[nodiscard]] Result<std::size_t> coppSetMaxFrameLength(CoppEndpoint& e,
+                                                        std::uint16_t max_frame_len) noexcept;
 
 // 211.0-B-6 §7.3.3 (DLL-140): register or clear the direct I/O-sublayer delivery
 // sink invoked synchronously when FARM-P accepts an Expedited or in-sequence U-frame.

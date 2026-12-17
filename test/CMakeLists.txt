@@ -1108,6 +1108,11 @@ if(Python3_FOUND)
     add_executable(emit_sdu_vectors emit_sdu_vectors.cpp)
     target_link_libraries(emit_sdu_vectors PRIVATE rc_telemetry Starcom::starcom)
 
+    add_executable(test_cs_stream_replay test_cs_stream_replay.cpp)
+    target_link_libraries(test_cs_stream_replay PRIVATE Starcom::starcom GTest::gtest_main)
+    gtest_discover_tests(test_cs_stream_replay
+        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+
     add_test(NAME yamcs_mdb_parity
         COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_SOURCE_DIR}/docs/gcs/yamcs/tests/verify_xtce_parity.py

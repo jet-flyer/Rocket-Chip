@@ -37,6 +37,18 @@ using starcom::ccsds::decodePlcw;
 using starcom::ccsds::encodePlcw;
 using starcom::ccsds::encodeType1Spdus;
 using starcom::ccsds::kPhyEncodingBypass;
+using starcom::ccsds::kPhyEncodingConv;
+using starcom::ccsds::kPhyEncodingLdpc;
+using starcom::ccsds::kPhyModCoherent;
+using starcom::ccsds::kPhyModNonCoherent;
+using starcom::ccsds::kPhyRateInvalid;
+using starcom::ccsds::decodePhyDataRateBps;
+using starcom::ccsds::encodePhyDataRate;
+using starcom::ccsds::phyCodedSymbolRate;
+using starcom::ccsds::phyDataRateFromCodedSymbolRate;
+using starcom::ccsds::phyDataRateMatchesModulation;
+using starcom::ccsds::macMaxFrameLength;
+using starcom::ccsds::macSetMaxFrameLength;
 using starcom::ccsds::kMacSpduWireCap;
 using starcom::ccsds::kSetControlDirectiveType;
 using starcom::ccsds::kSetPlExtDirectiveType;
@@ -3304,6 +3316,94 @@ void test_r49_full_duplex_e21_e24_rnmd_queue_and_s40_fifo_empty()
   }
 }
 
+void test_b126_phy_data_rate_codecs()
+{
+  // CCSDS 211.0-B-6 §B1.2.6.2-B1.2.6.3 default table (4-bit codes 0..15).
+  CHECK(encodePhyDataRate(2000U) == 0x08U);
+  CHECK(encodePhyDataRate(4000U) == 0x09U);
+  CHECK(encodePhyDataRate(8000U, false) == 0x00U);
+  CHECK(encodePhyDataRate(8000U, true) == 0x01U);
+  CHECK(encodePhyDataRate(16000U) == 0x0CU);
+  CHECK(encodePhyDataRate(32000U, false) == 0x02U);
+  CHECK(encodePhyDataRate(32000U, true) == 0x03U);
+  CHECK(encodePhyDataRate(64000U) == 0x0DU);
+  CHECK(encodePhyDataRate(128000U, false) == 0x04U);
+  CHECK(encodePhyDataRate(128000U, true) == 0x05U);
+  CHECK(encodePhyDataRate(256000U, false) == 0x06U);
+  CHECK(encodePhyDataRate(256000U, true) == 0x07U);
+  CHECK(encodePhyDataRate(1000U, false, false) == kPhyRateInvalid);
+  CHECK(encodePhyDataRate(512000U, false, false) == kPhyRateInvalid);
+
+  // Reserved default table slots R1..R4.
+  for (std::uint8_t rc : {std::uint8_t{0x0AU}, std::uint8_t{0x0BU},
+                          std::uint8_t{0x0EU}, std::uint8_t{0x0FU}})
+  {
+    CHECK(decodePhyDataRateBps(rc, false) == 0U);
+    CHECK(!phyDataRateMatchesModulation(rc, kPhyModNonCoherent, false));
+    CHECK(!phyDataRateMatchesModulation(rc, kPhyModCoherent, false));
+  }
+
+  // Coherent vs non-coherent pairing for 8/32/128/256.
+  CHECK(phyDataRateMatchesModulation(0x02U, kPhyModNonCoherent, false));
+  CHECK(!phyDataRateMatchesModulation(0x02U, kPhyModCoherent, false));
+  CHECK(phyDataRateMatchesModulation(0x03U, kPhyModCoherent, false));
+  CHECK(!phyDataRateMatchesModulation(0x03U, kPhyModNonCoherent, false));
+  CHECK(phyDataRateMatchesModulation(0x08U, kPhyModNonCoherent, false));
+  CHECK(phyDataRateMatchesModulation(0x08U, kPhyModCoherent, false));
+
+  // Extended table §B1.7.10.
+  CHECK(encodePhyDataRate(1000U, false, true) == 0x00U);
+  CHECK(encodePhyDataRate(2048000U, false, true) == 0x0BU);
+  CHECK(decodePhyDataRateBps(0x08U, true) == 256000U);
+  CHECK(decodePhyDataRateBps(0x0CU, true) == 0U);
+
+  // §B1.2.6.4 / §B1.7.11 Rd <-> Rcs conversions.
+  CHECK(phyCodedSymbolRate(32000U, kPhyEncodingBypass) == 32000U);
+  CHECK(phyCodedSymbolRate(128000U, kPhyEncodingConv) == 256000U);
+  CHECK(phyCodedSymbolRate(2048000U, kPhyEncodingConv) == 4096000U);
+  CHECK(phyCodedSymbolRate(32000U, kPhyEncodingLdpc) == 0U);
+  CHECK(phyDataRateFromCodedSymbolRate(256000U, kPhyEncodingBypass) == 256000U);
+  CHECK(phyDataRateFromCodedSymbolRate(4096000U, kPhyEncodingBypass) == 0U);
+  CHECK(phyDataRateFromCodedSymbolRate(256000U, kPhyEncodingConv) == 128000U);
+  CHECK(phyDataRateFromCodedSymbolRate(1000U, kPhyEncodingConv) == 0U);
+  CHECK(phyDataRateFromCodedSymbolRate(256000U, kPhyEncodingLdpc) == 124121U);
+}
+
+void test_mac_dynamic_maximum_frame_length()
+{
+  static CoppEndpoint copp{};
+  static MacSession mac{};
+  CoppMib cmib{};
+  cmib.transmission_window = 2U;
+  cmib.maximum_frame_length = 248U;  // LoRa MTU
+  coppInit(copp, cmib, Pcid{0U}, Scid{1U}, Scid{2U}, PortId{1U});
+  MacMib mmib{};
+  mmib.maximum_frame_length = 248U;
+  macInit(mac, mmib, MacDuplex::half, &copp);
+  CHECK(macMaxFrameLength(mac) == 248U);
+  CHECK(starcom::ccsds::coppMaxPacketSize(copp) == 243U);
+
+  // Upgrade to FSK 2048 B MTU -> queue 250 B SDU, then shrink back to 248 B LoRa MTU.
+  CHECK(macSetMaxFrameLength(mac, 2048U).value() == 0U);
+  CHECK(macMaxFrameLength(mac) == 2048U);
+  std::array<std::byte, 250U> big{};
+  std::array<std::byte, 100U> small{};
+  CHECK(starcom::ccsds::coppSubmitSdu(copp, big, true).has_value());
+  CHECK(starcom::ccsds::coppSubmitSdu(copp, big, false).has_value());
+  CHECK(starcom::ccsds::coppSubmitSdu(copp, small, false).has_value());
+
+  const auto flushed = macSetMaxFrameLength(mac, 248U);
+  CHECK(flushed.has_value());
+  CHECK(*flushed == 2U);
+  CHECK(!copp.exp_full);
+  CHECK(copp.seq_n == 1U);
+  CHECK(copp.seq_len[0] == 100U);
+  CHECK(mac.sdu_pending);
+
+  CHECK(macSetMaxFrameLength(mac, 4U).error() == starcom::ccsds::Error::v3_length_oob);
+  CHECK(macSetMaxFrameLength(mac, 2049U).error() == starcom::ccsds::Error::v3_length_oob);
+}
+
 }  // namespace
 
 int run_mac_tests()
@@ -3389,6 +3489,8 @@ int run_mac_tests()
   test_reconnect_wait_duration_separate_and_boot_s80();
   test_r49_full_duplex_e14_e15_comm_change_queue_and_retry();
   test_r49_full_duplex_e21_e24_rnmd_queue_and_s40_fifo_empty();
+  test_b126_phy_data_rate_codecs();
+  test_mac_dynamic_maximum_frame_length();
   test_heap();
   return g_fails;
 }

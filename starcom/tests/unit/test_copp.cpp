@@ -36,12 +36,14 @@ using starcom::ccsds::coppInit;
 using starcom::ccsds::coppInitUslp;
 using starcom::ccsds::coppStartSession;
 using starcom::ccsds::CoppMib;
+using starcom::ccsds::coppMaxFrameLength;
 using starcom::ccsds::coppMaxPacketSize;
 using starcom::ccsds::coppNextExpFsn;
 using starcom::ccsds::coppPollEvent;
 using starcom::ccsds::coppReceiveBytes;
 using starcom::ccsds::coppReset;
 using starcom::ccsds::coppRetransmitCount;
+using starcom::ccsds::coppSetMaxFrameLength;
 using starcom::ccsds::coppSetRxSink;
 using starcom::ccsds::coppSubmitSdu;
 using starcom::ccsds::coppSubmitUserDefined;
@@ -1553,6 +1555,44 @@ void test_heap()
   CHECK(starcom::test::heapTrapCount() == 0);
 }
 
+void test_dll167_maximum_frame_length_rx_and_tx()
+{
+  static CoppEndpoint tx_ep{};
+  static CoppEndpoint rx_ep{};
+  CoppMib mib{};
+  mib.transmission_window = 2U;
+  mib.maximum_frame_length = 248U;
+  coppInit(tx_ep, mib, Pcid{0U}, Scid{1U}, Scid{2U}, PortId{1U});
+  coppInit(rx_ep, mib, Pcid{0U}, Scid{2U}, Scid{1U}, PortId{1U});
+  CHECK(coppMaxFrameLength(tx_ep) == 248U);
+  CHECK(coppMaxPacketSize(tx_ep) == 243U);
+
+  std::array<std::byte, 243U> ok_sdu{};
+  std::array<std::byte, 244U> too_big{};
+  CHECK(coppSubmitSdu(tx_ep, ok_sdu, true).has_value());
+  CHECK(coppSubmitSdu(tx_ep, too_big, false).error() == Error::v3_length_oob);
+
+  // RX rejects V-3 frame larger than rx_ep.maximum_frame_length (248 B).
+  V3Fields hdr{};
+  hdr.scid = Scid{2U};
+  hdr.pcid = Pcid{0U};
+  hdr.port_id = PortId{1U};
+  hdr.destination = true;
+  std::array<std::byte, 260U> v3{};
+  std::array<std::byte, 270U> pltu{};
+  const auto vn = encodeV3(v3, hdr, too_big);
+  CHECK(vn.has_value() && *vn == 249U);
+  const auto pn = encodePltu(pltu, std::span<const std::byte>(v3.data(), *vn));
+  CHECK(pn.has_value());
+  coppReceiveBytes(rx_ep, std::span<const std::byte>(pltu.data(), *pn));
+  CHECK(!rx_ep.farm_accepted_latched);
+
+  // Raising rx_ep MTU accepts a 249-byte frame cleanly.
+  CHECK(coppSetMaxFrameLength(rx_ep, 2048U).value() == 0U);
+  coppReceiveBytes(rx_ep, std::span<const std::byte>(pltu.data(), *pn));
+  CHECK(rx_ep.farm_accepted_latched);
+}
+
 }  // namespace
 
 int run_copp_tests()
@@ -1583,6 +1623,7 @@ int run_copp_tests()
   test_dll168_maximum_packet_size_and_tx_window_decoupling();
   test_r51_fop_p_s2_se2_no_s1_store_and_resync_response();
   test_r53_fop_p_se5_se6_se7_se8_requests();
+  test_dll167_maximum_frame_length_rx_and_tx();
   test_heap();
   return g_fails;
 }

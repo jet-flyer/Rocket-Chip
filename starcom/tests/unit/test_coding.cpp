@@ -24,9 +24,15 @@
 using starcom::adapters::phyUncodedEncode;
 using starcom::adapters::PhyDecl;
 using starcom::adapters::PhyTier;
+using starcom::ccsds::convDecode;
+using starcom::ccsds::convDecodeInit;
+using starcom::ccsds::convDecodeSymbol;
 using starcom::ccsds::convEncode;
+using starcom::ccsds::convEncodeBit;
 using starcom::ccsds::convEncodeStep;
+using starcom::ccsds::ConvDec;
 using starcom::ccsds::ConvEnc;
+using starcom::ccsds::kConvStates;
 using starcom::ccsds::encodePltu;
 using starcom::ccsds::Error;
 using starcom::ccsds::kLdpcCodedOctets;
@@ -346,6 +352,191 @@ void test_codecs_allocate_nothing()
   CHECK(starcom::test::heapTrapCount() == 0);
 }
 
+void test_conv_g2_inversion_max_run_14()
+{
+  // Build 64-state trellis adjacency from convEncodeBit for pure-0 and pure-1 symbol runs.
+  std::array<std::uint8_t, kConvStates> max0{};
+  std::array<std::uint8_t, kConvStates> max1{};
+  std::array<bool, kConvStates> has0{};
+  std::array<bool, kConvStates> has1{};
+  struct Edge { std::size_t dst; std::uint8_t sym0; std::uint8_t sym1; };
+  std::array<std::array<Edge, 2U>, kConvStates> adj{};
+  for (std::size_t s = 0U; s < kConvStates; ++s)
+  {
+    for (std::uint8_t b = 0U; b < 2U; ++b)
+    {
+      ConvEnc enc{static_cast<std::uint8_t>(s)};
+      const std::uint8_t pair = convEncodeBit(enc, b);
+      const std::uint8_t c1 = static_cast<std::uint8_t>((pair >> 1U) & 1U);
+      const std::uint8_t c2 = static_cast<std::uint8_t>(pair & 1U);
+      adj[s][b] = Edge{enc.mem, c1, c2};
+    }
+  }
+  // Bellman-Ford over kConvStates steps: if longest pure-symbol path keeps growing at
+  // step kConvStates, there is a cycle (infinite identical-symbol run).
+  std::array<std::uint8_t, kConvStates> cur0{};
+  std::array<std::uint8_t, kConvStates> cur1{};
+  std::uint8_t overall_max0 = 0U;
+  std::uint8_t overall_max1 = 0U;
+  for (std::size_t step = 0U; step < kConvStates + 2U; ++step)
+  {
+    std::array<std::uint8_t, kConvStates> nxt0{};
+    std::array<std::uint8_t, kConvStates> nxt1{};
+    for (std::size_t s = 0U; s < kConvStates; ++s)
+    {
+      for (std::uint8_t b = 0U; b < 2U; ++b)
+      {
+        const Edge e = adj[s][b];
+        if (e.sym0 == 0U && e.sym1 == 0U)
+        {
+          const std::uint8_t cand = static_cast<std::uint8_t>(cur0[s] + 2U);
+          if (cand > nxt0[e.dst]) { nxt0[e.dst] = cand; }
+          if (cand > overall_max0) { overall_max0 = cand; }
+        }
+        else if (e.sym0 == 0U)
+        {
+          const std::uint8_t cand = static_cast<std::uint8_t>(cur0[s] + 1U);
+          if (cand > overall_max0) { overall_max0 = cand; }
+        }
+        else if (e.sym1 == 0U && 1U > nxt0[e.dst])
+        {
+          nxt0[e.dst] = 1U;
+          if (overall_max0 < 1U) { overall_max0 = 1U; }
+        }
+
+        if (e.sym0 == 1U && e.sym1 == 1U)
+        {
+          const std::uint8_t cand = static_cast<std::uint8_t>(cur1[s] + 2U);
+          if (cand > nxt1[e.dst]) { nxt1[e.dst] = cand; }
+          if (cand > overall_max1) { overall_max1 = cand; }
+        }
+        else if (e.sym0 == 1U)
+        {
+          const std::uint8_t cand = static_cast<std::uint8_t>(cur1[s] + 1U);
+          if (cand > overall_max1) { overall_max1 = cand; }
+        }
+        else if (e.sym1 == 1U && 1U > nxt1[e.dst])
+        {
+          nxt1[e.dst] = 1U;
+          if (overall_max1 < 1U) { overall_max1 = 1U; }
+        }
+      }
+    }
+    const bool changed0 = (nxt0 != cur0);
+    const bool changed1 = (nxt1 != cur1);
+    cur0 = nxt0;
+    cur1 = nxt1;
+    if (step >= kConvStates)
+    {
+      CHECK(!changed0);
+      CHECK(!changed1);
+    }
+  }
+  (void)max0;
+  (void)max1;
+  (void)has0;
+  (void)has1;
+  CHECK(overall_max0 == 14U);
+  CHECK(overall_max1 == 14U);
+}
+
+void test_conv_decode_roundtrip_and_errors()
+{
+  std::array<std::byte, 48U> msg{};
+  for (std::size_t i = 0U; i < msg.size(); ++i)
+  {
+    msg[i] = std::byte{static_cast<std::uint8_t>((i * 29U + 0x5AU) & 0xFFU)};
+  }
+  std::array<std::byte, 96U> chan{};
+  CHECK(convEncode(chan, msg).value() == 96U);
+
+  // Inject isolated single-bit channel errors every 6 bytes.
+  for (std::size_t i = 2U; i < 88U; i += 6U)
+  {
+    chan[i] ^= std::byte{0x04U};
+  }
+
+  std::array<std::byte, 48U> dec_out{};
+  static ConvDec dec{};
+  convDecodeInit(dec, true);
+  const auto n = convDecode(dec_out, chan, dec);
+  CHECK(n.has_value());
+  CHECK(*n >= 40U);
+  for (std::size_t i = 0U; i < *n; ++i)
+  {
+    CHECK(dec_out[i] == msg[i]);
+  }
+}
+
+void test_conv_decode_node_sync_phase1()
+{
+  std::array<std::byte, 40U> msg{};
+  for (std::size_t i = 0U; i < msg.size(); ++i)
+  {
+    msg[i] = (i % 4U == 0U) ? std::byte{0x35U}
+           : (i % 4U == 1U) ? std::byte{0x2EU}
+           : (i % 4U == 2U) ? std::byte{0xF8U}
+                            : std::byte{0x53U};
+  }
+  std::array<std::byte, 80U> chan{};
+  CHECK(convEncode(chan, msg).value() == 80U);
+
+  static ConvDec dec{};
+  convDecodeInit(dec, true);
+  std::uint8_t bit = 0U;
+  // Prepend 1 stray channel symbol to force wrong symbol-pair phase initially.
+  (void)convDecodeSymbol(dec, 0U, bit);
+
+  std::array<std::byte, 40U> decoded{};
+  std::size_t out_bits = 0U;
+  for (std::byte octet : chan)
+  {
+    const std::uint32_t v = std::to_integer<std::uint32_t>(octet);
+    for (std::int32_t b = 7; b >= 0; --b)
+    {
+      if (convDecodeSymbol(dec, static_cast<std::uint8_t>((v >> b) & 1U), bit))
+      {
+        const std::size_t byte_i = out_bits >> 3U;
+        const std::size_t bit_i = 7U - (out_bits & 7U);
+        if (byte_i < decoded.size() && bit != 0U)
+        {
+          decoded[byte_i] |= std::byte{static_cast<std::uint8_t>(1U << bit_i)};
+        }
+        ++out_bits;
+      }
+    }
+  }
+  CHECK(dec.phase_flips >= 1U);
+  // After node-sync flips phase, late octets align to a clean decoded stream containing PN bytes.
+  const std::size_t full_bytes = out_bits >> 3U;
+  CHECK(full_bytes >= 12U);
+  std::size_t pn_matches = 0U;
+  for (std::size_t off = 0U; off < 8U; ++off)
+  {
+    std::size_t matches = 0U;
+    for (std::size_t i = 0U; i + 1U < full_bytes; ++i)
+    {
+      const std::uint8_t cur = std::to_integer<std::uint8_t>(decoded[i]);
+      const std::uint8_t nxt = std::to_integer<std::uint8_t>(decoded[i + 1U]);
+      const std::uint8_t b = static_cast<std::uint8_t>((cur << off) | (nxt >> (8U - off)));
+      if (b == std::uint8_t{0x35U} || b == std::uint8_t{0x2EU} ||
+          b == std::uint8_t{0xF8U} || b == std::uint8_t{0x53U})
+      {
+        ++matches;
+      }
+    }
+    if (matches > pn_matches) { pn_matches = matches; }
+  }
+  CHECK(pn_matches >= 8U);
+
+  starcom::test::heapTrapReset();
+  starcom::test::heapTrapArm();
+  convDecodeInit(dec, true);
+  (void)convDecodeSymbol(dec, 1U, bit);
+  starcom::test::heapTrapDisarm();
+  CHECK(starcom::test::heapTrapCount() == 0);
+}
+
 }  // namespace
 
 int run_coding_tests()
@@ -355,6 +546,9 @@ int run_coding_tests()
   test_conv_independent();
   test_conv_state_concat();
   test_conv_pltu_and_uncoded_phy();
+  test_conv_g2_inversion_max_run_14();
+  test_conv_decode_roundtrip_and_errors();
+  test_conv_decode_node_sync_phase1();
   test_ldpc_errors();
   test_ldpc_zero_is_pn();
   test_ldpc_csm_and_stream();

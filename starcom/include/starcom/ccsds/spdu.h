@@ -28,7 +28,13 @@ inline constexpr std::uint8_t kSetControlDirectiveType = 0x01;
 inline constexpr std::uint8_t kSetRxDirectiveType = 0x02;
 inline constexpr std::uint8_t kSetVrDirectiveType = 0x03;  // Annex B1.5: type 011
 inline constexpr std::uint8_t kSetPlExtDirectiveType = 0x06;
-inline constexpr std::uint8_t kPhyEncodingBypass = 0x02;  // Annex B '10'
+inline constexpr std::uint8_t kPhyEncodingLdpc = 0x00U;    // Annex B1.2.4/B1.4.4 '00'
+inline constexpr std::uint8_t kPhyEncodingConv = 0x01U;    // Annex B1.2.4/B1.4.4 '01'
+inline constexpr std::uint8_t kPhyEncodingBypass = 0x02;   // Annex B '10'
+inline constexpr std::uint8_t kPhyEncodingConcat = 0x03U;  // Annex B1.2.4/B1.4.4 '11'
+inline constexpr std::uint8_t kPhyModCoherent = 0x00U;     // Annex B1.2.5/B1.4.5 '0'
+inline constexpr std::uint8_t kPhyModNonCoherent = 0x01U;  // Annex B1.2.5/B1.4.5 '1'
+inline constexpr std::uint8_t kPhyRateInvalid = 0xFFU;
 inline constexpr std::uint8_t kPhyModeProximity1 = 0x01;
 
 // CCSDS 211.0-B-6 B1.1.2: each directive is 16 bits. B1.2.1: bit 15 is the
@@ -184,6 +190,33 @@ std::uint8_t spduDirectiveType(std::span<const std::byte> octets) noexcept;
 
 // True for MAC control/PHY directives (SET TX, SET RX, SET CONTROL, SET PL EXT).
 [[nodiscard]] bool isMacDirectiveType(std::uint8_t type) noexcept;
+
+// CCSDS 211.0-B-6 §B1.2.6 / §B1.4.6 / §B1.7.10: encode data rate (b/s prior to encoding)
+// to 4-bit directive Data Rate field. Returns kPhyRateInvalid when unsupported.
+[[nodiscard]] std::uint8_t encodePhyDataRate(std::uint32_t rate_bps,
+                                             bool coherent = false,
+                                             bool extended_table = false) noexcept;
+
+// CCSDS 211.0-B-6 §B1.2.6 / §B1.4.6 / §B1.7.10: decode 4-bit directive Data Rate field
+// to b/s (0 = Reserved).
+[[nodiscard]] std::uint32_t decodePhyDataRateBps(std::uint8_t rate_code,
+                                                 bool extended_table = false) noexcept;
+
+// CCSDS 211.0-B-6 §B1.2.6.1 NOTE / §B1.4.6.1 NOTE: validate rate_code against
+// modulation bit (0 = Coherent, 1 = Non-coherent) and reserved codes.
+[[nodiscard]] bool phyDataRateMatchesModulation(std::uint8_t rate_code,
+                                                std::uint8_t modulation,
+                                                bool extended_table = false) noexcept;
+
+// CCSDS 211.0-B-6 §B1.2.6.4 / §B1.7.11: map valid Proximity-1 information data rate (b/s)
+// and encoding option to coded channel symbol rate R_cs (0 when unsupported/N/A).
+[[nodiscard]] std::uint32_t phyCodedSymbolRate(std::uint32_t data_rate_bps,
+                                               std::uint8_t encoding) noexcept;
+
+// CCSDS 211.0-B-6 §B1.2.6.4 / §B1.7.11 & 211.1-B-4 §3.3.6.1: map valid channel symbol
+// rate R_cs (sym/s) and encoding option to information data rate R_d (0 when N/A).
+[[nodiscard]] std::uint32_t phyDataRateFromCodedSymbolRate(std::uint32_t coded_symbol_rate,
+                                                          std::uint8_t encoding) noexcept;
 
 }  // namespace starcom::ccsds
 

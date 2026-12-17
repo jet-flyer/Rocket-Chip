@@ -612,6 +612,7 @@ starcom/include/starcom/adapters/radio_bus.h
 starcom/include/starcom/adapters/radio_port.h
 starcom/include/starcom/ccsds/clcw.h
 starcom/include/starcom/ccsds/conv.h
+starcom/include/starcom/ccsds/cs_stream.h
 starcom/include/starcom/ccsds/cop1.h
 starcom/include/starcom/ccsds/farm1.h
 starcom/include/starcom/ccsds/fop1.h
@@ -623,6 +624,7 @@ starcom/include/starcom/error.h
 starcom/include/starcom/result.h
 starcom/src/ccsds/clcw.cpp
 starcom/src/ccsds/conv.cpp
+starcom/src/ccsds/cs_stream.cpp
 starcom/src/ccsds/cop1.cpp
 starcom/src/ccsds/farm1.cpp
 starcom/src/ccsds/fop1.cpp

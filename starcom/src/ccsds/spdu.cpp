@@ -51,6 +51,63 @@ std::uint32_t bookGet(std::uint16_t word, std::uint32_t first, std::uint32_t mas
   return static_cast<std::uint16_t>((hi << 8U) | lo);
 }
 
+// CCSDS 211.0-B-6 §B1.2.6.3 / §B1.4.6.3 default rate table ordered by 4-bit pattern.
+constexpr std::array<std::uint32_t, 16U> kDefaultPhyRatesBps = {
+    8000U,    // 0000: 8 NC
+    8000U,    // 0001: 8 C
+    32000U,   // 0010: 32 NC
+    32000U,   // 0011: 32 C
+    128000U,  // 0100: 128 NC
+    128000U,  // 0101: 128 C
+    256000U,  // 0110: 256 NC
+    256000U,  // 0111: 256 C
+    2000U,    // 1000: 2
+    4000U,    // 1001: 4
+    0U,       // 1010: R1 (Reserved)
+    0U,       // 1011: R2 (Reserved)
+    16000U,   // 1100: 16
+    64000U,   // 1101: 64
+    0U,       // 1110: R3 (Reserved)
+    0U,       // 1111: R4 (Reserved)
+};
+
+// CCSDS 211.0-B-6 §B1.7.10 extended Physical Layer Data Rate Set.
+constexpr std::array<std::uint32_t, 16U> kExtendedPhyRatesBps = {
+    1000U,     // 0000
+    2000U,     // 0001
+    4000U,     // 0010
+    8000U,     // 0011
+    16000U,    // 0100
+    32000U,    // 0101
+    64000U,    // 0110
+    128000U,   // 0111
+    256000U,   // 1000
+    512000U,   // 1001
+    1024000U,  // 1010
+    2048000U,  // 1011
+    0U,        // 1100 (Reserved)
+    0U,        // 1101 (Reserved)
+    0U,        // 1110 (Reserved)
+    0U,        // 1111 (Reserved)
+};
+
+constexpr std::uint32_t kLdpcInfoBits = 1024U;
+constexpr std::uint32_t kLdpcCodedBitsWithCsm = 2112U;  // 64 CSM + 2048 codeword
+constexpr std::uint32_t kMaxBookDataRateBps = 2048000U;
+constexpr std::uint32_t kMinBookSymbolRate = 1000U;
+constexpr std::uint32_t kMaxBookSymbolRate = 4096000U;
+constexpr std::uint8_t kDefaultModPairedMaxCode = 0x07U;
+
+bool isValidPowerOfTwoRate(std::uint32_t rate, std::uint32_t min_rate,
+                           std::uint32_t max_rate) noexcept
+{
+  if (rate < min_rate || rate > max_rate || !std::has_single_bit(rate / min_rate))
+  {
+    return false;
+  }
+  return (rate % min_rate) == 0U;
+}
+
 }  // namespace
 
 [[nodiscard]] Result<std::size_t> encodeSetVr(std::span<std::byte> out, std::uint8_t seq_ctrl_fsn,
@@ -307,6 +364,119 @@ std::uint8_t spduDirectiveType(std::span<const std::byte> octets) noexcept
          type == kSetControlDirectiveType ||
          type == kSetRxDirectiveType ||
          type == kSetTxDirectiveType;
+}
+
+// CCSDS 211.0-B-6 §B1.2.6 / §B1.4.6 / §B1.7.10: encode data rate (b/s) to 4-bit field.
+std::uint8_t encodePhyDataRate(std::uint32_t rate_bps, bool coherent,
+                               bool extended_table) noexcept
+{
+  if (rate_bps == 0U)
+  {
+    return kPhyRateInvalid;
+  }
+  if (extended_table)
+  {
+    for (std::size_t code = 0U; code < kExtendedPhyRatesBps.size(); ++code)
+    {
+      if (kExtendedPhyRatesBps[code] == rate_bps)
+      {
+        return static_cast<std::uint8_t>(code);
+      }
+    }
+    return kPhyRateInvalid;
+  }
+  for (std::size_t code = 0U; code < kDefaultPhyRatesBps.size(); ++code)
+  {
+    if (kDefaultPhyRatesBps[code] != rate_bps)
+    {
+      continue;
+    }
+    if (code <= kDefaultModPairedMaxCode)
+    {
+      const bool code_is_coherent = (code & 1U) != 0U;
+      if (code_is_coherent != coherent)
+      {
+        continue;
+      }
+    }
+    return static_cast<std::uint8_t>(code);
+  }
+  return kPhyRateInvalid;
+}
+
+// CCSDS 211.0-B-6 §B1.2.6 / §B1.4.6 / §B1.7.10: decode 4-bit Data Rate field to b/s.
+std::uint32_t decodePhyDataRateBps(std::uint8_t rate_code, bool extended_table) noexcept
+{
+  if (rate_code >= kDefaultPhyRatesBps.size())
+  {
+    return 0U;
+  }
+  return extended_table ? kExtendedPhyRatesBps[rate_code] : kDefaultPhyRatesBps[rate_code];
+}
+
+// CCSDS 211.0-B-6 §B1.2.6.1 NOTE / §B1.4.6.1 NOTE: validate modulation pairing.
+bool phyDataRateMatchesModulation(std::uint8_t rate_code, std::uint8_t modulation,
+                                  bool extended_table) noexcept
+{
+  if (modulation > kPhyModNonCoherent ||
+      decodePhyDataRateBps(rate_code, extended_table) == 0U)
+  {
+    return false;
+  }
+  if (!extended_table && rate_code <= kDefaultModPairedMaxCode)
+  {
+    const bool code_is_coherent = (rate_code & 1U) != 0U;
+    const bool mod_is_coherent = (modulation == kPhyModCoherent);
+    return code_is_coherent == mod_is_coherent;
+  }
+  return true;
+}
+
+// CCSDS 211.0-B-6 §B1.2.6.4 / §B1.7.11: information data rate -> coded symbol rate R_cs.
+std::uint32_t phyCodedSymbolRate(std::uint32_t data_rate_bps, std::uint8_t encoding) noexcept
+{
+  if (!isValidPowerOfTwoRate(data_rate_bps, kMinBookSymbolRate, kMaxBookDataRateBps))
+  {
+    return 0U;
+  }
+  if (encoding == kPhyEncodingBypass)
+  {
+    return data_rate_bps;
+  }
+  if (encoding == kPhyEncodingConv)
+  {
+    return data_rate_bps * 2U;
+  }
+  return 0U;
+}
+
+// CCSDS 211.0-B-6 §B1.2.6.4 / §B1.7.11 & 211.1-B-4 §3.3.6.1: R_cs -> information rate R_d.
+std::uint32_t phyDataRateFromCodedSymbolRate(std::uint32_t coded_symbol_rate,
+                                             std::uint8_t encoding) noexcept
+{
+  if (!isValidPowerOfTwoRate(coded_symbol_rate, kMinBookSymbolRate, kMaxBookSymbolRate))
+  {
+    return 0U;
+  }
+  if (encoding == kPhyEncodingBypass)
+  {
+    return (coded_symbol_rate <= kMaxBookDataRateBps) ? coded_symbol_rate : 0U;
+  }
+  if (encoding == kPhyEncodingConv)
+  {
+    return (coded_symbol_rate >= (2U * kMinBookSymbolRate)) ? (coded_symbol_rate / 2U) : 0U;
+  }
+  if (encoding == kPhyEncodingLdpc)
+  {
+    if (coded_symbol_rate < (2U * kMinBookSymbolRate))
+    {
+      return 0U;
+    }
+    return static_cast<std::uint32_t>(
+        (static_cast<std::uint64_t>(coded_symbol_rate) * kLdpcInfoBits) /
+        kLdpcCodedBitsWithCsm);
+  }
+  return 0U;
 }
 
 }  // namespace starcom::ccsds

@@ -30,6 +30,7 @@ include(cmake/starcom_version.cmake)
 add_library(starcom STATIC
   src/ccsds/crc32.cpp
   src/ccsds/pltu.cpp
+  src/ccsds/cs_stream.cpp
   src/ccsds/v3.cpp
   src/ccsds/space_packet.cpp
   src/ccsds/space_packet_service.cpp

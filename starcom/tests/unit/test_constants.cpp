@@ -3,9 +3,11 @@
 // Book: none.
 
 #include "starcom/ccsds/clcw.h"
+#include "starcom/ccsds/conv.h"
 #include "starcom/ccsds/cop1.h"
 #include "starcom/ccsds/copp.h"
 #include "starcom/ccsds/crc.h"
+#include "starcom/ccsds/cs_stream.h"
 #include "starcom/ccsds/farm1.h"
 #include "starcom/ccsds/fop1.h"
 #include "starcom/ccsds/mac.h"
@@ -80,6 +82,14 @@ static_assert(kPlExtRsBit == 12U);
 static_assert(kFopPSentCap == 127U);
 static_assert(kSpacePacketSeqMask == 0x3FFFU);
 static_assert(kSpacePacketSeqHalf == 0x2000U);
+static_assert(kConvStates == 64U);
+static_assert(kConvTraceback == 35U);
+static_assert(kCsIdlePn == 0x352EF853U);
+static_assert(kCsAsm24 == 0xFAF320U);
+static_assert(kCsMaxPltuBytes == 2055U);
+static_assert(kPhyEncodingConv == 0x01U);
+static_assert(kPhyEncodingBypass == 0x02U);
+static_assert(kPhyRateInvalid == 0xFFU);
 
 }  // namespace starcom::ccsds
 

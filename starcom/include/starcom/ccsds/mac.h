@@ -140,6 +140,8 @@ struct MacMib
   // repeated before the activity is aborted". Here: the number of repeats.
   // 0 = send once, no repeat.
   std::uint8_t comm_change_lifetime = 0;
+  // 211.0-B-6 §3.2.3.1 c / Annex C (DLL-167): maximum Transfer Frame octets (5..2048; 0 = 2048).
+  std::uint16_t maximum_frame_length = 0;
   Scid local_scid{};
   Pcid local_pcid{};
 };
@@ -325,6 +327,12 @@ void macSetSduPending(MacSession& m, bool pending) noexcept;
 void macLoadHailCommValue(MacSession& m, MacCommValue const& cv) noexcept;
 void macLoadPendingCommValue(MacSession& m, MacCommValue const& cv) noexcept;
 void macSetChartDispatch(MacSession& m, MacChartDispatch fn) noexcept;
+// 211.0-B-6 §3.2.3.1 c / Annex C (DLL-167): effective Maximum_Frame_Length in octets.
+[[nodiscard]] std::size_t macMaxFrameLength(MacSession const& m) noexcept;
+// 211.0-B-6 §3.2.3.1 c / Annex C (DLL-167): dynamically update Maximum_Frame_Length
+// (5..2048; 0 -> kTransferFrameMax) on MAC and attached COP-P endpoint (flushing oversized SDUs).
+[[nodiscard]] Result<std::size_t> macSetMaxFrameLength(MacSession& m,
+                                                       std::uint16_t max_frame_len) noexcept;
 [[nodiscard]] Result<std::size_t> macCopySpdu(MacSession const& m, std::span<std::byte> out) noexcept;
 
 void macTick(MacSession& m, Tick now) noexcept;
