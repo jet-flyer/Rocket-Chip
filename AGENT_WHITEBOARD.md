@@ -128,9 +128,9 @@ Plan: scratch `git worktree add` at HEAD in a temp folder, configure the build d
 
 `scripts/radio_link_bench.py` is on main (`1cca9e46`). The FSK plan cites it (GI8, FC-I5).
 
-### Checklist says the push gate needs OpenOCD; the gate has no OpenOCD check (Claude, 2026-12-18)
+### Update the checklist: the push no longer needs the debug probe (Nathan, 2026-12-18)
 
-`SESSION_CHECKLIST.md` item 5b and `docs/agents/DEBUG_PROBE_NOTES.md` "Pre-push `bench_sim`" say the gate checks OpenOCD on `:3333` and fails closed. `scripts/ci/pre_push_gate.py` has no OpenOCD code (probe made optional in `269d192b`). On 2026-12-18 `--bench` passed both roles with the probe unplugged. Doc vs code conflict, not fixed: both docs are Hard-Protected; Nathan decides which is right.
+Decision: the gate is right. The probe and OpenOCD are optional for a push (`269d192b`; `standards/HW_GATE_DISCIPLINE.md` Rule 5 already says so). `--bench` passed both roles with the probe unplugged on 2026-12-18. To do: remove or make optional `SESSION_CHECKLIST.md` item 5b, and fix the item 6 Path 1 text "OpenOCD serves only the gate's OpenOCD check". Also fix `docs/agents/DEBUG_PROBE_NOTES.md` "Pre-push `bench_sim`" ("It needs OpenOCD on `:3333`"). Both files are Hard-Protected: Nathan names each file before the edit.
 
 ### Bench issues (2026-12-05)
 
