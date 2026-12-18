@@ -78,7 +78,7 @@ Both `.clang-tidy` files glue comments into `Checks:` (root: 10 checks off, Star
 
 ### Two JSF rules broken with no stated reason: braces and names (Nathan, 2026-10-30)
 
-JSF 60/61 (braces on own lines) are mandatory "will" rules with no exception (JSF Rev C 4.2.1, AV Rule 5), but all code uses K&R, and `docs/audits/STANDARDS_AUDIT_2026-02-07.md:271-272` is a false PASS; the `standards/CODING_STANDARDS.md:63` camelBack override of JSF 45/51/52 gives no reason (`docs/audits/RULE_VERIFIABILITY_TRIAGE.md:466` says only "repo-owner authorized"); JPL C puts naming and formatting out of its scope and Power of 10 has no layout or naming rule (Goddard, checked against both texts), so JSF governs; MISRA not checked. After Starcom and `src/starcom_adapt/` change to JSF 60/61 (W2), Starcom and the rest of RC use different brace styles, and `src/starcom_adapt/` differs from the rest of `src/`, until the RC-wide change lands; this row tracks that known mismatch. `CODING_STANDARDS.md:56` ("accepted deviation FP-1"; FP-1 closed 2026-05-13) and `:97` ("`#pragma once` is a live deviation"; RC has none) are also out of date; note only for now, so `CODING_STANDARDS.md` needs a deeper review later. RC master audit item; Starcom W2 converts Starcom and `src/starcom_adapt/` now (Nathan, 2026-10-30) (`starcom/docs/audits/STARCOM_AUDIT_2026-10-29.md`, Section 2).
+JSF 60/61 (braces on own lines) are mandatory "will" rules with no exception (JSF Rev C 4.2.1, AV Rule 5), but all code uses K&R, and `docs/audits/STANDARDS_AUDIT_2026-02-07.md:271-272` is a false PASS; the `standards/CODING_STANDARDS.md:63` camelBack override of JSF 45/51/52 gives no reason (`docs/audits/RULE_VERIFIABILITY_TRIAGE.md:466` says only "repo-owner authorized"); JPL C puts naming and formatting out of its scope and Power of 10 has no layout or naming rule (Goddard, checked against both texts), so JSF governs; MISRA not checked. After Starcom and `src/starcom_adapt/` change to JSF 60/61 (W2), Starcom and the rest of RC use different brace styles, and `src/starcom_adapt/` differs from the rest of `src/`, until the RC-wide change lands; this row tracks that known mismatch. RC master audit item; Starcom W2 converts Starcom and `src/starcom_adapt/` now (Nathan, 2026-10-30) (`starcom/docs/audits/STARCOM_AUDIT_2026-10-29.md`, Section 2).
 
 ### Starcom coding tests and citations: notes from the sign-conversion fix (2026-10-30, Duke)
 
@@ -106,10 +106,6 @@ Plan: scratch `git worktree add` at HEAD in a temp folder, configure the build d
 `soak_two_board.py` run window (2026-10-30, Goddard): `delta_window_s` starts after the vehicle answers the start `t` and stops after the end key sequence, so it is about 1 s shorter than the span the counts cover. Take both marks at the same point (key sent, or answer seen).
 
 `scripts/radio_link_bench.py` is on main (`1cca9e46`). The FSK plan cites it (GI8, FC-I5).
-
-### Update the checklist: the push no longer needs the debug probe (Nathan, 2026-12-18)
-
-Decision: the gate is right. The probe and OpenOCD are optional for a push (`269d192b`; `standards/HW_GATE_DISCIPLINE.md` Rule 5 already says so). `--bench` passed both roles with the probe unplugged on 2026-12-18. To do: remove or make optional `SESSION_CHECKLIST.md` item 5b, and fix the item 6 Path 1 text "OpenOCD serves only the gate's OpenOCD check". Also fix `docs/agents/DEBUG_PROBE_NOTES.md` "Pre-push `bench_sim`" ("It needs OpenOCD on `:3333`"). Both files are Hard-Protected: Nathan names each file before the edit.
 
 ### Bench issues (2026-12-05)
 
@@ -221,10 +217,6 @@ The PIO backup deploy timer (IVP-89, `e1f04386`) was a semi-redundancy evaluatio
 
 Find code that began as an example or stand-in and is now live in a build (pyro was a stand-in for an irreversible output). Check each item against the design and intent docs. Seed list: `standards/SAFETY_CRITICAL_FILES_EVAL.md`, 2026-12-01 entry, F5.
 
-### References list does not show every standards source (Nathan, 2026-12-02)
-
-The References list in `standards/CODING_STANDARDS.md` does not list every source that the `standards/` files use. NPR 7150.2D is cited in `standards/AUTO_GENERATED_SOURCE.md` (SWE-146) and in `CODING_STANDARDS.md` line 11, but not in the list. On 2026-12-02 Claude searched only three standards files, said it was missing, and added a duplicate entry (dropped). Add a pointer in the References list to the other standards files that cite their own sources.
-
 ### HIGH PRIORITY: Evaluate spatial and temporal partitioning on the RP2350 (Nathan, 2026-12-02)
 
 Before first flight (tie into the AO/QEP refactor planning pass). RocketChip runs one flat RP2350 address space and one cooperative QV scheduler on Core 0, with MPU stack guards only. Under NASA-STD-8739.8B, NASA-GB-8719.13, DO-178C §2.4, and FAA AC 450.141-1A, all software on one processor inherits the highest safety criticality unless both spatial (memory) and temporal (CPU and bus) partitioning are proven. Evaluate realistic RP2350 options (MPU region partitioning, Core 0/Core 1 isolation, per-handler time budgets, or accepting one unpartitioned flight-critical domain with uniform rigor across all compiled translation units). Detail: `standards/SAFETY_CRITICAL_FILES_EVAL.md`, 2026-12-02 entry, G2.
@@ -247,7 +239,7 @@ Audit `scripts/config_wizard/` against current `profiles/*.cfg`, `scripts/genera
 
 ### Full standards audit (post-FSK) (2026-12-18)
 
-Now that the FSK continuous-bitstream overhaul is closed (`2026-12-17`), run a full master standards audit across RocketChip (`src/`, `include/`, `pio/`, generated `STARS` radio/prox statecharts, and `starcom/` templates). `docs/audits/TEMPLATE_AUDIT_JSF_101_106_2026-12-18.md` closed RocketChip `src/`/`include/` template items `T-1`..`T-7` cleanly (`PASS`, `1,589/1,589` host tests, pending owner sign-off and push-gate bench). Still in scope: `starcom/` templates, `clang-tidy config defects (PR-2 / PR-1b)`, and `Two JSF rules broken with no stated reason: braces and names`.
+Now that the FSK continuous-bitstream overhaul is closed (`2026-12-17`), run a full master standards audit across RocketChip (`src/`, `include/`, `pio/`, generated `STARS` radio/prox statecharts, and `starcom/` templates). `docs/audits/TEMPLATE_AUDIT_JSF_101_106_2026-12-18.md` closed RocketChip `src/`/`include/` template items `T-1`..`T-7` cleanly (`PASS`, `1,589/1,589` host tests, benched and pushed in `88634242`, pending owner sign-off). Still in scope: `starcom/` templates, `clang-tidy config defects (PR-2 / PR-1b)`, and `Two JSF rules broken with no stated reason: braces and names`.
 
 ## Later
 
@@ -500,8 +492,6 @@ Owner will make ASD-STE100 the wording standard for Rocket-Chip documents and St
 ### Pre-flight hardening, session-scale (4-12 hours)
 
 Pre-dates the FSK pivot; pre-flight hardening items, not scheduled.
-
-- **QP/C naming-convention divergence - TRACKED (2026-06-24, Claude).** QP/C-vs-QP/C++ eval closed: stay on QP/C (`docs/decisions/QP_C_VS_QP_CPP_2026-09-07.md`). The L2-P5 naming pass renamed the project's AO/QP code from Samek/QP house conventions to the project's JSF house standard: QP **`l_`** module-static prefix -> `g_` (JSF-209/CODING_STANDARDS:469 static convention); QP state-handler **`Xxx_initial`/`Xxx_running`** CamelCase -> `lower_case` (JSF AV Rule 51); QP **`s_evt`/`tx_evt`** event statics -> `g_`-prefixed. **Why this is safe (researched 2026-06-24, primary sources):** (1) QP/C consumes these as *function pointers* (`Q_STATE_CAST(&FdAo_initial)`) and *variable identifiers* (`&l_fdAo.super`) - names are arbitrary to the framework, only signatures + registration matter; (2) the AO code is **hand-written** (no `.qm` model, no QM-generated banners) so nothing regenerates QP names back; (3) Quantum Leaps publishes their own coding style (QL-C/C++:2022) as **editable markdown explicitly meant to be forked/customized** to a project's house standard. So QP naming is *guidance, not a hard line*, and JSF governs (no accepted-deviation needed). **Watch-items down the line (the reason this is tracked):** (a) QP forum/book examples + `standards/AO_COMMANDMENTS.md` use Samek naming - a QP-veteran reading our AO code sees house naming instead; (b) **if QM (the QP modeling tool) is ever adopted**, its generated code reimposes QP conventions -> the divergence would resurface as a generated-vs-house conflict (revisit then); (c) stay-on-QP/C is recorded in `docs/decisions/QP_C_VS_QP_CPP_2026-09-07.md`. **Formalization TODO:** record this as an "Identifier naming (QP/Samek vs JSF)" bullet in `CODING_STANDARDS.md` -> "Worked consolidation decisions" (alongside the function-pointer P10-vs-JSF and nullptr-vs-JSF-175 resolutions) - that file is PROTECTED, so needs repo-owner to name it for editing.
 
 - **Station SPIN model extensions.** Scaffolding landed (IVP-147: P_TERMINATION + P_NO_DOUBLE_CLEAR, both PASS). RadioScheduler is gone (always-on COP-P). Extend when firmware lands: multi-pending-in-flight, MAVLink parser state, `station_idle_tick` GPS poll interleave.
 

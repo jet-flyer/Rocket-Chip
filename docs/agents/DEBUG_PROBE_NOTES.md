@@ -52,24 +52,6 @@ main checkout is the first line of `git worktree list` (the gate reads
 `git worktree list --porcelain` and prints that folder). The running
 OpenOCD process locks the folder it starts in.
 
-### Pre-push `bench_sim`
-
-The bench runs once per push (`scripts/hooks/pre-push`), on the commit
-being pushed. A firmware or gate change benches both roles (vehicle and
-station). It needs OpenOCD on `:3333` **and** the CDC port of each board
-it benches. A push where every firmware path is in `[station-only]`
-benches the station only and does not need OpenOCD. The gate
-builds the pushed commit in the bench worktree (`<main checkout>-bench`)
-and does not flash. Flash the ELF it names, then run the same command again (`--bench`, or `git push`). Both setups
-flash by Path 1: `picotool load -f` over USB, then `--record-only`, then
-wait for LED + CDC. No `reset halt` (`docs/FLASHING.md` rule 2). The
-debug probe does not flash in this procedure; it serves only the OpenOCD
-check. Path 2 (probe halt-write) stays an alternative for the setup with
-the debug probe. Flash first, then push. Never use `--no-verify`.
-The PASS notes (`refs/notes/rc-bench`) stay in this clone; do not push them.
-After a hardware change on the bench (radio board swap, jumper, solder or
-antenna change), push with `RC_BENCH_FRESH=1 git push`.
-
 ## Flash
 
 ```powershell
