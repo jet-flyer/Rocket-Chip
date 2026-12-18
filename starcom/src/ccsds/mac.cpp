@@ -90,6 +90,10 @@ void applyTable66(MacSession& m) noexcept
   macSetNeedStatusReport(m, true);
   m.radio_request = MacNotify::none;
   m.carrier_only_received = false;
+  m.tx_time_sample_left = 0U;
+  m.rx_time_sample_left = 0U;
+  m.pending_time_sample_tx = 0U;
+  m.time_dist_pending = false;
   // Annex D notices already posted (hail_fail at PA8) must survive enterS1.
 }
 
@@ -619,7 +623,10 @@ void applyChartEffects(MacSession& m, std::uint32_t effects) noexcept
   }
   if ((effects & MacChartEffects::kLoadWtReceiveDuration) != 0U)
   {
-    loadWait(m, m.mib.receive_duration);
+    const Tick wait = (m.y == 3U && m.mib.comm_change_waiting_period != 0U)
+        ? m.mib.comm_change_waiting_period
+        : m.mib.receive_duration;
+    loadWait(m, wait);
   }
   if ((effects & MacChartEffects::kLoadWtCarrierOnly) != 0U)
   {
@@ -786,7 +793,10 @@ void halfExpiredS58(MacSession& m) noexcept
         ++m.comm_change_sends;
       }
       applyState(m, MacState::s62);
-      loadWait(m, m.mib.receive_duration);
+      const Tick wait = (m.mib.comm_change_waiting_period != 0U)
+          ? m.mib.comm_change_waiting_period
+          : m.mib.receive_duration;
+      loadWait(m, wait);
     }
   }
   else
@@ -1215,6 +1225,12 @@ void macOnFifoEmpty(MacSession& m, Tick now) noexcept
   if (m.state == MacState::s40 && m.mac_frame_pending)
   {
     clearMacQueue(m);
+    return;
+  }
+  if (m.mac_queue_len == 0 && (m.state == MacState::s50 || m.state == MacState::s40))
+  {
+    m.pending_time_sample_tx = 0U;
+    m.time_dist_pending = false;
     return;
   }
   if (m.state == MacState::s48 && m.y == 2)
@@ -1733,12 +1749,200 @@ void macLoadPendingCommValue(MacSession& m, MacCommValue const& cv) noexcept
   m.pending_cv_valid = true;
 }
 
+namespace
+{
+
+void pushTimeRing(MacTimeRing& ring, MacTimeTag const& tag) noexcept
+{
+  if (ring.count == kMacTimeBufferCap)
+  {
+    ++ring.overflow_n;
+    ring.entries[ring.head] = tag;
+    ring.head = static_cast<std::uint8_t>((ring.head + 1U) % kMacTimeBufferCap);
+    return;
+  }
+  const std::size_t idx =
+      (static_cast<std::size_t>(ring.head) + ring.count) % kMacTimeBufferCap;
+  ring.entries[idx] = tag;
+  ++ring.count;
+}
+
+bool pollTimeRing(MacTimeRing& ring, MacTimeTag& out) noexcept
+{
+  if (ring.count == 0U)
+  {
+    return false;
+  }
+  out = ring.entries[ring.head];
+  ring.head = static_cast<std::uint8_t>((ring.head + 1U) % kMacTimeBufferCap);
+  --ring.count;
+  return true;
+}
+
+[[nodiscard]] Result<std::size_t> copyActiveTimeSpdus(MacSession const& m,
+                                                        std::span<std::byte> out) noexcept
+{
+  const bool in_tx_state = (m.state == MacState::s50 || m.state == MacState::s40);
+  if (m.mode != MacMode::active || !in_tx_state)
+  {
+    return std::size_t{0U};
+  }
+  std::size_t written = 0U;
+  if (m.pending_time_sample_tx > 0U)
+  {
+    std::array<std::byte, kSpduObjectOctets> ctl_raw{};
+    MacControlParams ctl{};
+    ctl.time_sample = static_cast<std::uint8_t>(m.pending_time_sample_tx & kCtrlTimeMask);
+    const auto cn = encodeSetControl(ctl_raw, ctl);
+    if (!cn)
+    {
+      return cn;
+    }
+    const auto sn = encodeType1Spdus(out, std::span<const std::byte>(ctl_raw.data(), *cn));
+    if (!sn)
+    {
+      return sn;
+    }
+    written += *sn;
+  }
+  if (m.time_dist_pending)
+  {
+    const auto tn = encodeType2TimeDistSpdu(out.subspan(written), m.pending_time_dist);
+    if (!tn)
+    {
+      return tn;
+    }
+    written += *tn;
+  }
+  return written;
+}
+
+}  // namespace
+
+bool macRequestTimeSample(MacSession& m, std::uint8_t sample_count) noexcept
+{
+  if (m.mode != MacMode::active || sample_count == 0U || sample_count > kCtrlTimeMask)
+  {
+    return false;
+  }
+  m.pending_time_sample_tx = sample_count;
+  m.tx_time_sample_left = sample_count;
+  m.rx_time_sample_left = sample_count;
+  return true;
+}
+
+void macOnTimeSampleDirective(MacSession& m, std::uint8_t sample_count) noexcept
+{
+  const std::uint8_t clamped = static_cast<std::uint8_t>(sample_count & kCtrlTimeMask);
+  if (m.mode != MacMode::active || clamped == 0U)
+  {
+    return;
+  }
+  m.rx_time_sample_left = clamped;
+  m.tx_time_sample_left = clamped;
+}
+
+void macSetContinuousTimeTag(MacSession& m, bool enable) noexcept
+{
+  m.continuous_time_tag = enable;
+}
+
+bool macTimeTaggingActive(MacSession const& m, bool egress) noexcept
+{
+  if (m.mode != MacMode::active)
+  {
+    return false;
+  }
+  if (m.continuous_time_tag)
+  {
+    return true;
+  }
+  return egress ? (m.tx_time_sample_left > 0U) : (m.rx_time_sample_left > 0U);
+}
+
+bool macRecordEgressTimeTag(MacSession& m, std::uint64_t time_tag,
+                            std::uint8_t fsn, bool qos_expedited) noexcept
+{
+  if (!macTimeTaggingActive(m, true))
+  {
+    return false;
+  }
+  pushTimeRing(m.sent_time_buf, MacTimeTag{time_tag, fsn, qos_expedited, true});
+  if (m.tx_time_sample_left > 0U)
+  {
+    --m.tx_time_sample_left;
+  }
+  return true;
+}
+
+bool macRecordIngressTimeTag(MacSession& m, std::uint64_t time_tag,
+                             std::uint8_t fsn, bool qos_expedited) noexcept
+{
+  if (!macTimeTaggingActive(m, false))
+  {
+    return false;
+  }
+  pushTimeRing(m.recv_time_buf, MacTimeTag{time_tag, fsn, qos_expedited, false});
+  if (m.rx_time_sample_left > 0U)
+  {
+    --m.rx_time_sample_left;
+  }
+  return true;
+}
+
+bool macPollSentTimeTag(MacSession& m, MacTimeTag& out) noexcept
+{
+  return pollTimeRing(m.sent_time_buf, out);
+}
+
+bool macPollReceiveTimeTag(MacSession& m, MacTimeTag& out) noexcept
+{
+  return pollTimeRing(m.recv_time_buf, out);
+}
+
+bool macQueueTimeDistribution(MacSession& m, TimeDistSpdu const& td) noexcept
+{
+  if (m.mode != MacMode::active)
+  {
+    return false;
+  }
+  m.pending_time_dist = td;
+  m.time_dist_pending = true;
+  return true;
+}
+
+bool macOnTimeDistributionReceived(MacSession& m, TimeDistSpdu const& td) noexcept
+{
+  if (m.mode != MacMode::active)
+  {
+    return false;
+  }
+  m.last_rx_time_dist = td;
+  m.has_rx_time_dist = true;
+  notify(m, MacNotify::time_distribution_rx);
+  return true;
+}
+
+bool macLastRxTimeDistribution(MacSession const& m, TimeDistSpdu& out) noexcept
+{
+  if (!m.has_rx_time_dist)
+  {
+    return false;
+  }
+  out = m.last_rx_time_dist;
+  return true;
+}
+
 // The queue holds bare 16-bit directives. On the air they go behind a Type 1
 // SPDU header (3.2.4.2.2), so a receiver can tell them from a PLCW by the
 // Format ID (3.2.4.3.1, 3.2.4.4.1).
 [[nodiscard]] Result<std::size_t> macCopySpdu(MacSession const& m, std::span<std::byte> out) noexcept
 {
-  return encodeType1Spdus(out, std::span<const std::byte>(m.mac_queue.data(), m.mac_queue_len));
+  if (m.mac_queue_len > 0U)
+  {
+    return encodeType1Spdus(out, std::span<const std::byte>(m.mac_queue.data(), m.mac_queue_len));
+  }
+  return copyActiveTimeSpdus(m, out);
 }
 
 }  // namespace starcom::ccsds

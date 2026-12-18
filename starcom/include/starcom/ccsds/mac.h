@@ -98,6 +98,8 @@ enum class MacNotify : std::uint8_t
   token_pass_limit,
   // Annex D #9 (DLL-194): CARRIER_LOSS_TIMER underflows (E85; E80/E82 full duplex).
   carrier_loss_timer,
+  // 211.0-B-6 §5.4.2.4 (DLL-64): Type 2 TIME DISTRIBUTION SPDU received in active mode.
+  time_distribution_rx,
 };
 
 inline constexpr std::size_t kMacNotifyQueueCap = 4;
@@ -131,6 +133,7 @@ struct MacMib
   Tick persistence_wait_time = 0;  // table 6-8 E18
   Tick send_duration = 0;
   Tick receive_duration = 0;
+  Tick comm_change_waiting_period = 0;  // 211.0-B-6 §6.2.4.7 (DLL-156); 0 falls back to receive_duration
   Tick plcw_repeat_interval = 0;
   Tick resync_waiting_period = 0;
   Tick resync_lifetime = 0;
@@ -154,10 +157,30 @@ struct MacPhy
 };
 
 // MAC directive queue capacity and maximum wire size emitted by macCopySpdu.
-// SPDU constants, types, and Annex B1 codecs live in starcom/ccsds/spdu.h.
+// Includes room for Type 1 directives and one Type 2 TIME DISTRIBUTION SPDU.
 inline constexpr std::size_t kMacQueueCap = 16;  // 16-bit directives; a hail is 4
 inline constexpr std::size_t kMacSpduWireCap =
-    kMacQueueCap + ((kMacQueueCap + kType1MaxDataOctets - 1U) / kType1MaxDataOctets);
+    kMacQueueCap + ((kMacQueueCap + kType1MaxDataOctets - 1U) / kType1MaxDataOctets) +
+    kType2TimeDistWireOctets;
+
+// 211.0-B-6 §4.2.4.1 / §4.2.4.2 / §5.2 (DLL-31, DLL-32, DLL-52..58): time-tag ring buffers.
+inline constexpr std::size_t kMacTimeBufferCap = 8U;
+
+struct MacTimeTag
+{
+  std::uint64_t time_tag = 0ULL;
+  std::uint8_t fsn = 0U;
+  bool qos_expedited = false;
+  bool egress = false;
+};
+
+struct MacTimeRing
+{
+  std::array<MacTimeTag, kMacTimeBufferCap> entries{};
+  std::uint8_t head = 0U;
+  std::uint8_t count = 0U;
+  std::uint32_t overflow_n = 0U;
+};
 
 // Core event seam for the STARS-generated half-duplex machine
 // (item 3 phase 3.3). No RC or QP types. Events E64-E69, reconnect
@@ -276,6 +299,17 @@ struct MacSession
   std::uint8_t notify_q_head = 0;
   std::uint8_t notify_q_len = 0;
   bool carrier_only_received = false;  // E36 / Annex D #11, during Hail_Wait in S36
+  // 211.0-B-6 §4.2.4 / §5 Timing Services (Track P2: DLL-30..32, DLL-52..64, DLL-98).
+  MacTimeRing sent_time_buf{};
+  MacTimeRing recv_time_buf{};
+  std::uint8_t tx_time_sample_left = 0U;
+  std::uint8_t rx_time_sample_left = 0U;
+  bool continuous_time_tag = false;
+  std::uint8_t pending_time_sample_tx = 0U;
+  bool time_dist_pending = false;
+  TimeDistSpdu pending_time_dist{};
+  bool has_rx_time_dist = false;
+  TimeDistSpdu last_rx_time_dist{};
   CoppEndpoint* copp = nullptr;  // caller-owned; null = no COP this sitting
   // Core event seam (item 3 phase 3.3). Sans-I/O, no RC or QP types. The
   // adapter may register a dispatcher that runs the STARS-generated
@@ -362,6 +396,23 @@ inline constexpr std::uint8_t kMacYActOnRccd = 5;
 void macOnSetVrDirective(MacSession& m, std::uint8_t seq_ctrl_fsn) noexcept;
 void macDriveSetVr(MacSession& m, Tick now) noexcept;  // 7.2.3.2
 void macOnPlcw(MacSession& m, Plcw16 const& w, bool format_ok, Tick now) noexcept;
+
+// 211.0-B-6 §5 Timing Services (DLL-30..32, DLL-52..64, DLL-98).
+[[nodiscard]] bool macRequestTimeSample(MacSession& m, std::uint8_t sample_count) noexcept;
+void macOnTimeSampleDirective(MacSession& m, std::uint8_t sample_count) noexcept;
+void macSetContinuousTimeTag(MacSession& m, bool enable) noexcept;
+[[nodiscard]] bool macTimeTaggingActive(MacSession const& m, bool egress) noexcept;
+[[nodiscard]] bool macRecordEgressTimeTag(MacSession& m, std::uint64_t time_tag,
+                                          std::uint8_t fsn, bool qos_expedited) noexcept;
+[[nodiscard]] bool macRecordIngressTimeTag(MacSession& m, std::uint64_t time_tag,
+                                           std::uint8_t fsn, bool qos_expedited) noexcept;
+[[nodiscard]] bool macPollSentTimeTag(MacSession& m, MacTimeTag& out) noexcept;
+[[nodiscard]] bool macPollReceiveTimeTag(MacSession& m, MacTimeTag& out) noexcept;
+[[nodiscard]] bool macQueueTimeDistribution(MacSession& m, TimeDistSpdu const& td) noexcept;
+[[nodiscard]] bool macOnTimeDistributionReceived(MacSession& m,
+                                                 TimeDistSpdu const& td) noexcept;
+[[nodiscard]] bool macLastRxTimeDistribution(MacSession const& m,
+                                               TimeDistSpdu& out) noexcept;
 
 }  // namespace starcom::ccsds
 

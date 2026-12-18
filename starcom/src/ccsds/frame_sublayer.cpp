@@ -14,8 +14,11 @@ namespace
 
 MacFifoSource macFifoSourceDataState(MacSession const& m) noexcept
 {
-  // 4.1.3.3 a: a frame from the MAC queue.
-  if (m.mac_frame_pending)
+  // 4.1.3.3 a: a frame from the MAC queue or active §5 timing directives/SPDUs.
+  const bool time_spdu_pending =
+      !m.persistence && (m.state == MacState::s50 || m.state == MacState::s40) &&
+      (m.pending_time_sample_tx > 0U || m.time_dist_pending);
+  if (m.mac_frame_pending || time_spdu_pending)
   {
     return MacFifoSource::spdu;
   }
@@ -176,6 +179,19 @@ bool pFrameHasMacSpdu(std::span<const std::byte> data) noexcept
   for (std::size_t i = 0; i < fd.n; ++i)
   {
     if (isMacDirectiveType(spduDirectiveType(fd.d[i])))
+    {
+      return true;
+    }
+  }
+  std::size_t pos = 0U;
+  while (pos < data.size())
+  {
+    const auto s = nextSpdu(data, pos);
+    if (!s)
+    {
+      break;
+    }
+    if (s->kind == SpduKind::type2)
     {
       return true;
     }

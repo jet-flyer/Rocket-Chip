@@ -294,7 +294,26 @@ void coppOnPlcw(CoppEndpoint& e, Plcw16 const& plcw, bool format_ok) noexcept
   {
     coppStartSession(e);
   }
+  const bool was_active = (e.fop.state == FopPState::s1_active);
+  const std::uint8_t prev_nn_r = e.fop.nn_r;
+  const std::uint8_t prev_sent_n = e.fop.sent_n;
+  std::array<std::uint8_t, kCoppTxWindowCap> prev_sent = e.fop.sent;
   fopPOnPlcw(e.fop, plcw, format_ok);
+  if (was_active && format_ok && e.fop.state == FopPState::s1_active &&
+      seqLt(prev_nn_r, e.fop.nn_r))
+  {
+    const std::uint8_t delta = seqDelta(e.fop.nn_r, prev_nn_r);
+    const std::uint8_t count = (delta < prev_sent_n) ? delta : prev_sent_n;
+    for (std::uint8_t i = 0U; i < count; ++i)
+    {
+      ++e.seq_transferred_n;
+      if (e.send_notice_sink != nullptr)
+      {
+        e.send_notice_sink(e.send_notice_ctx, CoppSendNoticeKind::seq_transferred,
+                           prev_sent[i]);
+      }
+    }
+  }
 }
 
 void coppInitialize(CoppEndpoint& e) noexcept
@@ -337,6 +356,9 @@ void coppClearQueue(CoppEndpoint& e, CoppQueue kind) noexcept
     e.exp_user_defined = false;
     return;
   }
+  e.rx_exp_full = false;
+  e.rx_exp_len = 0;
+  e.rx_exp_port = PortId{};
   e.rx_n = 0;
   e.farm_accepted_latched = false;
 }
@@ -435,6 +457,19 @@ void coppSetRxSink(CoppEndpoint& e, CoppRxSink sink, void* ctx) noexcept
 {
   e.rx_sink = sink;
   e.rx_sink_ctx = ctx;
+}
+
+void coppSetPortRxSink(CoppEndpoint& e, CoppPortRxSink sink, void* ctx) noexcept
+{
+  e.port_rx_sink = sink;
+  e.port_rx_sink_ctx = ctx;
+}
+
+void coppSetSendNoticeSink(CoppEndpoint& e, CoppSendNoticeSink sink,
+                           void* ctx) noexcept
+{
+  e.send_notice_sink = sink;
+  e.send_notice_ctx = ctx;
 }
 
 bool fopPTick(FopP& f, Tick now) noexcept
@@ -562,8 +597,37 @@ CoppEvent coppPollEvent(CoppEndpoint& e) noexcept
   return CoppEvent::none;
 }
 
-[[nodiscard]] Result<std::size_t> coppTakeSdu(CoppEndpoint& e,
-                                  std::span<std::byte> out) noexcept
+[[nodiscard]] Result<std::size_t> coppTakeExpeditedSdu(CoppEndpoint& e,
+                                                          std::span<std::byte> out,
+                                                          PortId* port_out) noexcept
+{
+  if (!e.rx_exp_full)
+  {
+    return std::size_t{0};
+  }
+  const std::size_t n = e.rx_exp_len;
+  if (out.size() < n)
+  {
+    return tl::unexpected(Error::buffer_too_small);
+  }
+  if (n > 0U)
+  {
+    std::copy(e.rx_exp_q.begin(), e.rx_exp_q.begin() + static_cast<std::ptrdiff_t>(n),
+              out.begin());
+  }
+  if (port_out != nullptr)
+  {
+    *port_out = e.rx_exp_port;
+  }
+  e.rx_exp_full = false;
+  e.rx_exp_len = 0U;
+  e.rx_exp_port = PortId{};
+  return n;
+}
+
+[[nodiscard]] Result<std::size_t> coppTakeSeqSdu(CoppEndpoint& e,
+                                                    std::span<std::byte> out,
+                                                    PortId* port_out) noexcept
 {
   if (e.rx_n == 0)
   {
@@ -574,15 +638,33 @@ CoppEvent coppPollEvent(CoppEndpoint& e) noexcept
   {
     return tl::unexpected(Error::buffer_too_small);
   }
-  std::copy(e.rx_q[0].begin(), e.rx_q[0].begin() + static_cast<std::ptrdiff_t>(n),
-            out.begin());
+  if (n > 0U)
+  {
+    std::copy(e.rx_q[0].begin(), e.rx_q[0].begin() + static_cast<std::ptrdiff_t>(n),
+              out.begin());
+  }
+  if (port_out != nullptr)
+  {
+    *port_out = e.rx_seq_port[0];
+  }
   for (std::uint8_t i = 0; i + 1U < e.rx_n; ++i)
   {
     e.rx_q[i] = e.rx_q[i + 1U];
     e.rx_len[i] = e.rx_len[i + 1U];
+    e.rx_seq_port[i] = e.rx_seq_port[i + 1U];
   }
   --e.rx_n;
   return n;
+}
+
+[[nodiscard]] Result<std::size_t> coppTakeSdu(CoppEndpoint& e,
+                                  std::span<std::byte> out) noexcept
+{
+  if (e.rx_exp_full)
+  {
+    return coppTakeExpeditedSdu(e, out, nullptr);
+  }
+  return coppTakeSeqSdu(e, out, nullptr);
 }
 
 namespace
@@ -661,9 +743,15 @@ namespace
 // coppEncodeUslp, which nothing else calls.
 std::array<std::byte, kTransferFrameMax> g_tfScratch{};
 
-void coppDeliverRx(CoppEndpoint& e, std::span<const std::byte> data, bool expedited) noexcept
+void coppDeliverRx(CoppEndpoint& e, std::span<const std::byte> data, bool expedited,
+                   PortId port) noexcept
 {
   e.farm_accepted_latched = true;
+  if (e.port_rx_sink != nullptr)
+  {
+    e.port_rx_sink(e.port_rx_sink_ctx, port, data, expedited);
+    return;
+  }
   if (e.rx_sink != nullptr)
   {
     // 211.0-B-6 §7.3.3 (DLL-140): pass FARM-P accepted U-frames directly to
@@ -671,7 +759,26 @@ void coppDeliverRx(CoppEndpoint& e, std::span<const std::byte> data, bool expedi
     e.rx_sink(e.rx_sink_ctx, data, expedited);
     return;
   }
-  if (e.rx_n >= kCoppSeqSlots || data.size() > kCoppTxSduCap)
+  if (data.size() > kCoppTxSduCap)
+  {
+    return;
+  }
+  if (expedited)
+  {
+    if (e.rx_exp_full)
+    {
+      return;
+    }
+    if (!data.empty())
+    {
+      std::copy(data.begin(), data.end(), e.rx_exp_q.begin());
+    }
+    e.rx_exp_len = data.size();
+    e.rx_exp_port = port;
+    e.rx_exp_full = true;
+    return;
+  }
+  if (e.rx_n >= kCoppSeqSlots)
   {
     return;
   }
@@ -680,6 +787,7 @@ void coppDeliverRx(CoppEndpoint& e, std::span<const std::byte> data, bool expedi
     std::copy(data.begin(), data.end(), e.rx_q[e.rx_n].begin());
   }
   e.rx_len[e.rx_n] = data.size();
+  e.rx_seq_port[e.rx_n] = port;
   ++e.rx_n;
 }
 
@@ -766,7 +874,7 @@ void coppReceiveUslp(CoppEndpoint& e, PltuView const& pltu) noexcept
   {
     return;
   }
-  coppDeliverRx(e, u->tfdz, u->fields.expedited);
+  coppDeliverRx(e, u->tfdz, u->fields.expedited, e.port_id);
 }
 
 void coppReceiveV3(CoppEndpoint& e, PltuView const& pltu) noexcept
@@ -801,7 +909,7 @@ void coppReceiveV3(CoppEndpoint& e, PltuView const& pltu) noexcept
   {
     return;
   }
-  coppDeliverRx(e, v3->data, v3->fields.qos_expedited);
+  coppDeliverRx(e, v3->data, v3->fields.qos_expedited, v3->fields.port_id);
 }
 
 }  // namespace
@@ -968,6 +1076,16 @@ std::uint32_t coppPlcwTxCount(CoppEndpoint const& e) noexcept
   return e.plcw_tx_n;
 }
 
+std::uint32_t coppExpRadiatedCount(CoppEndpoint const& e) noexcept
+{
+  return e.exp_radiated_n;
+}
+
+std::uint32_t coppSeqTransferredCount(CoppEndpoint const& e) noexcept
+{
+  return e.seq_transferred_n;
+}
+
 [[nodiscard]] Result<std::size_t> coppBytesToSend(CoppEndpoint& e, std::span<std::byte> out,
                                                   CoppOutput output) noexcept
 {
@@ -1015,6 +1133,15 @@ std::uint32_t coppPlcwTxCount(CoppEndpoint const& e) noexcept
   if (n.has_value() && *n > 0)
   {
     e.sys.u_frame_last_sent = true;  // 4.1.3.3 note 3: a U-frame was sent
+    if (kind == FopPSend::expedited)
+    {
+      ++e.exp_radiated_n;
+      if (e.send_notice_sink != nullptr)
+      {
+        e.send_notice_sink(e.send_notice_ctx, CoppSendNoticeKind::exp_radiated,
+                           e.fop.last_send_fsn);
+      }
+    }
   }
   return n;
 }

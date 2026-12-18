@@ -53,7 +53,8 @@ void test_not_stack_safe_on_pico_core0()
   // not 127 x kCoppTxSduCap (previous 127 x 64 CoppEndpoint was 10,136 B on host).
   CHECK(sizeof(CoppEndpoint) < 6144u);
   CHECK(sizeof(Cop1Endpoint) > 4096u);
-  CHECK(sizeof(ConvDec) > 1024u);
+  // Stage 3 SIMD survivor bits shrank ConvDec from >1024 B to 728 B.
+  CHECK(sizeof(ConvDec) > 512u && sizeof(ConvDec) < 1024u);
   CHECK(sizeof(CsRxSync) > 4096u);
   CHECK(sizeof(CsTxStream) < 512u);
   CHECK(sizeof(std::array<std::byte, kTransferFrameMax>) ==

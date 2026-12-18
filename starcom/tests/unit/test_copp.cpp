@@ -44,11 +44,18 @@ using starcom::ccsds::coppReceiveBytes;
 using starcom::ccsds::coppReset;
 using starcom::ccsds::coppRetransmitCount;
 using starcom::ccsds::coppSetMaxFrameLength;
+using starcom::ccsds::coppSetPortRxSink;
 using starcom::ccsds::coppSetRxSink;
+using starcom::ccsds::coppSetSendNoticeSink;
+using starcom::ccsds::CoppSendNoticeKind;
+using starcom::ccsds::coppExpRadiatedCount;
+using starcom::ccsds::coppSeqTransferredCount;
 using starcom::ccsds::coppSubmitSdu;
 using starcom::ccsds::coppSubmitUserDefined;
 using starcom::ccsds::coppSyncLossCount;
 using starcom::ccsds::coppPlcwTxCount;
+using starcom::ccsds::coppTakeExpeditedSdu;
+using starcom::ccsds::coppTakeSeqSdu;
 using starcom::ccsds::coppTakeSdu;
 using starcom::ccsds::coppTick;
 using starcom::ccsds::encodePltu;
@@ -1593,6 +1600,138 @@ void test_dll167_maximum_frame_length_rx_and_tx()
   CHECK(rx_ep.farm_accepted_latched);
 }
 
+void test_copp_send_notices_and_separate_rx_queues()
+{
+  struct NoticeLog
+  {
+    std::array<CoppSendNoticeKind, 8> kinds{};
+    std::array<std::uint8_t, 8> fsns{};
+    std::size_t n = 0U;
+  } notices{};
+  struct PortLog
+  {
+    PortId last_port{};
+    bool last_exp = false;
+    std::size_t len = 0U;
+    std::size_t n = 0U;
+  } port_log{};
+
+  static CoppEndpoint tx_ep{};
+  static CoppEndpoint rx_ep{};
+  CoppMib mib{};
+  mib.transmission_window = 4U;
+  coppInit(tx_ep, mib, Pcid{0U}, Scid{1U}, Scid{2U}, PortId{3U});
+  coppInit(rx_ep, mib, Pcid{0U}, Scid{2U}, Scid{1U}, PortId{3U});
+  coppSetSendNoticeSink(
+      tx_ep,
+      [](void* ctx, CoppSendNoticeKind kind, std::uint8_t fsn) noexcept {
+        auto* log = static_cast<NoticeLog*>(ctx);
+        if (log->n < log->kinds.size())
+        {
+          log->kinds[log->n] = kind;
+          log->fsns[log->n] = fsn;
+          ++log->n;
+        }
+      },
+      &notices);
+
+  std::array<std::byte, 4> payload{std::byte{0xAA}, std::byte{0xBB},
+                                   std::byte{0xCC}, std::byte{0xDD}};
+  std::array<std::byte, 64> pltu{};
+
+  // DLL-39: Expedited frame emits exp_radiated notice on coppBytesToSend.
+  CHECK(coppSubmitSdu(tx_ep, payload, true).has_value());
+  const auto exp_n = coppBytesToSend(tx_ep, pltu, CoppOutput::u_frame);
+  CHECK(exp_n.has_value() && *exp_n > 0U);
+  CHECK(coppExpRadiatedCount(tx_ep) == 1U);
+  CHECK(notices.n == 1U && notices.kinds[0] == CoppSendNoticeKind::exp_radiated);
+  CHECK(notices.fsns[0] == 0U);
+
+  // DLL-40: Two SEQ frames acknowledged by one PLCW emit seq_transferred for FSN 0 & 1.
+  CHECK(coppSubmitSdu(tx_ep, payload, false).has_value());
+  CHECK(coppSubmitSdu(tx_ep, payload, false).has_value());
+  CHECK(coppBytesToSend(tx_ep, pltu, CoppOutput::u_frame).has_value());
+  CHECK(coppBytesToSend(tx_ep, pltu, CoppOutput::u_frame).has_value());
+  Plcw16 ack{};
+  ack.report_value = 2U;
+  coppOnPlcw(tx_ep, ack, true);
+  CHECK(coppSeqTransferredCount(tx_ep) == 2U);
+  CHECK(notices.n == 3U);
+  CHECK(notices.kinds[1] == CoppSendNoticeKind::seq_transferred && notices.fsns[1] == 0U);
+  CHECK(notices.kinds[2] == CoppSendNoticeKind::seq_transferred && notices.fsns[2] == 1U);
+
+  // DLL-46 / DLL-142: Fill seq RX queue (4 slots) then receive Expedited frame on Port 5.
+  std::array<std::byte, 64> v3{};
+  for (std::uint8_t i = 0U; i < 4U; ++i)
+  {
+    V3Fields hdr{};
+    hdr.scid = Scid{2U};
+    hdr.destination = true;
+    hdr.fsn = i;
+    hdr.port_id = PortId{static_cast<std::uint8_t>(i + 1U)};
+    payload[0] = std::byte{static_cast<std::uint8_t>(0x10U + i)};
+    const auto vn = encodeV3(v3, hdr, payload);
+    CHECK(vn.has_value());
+    const auto pn = encodePltu(pltu, std::span<const std::byte>(v3.data(), *vn));
+    CHECK(pn.has_value());
+    coppReceiveBytes(rx_ep, std::span<const std::byte>(pltu.data(), *pn));
+  }
+  CHECK(rx_ep.rx_n == 4U);
+  {
+    V3Fields ehdr{};
+    ehdr.scid = Scid{2U};
+    ehdr.destination = true;
+    ehdr.qos_expedited = true;
+    ehdr.fsn = 0U;
+    ehdr.port_id = PortId{5U};
+    payload[0] = std::byte{0xEEU};
+    const auto vn = encodeV3(v3, ehdr, payload);
+    CHECK(vn.has_value());
+    const auto pn = encodePltu(pltu, std::span<const std::byte>(v3.data(), *vn));
+    CHECK(pn.has_value());
+    coppReceiveBytes(rx_ep, std::span<const std::byte>(pltu.data(), *pn));
+  }
+  CHECK(rx_ep.rx_exp_full && rx_ep.rx_n == 4U);
+
+  std::array<std::byte, 16> out{};
+  PortId port_out{};
+  const auto got_exp = coppTakeExpeditedSdu(rx_ep, out, &port_out);
+  CHECK(got_exp.has_value() && *got_exp == 4U);
+  CHECK(port_out == PortId{5U});
+  CHECK(std::to_integer<std::uint8_t>(out[0]) == 0xEEU);
+  for (std::uint8_t i = 0U; i < 4U; ++i)
+  {
+    const auto got_seq = coppTakeSeqSdu(rx_ep, out, &port_out);
+    CHECK(got_seq.has_value() && *got_seq == 4U);
+    CHECK(port_out == PortId{static_cast<std::uint8_t>(i + 1U)});
+    CHECK(std::to_integer<std::uint8_t>(out[0]) == static_cast<std::uint8_t>(0x10U + i));
+  }
+  CHECK(coppTakeSdu(rx_ep, out).value() == 0U);
+
+  // Port-aware sink routing.
+  coppSetPortRxSink(
+      rx_ep,
+      [](void* ctx, PortId port, std::span<const std::byte> data, bool exp) noexcept {
+        auto* log = static_cast<PortLog*>(ctx);
+        log->last_port = port;
+        log->last_exp = exp;
+        log->len = data.size();
+        ++log->n;
+      },
+      &port_log);
+  V3Fields shdr{};
+  shdr.scid = Scid{2U};
+  shdr.destination = true;
+  shdr.fsn = 4U;
+  shdr.port_id = PortId{7U};
+  const auto vn = encodeV3(v3, shdr, payload);
+  CHECK(vn.has_value());
+  const auto pn = encodePltu(pltu, std::span<const std::byte>(v3.data(), *vn));
+  CHECK(pn.has_value());
+  coppReceiveBytes(rx_ep, std::span<const std::byte>(pltu.data(), *pn));
+  CHECK(port_log.n == 1U && port_log.last_port == PortId{7U} && !port_log.last_exp && port_log.len == 4U);
+}
+
 }  // namespace
 
 int run_copp_tests()
@@ -1624,6 +1763,7 @@ int run_copp_tests()
   test_r51_fop_p_s2_se2_no_s1_store_and_resync_response();
   test_r53_fop_p_se5_se6_se7_se8_requests();
   test_dll167_maximum_frame_length_rx_and_tx();
+  test_copp_send_notices_and_separate_rx_queues();
   test_heap();
   return g_fails;
 }

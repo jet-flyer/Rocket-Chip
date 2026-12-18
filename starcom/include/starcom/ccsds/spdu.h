@@ -58,9 +58,15 @@ inline constexpr std::uint8_t kSpduVarTypeShift = 4U;       // book bits 1-3 (va
 inline constexpr std::uint8_t kSpduVarTypeMask = 0x07U;
 inline constexpr std::uint8_t kSpduVarLengthMask = 0x0FU;   // book bits 4-7 (variable)
 inline constexpr std::uint8_t kSpduType1 = 0x00U;           // '000'
+inline constexpr std::uint8_t kSpduType2 = 0x01U;           // '001' (3.2.4.4.3 Time Distribution)
 inline constexpr std::size_t kSpduFixedOctets = 2U;
 inline constexpr std::size_t kSpduObjectOctets = 2U;        // one directive or report
 inline constexpr std::size_t kType1MaxDataOctets = 14U;     // seven 16-bit objects
+inline constexpr std::size_t kType2TimeDistDataOctets = 15U;
+inline constexpr std::size_t kType2TimeDistWireOctets = 16U;
+inline constexpr std::uint8_t kTimeDistHeaderOctet = 0x1FU;  // '0' + '001' + len=15
+inline constexpr std::uint64_t kCuc53CoarseMask = 0xFFFFFFFFFFULL;
+inline constexpr std::uint32_t kCuc53FineMask = 0xFFFFFFU;
 
 // CCSDS 211.0-B-6 B1.5.2. Directive Type is 3 bits. B1.5.3 spare bits are zero.
 inline constexpr std::uint32_t kSpduTypeMask = 0x07U;
@@ -103,7 +109,27 @@ enum class SpduKind : std::uint8_t
   plcw,            // fixed, Type Identifier '0' (Type F1)
   fixed_reserved,  // fixed, Type Identifier '1' (Type F2, reserved)
   type1,           // variable, '000': directives and reports
-  variable_other,  // variable, Type 2 to Type 8
+  type2,           // variable, '001': TIME DISTRIBUTION
+  variable_other,  // variable, Type 3 to Type 8
+};
+
+// CCSDS 211.0-B-6 §B2.2.2 TIME DISTRIBUTION Directive Type.
+enum class TimeDistType : std::uint8_t
+{
+  null_dist = 0x00U,
+  time_transfer = 0x01U,
+};
+
+// CCSDS 211.0-B-6 §3.2.4.4.3 / §B2 TIME DISTRIBUTION SPDU data field (15 octets).
+struct TimeDistSpdu
+{
+  TimeDistType type = TimeDistType::null_dist;
+  std::uint64_t clock_coarse_s = 0ULL;  // B2.3: 5 octets (low 40 bits)
+  std::uint32_t clock_fine = 0U;        // B2.3: 3 octets (low 24 bits)
+  std::uint8_t send_delay_coarse_s = 0U;  // B2.4: 1 octet
+  std::uint16_t send_delay_fine = 0U;     // B2.4: 2 octets
+  std::uint8_t owlt_coarse_s = 0U;        // B2.5: 1 octet
+  std::uint16_t owlt_fine = 0U;           // B2.5: 2 octets
 };
 
 struct SpduView
@@ -190,6 +216,17 @@ std::uint8_t spduDirectiveType(std::span<const std::byte> octets) noexcept;
 
 // True for MAC control/PHY directives (SET TX, SET RX, SET CONTROL, SET PL EXT).
 [[nodiscard]] bool isMacDirectiveType(std::uint8_t type) noexcept;
+
+// CCSDS 211.0-B-6 §3.2.4.4.3 / §B2: encode/decode Type 2 TIME DISTRIBUTION SPDU.
+// encodeType2TimeDistSpdu writes 16 octets (header 0x1F + 15 data octets).
+// decodeType2TimeDistBody accepts the 15-octet SpduView::body.
+// decodeType2TimeDistSpdu accepts a full 16-octet wire SPDU or 15-octet body.
+[[nodiscard]] Result<std::size_t> encodeType2TimeDistSpdu(std::span<std::byte> out,
+                                                          TimeDistSpdu const& td) noexcept;
+[[nodiscard]] Result<TimeDistSpdu> decodeType2TimeDistBody(
+    std::span<const std::byte> body) noexcept;
+[[nodiscard]] Result<TimeDistSpdu> decodeType2TimeDistSpdu(
+    std::span<const std::byte> data) noexcept;
 
 // CCSDS 211.0-B-6 §B1.2.6 / §B1.4.6 / §B1.7.10: encode data rate (b/s prior to encoding)
 // to 4-bit directive Data Rate field. Returns kPhyRateInvalid when unsupported.

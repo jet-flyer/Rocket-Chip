@@ -7,6 +7,7 @@
 
 #include "heap_trap.h"
 #include "starcom/ccsds/copp.h"
+#include "starcom/ccsds/frame_sublayer.h"
 #include "starcom/ccsds/mac.h"
 #include "starcom/ccsds/pltu.h"
 #include "starcom/ccsds/v3.h"
@@ -25,6 +26,27 @@ using starcom::ccsds::encodePltu;
 using starcom::ccsds::encodeV3;
 using starcom::ccsds::extractType1Directives;
 using starcom::ccsds::V3Fields;
+using starcom::ccsds::decodeType2TimeDistBody;
+using starcom::ccsds::decodeType2TimeDistSpdu;
+using starcom::ccsds::encodeType2TimeDistSpdu;
+using starcom::ccsds::kMacTimeBufferCap;
+using starcom::ccsds::kType2TimeDistDataOctets;
+using starcom::ccsds::kType2TimeDistWireOctets;
+using starcom::ccsds::macLastRxTimeDistribution;
+using starcom::ccsds::macOnTimeDistributionReceived;
+using starcom::ccsds::macOnTimeSampleDirective;
+using starcom::ccsds::macPollReceiveTimeTag;
+using starcom::ccsds::macPollSentTimeTag;
+using starcom::ccsds::macQueueTimeDistribution;
+using starcom::ccsds::macRecordEgressTimeTag;
+using starcom::ccsds::macRecordIngressTimeTag;
+using starcom::ccsds::macRequestTimeSample;
+using starcom::ccsds::macSetContinuousTimeTag;
+using starcom::ccsds::macTimeTaggingActive;
+using starcom::ccsds::MacTimeTag;
+using starcom::ccsds::pFrameHasMacSpdu;
+using starcom::ccsds::TimeDistSpdu;
+using starcom::ccsds::TimeDistType;
 using starcom::ccsds::decodeSetControl;
 using starcom::ccsds::decodeSetPhy;
 using starcom::ccsds::decodeSetPlExt;
@@ -3404,6 +3426,253 @@ void test_mac_dynamic_maximum_frame_length()
   CHECK(macSetMaxFrameLength(mac, 2049U).error() == starcom::ccsds::Error::v3_length_oob);
 }
 
+void test_type2_time_dist_spdu_codec()
+{
+  TimeDistSpdu td{};
+  td.type = TimeDistType::time_transfer;
+  td.clock_coarse_s = 0x123456789AULL;
+  td.clock_fine = 0xABCDEFU;
+  td.send_delay_coarse_s = 0x02U;
+  td.send_delay_fine = 0x1234U;
+  td.owlt_coarse_s = 0x01U;
+  td.owlt_fine = 0x5678U;
+
+  std::array<std::byte, kType2TimeDistWireOctets> wire{};
+  const auto enc = encodeType2TimeDistSpdu(wire, td);
+  CHECK(enc.has_value() && *enc == kType2TimeDistWireOctets);
+  CHECK(std::to_integer<std::uint8_t>(wire[0]) == 0x1FU);
+
+  std::size_t pos = 0U;
+  const auto view = nextSpdu(wire, pos);
+  CHECK(view.has_value());
+  CHECK(view->kind == SpduKind::type2);
+  CHECK(view->body.size() == kType2TimeDistDataOctets);
+  CHECK(pos == kType2TimeDistWireOctets);
+  CHECK(pFrameHasMacSpdu(wire));
+
+  const auto dec_body = decodeType2TimeDistBody(view->body);
+  CHECK(dec_body.has_value());
+  CHECK(dec_body->type == TimeDistType::time_transfer);
+  CHECK(dec_body->clock_coarse_s == td.clock_coarse_s);
+  CHECK(dec_body->clock_fine == td.clock_fine);
+  CHECK(dec_body->send_delay_coarse_s == td.send_delay_coarse_s);
+  CHECK(dec_body->send_delay_fine == td.send_delay_fine);
+  CHECK(dec_body->owlt_coarse_s == td.owlt_coarse_s);
+  CHECK(dec_body->owlt_fine == td.owlt_fine);
+
+  const auto dec_wire = decodeType2TimeDistSpdu(wire);
+  CHECK(dec_wire.has_value());
+  CHECK(dec_wire->clock_coarse_s == td.clock_coarse_s);
+
+  // NULL distribution zeros clock/delay/OWLT per §B2.3.2-§B2.5.2.
+  td.type = TimeDistType::null_dist;
+  CHECK(encodeType2TimeDistSpdu(wire, td).has_value());
+  for (std::size_t i = 2U; i < wire.size(); ++i)
+  {
+    CHECK(std::to_integer<std::uint8_t>(wire[i]) == 0U);
+  }
+  const auto dec_null = decodeType2TimeDistSpdu(wire);
+  CHECK(dec_null.has_value() && dec_null->type == TimeDistType::null_dist);
+  CHECK(dec_null->clock_coarse_s == 0ULL);
+
+  // Reject reserved type and truncated buffer.
+  wire[1] = std::byte{0x02U};
+  CHECK(!decodeType2TimeDistSpdu(wire).has_value());
+  std::array<std::byte, 4> short_buf{};
+  CHECK(!decodeType2TimeDistBody(short_buf).has_value());
+  CHECK(!encodeType2TimeDistSpdu(short_buf, td).has_value());
+}
+
+void test_section5_time_buffers_and_distribution()
+{
+  MacSession s{};
+  macInit(s, test_mib(), MacDuplex::half, nullptr, &noEndpointSys(0));
+  TimeDistSpdu td{};
+  td.type = TimeDistType::time_transfer;
+  td.clock_coarse_s = 1234567ULL;
+  td.clock_fine = 0x102030U;
+
+  // §5.2.5: inactive mode rejects all timing operations.
+  CHECK(!macRequestTimeSample(s, 3U));
+  CHECK(!macQueueTimeDistribution(s, td));
+  CHECK(!macOnTimeDistributionReceived(s, td));
+  CHECK(!macTimeTaggingActive(s, true));
+  CHECK(!macRecordEgressTimeTag(s, 100ULL, 1U, false));
+  CHECK(!macRecordIngressTimeTag(s, 200ULL, 2U, true));
+
+  Tick now = half_caller_to_s50(s);
+  CHECK(s.mode == MacMode::active);
+  CHECK(macRequestTimeSample(s, 0U) == false);
+  CHECK(macRequestTimeSample(s, 64U) == false);
+  CHECK(macRequestTimeSample(s, 2U));
+  CHECK(macFifoSource(s) == MacFifoSource::spdu);
+
+  std::array<std::byte, kMacSpduWireCap> wire{};
+  const auto spdu_len = macCopySpdu(s, wire);
+  CHECK(spdu_len.has_value() && *spdu_len == 3U);
+  const auto dirs = extractType1Directives(std::span<const std::byte>(wire.data(), *spdu_len));
+  CHECK(dirs.n == 1U);
+  const auto ctl = decodeSetControl(dirs.d[0]);
+  CHECK(ctl.has_value() && ctl->time_sample == 2U);
+  macOnFifoEmpty(s, now);
+  CHECK(s.pending_time_sample_tx == 0U);
+
+  // Two egress + two ingress captures succeed, 3rd stops.
+  CHECK(macRecordEgressTimeTag(s, 1000ULL, 10U, false));
+  CHECK(macRecordEgressTimeTag(s, 2000ULL, 11U, true));
+  CHECK(!macRecordEgressTimeTag(s, 3000ULL, 12U, false));
+  CHECK(macRecordIngressTimeTag(s, 1500ULL, 20U, true));
+  CHECK(macRecordIngressTimeTag(s, 2500ULL, 21U, false));
+  CHECK(!macRecordIngressTimeTag(s, 3500ULL, 22U, false));
+
+  MacTimeTag tag{};
+  CHECK(macPollSentTimeTag(s, tag) && tag.time_tag == 1000ULL && tag.fsn == 10U && !tag.qos_expedited && tag.egress);
+  CHECK(macPollSentTimeTag(s, tag) && tag.time_tag == 2000ULL && tag.fsn == 11U && tag.qos_expedited && tag.egress);
+  CHECK(!macPollSentTimeTag(s, tag));
+  CHECK(macPollReceiveTimeTag(s, tag) && tag.time_tag == 1500ULL && tag.qos_expedited && !tag.egress);
+  CHECK(macPollReceiveTimeTag(s, tag) && tag.time_tag == 2500ULL && !tag.qos_expedited && !tag.egress);
+  CHECK(!macPollReceiveTimeTag(s, tag));
+
+  // Ring overflow tracks dropped entries in continuous mode.
+  macSetContinuousTimeTag(s, true);
+  for (std::uint64_t i = 0U; i < kMacTimeBufferCap + 2U; ++i)
+  {
+    CHECK(macRecordEgressTimeTag(s, 100ULL + i, static_cast<std::uint8_t>(i), false));
+  }
+  CHECK(s.sent_time_buf.overflow_n == 2U);
+  CHECK(macPollSentTimeTag(s, tag) && tag.time_tag == 102ULL);
+  while (macPollSentTimeTag(s, tag)) {}
+  macSetContinuousTimeTag(s, false);
+
+  // Responder SET CONTROL Time Sample directive arms both egress & ingress capture.
+  macOnTimeSampleDirective(s, 1U);
+  CHECK(macTimeTaggingActive(s, false) && macTimeTaggingActive(s, true));
+  CHECK(macRecordIngressTimeTag(s, 5000ULL, 3U, false));
+  CHECK(!macTimeTaggingActive(s, false));
+
+  // Queue and transmit Type 2 TIME DISTRIBUTION SPDU via MAC Frame Sublayer.
+  CHECK(macQueueTimeDistribution(s, td));
+  CHECK(macFifoSource(s) == MacFifoSource::spdu);
+  const auto td_len = macCopySpdu(s, wire);
+  CHECK(td_len.has_value() && *td_len == kType2TimeDistWireOctets);
+  const auto dec_td = decodeType2TimeDistSpdu(std::span<const std::byte>(wire.data(), *td_len));
+  CHECK(dec_td.has_value() && dec_td->clock_coarse_s == 1234567ULL);
+  macOnFifoEmpty(s, now);
+  CHECK(!s.time_dist_pending);
+
+  // RX Time Distribution posts notification and stores payload.
+  CHECK(macOnTimeDistributionReceived(s, td));
+  TimeDistSpdu rx_td{};
+  CHECK(macLastRxTimeDistribution(s, rx_td) && rx_td.clock_fine == 0x102030U);
+  CHECK(macPollNotify(s) == MacNotify::time_distribution_rx);
+}
+
+void test_comm_change_waiting_period_dll156()
+{
+  auto run_e67 = [](Tick cc_wait_period, bool with_chart) -> Tick {
+    MacSession s{};
+    MacMib mib = test_mib();
+    mib.comm_change_waiting_period = cc_wait_period;
+    macInit(s, mib, MacDuplex::half, nullptr, &noEndpointSys(0));
+    Tick now = half_caller_to_s50(s);
+    if (with_chart)
+    {
+      macSetChartDispatch(s, [](MacSession& sess, MacChartEvent ev) -> MacChartOutcome {
+        if (sess.state == MacState::s58 && ev == MacChartEvent::wt_timeout_tail_idle && sess.y == 2U)
+        {
+          sess.y = 3U;
+          return MacChartOutcome{true, true, MacState::s62,
+                                 starcom::ccsds::MacChartEffects::kLoadWtReceiveDuration |
+                                     starcom::ccsds::MacChartEffects::kSwitchTxToRx};
+        }
+        return MacChartOutcome{};
+      });
+    }
+    s.y = 2U;
+    s.state = MacState::s58;
+    s.wait_armed = true;
+    s.wait_left = s.mib.tail_idle_duration;
+    now += s.mib.tail_idle_duration;
+    macTick(s, now);
+    CHECK(s.state == MacState::s62);
+    CHECK(s.y == 3U);
+    return s.wait_left;
+  };
+  CHECK(run_e67(0U, false) == 5U);
+  CHECK(run_e67(11U, false) == 11U);
+  CHECK(run_e67(11U, true) == 11U);
+}
+
+void test_mib_p2_untested_rows_dll131_160_176_177_179()
+{
+  // DLL-160: Hail_Wait_Duration in S36 (E36) exact tick boundary.
+  MacSession s{};
+  MacMib mib = test_mib();
+  mib.hail_wait_duration = 7U;
+  macInit(s, mib, MacDuplex::half, nullptr, &noEndpointSys(0));
+  Tick now = 0U;
+  macSetMode(s, MacMode::connecting_t, now);
+  now += mib.carrier_only_duration;
+  macTick(s, now);
+  now += mib.acquisition_idle_duration;
+  macTick(s, now);
+  macOnFifoEmpty(s, now);
+  now += mib.tail_idle_duration;
+  macTick(s, now);
+  CHECK(s.state == MacState::s36);
+  CHECK(s.wait_left == 7U);
+  now += 6U;
+  macTick(s, now);
+  CHECK(s.state == MacState::s36);
+  now += 1U;
+  macTick(s, now);
+  CHECK(s.state == MacState::s11);
+
+  // Full duplex E8 also tests Hail_Wait_Duration -> hail_repeat notice.
+  MacSession s_full{};
+  macInit(s_full, mib, MacDuplex::full, nullptr, &noEndpointSys(1));
+  Tick tf = 0U;
+  macSetMode(s_full, MacMode::connecting_t, tf);
+  tf += mib.carrier_only_duration;
+  macTick(s_full, tf);
+  tf += mib.acquisition_idle_duration;
+  macTick(s_full, tf);
+  macOnFifoEmpty(s_full, tf);
+  tf += mib.tail_idle_duration;
+  macTick(s_full, tf);
+  CHECK(s_full.state == MacState::s35 && s_full.wait_left == 7U);
+  tf += 7U;
+  macTick(s_full, tf);
+  CHECK(s_full.state == MacState::s31);
+  CHECK(macPollNotify(s_full) == MacNotify::hail_repeat);
+
+  // DLL-131, DLL-176, DLL-177, DLL-179: Resync_Waiting_Period repeats SET V(R) until Resync_Lifetime.
+  static CoppEndpoint copp{};
+  CoppMib cmib{};
+  cmib.resync_local = true;
+  cmib.synch_timeout = 5U;
+  coppInit(copp, cmib, Pcid{0U}, Scid{1U}, Scid{2U}, PortId{1U});
+  MacMib rmib = test_mib();
+  rmib.resync_waiting_period = 4U;
+  rmib.resync_lifetime = 9U;
+  macInit(s, rmib, MacDuplex::half, &copp);
+  Tick t = half_caller_to_s50(s);
+  copp.fop.resync = true;
+  copp.fop.state = FopPState::s2_resync;
+  macTick(s, t);
+  CHECK(s.resync_running && s.setvr_queued);
+  CHECK(s.resync_wait_left == 4U && s.resync_life_left == 9U);
+  macOnFifoEmpty(s, t);
+  CHECK(!s.setvr_queued);
+  t += 4U;
+  macTick(s, t);
+  CHECK(s.setvr_queued && s.resync_wait_left == 4U);  // DLL-179 repeat at period 4
+  t += 5U;
+  macTick(s, t);
+  CHECK(s.resync_abort && !s.resync_running);          // DLL-176 expiry at lifetime 9
+  CHECK(macPollNotify(s) == MacNotify::resync_fail);   // DLL-177 failure notification
+}
+
 }  // namespace
 
 int run_mac_tests()
@@ -3491,6 +3760,10 @@ int run_mac_tests()
   test_r49_full_duplex_e21_e24_rnmd_queue_and_s40_fifo_empty();
   test_b126_phy_data_rate_codecs();
   test_mac_dynamic_maximum_frame_length();
+  test_type2_time_dist_spdu_codec();
+  test_section5_time_buffers_and_distribution();
+  test_comm_change_waiting_period_dll156();
+  test_mib_p2_untested_rows_dll131_160_176_177_179();
   test_heap();
   return g_fails;
 }

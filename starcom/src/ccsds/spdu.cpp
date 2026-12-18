@@ -198,8 +198,16 @@ bool isValidPowerOfTwoRate(std::uint32_t rate, std::uint32_t min_rate,
   pos += 1U + len;
   const auto type = static_cast<std::uint8_t>(
       (static_cast<unsigned>(head) >> kSpduVarTypeShift) & static_cast<unsigned>(kSpduVarTypeMask));
-  return SpduView{type == kSpduType1 ? SpduKind::type1 : SpduKind::variable_other,
-                  rest.subspan(1U, len)};
+  SpduKind kind = SpduKind::variable_other;
+  if (type == kSpduType1)
+  {
+    kind = SpduKind::type1;
+  }
+  else if (type == kSpduType2)
+  {
+    kind = SpduKind::type2;
+  }
+  return SpduView{kind, rest.subspan(1U, len)};
 }
 
 std::uint8_t spduDirectiveType(std::span<const std::byte> octets) noexcept
@@ -364,6 +372,142 @@ std::uint8_t spduDirectiveType(std::span<const std::byte> octets) noexcept
          type == kSetControlDirectiveType ||
          type == kSetRxDirectiveType ||
          type == kSetTxDirectiveType;
+}
+
+namespace
+{
+
+constexpr std::size_t kCuc53CoarseOctets = 5U;
+constexpr std::size_t kTdClockCoarseOff = 1U;
+constexpr std::size_t kTdClockFineOff = 6U;
+constexpr std::size_t kTdSendDelayCoarseOff = 9U;
+constexpr std::size_t kTdSendDelayFineOff = 10U;
+constexpr std::size_t kTdOwltCoarseOff = 12U;
+constexpr std::size_t kTdOwltFineOff = 13U;
+constexpr std::uint32_t kByteShift8 = 8U;
+constexpr std::uint32_t kByteShift16 = 16U;
+
+void putBe16(std::span<std::byte> out, std::size_t off, std::uint16_t v) noexcept
+{
+  const auto val = static_cast<std::uint32_t>(v);
+  out[off + 0U] = static_cast<std::byte>((val >> kByteShift8) & 0xFFU);
+  out[off + 1U] = static_cast<std::byte>(val & 0xFFU);
+}
+
+void putBe24(std::span<std::byte> out, std::size_t off, std::uint32_t v) noexcept
+{
+  out[off + 0U] = static_cast<std::byte>((v >> kByteShift16) & 0xFFU);
+  out[off + 1U] = static_cast<std::byte>((v >> kByteShift8) & 0xFFU);
+  out[off + 2U] = static_cast<std::byte>(v & 0xFFU);
+}
+
+void putBe40(std::span<std::byte> out, std::size_t off, std::uint64_t v) noexcept
+{
+  for (std::size_t i = 0U; i < kCuc53CoarseOctets; ++i)
+  {
+    const std::uint32_t shift = static_cast<std::uint32_t>((kCuc53CoarseOctets - 1U - i) * kByteShift8);
+    out[off + i] = static_cast<std::byte>((v >> shift) & 0xFFULL);
+  }
+}
+
+std::uint16_t getBe16(std::span<const std::byte> in, std::size_t off) noexcept
+{
+  return static_cast<std::uint16_t>(
+      (std::to_integer<std::uint32_t>(in[off]) << kByteShift8) |
+      std::to_integer<std::uint32_t>(in[off + 1U]));
+}
+
+std::uint32_t getBe24(std::span<const std::byte> in, std::size_t off) noexcept
+{
+  return (std::to_integer<std::uint32_t>(in[off]) << kByteShift16) |
+         (std::to_integer<std::uint32_t>(in[off + 1U]) << kByteShift8) |
+         std::to_integer<std::uint32_t>(in[off + 2U]);
+}
+
+std::uint64_t getBe40(std::span<const std::byte> in, std::size_t off) noexcept
+{
+  std::uint64_t v = 0ULL;
+  for (std::size_t i = 0U; i < kCuc53CoarseOctets; ++i)
+  {
+    v = (v << kByteShift8) | std::to_integer<std::uint64_t>(in[off + i]);
+  }
+  return v;
+}
+
+}  // namespace
+
+[[nodiscard]] Result<std::size_t> encodeType2TimeDistSpdu(std::span<std::byte> out,
+                                                          TimeDistSpdu const& td) noexcept
+{
+  if (out.size() < kType2TimeDistWireOctets)
+  {
+    return tl::unexpected(Error::buffer_too_small);
+  }
+  if (td.type != TimeDistType::null_dist && td.type != TimeDistType::time_transfer)
+  {
+    return tl::unexpected(Error::truncated);
+  }
+  out[0] = std::byte{kTimeDistHeaderOctet};
+  auto body = out.subspan(1U, kType2TimeDistDataOctets);
+  body[0] = static_cast<std::byte>(td.type);
+  if (td.type == TimeDistType::null_dist)
+  {
+    for (std::size_t i = 1U; i < kType2TimeDistDataOctets; ++i)
+    {
+      body[i] = std::byte{0};
+    }
+    return kType2TimeDistWireOctets;
+  }
+  putBe40(body, kTdClockCoarseOff, td.clock_coarse_s & kCuc53CoarseMask);
+  putBe24(body, kTdClockFineOff, td.clock_fine & kCuc53FineMask);
+  body[kTdSendDelayCoarseOff] = std::byte{td.send_delay_coarse_s};
+  putBe16(body, kTdSendDelayFineOff, td.send_delay_fine);
+  body[kTdOwltCoarseOff] = std::byte{td.owlt_coarse_s};
+  putBe16(body, kTdOwltFineOff, td.owlt_fine);
+  return kType2TimeDistWireOctets;
+}
+
+[[nodiscard]] Result<TimeDistSpdu> decodeType2TimeDistBody(
+    std::span<const std::byte> body) noexcept
+{
+  if (body.size() < kType2TimeDistDataOctets)
+  {
+    return tl::unexpected(Error::truncated);
+  }
+  const auto raw_type = std::to_integer<std::uint8_t>(body[0]);
+  if (raw_type > static_cast<std::uint8_t>(TimeDistType::time_transfer))
+  {
+    return tl::unexpected(Error::truncated);
+  }
+  TimeDistSpdu td{};
+  td.type = static_cast<TimeDistType>(raw_type);
+  if (td.type == TimeDistType::null_dist)
+  {
+    return td;
+  }
+  td.clock_coarse_s = getBe40(body, kTdClockCoarseOff);
+  td.clock_fine = getBe24(body, kTdClockFineOff);
+  td.send_delay_coarse_s = std::to_integer<std::uint8_t>(body[kTdSendDelayCoarseOff]);
+  td.send_delay_fine = getBe16(body, kTdSendDelayFineOff);
+  td.owlt_coarse_s = std::to_integer<std::uint8_t>(body[kTdOwltCoarseOff]);
+  td.owlt_fine = getBe16(body, kTdOwltFineOff);
+  return td;
+}
+
+[[nodiscard]] Result<TimeDistSpdu> decodeType2TimeDistSpdu(
+    std::span<const std::byte> data) noexcept
+{
+  if (data.size() == kType2TimeDistDataOctets)
+  {
+    return decodeType2TimeDistBody(data);
+  }
+  std::size_t pos = 0U;
+  const auto view = nextSpdu(data, pos);
+  if (!view || view->kind != SpduKind::type2)
+  {
+    return tl::unexpected(Error::truncated);
+  }
+  return decodeType2TimeDistBody(view->body);
 }
 
 // CCSDS 211.0-B-6 §B1.2.6 / §B1.4.6 / §B1.7.10: encode data rate (b/s) to 4-bit field.

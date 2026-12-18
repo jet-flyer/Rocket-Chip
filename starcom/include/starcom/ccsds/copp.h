@@ -206,6 +206,21 @@ enum class CoppEvent : std::uint8_t
 using CoppRxSink = void (*)(void* ctx, std::span<const std::byte> data,
                             bool expedited) noexcept;
 
+// 211.0-B-6 §4.4.2.1 / §8.3 (DLL-46, DLL-142): Port-ID-aware I/O delivery sink.
+using CoppPortRxSink = void (*)(void* ctx, PortId port,
+                                std::span<const std::byte> data,
+                                bool expedited) noexcept;
+
+// 211.0-B-6 §4.4.2.1 c/d / §8.2 (DLL-39, DLL-40, DLL-141): SDU radiation / transfer notice.
+enum class CoppSendNoticeKind : std::uint8_t
+{
+  exp_radiated = 0U,     // DLL-39: Expedited U-frame selected and encoded for radiation
+  seq_transferred = 1U,  // DLL-40: Sequence-controlled U-frame acknowledged via PLCW NN(R)
+};
+
+using CoppSendNoticeSink = void (*)(void* ctx, CoppSendNoticeKind kind,
+                                    std::uint8_t fsn) noexcept;
+
 // One COP-P endpoint (FOP-P + FARM-P). Wait/rx queues are host-loop caps,
 // not MIB. Sent copies live on FopP (kFopPSentCap), not a 256-FSN table.
 //
@@ -239,9 +254,13 @@ struct CoppEndpoint
   Vcid vcid{};
   MapId map_id{};
   // I/O: direct FARM-P -> I/O-sublayer delivery sink (211.0-B-6 §7.3.3).
-  // When non-null, accepted U-frames bypass rx_q with no size/depth drops.
+  // When non-null, accepted U-frames bypass rx queues with no size/depth drops.
   CoppRxSink rx_sink = nullptr;
   void* rx_sink_ctx = nullptr;
+  CoppPortRxSink port_rx_sink = nullptr;
+  void* port_rx_sink_ctx = nullptr;
+  CoppSendNoticeSink send_notice_sink = nullptr;
+  void* send_notice_ctx = nullptr;
   // I/O: set when FARM-P accepts a U-frame.
   bool farm_accepted_latched = false;
   // Protocol state: the Sequence Controlled queue (Initialize empties it, 7.2.3.1.1 d).
@@ -256,9 +275,14 @@ struct CoppEndpoint
   bool exp_user_defined = false;
   // Wait + sent copies exceed a 4 KiB Pico stack. coppInit memsets
   // in place - do not `e = CoppEndpoint{}`.
-  // I/O: fallback receive queue used only when rx_sink is null.
+  // I/O: separate Expedited and Sequence Controlled fallback receive queues (DLL-46, DLL-142).
+  std::array<std::byte, kCoppTxSduCap> rx_exp_q{};
+  std::size_t rx_exp_len = 0;
+  bool rx_exp_full = false;
+  PortId rx_exp_port{};
   std::array<std::array<std::byte, kCoppTxSduCap>, kCoppSeqSlots> rx_q{};
   std::array<std::size_t, kCoppSeqSlots> rx_len{};
+  std::array<PortId, kCoppSeqSlots> rx_seq_port{};
   std::uint8_t rx_n = 0;
   // Counts. Sequence-controlled resends since process start. coppReset does not clear it.
   std::uint32_t retransmit_n = 0;
@@ -266,6 +290,9 @@ struct CoppEndpoint
   std::uint32_t sync_loss_n = 0;
   // Counts. PLCWs selected for output (coppSendPlcw), since process start. coppReset does not clear it.
   std::uint32_t plcw_tx_n = 0;
+  // Counts. I/O notices (DLL-39, DLL-40): expedited frames radiated & seq frames acknowledged.
+  std::uint32_t exp_radiated_n = 0;
+  std::uint32_t seq_transferred_n = 0;
 };
 
 // The PCID this endpoint puts in its PLCW (211.0-B-6 3.2.4.3.2.5.1) and in its V-3 frame header
@@ -293,6 +320,9 @@ std::size_t coppMaxFrameLength(CoppEndpoint const& e) noexcept;
 // 211.0-B-6 §7.3.3 (DLL-140): register or clear the direct I/O-sublayer delivery
 // sink invoked synchronously when FARM-P accepts an Expedited or in-sequence U-frame.
 void coppSetRxSink(CoppEndpoint& e, CoppRxSink sink, void* ctx = nullptr) noexcept;
+void coppSetPortRxSink(CoppEndpoint& e, CoppPortRxSink sink, void* ctx = nullptr) noexcept;
+void coppSetSendNoticeSink(CoppEndpoint& e, CoppSendNoticeSink sink,
+                           void* ctx = nullptr) noexcept;
 
 void coppInit(CoppEndpoint& e, CoppMib const& mib, Pcid pcid, Scid local,
                Scid remote, PortId port) noexcept;
@@ -342,6 +372,8 @@ std::uint32_t coppSyncLossCount(CoppEndpoint const& e) noexcept;
 // PLCWs selected for output since process start (each coppBytesToSend(..., CoppOutput::plcw) that built one).
 // coppReset and coppInitialize do not clear it.
 std::uint32_t coppPlcwTxCount(CoppEndpoint const& e) noexcept;
+std::uint32_t coppExpRadiatedCount(CoppEndpoint const& e) noexcept;
+std::uint32_t coppSeqTransferredCount(CoppEndpoint const& e) noexcept;
 [[nodiscard]] Result<std::size_t> coppSubmitSdu(CoppEndpoint& e, std::span<const std::byte> packet,
                                     bool expedited) noexcept;
 // User Defined Data (211.0 3.2.3.5 / 2.2.2.3): opaque octets, DFC 11 on V-3
@@ -351,6 +383,12 @@ std::uint32_t coppPlcwTxCount(CoppEndpoint const& e) noexcept;
                                             std::span<const std::byte> octets,
                                             bool expedited) noexcept;
 [[nodiscard]] Result<std::size_t> coppTakeSdu(CoppEndpoint& e, std::span<std::byte> out) noexcept;
+[[nodiscard]] Result<std::size_t> coppTakeExpeditedSdu(CoppEndpoint& e,
+                                                          std::span<std::byte> out,
+                                                          PortId* port_out = nullptr) noexcept;
+[[nodiscard]] Result<std::size_t> coppTakeSeqSdu(CoppEndpoint& e,
+                                                    std::span<std::byte> out,
+                                                    PortId* port_out = nullptr) noexcept;
 CoppEvent coppPollEvent(CoppEndpoint& e) noexcept;
 
 }  // namespace starcom::ccsds
