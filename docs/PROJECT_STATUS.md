@@ -1,6 +1,19 @@
 # RocketChip Project Status
 
-**Last Updated:** 2026-12-14 (Pre-FSK Item 4 + Post-Item-4 Safety PRs + Graphify Rebuild + Milestone close). Earlier 11-25 through 11-27 range: see CHANGELOG 2026-11-27-002.
+**Last Updated:** 2026-12-17 (FSK Continuous Bitstream & Proximity-1 PICS Overhaul CLOSED and archived; Stage 3–5 + Track P on `main`). Earlier 11-25 through 11-27 range: see CHANGELOG 2026-11-27-002.
+
+## FSK Continuous Bitstream & Proximity-1 PICS Overhaul CLOSED (2026-12-17)
+
+Completed Stages 0–5 and Track P (`P1`+`P2`) of the FSK overhaul (`774666ad..47011a8a`, archived at `docs/plans/historical/FSK_BITSTREAM_PICS_OVERHAUL_PLAN_2026-12-16.md`), promoting continuous `211.2-B-3` FSK (`sx1276_fsk` + `PIO1` DMA + `PIO2 SM3` HW kill) to primary RF bearer with runtime `OD-3` LoRa fallback:
+
+- **Stage 3 (`44f5b80f..6bd9395e`):** Generated `8`-rate `2..256 ksym/s` FSK catalog with `DS Table 7` guards (`tools/fsk_catalog/gen_fsk_catalog.py`), `211.0-B-6 §B1.2.6` rate codes + `OD-3` FSK/LoRa switch (`comm_catalog_map.{h,cpp}`), `<= 2 dBm` hard Part 15 lock (`kErrRegulatoryLocked`), and SRAM-batched SIMD `K=7` Viterbi (`scripts/stage3_fsk_bench.py`: `36/36` PASS, `300 s` `64k/32k` soak `0` CRC errors; `docs/reports/2026-12-17_fsk-stage3-acceptance.md`).
+- **Stage 4a & 4b (`da86975a..0a729a26`):** Wired `211.0-B-6 §5` TAI/CUC time correlation + `APID 0x002 DiagTm` + Yamcs XTCE parity (`scripts/stage4a_time_bench.py`: `11/11` `< 1 ms`, `-154..+163 us`), and zero-heap `LDPC(2048,1024)` + 64-bit CSM decoder (`scripts/stage4b_fec_bench.py`: `18/18` PASS across `G1..G6`, selecting default `K=7, r=1/2`; `docs/reports/2026-12-17_fsk-stage4b-fec-bench.md`).
+- **Track P & Stage 5 (`dfadc678`, `2daebbb0`, `47011a8a`):** Closed `211.0-B-6 §5`, I/O notices/queues, source SCID/PCID validation, and multi-SPDU P-frames (`182/196` Supported, `11/11` `211.2-B-3` Supported), published Master PICS (`starcom/docs/PICS.md`), rebuilt CCSDS Navigator (`evidence.json` -> `SHALL_MATRIX.md`), and closed `2026-11-29` SX1276 audit items (`D-1..D-9`, `B-U1..B-U14`).
+- **Bumped Off-Plan To-Dos (`AGENT_WHITEBOARD.md`):** Outdoor `T1` range walk + `T9` RHCP roll check (`211.1-B-4 4` / `OD-2`) and optional Teensy 4 wire `DCLK` capture (`211.1-B-4 6.3–6.4`) remain tracked as open follow-ups.
+
+**Stage close (2026-12-17):** Full-tree `clang-tidy` clean (`115/115` authored `src/` files warning-gated, `lizard fail=0 review=0`). Arch-doc drift clean (`SAD.md`, `SCAFFOLDING.md`, `AO_ARCHITECTURE.md`). Dead-code inventory: `docs/audits/DEAD_CODE_INVENTORY_2026-12-17.md` (`0` true dead code; `3` Class 1 `DEV_MODE`/`R-39`-held files; `3` stale local `build_flight/` `.obj` files). Scratch review (`tools/scratch/`): `i2c_bare_test` (`2026-05-22`), `protected_hook` (`2026-06-28`), and `tiny2350_bringup` (`2026-11-21`) all carry `_PURPOSE` (recommend keep). Dual-toolchain: native Windows ran `1,584/1,584` + `pre_push_gate.py --bench` PASS (`vehicle 4/4`, `station 4/4`, `radio-link 14/14`; firmware tree `0635f2053b85`, bench key `09f8b0abf746`); WSL not exercised this milestone. Graphify `.curate_flag.json`: `flag: "ATTENTION"` (`50` `drift_extra`, `36` `drift_missing`, `stale_docs: None`, `promote_sources: None` — owner decides if `/graphify .` runs next).
+
+**Next:** Post-FSK follow-ups on `AGENT_WHITEBOARD.md` (Stage 12B Linux GCS / Part 97 unlock / ESKF mag Jacobian / bumped outdoor `T1`+`T9` walk).
 
 ## Post-Item-4 Safety PRs CLOSED (2026-12-14)
 

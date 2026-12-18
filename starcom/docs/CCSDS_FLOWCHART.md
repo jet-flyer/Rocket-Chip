@@ -69,7 +69,7 @@ flowchart TB
 ## 2. IMPLEMENTATION VIEW — Starcom & Rocket-Chip Functional Flow (NOT THE STANDARD)
 
 > [!WARNING]
-> **IMPLEMENTATION VIEW (This is our code, not CCSDS doctrine):** Dashed red/amber notes indicate project deviations, hardware constraints, or components still planned in [`FSK_BITSTREAM_PICS_OVERHAUL_PLAN_2026-12-16.md`](../../docs/plans/active/FSK_BITSTREAM_PICS_OVERHAUL_PLAN_2026-12-16.md). Starcom (`starcom::ccsds`) stays strictly sans-I/O, zero-heap, and zero-QP per [`CONTRIBUTING.md`](../CONTRIBUTING.md).
+> **IMPLEMENTATION VIEW (This is our code, not CCSDS doctrine):** Dashed red/amber notes indicate project deviations, hardware constraints, or components implemented under [`FSK_BITSTREAM_PICS_OVERHAUL_PLAN_2026-12-16.md`](../../docs/plans/historical/FSK_BITSTREAM_PICS_OVERHAUL_PLAN_2026-12-16.md). Starcom (`starcom::ccsds`) stays strictly sans-I/O, zero-heap, and zero-QP per [`CONTRIBUTING.md`](../CONTRIBUTING.md).
 
 ```mermaid
 flowchart TB

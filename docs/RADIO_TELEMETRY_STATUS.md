@@ -150,7 +150,7 @@ Remaining: QGC USB jitter polish (Stage 14A).
 - `8` CCSDS discrete coded symbol rates `2..256 ksym/s` (`2048 B` V-3 / `2055 B` PLTU max, `tools/fsk_catalog/fsk_catalog.json`) verified live (`scripts/stage3_fsk_bench.py`: `36/36`, `300 s` soak at `514.7 us/B` vs LoRa `1257.4 us/B`).
 - `211.2-B-3` continuous stream (`CsTxStream` `0x352EF853` Idle / `CsRxSync`), `K=7` Conv default FEC + `LDPC(2048,1024)` + 64-bit CSM verified live down to `G6 -48 dB` LNA attenuation (`scripts/stage4b_fec_bench.py` `18/18`).
 - `211.0-B-6 §5` CUC time correlation verified `< 1 ms` across `2..256 ksym/s` (`scripts/stage4a_time_bench.py` `11/11`, `-154..+163 us`, `APID 0x002 DiagTm`).
-- Historical Stage 12A/14 council bullets below are superseded by `starcom::ccsds` COP-P/MAC + `docs/plans/active/FSK_BITSTREAM_PICS_OVERHAUL_PLAN_2026-12-16.md`.
+- Historical Stage 12A/14 council bullets below are superseded by `starcom::ccsds` COP-P/MAC + `docs/plans/historical/FSK_BITSTREAM_PICS_OVERHAUL_PLAN_2026-12-16.md`.
 
 ### IVP-64: Radio Mode Profiles (Stage 13/14)
 

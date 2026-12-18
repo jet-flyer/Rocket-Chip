@@ -36,7 +36,14 @@ Short index of live parallel work that `git worktree list` alone may not explain
 
 ## Open
 
-Active work before FSK and before first flight. The AO / QEP row sets the run order.
+### Post-FSK Field & Bench Follow-Ups (2026-12-17, bumped off archived FSK overhaul plan)
+
+Bumped off `docs/plans/historical/FSK_BITSTREAM_PICS_OVERHAUL_PLAN_2026-12-16.md` by owner decision (`2026-12-17`); all non-field software, hardware bench, PICS, and documentation items on that plan are closed. Remaining items to be done:
+
+- **Outdoor `T1` range walk & `T9` RHCP polarization roll check (`211.1-B-4 4` / `X78`):** Fit on-hand `915 MHz` RHCP antennas and run unlicensed field range/roll measurements (`§15.249` `2–4 ksym/s` + `§15.247(a)(2)` `LoRa BW500` `+17 dBm` per `OD-2`) toward `5.0 km` L3; record real attenuation/fading margins against `standards/RF_COMPLIANCE.md` estimates (`B-U11`). (`+17 dBm` fast FSK `16..256 ksym/s` field tests await amateur license + Part 97 inter-turn/session-end callsign ID + `660 s` soak per `K4`, and Central TX sits clear of `§97.303(n)(2)`.)
+- **Optional Teensy 4 wire `DCLK` rate-stability/offset capture (`211.1-B-4 6.3–6.4` / `X82–X83`):** Pending jumper wires to `tools/teensy_fsk_capture/` (`§3.4.1` XTAL drift `< 13 ppm` is already verified in `docs/reports/2026-12-16_fsk-stage0-b3-fei-soak.md`, and live RF closes `2..256 ksym/s`, so this is strictly PICS paperwork).
+
+Active work before first flight. The AO / QEP row sets the run order.
 
 ### AO / QEP order: settle before FSK work (2026-10-11, Council 2026-10-21)
 
