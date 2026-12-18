@@ -18,16 +18,16 @@ struct FskModemDelayCal {
     uint32_t rx_delay_us;  // RX antenna reference point -> PIO1 DIO1/DIO2 sample
 };
 
-// SX1276 BT=0.5 Gaussian TX shaping (~1.5 sym) + RX channel/demod/bit-sync (~3.5 sym + 12 us).
+// SX1276 BT=0.5 Gaussian TX shaping (~1.5 sym) + RX channel/demod/bit-sync (empirically calibrated).
 inline constexpr FskModemDelayCal kFskModemDelayTable[kFskCatalogSize] = {
-    {  750U, 1762U },  // idx 0:   2 ksym/s
-    {  375U,  887U },  // idx 1:   4 ksym/s
-    {  188U,  450U },  // idx 2:   8 ksym/s
-    {   94U,  231U },  // idx 3:  16 ksym/s
-    {   47U,  121U },  // idx 4:  32 ksym/s (hail)
-    {   23U,   67U },  // idx 5:  64 ksym/s
-    {   12U,   39U },  // idx 6: 128 ksym/s
-    {    6U,   26U },  // idx 7: 256 ksym/s
+    {  750U,  832U },  // idx 0:   2 ksym/s (empirically calibrated)
+    {  375U,  455U },  // idx 1:   4 ksym/s
+    {  188U,  284U },  // idx 2:   8 ksym/s (empirically calibrated)
+    {   94U,  174U },  // idx 3:  16 ksym/s
+    {   47U,  121U },  // idx 4:  32 ksym/s (hail, verified ~6 us)
+    {   23U,   67U },  // idx 5:  64 ksym/s (verified ~6 us)
+    {   12U,   39U },  // idx 6: 128 ksym/s (verified ~6 us)
+    {    6U,   26U },  // idx 7: 256 ksym/s (verified ~6 us)
 };
 
 inline constexpr uint32_t fsk_tx_modem_delay_us(uint8_t idx) {
@@ -56,7 +56,8 @@ inline constexpr uint32_t fsk_expected_pre_asm_air_us(uint8_t idx,
     const uint64_t pre_syms = static_cast<uint64_t>(pre_octets) * 8ULL;
     const uint64_t acq_syms = static_cast<uint64_t>(idle_info_bits) * mult;
     const uint64_t asm_syms = 24ULL * mult;
-    const uint64_t total_syms = pre_syms + acq_syms + asm_syms;
+    const uint64_t raw_syms = pre_syms + acq_syms + asm_syms;
+    const uint64_t total_syms = (raw_syms > 0ULL) ? (raw_syms - 1ULL) : 0ULL;
     return static_cast<uint32_t>(((total_syms * 1000000ULL) + (rate / 2ULL)) / rate);
 }
 

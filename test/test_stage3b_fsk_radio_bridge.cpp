@@ -509,8 +509,7 @@ TEST(Stage4aTimingBridge, PioTxRxAsmCorrelationAt2kAnd256kAcrossIdleGaps) {
         const uint64_t expected_tx_ref_us = t_tx_start_us +
             rc::fsk_expected_pre_asm_air_us(
                 rate_idx, rc::kFskDefaultPreambleOctets,
-                rc::ao_radio_fsk_idle_info_bits(rate), true) -
-            ((1000000ULL + (rate / 2ULL)) / rate) +
+                rc::ao_radio_fsk_idle_info_bits(rate), true) +
             rc::fsk_tx_modem_delay_us(rate_idx);
         const int64_t tx_err = static_cast<int64_t>(g_tx_bridge.last_tx_asm_ref_us) -
                                static_cast<int64_t>(expected_tx_ref_us);

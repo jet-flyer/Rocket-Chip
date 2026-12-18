@@ -24,6 +24,7 @@ constexpr uint8_t kRxCfgFixedAgc = 0x09U;
 constexpr uint8_t kPreDetThreeBytesOn = 0xCFU;
 constexpr uint8_t kPreDetDisabled = 0x2AU;
 constexpr uint8_t kAfcAutoClearOn = 0x01U;
+constexpr uint8_t kAfcClearStrobe = 0x02U;
 
 uint32_t resolve_fsk_freq(const Sx1276FskConfig& cfg) {
     return (cfg.freq_hz != 0U) ? cfg.freq_hz : sx1276_default_carrier_hz();
@@ -301,6 +302,14 @@ Sx1276Status sx1276_fsk_start_rx(Sx1276Fsk* dev) {
         dev->core.cs_pin, sx1276::reg::kIrqFlags1,
         static_cast<uint8_t>(sx1276::fsk_irq1::kPreambleDetect |
                              sx1276::fsk_irq1::kRssi));
+    if (dev->cfg.preamble_detect_afc) {
+        // Strobe AfcClear (bit 1, self-clearing) alongside AfcAutoClearOn so a
+        // stale wideband AFC offset from a higher rate cannot park a narrow
+        // receiver (e.g. 2k RxBw=10.4 kHz) off-channel on RX entry.
+        spi_bus_write_reg(
+            dev->core.cs_pin, sx1276::reg::kAfcFei,
+            static_cast<uint8_t>(kAfcAutoClearOn | kAfcClearStrobe));
+    }
     dev->rx_streaming = true;
     return Sx1276Status::kOk;
 }

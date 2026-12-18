@@ -106,7 +106,7 @@ static rc::ScTxRing g_scTxRing;
 // Stage 4a: §5 Time Correlation & APID 0x002 Diagnostics state.
 static constexpr uint8_t kTagHistCap = 16U;
 static constexpr uint32_t kDefaultBenchEpochTaiS = 2176243237U;  // 2026-12-18T00:00:00Z + 37 s TAI
-static constexpr uint32_t kStampToPioStartUs = 120U;
+static constexpr uint32_t kStampToPioStartUs = 960U;
 
 struct TimeTagHist {
     uint8_t  fsn[kTagHistCap] = {};
@@ -121,6 +121,7 @@ struct StarcomTimingState {
     bool     time_dist_synced = false;
     bool     pending_td_stamp = false;
     bool     send_diag_pending = false;
+    uint32_t diag_ready_ms = 0U;
     uint16_t time_dist_rx_count = 0U;
     uint64_t last_tx_asm_us = 0ULL;
     uint8_t  last_tx_fsn = 0U;
@@ -261,6 +262,7 @@ static void handle_time_dist_rx() {
     push_tag_hist(g_timingState.rx_hist, g_timingState.last_rx_fsn, tx_ref_tai_us);
     if constexpr (!job::kRadioModeRx) {
         g_timingState.send_diag_pending = true;
+        g_timingState.diag_ready_ms = now_ms() + 250U;
     }
 }
 
@@ -703,7 +705,13 @@ static bool starcom_drain_to_radio() {
         }
     }
 #endif
-    if (g_timingState.send_diag_pending && !g_pump.copp.exp_full) {
+    if (g_timingState.send_diag_pending &&
+        (static_cast<int32_t>(now_ms() - g_timingState.diag_ready_ms) >= 0) &&
+        !g_vehicleCmd.pending_ack_valid) {
+        if (g_pump.copp.exp_full) {
+            g_pump.copp.exp_full = false;
+            g_pump.copp.exp_len = 0;
+        }
         (void)submit_diag_tm_packet(&g_telemAo);
     }
     if (g_timingState.pending_td_stamp &&
@@ -1223,6 +1231,21 @@ void AO_Telemetry_on_radio_phy_applied() {
     g_commChangeArmed = false;
     (void)rc::starcom_adapt::pump_set_max_frame_length(
         g_pump, AO_Radio_max_frame_length());
+    {
+        const RadioAoState* rs = AO_Radio_get_state();
+        const auto base_mib = rc::starcom_adapt::flight_mac_mib(g_pump.local_scid);
+        starcom::ccsds::Tick recv_ms = base_mib.receive_duration;
+        if ((rs != nullptr) && (rs->active_modem == Sx1276Modem::kFsk)) {
+            const uint8_t slow_idx =
+                (rs->fsk_tx_idx < rs->fsk_rx_idx) ? rs->fsk_tx_idx : rs->fsk_rx_idx;
+            if (slow_idx == 0U) {
+                recv_ms = (recv_ms < 1400U) ? 1400U : recv_ms;
+            } else if (slow_idx == 1U) {
+                recv_ms = (recv_ms < 900U) ? 900U : recv_ms;
+            }
+        }
+        g_pump.mac.mib.receive_duration = recv_ms;
+    }
     starcom_take_modem_sample();
 #endif
     rc::starcom_adapt::pump_on_phy_applied(g_pump);
