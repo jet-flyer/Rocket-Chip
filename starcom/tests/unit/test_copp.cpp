@@ -9,6 +9,7 @@
 #include "heap_trap.h"
 #include "starcom/ccsds/copp.h"
 #include "starcom/ccsds/pltu.h"
+#include "starcom/ccsds/spdu.h"
 #include "starcom/ccsds/v3.h"
 #include "starcom/ccsds/space_packet.h"
 
@@ -1732,6 +1733,101 @@ void test_copp_send_notices_and_separate_rx_queues()
   CHECK(port_log.n == 1U && port_log.last_port == PortId{7U} && !port_log.last_exp && port_log.len == 4U);
 }
 
+void test_track_p1_wrong_scid_and_multi_spdu_pframe()
+{
+  using starcom::ccsds::encodePlcw;
+  using starcom::ccsds::encodeSetControl;
+  using starcom::ccsds::encodeSetVr;
+  using starcom::ccsds::encodeType1Spdus;
+  using starcom::ccsds::encodeType2TimeDistSpdu;
+  using starcom::ccsds::extractType1Directives;
+  using starcom::ccsds::MacControlParams;
+  using starcom::ccsds::nextSpdu;
+  using starcom::ccsds::Plcw16;
+  using starcom::ccsds::SpduKind;
+  using starcom::ccsds::TimeDistSpdu;
+  using starcom::ccsds::TimeDistType;
+
+  static CoppEndpoint rx_ep{};
+  CoppMib mib{};
+  mib.transmission_window = 4U;
+  coppInit(rx_ep, mib, Pcid{0U}, Scid{2U}, Scid{1U}, PortId{1U});
+
+  // DLL-165 / DLL-113 b: coppReceiveBytes rejects wrong destination SCID.
+  const std::array<std::byte, 4> payload{std::byte{1U}, std::byte{2U}, std::byte{3U}, std::byte{4U}};
+  V3Fields bad_hdr{};
+  bad_hdr.scid = Scid{99U};
+  bad_hdr.destination = true;
+  bad_hdr.fsn = 0U;
+  std::array<std::byte, 32U> v3{};
+  std::array<std::byte, 40U> pltu{};
+  const auto bvn = encodeV3(v3, bad_hdr, payload);
+  CHECK(bvn.has_value());
+  const auto bpn = encodePltu(pltu, std::span<const std::byte>(v3.data(), *bvn));
+  CHECK(bpn.has_value());
+  coppReceiveBytes(rx_ep, std::span<const std::byte>(pltu.data(), *bpn));
+  CHECK(!rx_ep.farm_accepted_latched);
+  CHECK(rx_ep.rx_n == 0U && rx_ep.farm.v_r == 0U);
+
+  // DLL-114 / R-38: Multi-SPDU P-frame containing BOTH Fixed PLCW (report_value=3 -> low byte 0x03)
+  // AND a Type 1 SPDU carrying SET V(R)=42. Format ID bit cleanly separates them.
+  const std::array<std::byte, 2> sdu{std::byte{0xAAU}, std::byte{0xBBU}};
+  std::array<std::byte, 32U> out_tx{};
+  for (int i = 0; i < 3; ++i)
+  {
+    CHECK(coppSubmitSdu(rx_ep, sdu, false).has_value());
+    CHECK(coppBytesToSend(rx_ep, out_tx, CoppOutput::u_frame).has_value());
+  }
+  CHECK(rx_ep.fop.v_s == 3U && rx_ep.fop.nn_r == 0U);
+
+  std::array<std::byte, 20U> spdus{};
+  Plcw16 plcw{};
+  plcw.report_value = 3U;  // note: second octet is 0x03 (would alias SET V(R) without Format ID)
+  const auto p_len = encodePlcw(std::span<std::byte>(spdus).first(2U), plcw);
+  CHECK(p_len.has_value() && *p_len == 2U);
+  std::array<std::byte, 2> vr_dir{};
+  CHECK(encodeSetVr(vr_dir, 42U, Pcid{0U}).has_value());
+  const auto t1_len = encodeType1Spdus(std::span<std::byte>(spdus).subspan(2U), vr_dir);
+  CHECK(t1_len.has_value() && *t1_len == 3U);
+
+  V3Fields p_hdr{};
+  p_hdr.p_frame = true;
+  p_hdr.qos_expedited = true;
+  p_hdr.scid = Scid{2U};
+  p_hdr.destination = true;
+  const auto pvn = encodeV3(v3, p_hdr, std::span<const std::byte>(spdus.data(), *p_len + *t1_len));
+  CHECK(pvn.has_value());
+  const auto ppn = encodePltu(pltu, std::span<const std::byte>(v3.data(), *pvn));
+  CHECK(ppn.has_value());
+  coppReceiveBytes(rx_ep, std::span<const std::byte>(pltu.data(), *ppn));
+  CHECK(rx_ep.fop.nn_r == 3U);  // PLCW recognized (advanced NN(R) past seq 0..2)
+  CHECK(rx_ep.farm.v_r == 42U); // Type 1 SET V(R) also processed from same P-frame
+
+  // Multi-SPDU P-frame: Type 1 SET CONTROL + Type 2 TIME DISTRIBUTION delimited in one span.
+  std::array<std::byte, 24U> mixed{};
+  std::array<std::byte, 2> ctl_dir{};
+  MacControlParams ctl{};
+  ctl.time_sample = 5U;
+  CHECK(encodeSetControl(ctl_dir, ctl).has_value());
+  const auto mn1 = encodeType1Spdus(mixed, ctl_dir);
+  CHECK(mn1.has_value() && *mn1 == 3U);
+  TimeDistSpdu td{};
+  td.type = TimeDistType::time_transfer;
+  td.clock_coarse_s = 123456ULL;
+  const auto mn2 = encodeType2TimeDistSpdu(std::span<std::byte>(mixed).subspan(*mn1), td);
+  CHECK(mn2.has_value() && *mn2 == 16U);
+
+  const auto mixed_span = std::span<const std::byte>(mixed.data(), *mn1 + *mn2);
+  const auto dirs = extractType1Directives(mixed_span);
+  CHECK(dirs.n == 1U);
+  std::size_t walk_pos = 0U;
+  const auto s0 = nextSpdu(mixed_span, walk_pos);
+  const auto s1 = nextSpdu(mixed_span, walk_pos);
+  CHECK(s0.has_value() && s0->kind == SpduKind::type1);
+  CHECK(s1.has_value() && s1->kind == SpduKind::type2);
+  CHECK(walk_pos == mixed_span.size());
+}
+
 }  // namespace
 
 int run_copp_tests()
@@ -1764,6 +1860,7 @@ int run_copp_tests()
   test_r53_fop_p_se5_se6_se7_se8_requests();
   test_dll167_maximum_frame_length_rx_and_tx();
   test_copp_send_notices_and_separate_rx_queues();
+  test_track_p1_wrong_scid_and_multi_spdu_pframe();
   test_heap();
   return g_fails;
 }

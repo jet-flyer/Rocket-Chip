@@ -272,6 +272,11 @@ void handle_air_frame(ProxLinkSession& p,
     starcom::ccsds::coppReceiveBytes(p.copp, octets);
     return;
   }
+  if (starcom::ccsds::macValidateRxFrame(p.mac, rx->v3.fields,
+                                         rx->pltu.frame.size()) !=
+      starcom::ccsds::FrameValidationStatus::valid) {
+    return;
+  }
   const auto now = p.mac.last_now;
   p.air_heard = true;
   p.last_air_tick = now;
@@ -415,7 +420,9 @@ void pump_init(ProxLinkSession& p, starcom::ccsds::Scid local,
   p.copp.retransmit_n = retransmit_n;
   p.copp.sync_loss_n = sync_loss_n;
   p.copp.plcw_tx_n = plcw_tx_n;
-  starcom::ccsds::macInit(p.mac, flight_mac_mib(local),
+  auto mac_mib = flight_mac_mib(local);
+  mac_mib.remote_scid = remote;
+  starcom::ccsds::macInit(p.mac, mac_mib,
                           starcom::ccsds::MacDuplex::half, &p.copp);
   proxBindMacChart(p.mac);
   starcom::ccsds::macLoadHailCommValue(

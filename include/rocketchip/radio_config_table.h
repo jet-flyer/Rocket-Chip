@@ -118,7 +118,8 @@ static_assert(radio_power_reject_for_modem(17, false, false) == RadioPowerReject
 
 // SX1276 gate: BW 125/250/500, SF 7-12, CR 5-8, power 2-17 or 20, nav 1-50 Hz.
 // 18 dBm and 19 dBm are not legal. 20 dBm still needs the opt-in at SET.
-// Chip-legal only. Hops (COMM_CHANGE / NAV_PRESET / SET) also need
+// Project-legal SX1276 subset (excludes SF6 and BW < 125 kHz; adds nav 1-50 Hz).
+// Hops (COMM_CHANGE / NAV_PRESET / SET) also need
 // radio_config_nav_fits_hz so commanded Hz can actually air.
 inline constexpr bool radio_config_sx1276_legal(uint16_t bw_khz,
                                                  uint8_t nav_rate_hz,

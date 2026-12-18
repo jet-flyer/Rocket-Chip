@@ -1578,7 +1578,7 @@ TEST(StarcomBytePump, TokenInS62IsE49) {
     hdr.p_frame = true;
     hdr.qos_expedited = true;
     hdr.pcid = rc::starcom_adapt::kSoakPcid;
-    hdr.scid = vehicle.remote_scid;
+    hdr.scid = vehicle.local_scid;
     hdr.destination = true;
     std::array<std::byte, 32> frame{};
     const auto vn = starcom::ccsds::encodeV3(frame, hdr, type1_spdu(spdu));
@@ -1821,8 +1821,12 @@ TEST(StarcomBytePump, CommChangeApplyRxAfterHail) {
     EXPECT_EQ(vehicle.mac.state, starcom::ccsds::MacState::s62);
     EXPECT_TRUE(vehicle.pending_catalog_valid);
 
-    // Any valid peer frame (here a PLCW) on the new RX confirms E68 without echo.
-    pump_handle_air(vehicle, std::span<const std::byte>(plcw_wire.data(), *plcw));
+    // Any valid peer frame (here a PLCW from station) on the new RX confirms E68 without echo.
+    std::array<std::byte, 255> peer_plcw{};
+    const auto peer_n = starcom::ccsds::coppBytesToSend(
+        station.copp, peer_plcw, starcom::ccsds::CoppOutput::plcw);
+    ASSERT_TRUE(peer_n.has_value() && *peer_n > 0u);
+    pump_handle_air(vehicle, std::span<const std::byte>(peer_plcw.data(), *peer_n));
     EXPECT_FALSE(vehicle.remote_apply_now);
     EXPECT_TRUE(vehicle.local_comm_change);
     EXPECT_EQ(vehicle.mac.y, 0);

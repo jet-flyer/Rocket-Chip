@@ -3673,6 +3673,98 @@ void test_mib_p2_untested_rows_dll131_160_176_177_179()
   CHECK(macPollNotify(s) == MacNotify::resync_fail);   // DLL-177 failure notification
 }
 
+void test_track_p1_source_and_frame_validation()
+{
+  using starcom::ccsds::FrameValidationStatus;
+  using starcom::ccsds::macSetInitializeMode;
+  using starcom::ccsds::macSetReceivingScidBuffer;
+  using starcom::ccsds::macSetRemotePcid;
+  using starcom::ccsds::macSetTestSource;
+  using starcom::ccsds::macValidateRxFrame;
+
+  // DLL-75 / DLL-174: remote_scid_buffer seeded from MIB (or COP-P).
+  MacMib mib = test_mib();
+  mib.local_scid = Scid{2U};
+  mib.remote_scid = Scid{9U};
+  mib.remote_pcid = Pcid{1U};
+  mib.test_source = false;
+
+  MacSession s{};
+  macInit(s, mib, MacDuplex::half, nullptr, &noEndpointSys(0));
+  CHECK(s.remote_scid_buffer == Scid{9U});
+  CHECK(s.mib.remote_pcid == Pcid{1U});
+  macSetRemotePcid(s, Pcid{0U});
+  CHECK(s.mib.remote_pcid == Pcid{0U});
+
+  // Start session in connecting_l.
+  macSetMode(s, MacMode::connecting_l, 0U);
+  CHECK(s.session_octets_received == 0U);
+
+  // DLL-165 / DLL-113 b: destination=true validates SCID == local_scid.
+  V3Fields wrong_dest{};
+  wrong_dest.destination = true;
+  wrong_dest.scid = Scid{99U};
+  CHECK(macValidateRxFrame(s, wrong_dest, 10U) == FrameValidationStatus::invalid_dest_scid);
+  CHECK(s.session_octets_received == 0U);
+
+  V3Fields ok_dest{};
+  ok_dest.destination = true;
+  ok_dest.scid = Scid{2U};
+  ok_dest.pcid = Pcid{1U};
+  CHECK(macValidateRxFrame(s, ok_dest, 12U) == FrameValidationStatus::valid);
+  CHECK(s.receiving_pcid_valid && s.receiving_pcid_buffer == Pcid{1U});
+  CHECK(s.session_octets_received == 12U);
+
+  // DLL-184 a: test_source=false accepts source frames with differing SCIDs.
+  V3Fields src_a{};
+  src_a.destination = false;
+  src_a.scid = Scid{42U};
+  CHECK(macValidateRxFrame(s, src_a, 8U) == FrameValidationStatus::valid);
+  V3Fields src_b{};
+  src_b.destination = false;
+  src_b.scid = Scid{77U};
+  CHECK(macValidateRxFrame(s, src_b, 8U) == FrameValidationStatus::valid);
+  CHECK(s.session_octets_received == 28U);
+
+  // DLL-77 / DLL-108 / DLL-113 c / DLL-184 b.2 / DLL-188: test_source=true auto-latches
+  // first source SCID when RECEIVING_SCID_BUFFER is 0 and rejects subsequent mismatches.
+  (void)macPollNotify(s);
+  macSetTestSource(s, true);
+  CHECK(s.receiving_scid_buffer == Scid{0U});
+  CHECK(macValidateRxFrame(s, src_a, 10U) == FrameValidationStatus::valid);
+  CHECK(s.receiving_scid_buffer == Scid{42U});
+  CHECK(!s.receiving_scid_from_directive);
+  CHECK(macValidateRxFrame(s, src_b, 10U) == FrameValidationStatus::invalid_source_scid);
+  CHECK(s.invalid_frame_source_n == 1U);
+  CHECK(macPollNotify(s) == MacNotify::invalid_frame_source);
+  CHECK(s.session_octets_received == 38U);
+
+  // Auto-latched RECEIVING_SCID_BUFFER & RECEIVING_PCID_BUFFER clear on enterS1, while
+  // session_octets_received survives end_session for Annex D #10 (DLL-195) inspection.
+  macSetInitializeMode(s, 50U);
+  CHECK(s.receiving_scid_buffer == Scid{0U});
+  CHECK(!s.receiving_pcid_valid);
+  CHECK(s.session_octets_received == 38U);
+  CHECK(macPollNotify(s) == MacNotify::end_session);
+
+  // DLL-85 / DLL-92: SET RECEIVING SCID BUFFER pre-loads SCID and survives enterS1.
+  macSetReceivingScidBuffer(s, Scid{55U});
+  CHECK(s.receiving_scid_buffer == Scid{55U});
+  CHECK(s.receiving_scid_from_directive);
+  macSetMode(s, MacMode::connecting_l, 60U);
+  CHECK(s.session_octets_received == 0U);
+  CHECK(macValidateRxFrame(s, src_a, 6U) == FrameValidationStatus::invalid_source_scid);
+  CHECK(s.invalid_frame_source_n == 2U);
+  CHECK(macPollNotify(s) == MacNotify::invalid_frame_source);
+  V3Fields src_55{};
+  src_55.destination = false;
+  src_55.scid = Scid{55U};
+  CHECK(macValidateRxFrame(s, src_55, 6U) == FrameValidationStatus::valid);
+  macSetInitializeMode(s, 70U);
+  CHECK(s.receiving_scid_buffer == Scid{55U});
+  CHECK(s.session_octets_received == 6U);
+}
+
 }  // namespace
 
 int run_mac_tests()
@@ -3764,6 +3856,7 @@ int run_mac_tests()
   test_section5_time_buffers_and_distribution();
   test_comm_change_waiting_period_dll156();
   test_mib_p2_untested_rows_dll131_160_176_177_179();
+  test_track_p1_source_and_frame_validation();
   test_heap();
   return g_fails;
 }

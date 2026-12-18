@@ -9,6 +9,7 @@
 #include "starcom/ccsds/copp.h"
 #include "starcom/ccsds/spdu.h"
 #include "starcom/ccsds/types.h"
+#include "starcom/ccsds/v3.h"
 #include "starcom/result.h"
 
 #include <array>
@@ -100,6 +101,8 @@ enum class MacNotify : std::uint8_t
   carrier_loss_timer,
   // 211.0-B-6 §5.4.2.4 (DLL-64): Type 2 TIME DISTRIBUTION SPDU received in active mode.
   time_distribution_rx,
+  // 211.0-B-6 §6.7.2 c / Annex D #3 (DLL-188): received frame failed Test_Source SCID check.
+  invalid_frame_source,
 };
 
 inline constexpr std::size_t kMacNotifyQueueCap = 4;
@@ -147,6 +150,9 @@ struct MacMib
   std::uint16_t maximum_frame_length = 0;
   Scid local_scid{};
   Pcid local_pcid{};
+  Scid remote_scid{};       // 211.0-B-6 §3.2.2.9.3 / §6.2.3.7 (DLL-75, DLL-174)
+  Pcid remote_pcid{};       // 211.0-B-6 §3.2.2.7 (DLL-173)
+  bool test_source = false; // 211.0-B-6 §6.2.4.2 (DLL-184)
 };
 
 struct MacPhy
@@ -310,6 +316,14 @@ struct MacSession
   TimeDistSpdu pending_time_dist{};
   bool has_rx_time_dist = false;
   TimeDistSpdu last_rx_time_dist{};
+  // 211.0-B-6 §6.2.3.7..10, §6.7.2, Annex D #3/#10 (Track P1: DLL-75/77/78/113/173/174/184/188/195).
+  Scid remote_scid_buffer{};
+  Scid receiving_scid_buffer{};
+  bool receiving_scid_from_directive = false;
+  Pcid receiving_pcid_buffer{};
+  bool receiving_pcid_valid = false;
+  std::uint32_t session_octets_received = 0U;
+  std::uint32_t invalid_frame_source_n = 0U;
   CoppEndpoint* copp = nullptr;  // caller-owned; null = no COP this sitting
   // Core event seam (item 3 phase 3.3). Sans-I/O, no RC or QP types. The
   // adapter may register a dispatcher that runs the STARS-generated
@@ -413,6 +427,21 @@ void macSetContinuousTimeTag(MacSession& m, bool enable) noexcept;
                                                  TimeDistSpdu const& td) noexcept;
 [[nodiscard]] bool macLastRxTimeDistribution(MacSession const& m,
                                                TimeDistSpdu& out) noexcept;
+
+// 211.0-B-6 §6.2.3.9..10, §6.3.3.1.7, §6.7.2 Source & Frame Validation (Track P1).
+enum class FrameValidationStatus : std::uint8_t
+{
+  valid = 0,
+  invalid_tfvn,
+  invalid_dest_scid,
+  invalid_source_scid,
+};
+
+void macSetReceivingScidBuffer(MacSession& m, Scid scid) noexcept;
+void macSetTestSource(MacSession& m, bool enable) noexcept;
+void macSetRemotePcid(MacSession& m, Pcid pcid) noexcept;
+[[nodiscard]] FrameValidationStatus macValidateRxFrame(
+    MacSession& m, V3Fields const& fields, std::size_t frame_octets = 0U) noexcept;
 
 }  // namespace starcom::ccsds
 

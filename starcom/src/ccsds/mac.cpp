@@ -94,6 +94,12 @@ void applyTable66(MacSession& m) noexcept
   m.rx_time_sample_left = 0U;
   m.pending_time_sample_tx = 0U;
   m.time_dist_pending = false;
+  m.receiving_pcid_valid = false;
+  m.receiving_pcid_buffer = Pcid{0};
+  if (!m.receiving_scid_from_directive)
+  {
+    m.receiving_scid_buffer = Scid{0};
+  }
   // Annex D notices already posted (hail_fail at PA8) must survive enterS1.
 }
 
@@ -994,6 +1000,9 @@ void macInit(MacSession& m, MacMib const& mib, MacDuplex duplex,
   m.duplex = duplex;
   m.copp = copp;
   m.sys = (copp != nullptr) ? &copp->sys : sys;
+  m.remote_scid_buffer = (m.mib.remote_scid != Scid{0})
+      ? m.mib.remote_scid
+      : ((copp != nullptr) ? copp->remote_scid : Scid{0});
   macSetNeedPlcw(m, true);
   macSetNeedStatusReport(m, true);
   applyTable66(m);
@@ -1034,6 +1043,7 @@ void macSetMode(MacSession& m, MacMode mode, Tick now) noexcept
   }
   if (mode == MacMode::connecting_l)
   {
+    m.session_octets_received = 0U;
     applyState(m, MacState::s2);  // E1 / E29
     if (m.duplex == MacDuplex::half)
     {
@@ -1044,6 +1054,7 @@ void macSetMode(MacSession& m, MacMode mode, Tick now) noexcept
   }
   if (mode == MacMode::connecting_t)
   {
+    m.session_octets_received = 0U;
     m.role = MacRole::caller;
     m.persistence = true;
     startHailLife(m);
@@ -1931,6 +1942,58 @@ bool macLastRxTimeDistribution(MacSession const& m, TimeDistSpdu& out) noexcept
   }
   out = m.last_rx_time_dist;
   return true;
+}
+
+void macSetReceivingScidBuffer(MacSession& m, Scid scid) noexcept
+{
+  m.receiving_scid_buffer = scid;
+  m.receiving_scid_from_directive = (scid != Scid{0});
+}
+
+void macSetTestSource(MacSession& m, bool enable) noexcept
+{
+  m.mib.test_source = enable;
+}
+
+void macSetRemotePcid(MacSession& m, Pcid pcid) noexcept
+{
+  m.mib.remote_pcid = pcid;
+}
+
+FrameValidationStatus macValidateRxFrame(MacSession& m, V3Fields const& fields,
+                                           std::size_t frame_octets) noexcept
+{
+  if (fields.destination)
+  {
+    const Scid expected_local = (m.mib.local_scid != Scid{0})
+        ? m.mib.local_scid
+        : ((m.copp != nullptr) ? m.copp->local_scid : Scid{0});
+    if (expected_local != Scid{0} && fields.scid != expected_local)
+    {
+      return FrameValidationStatus::invalid_dest_scid;
+    }
+  }
+  else if (m.mib.test_source)
+  {
+    if (m.receiving_scid_buffer == Scid{0})
+    {
+      m.receiving_scid_buffer = fields.scid;
+      m.receiving_scid_from_directive = false;
+    }
+    else if (fields.scid != m.receiving_scid_buffer)
+    {
+      ++m.invalid_frame_source_n;
+      notify(m, MacNotify::invalid_frame_source);
+      return FrameValidationStatus::invalid_source_scid;
+    }
+  }
+  if (!m.receiving_pcid_valid)
+  {
+    m.receiving_pcid_buffer = fields.pcid;
+    m.receiving_pcid_valid = true;
+  }
+  m.session_octets_received += static_cast<std::uint32_t>(frame_octets);
+  return FrameValidationStatus::valid;
 }
 
 // The queue holds bare 16-bit directives. On the air they go behind a Type 1
