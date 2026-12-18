@@ -6,6 +6,7 @@
 
 #include "starcom/ccsds/types.h"
 
+#include <algorithm>
 #include <bit>
 #include <cstdint>
 
@@ -184,6 +185,248 @@ void pnXor(std::span<std::byte> octets) noexcept
   }
 }
 
+// 131.0-B-6 Tables 8-3 / 8-4 constants for M=512 (rate 1/2 AR4JA).
+constexpr std::array<std::uint8_t, 8> kTheta{3U, 0U, 1U, 2U, 2U, 3U, 0U, 1U};
+constexpr std::array<std::array<std::uint16_t, 4>, 8> kPhi{{
+    { 16U,   0U,   0U,   0U},
+    {103U,  53U,   8U,  35U},
+    {105U,  74U, 119U,  97U},
+    {  0U,  45U,  89U, 112U},
+    { 50U,  47U,  31U,  64U},
+    { 29U,   0U, 122U,  93U},
+    {115U,  59U,   1U,  99U},
+    { 30U, 102U,  69U,  94U},
+}};
+
+constexpr std::int8_t kChLlr = 8;
+constexpr std::int32_t kLlrMax = 63;
+constexpr std::int32_t kMsgMax = 15;
+constexpr std::uint64_t kCsmU64 = 0x034776C7272895B0ULL;
+
+std::size_t ar4jaPi(std::size_t k, std::size_t r) noexcept
+{
+  const std::size_t j = r >> 7U;
+  const std::size_t sec = (static_cast<std::size_t>(kTheta[k]) + j) & 3U;
+  const std::size_t off = (static_cast<std::size_t>(kPhi[k][j]) + r) & 127U;
+  return (128U * sec) + off;
+}
+
+std::int8_t clampLlr(std::int32_t v, std::int32_t lim) noexcept
+{
+  return static_cast<std::int8_t>(std::clamp(v, -lim, lim));
+}
+
+void buildRowCols(std::size_t block_row, std::size_t r,
+                  std::array<std::uint16_t, 6>& cols,
+                  std::size_t& deg, std::size_t& edge_base) noexcept
+{
+  if (block_row == 0U)
+  {
+    deg = 3U;
+    edge_base = r * 3U;
+    cols[0] = static_cast<std::uint16_t>(1024U + r);
+    cols[1] = static_cast<std::uint16_t>(2048U + r);
+    cols[2] = static_cast<std::uint16_t>(2048U + ar4jaPi(0U, r));
+  }
+  else if (block_row == 1U)
+  {
+    deg = 6U;
+    edge_base = 1536U + (r * 6U);
+    cols[0] = static_cast<std::uint16_t>(r);
+    cols[1] = static_cast<std::uint16_t>(512U + r);
+    cols[2] = static_cast<std::uint16_t>(1536U + r);
+    cols[3] = static_cast<std::uint16_t>(2048U + ar4jaPi(1U, r));
+    cols[4] = static_cast<std::uint16_t>(2048U + ar4jaPi(2U, r));
+    cols[5] = static_cast<std::uint16_t>(2048U + ar4jaPi(3U, r));
+  }
+  else
+  {
+    deg = 6U;
+    edge_base = 4608U + (r * 6U);
+    cols[0] = static_cast<std::uint16_t>(r);
+    cols[1] = static_cast<std::uint16_t>(512U + ar4jaPi(4U, r));
+    cols[2] = static_cast<std::uint16_t>(512U + ar4jaPi(5U, r));
+    cols[3] = static_cast<std::uint16_t>(1536U + ar4jaPi(6U, r));
+    cols[4] = static_cast<std::uint16_t>(1536U + ar4jaPi(7U, r));
+    cols[5] = static_cast<std::uint16_t>(2048U + r);
+  }
+}
+
+void updateCheckRow(LdpcDecodeWork& work,
+                    std::span<const std::uint16_t> cols,
+                    std::size_t edge_base) noexcept
+{
+  std::array<std::int32_t, 6> q{};
+  std::int32_t min1 = 127;
+  std::int32_t min2 = 127;
+  std::size_t min1_idx = 0U;
+  std::uint32_t sign_par = 0U;
+  for (std::size_t i = 0U; i < cols.size(); ++i)
+  {
+    const std::int32_t diff =
+        static_cast<std::int32_t>(work.v_llr[cols[i]]) -
+        static_cast<std::int32_t>(work.c2v[edge_base + i]);
+    q[i] = std::clamp(diff, -kLlrMax, kLlrMax);
+    const std::int32_t a = (q[i] < 0) ? -q[i] : q[i];
+    if (q[i] < 0)
+    {
+      sign_par ^= 1U;
+    }
+    if (a < min1)
+    {
+      min2 = min1;
+      min1 = a;
+      min1_idx = i;
+    }
+    else if (a < min2)
+    {
+      min2 = a;
+    }
+  }
+  const std::int32_t s1 = std::min((min1 * 3 + 1) >> 2, kMsgMax);
+  const std::int32_t s2 = std::min((min2 * 3 + 1) >> 2, kMsgMax);
+  for (std::size_t i = 0U; i < cols.size(); ++i)
+  {
+    const std::uint32_t s = sign_par ^ ((q[i] < 0) ? 1U : 0U);
+    const std::int32_t mag = (i == min1_idx) ? s2 : s1;
+    const std::int8_t msg = static_cast<std::int8_t>((s != 0U) ? -mag : mag);
+    work.v_llr[cols[i]] = clampLlr(q[i] + static_cast<std::int32_t>(msg), kLlrMax);
+    work.c2v[edge_base + i] = msg;
+  }
+}
+
+bool checkAllSyndromesZero(LdpcDecodeWork const& work) noexcept
+{
+  std::array<std::uint16_t, 6> cols{};
+  std::size_t deg = 0U;
+  std::size_t edge_base = 0U;
+  for (std::size_t block_row = 0U; block_row < 3U; ++block_row)
+  {
+    for (std::size_t r = 0U; r < kLdpcSubmatrixM; ++r)
+    {
+      buildRowCols(block_row, r, cols, deg, edge_base);
+      std::uint32_t par = 0U;
+      for (std::size_t i = 0U; i < deg; ++i)
+      {
+        par ^= (work.v_llr[cols[i]] < 0) ? 1U : 0U;
+      }
+      if (par != 0U)
+      {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+void initDecoderWork(LdpcDecodeWork& work,
+                     std::span<const std::byte> randomized_cw) noexcept
+{
+  std::uint8_t pn = 0xFFU;
+  for (std::size_t byte_i = 0U; byte_i < kLdpcCodewordOctets; ++byte_i)
+  {
+    const std::uint32_t raw = std::to_integer<std::uint32_t>(randomized_cw[byte_i]);
+    for (std::int32_t b = static_cast<std::int32_t>(kOctetMsb); b >= 0; --b)
+    {
+      const std::uint32_t pn_bit = pn & 1U;
+      const std::uint32_t fb = static_cast<std::uint32_t>(std::popcount(pn & 0x5FU)) & 1U;
+      pn = static_cast<std::uint8_t>((static_cast<std::uint32_t>(pn) >> 1U) |
+                                     (fb << kPnRegMsb));
+      const std::uint32_t cw_bit = ((raw >> static_cast<std::uint32_t>(b)) & 1U) ^ pn_bit;
+      const std::size_t v_idx = (byte_i * 8U) + static_cast<std::size_t>(kOctetMsb - static_cast<std::uint32_t>(b));
+      work.v_llr[v_idx] = (cw_bit != 0U) ? static_cast<std::int8_t>(-kChLlr) : kChLlr;
+    }
+  }
+  std::fill(work.v_llr.begin() + 2048U, work.v_llr.end(), std::int8_t{0});
+  work.c2v.fill(std::int8_t{0});
+}
+
+void runDecodeIteration(LdpcDecodeWork& work) noexcept
+{
+  constexpr std::array<std::size_t, 3> kOrder{2U, 0U, 1U};
+  std::array<std::uint16_t, 6> cols{};
+  std::size_t deg = 0U;
+  std::size_t edge_base = 0U;
+  for (std::size_t block_row : kOrder)
+  {
+    for (std::size_t r = 0U; r < kLdpcSubmatrixM; ++r)
+    {
+      buildRowCols(block_row, r, cols, deg, edge_base);
+      updateCheckRow(work, std::span<const std::uint16_t>(cols.data(), deg), edge_base);
+    }
+  }
+}
+
+void packDecodedMessage(LdpcDecodeWork const& work, std::span<std::byte> out) noexcept
+{
+  for (std::size_t byte_i = 0U; byte_i < kLdpcMessageOctets; ++byte_i)
+  {
+    std::uint8_t acc = 0U;
+    for (std::size_t bit_i = 0U; bit_i < 8U; ++bit_i)
+    {
+      const std::size_t v_idx = (byte_i * 8U) + bit_i;
+      const std::uint8_t bit = (work.v_llr[v_idx] < 0) ? 1U : 0U;
+      acc = static_cast<std::uint8_t>((acc << 1U) | bit);
+    }
+    out[byte_i] = std::byte{acc};
+  }
+}
+
+bool stepCsmBit(LdpcCsmSync& s, std::uint32_t bit,
+                std::span<std::byte> msg_out, LdpcDecodeWork& work,
+                std::uint8_t max_iters, LdpcCsmStepResult& res) noexcept
+{
+  if (!s.collecting)
+  {
+    s.shift_reg = (s.shift_reg << 1U) | (static_cast<std::uint64_t>(bit) & 1ULL);
+    if (s.shift_bits < 64U)
+    {
+      ++s.shift_bits;
+    }
+    if ((s.shift_bits >= 64U) &&
+        (static_cast<std::uint8_t>(std::popcount(s.shift_reg ^ kCsmU64)) <= s.max_csm_errors))
+    {
+      s.collecting = true;
+      s.cw_bits = 0U;
+      s.cw_buf.fill(std::byte{0});
+      ++s.csm_locks;
+    }
+    return false;
+  }
+  const std::size_t byte_i = static_cast<std::size_t>(s.cw_bits) >> 3U;
+  const std::uint32_t bit_shift = kOctetMsb - (static_cast<std::uint32_t>(s.cw_bits) & 7U);
+  if ((bit & 1U) != 0U)
+  {
+    s.cw_buf[byte_i] = std::byte{static_cast<std::uint8_t>(
+        std::to_integer<std::uint8_t>(s.cw_buf[byte_i]) |
+        static_cast<std::uint8_t>(1U << bit_shift))};
+  }
+  ++s.cw_bits;
+  if (s.cw_bits < (kLdpcCodewordOctets * 8U))
+  {
+    return false;
+  }
+  LdpcDecodeStats st{};
+  (void)ldpcDecodeBlock(msg_out, s.cw_buf, work, max_iters, &st);
+  s.collecting = false;
+  s.shift_bits = 0U;
+  s.shift_reg = 0ULL;
+  s.cw_bits = 0U;
+  s.total_iterations += st.iterations;
+  if (st.converged)
+  {
+    ++s.blocks_decoded;
+  }
+  else
+  {
+    ++s.blocks_failed;
+  }
+  res.has_block = true;
+  res.converged = st.converged;
+  res.iterations = st.iterations;
+  return true;
+}
+
 }  // namespace
 
 [[nodiscard]] Result<std::size_t> ldpcRandomize(std::span<std::byte> codeword) noexcept
@@ -260,6 +503,90 @@ void pnXor(std::span<std::byte> octets) noexcept
     w += kLdpcCodewordOctets;
   }
   return need;
+}
+
+[[nodiscard]] Result<std::size_t> ldpcDecodeBlock(
+    std::span<std::byte> message_out,
+    std::span<const std::byte> randomized_codeword,
+    LdpcDecodeWork& work,
+    std::uint8_t max_iters,
+    LdpcDecodeStats* stats_out) noexcept
+{
+  if (randomized_codeword.size() != kLdpcCodewordOctets)
+  {
+    return tl::unexpected(Error::truncated);
+  }
+  if (message_out.size() < kLdpcMessageOctets)
+  {
+    return tl::unexpected(Error::buffer_too_small);
+  }
+  initDecoderWork(work, randomized_codeword);
+  bool converged = checkAllSyndromesZero(work);
+  std::uint8_t iters = 0U;
+  while (!converged && (iters < max_iters))
+  {
+    ++iters;
+    runDecodeIteration(work);
+    converged = checkAllSyndromesZero(work);
+  }
+  packDecodedMessage(work, message_out);
+  if (stats_out != nullptr)
+  {
+    stats_out->iterations = iters;
+    stats_out->converged = converged;
+  }
+  return kLdpcMessageOctets;
+}
+
+void ldpcCsmSyncInit(LdpcCsmSync& s, std::uint8_t max_csm_errors) noexcept
+{
+  s = LdpcCsmSync{};
+  s.max_csm_errors = max_csm_errors;
+}
+
+void ldpcCsmSyncReset(LdpcCsmSync& s) noexcept
+{
+  const std::uint8_t keep_max = s.max_csm_errors;
+  ldpcCsmSyncInit(s, keep_max);
+}
+
+LdpcCsmStepResult ldpcCsmSyncStep(
+    LdpcCsmSync& s,
+    std::span<const std::byte> in_bytes,
+    std::span<std::byte> msg_out,
+    LdpcDecodeWork& work,
+    std::uint8_t max_iters) noexcept
+{
+  LdpcCsmStepResult res{};
+  while (s.pending_bits > 0U)
+  {
+    const std::uint32_t bit =
+        (static_cast<std::uint32_t>(s.pending_byte) >> kOctetMsb) & 1U;
+    s.pending_byte = static_cast<std::uint8_t>(s.pending_byte << 1U);
+    --s.pending_bits;
+    if (stepCsmBit(s, bit, msg_out, work, max_iters, res))
+    {
+      return res;
+    }
+  }
+  while (res.bytes_consumed < in_bytes.size())
+  {
+    s.pending_byte = std::to_integer<std::uint8_t>(in_bytes[res.bytes_consumed]);
+    s.pending_bits = 8U;
+    ++res.bytes_consumed;
+    while (s.pending_bits > 0U)
+    {
+      const std::uint32_t bit =
+          (static_cast<std::uint32_t>(s.pending_byte) >> kOctetMsb) & 1U;
+      s.pending_byte = static_cast<std::uint8_t>(s.pending_byte << 1U);
+      --s.pending_bits;
+      if (stepCsmBit(s, bit, msg_out, work, max_iters, res))
+      {
+        return res;
+      }
+    }
+  }
+  return res;
 }
 
 }  // namespace starcom::ccsds

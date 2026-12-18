@@ -1182,6 +1182,12 @@ if(Python3_FOUND)
         Starcom::starcom rc_log GTest::gtest_main)
     gtest_discover_tests(test_stage3b_fsk_radio_bridge)
 
+    # Stage 4b: S6 Book FEC BSC & equal-Eb/N0 host comparison (Uncoded vs K=7 r=1/2 vs LDPC(2048,1024))
+    add_executable(test_stage4b_fec_bench test_stage4b_fec_bench.cpp)
+    target_link_libraries(test_stage4b_fec_bench PRIVATE
+        Starcom::starcom GTest::gtest_main)
+    gtest_discover_tests(test_stage4b_fec_bench)
+
     add_test(NAME fsk_catalog_generated_files
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/fsk_catalog/gen_fsk_catalog.py --check
         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})

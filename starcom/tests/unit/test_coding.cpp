@@ -9,6 +9,7 @@
 #include "heap_trap.h"
 #include "starcom/adapters/phy.h"
 #include "starcom/ccsds/conv.h"
+#include "starcom/ccsds/cs_stream.h"
 #include "starcom/ccsds/ldpc.h"
 #include "starcom/ccsds/pltu.h"
 
@@ -537,6 +538,150 @@ void test_conv_decode_node_sync_phase1()
   CHECK(starcom::test::heapTrapCount() == 0);
 }
 
+void flipBit(std::span<std::byte> buf, std::size_t bit_idx)
+{
+  const std::size_t byte_i = bit_idx >> 3U;
+  const std::size_t shift = 7U - (bit_idx & 7U);
+  buf[byte_i] = std::byte{static_cast<std::uint8_t>(
+      std::to_integer<std::uint8_t>(buf[byte_i]) ^ static_cast<std::uint8_t>(1U << shift))};
+}
+
+void test_ldpc_decode_clean_and_noisy()
+{
+  static starcom::ccsds::LdpcDecodeWork work{};
+  std::array<std::byte, kLdpcMessageOctets> msg{};
+  for (std::size_t i = 0U; i < msg.size(); ++i)
+  {
+    msg[i] = std::byte{static_cast<std::uint8_t>(0x3DU ^ (i * 29U))};
+  }
+  std::array<std::byte, kLdpcCodewordOctets> cw{};
+  CHECK(ldpcEncodeBlock(cw, msg).value() == kLdpcCodewordOctets);
+
+  std::array<std::byte, kLdpcMessageOctets> decoded{};
+  starcom::ccsds::LdpcDecodeStats st{};
+
+  starcom::test::heapTrapReset();
+  starcom::test::heapTrapArm();
+  const auto n0 = starcom::ccsds::ldpcDecodeBlock(decoded, cw, work, 20U, &st);
+  starcom::test::heapTrapDisarm();
+  CHECK(starcom::test::heapTrapCount() == 0);
+  CHECK(n0.has_value() && *n0 == kLdpcMessageOctets);
+  CHECK(st.converged);
+  CHECK(st.iterations <= 1U);
+  CHECK(std::equal(msg.begin(), msg.end(), decoded.begin()));
+
+  for (std::size_t nerr : {20U, 40U, 60U})
+  {
+    auto noisy = cw;
+    for (std::size_t e = 0U; e < nerr; ++e)
+    {
+      const std::size_t pos = ((e * 173U) + 19U) % (kLdpcCodewordOctets * 8U);
+      flipBit(noisy, pos);
+    }
+    const auto nn = starcom::ccsds::ldpcDecodeBlock(decoded, noisy, work, 20U, &st);
+    CHECK(nn.has_value() && *nn == kLdpcMessageOctets);
+    CHECK(st.converged);
+    CHECK(std::equal(msg.begin(), msg.end(), decoded.begin()));
+  }
+}
+
+void test_ldpc_csm_sync_phases_and_pltu()
+{
+  static starcom::ccsds::CsTxStream tx_stream{};
+  static starcom::ccsds::CsRxSync rx_sync{};
+  static starcom::ccsds::LdpcCsmSync csm{};
+  static starcom::ccsds::LdpcDecodeWork work{};
+
+  // Build 2 blocks (256 B) containing a continuous PLTU, transmit over 2 blocks + CSM.
+  starcom::ccsds::CsTxConfig tx_cfg{};
+  tx_cfg.coding = starcom::ccsds::CsCoding::uncoded;
+  tx_cfg.preamble_octets = 8U;
+  tx_cfg.acq_bits = 64U;
+  tx_cfg.tail_bits = 64U;
+  starcom::ccsds::csTxStart(tx_stream, tx_cfg);
+
+  std::array<std::byte, 64U> frame_in{};
+  std::copy(kV3HeaderOnly.begin(), kV3HeaderOnly.end(), frame_in.begin());
+  frame_in[3] = std::byte{63U};  // 64 octets total V-3 frame
+  for (std::size_t i = 5U; i < frame_in.size(); ++i)
+  {
+    frame_in[i] = std::byte{static_cast<std::uint8_t>(i * 7U + 3U)};
+  }
+  std::array<std::byte, 80U> pltu{};
+  const auto plen = encodePltu(pltu, frame_in);
+  CHECK(plen.has_value());
+  CHECK(starcom::ccsds::csTxQueuePltu(tx_stream, std::span<const std::byte>(pltu.data(), *plen)).has_value());
+  starcom::ccsds::csTxEndData(tx_stream);
+
+  std::array<std::byte, kLdpcMessageOctets * 2U> raw{};
+  raw.fill(std::byte{0x55U});
+  (void)starcom::ccsds::csTxPull(tx_stream, raw);
+
+  std::array<std::byte, kLdpcCodedOctets * 2U> coded{};
+  CHECK(ldpcEncodeStream(coded, raw).value() == coded.size());
+
+  // Corrupt 3 bits in each CSM and 25 bits in each codeword.
+  for (std::size_t b = 0U; b < 2U; ++b)
+  {
+    const std::size_t base_bit = b * kLdpcCodedOctets * 8U;
+    flipBit(coded, base_bit + 5U);
+    flipBit(coded, base_bit + 27U);
+    flipBit(coded, base_bit + 59U);
+    for (std::size_t e = 0U; e < 25U; ++e)
+    {
+      flipBit(coded, base_bit + (kLdpcCsmOctets * 8U) + ((e * 137U) % (kLdpcCodewordOctets * 8U)));
+    }
+  }
+
+  // Shift entire coded stream by 5 bits preceded by non-CSM garbage bytes.
+  std::array<std::byte, 8U + (kLdpcCodedOctets * 2U) + 1U> shifted{};
+  for (std::size_t i = 0U; i < 8U; ++i)
+  {
+    shifted[i] = std::byte{static_cast<std::uint8_t>(0xA5U ^ (i * 19U))};
+  }
+  for (std::size_t i = 0U; i < coded.size(); ++i)
+  {
+    const std::uint8_t cur = std::to_integer<std::uint8_t>(coded[i]);
+    shifted[8U + i] |= std::byte{static_cast<std::uint8_t>(cur >> 5U)};
+    shifted[9U + i] |= std::byte{static_cast<std::uint8_t>((cur & 0x1FU) << 3U)};
+  }
+
+  starcom::ccsds::ldpcCsmSyncInit(csm);
+  starcom::ccsds::CsRxConfig rx_cfg{};
+  rx_cfg.coding = starcom::ccsds::CsCoding::uncoded;
+  starcom::ccsds::csRxInit(rx_sync, rx_cfg);
+
+  std::span<const std::byte> rem(shifted);
+  std::array<std::byte, kLdpcMessageOctets> msg_out{};
+  std::array<std::byte, 128U> rx_frame_out{};
+  std::size_t recovered_frames = 0U;
+  std::size_t decoded_blocks = 0U;
+  while (!rem.empty())
+  {
+    const auto cstep = starcom::ccsds::ldpcCsmSyncStep(csm, rem, msg_out, work);
+    rem = rem.subspan(cstep.bytes_consumed);
+    if (cstep.has_block && cstep.converged)
+    {
+      ++decoded_blocks;
+      std::span<const std::byte> mrem(msg_out);
+      while (!mrem.empty())
+      {
+        const auto rstep = starcom::ccsds::csRxStep(rx_sync, mrem, rx_frame_out);
+        mrem = mrem.subspan(rstep.bytes_consumed);
+        if (rstep.has_frame)
+        {
+          CHECK(rstep.frame.frame.size() == frame_in.size());
+          CHECK(std::equal(frame_in.begin(), frame_in.end(), rstep.frame.frame.begin()));
+          ++recovered_frames;
+        }
+      }
+    }
+  }
+  CHECK(decoded_blocks == 2U);
+  CHECK(recovered_frames == 1U);
+  CHECK(csm.blocks_failed == 0U);
+}
+
 }  // namespace
 
 int run_coding_tests()
@@ -554,6 +699,8 @@ int run_coding_tests()
   test_ldpc_csm_and_stream();
   test_ldpc_systematic_noiseless();
   test_ldpc_linearity();
+  test_ldpc_decode_clean_and_noisy();
+  test_ldpc_csm_sync_phases_and_pltu();
   test_codecs_allocate_nothing();
   return g_fails;
 }
