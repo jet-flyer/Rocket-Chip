@@ -9,6 +9,7 @@
 #include <span>
 
 #include "drivers/sx1276_pio_dma.h"
+#include "rocketchip/fsk_time_cal.h"
 #include "starcom/ccsds/pltu.h"
 
 namespace rc {
@@ -41,9 +42,40 @@ void update_rx_carrier_state(RadioFskBridge& b, bool carrier_seen) {
     }
 }
 
-void deliver_rx_frames(RadioFskBridge& b, std::uint32_t bytes_read,
-                       RadioFskPltuCallback on_pltu, void* ctx,
-                       std::uint8_t& delivered_out) {
+struct RxChunkTiming {
+    std::uint64_t pio_sym = 0ULL;
+    std::uint64_t cs_sym = 0ULL;
+    std::uint32_t sym_bps = 0U;
+};
+
+std::uint64_t compute_rx_asm_ref_us(const Sx1276WordAnchor& anchor,
+                                    const RxChunkTiming& timing,
+                                    std::uint64_t frame_chan_sym,
+                                    std::uint8_t rx_idx) {
+    if ((anchor.word_count == 0U) || (anchor.timestamp_us == 0ULL) ||
+        (timing.sym_bps == 0U)) {
+        return 0ULL;
+    }
+    const std::int64_t offset = static_cast<std::int64_t>(frame_chan_sym) -
+                                static_cast<std::int64_t>(timing.cs_sym);
+    const std::int64_t signed_sym = static_cast<std::int64_t>(timing.pio_sym) + offset;
+    if (signed_sym < 0) {
+        return 0ULL;
+    }
+    std::uint64_t pio_us = 0ULL;
+    if (!sx1276_interpolate_bit_timestamp_us(
+            anchor, static_cast<std::uint64_t>(signed_sym), timing.sym_bps, &pio_us)) {
+        return 0ULL;
+    }
+    const std::uint64_t rx_delay = static_cast<std::uint64_t>(fsk_rx_modem_delay_us(rx_idx));
+    return (pio_us >= rx_delay) ? (pio_us - rx_delay) : 0ULL;
+}
+
+std::uint8_t deliver_rx_frames(RadioFskBridge& b, std::uint32_t bytes_read,
+                               const RxChunkTiming& timing,
+                               RadioFskPltuCallback on_pltu, void* ctx) {
+    std::uint8_t delivered = 0U;
+    const Sx1276WordAnchor anchor = sx1276_pio_rx_anchor();
     std::span<const std::byte> rem(
         reinterpret_cast<const std::byte*>(b.rx_drain_buf), bytes_read);
     for (std::uint8_t i = 0U; i < kRadioFskPollMaxFrames; ++i) {
@@ -58,11 +90,14 @@ void deliver_rx_frames(RadioFskBridge& b, std::uint32_t bytes_read,
             step.frame.frame);
         if (enc.has_value() && (*enc > 0U) && (*enc <= kMaxAirPltuU8) &&
             (on_pltu != nullptr)) {
+            const std::uint64_t rx_ref_us = compute_rx_asm_ref_us(
+                anchor, timing, step.frame.channel_asm_bit23_idx, b.rx_idx);
             on_pltu(ctx, reinterpret_cast<const std::uint8_t*>(b.rx_pltu_buf),
-                    static_cast<std::uint16_t>(*enc));
-            ++delivered_out;
+                    static_cast<std::uint16_t>(*enc), rx_ref_us);
+            ++delivered;
         }
     }
+    return delivered;
 }
 
 }  // namespace
@@ -169,6 +204,9 @@ bool ao_radio_fsk_start_tx(Sx1276Fsk& dev, RadioFskBridge& b,
     if (octets == 0U) {
         return false;
     }
+    b.tx_asm_mark_valid =
+        starcom::ccsds::csTxPollAsmMark(b.tx_stream, b.tx_asm_mark);
+    b.last_tx_asm_valid = false;
     const std::uint32_t word_count = sx1276_pack_bytes_to_pio_words(
         reinterpret_cast<const std::uint8_t*>(b.tx_octets),
         static_cast<std::uint32_t>(octets),
@@ -214,6 +252,20 @@ Sx1276TxPollResult ao_radio_fsk_poll_tx(Sx1276Fsk& dev, RadioFskBridge& b) {
     }
     if (!sx1276_pio_tx_is_busy() &&
         (sx1276_pio_tx_anchor().word_count >= b.tx_expected_words)) {
+        if (b.tx_asm_mark_valid) {
+            std::uint64_t pio_us = 0ULL;
+            if (sx1276_interpolate_bit_timestamp_us(
+                    sx1276_pio_tx_anchor(), b.tx_asm_mark.channel_symbol_idx,
+                    dev.cfg.bitrate_bps, &pio_us) &&
+                (pio_us > 0ULL)) {
+                b.last_tx_asm_ref_us =
+                    pio_us + static_cast<std::uint64_t>(fsk_tx_modem_delay_us(b.tx_idx));
+                b.last_tx_asm_fsn = b.tx_asm_mark.fsn;
+                b.last_tx_asm_qos_exp = b.tx_asm_mark.qos_expedited;
+                b.last_tx_asm_valid = true;
+            }
+            b.tx_asm_mark_valid = false;
+        }
         (void)sx1276_fsk_stop_tx(&dev, true);
         return Sx1276TxPollResult::kDone;
     }
@@ -241,7 +293,15 @@ std::uint8_t ao_radio_fsk_poll_rx(Sx1276Fsk& dev, RadioFskBridge& b,
         starcom::ccsds::csRxStreamLocked(b.rx_sync);
     std::uint8_t delivered = 0U;
     if ((dr.bytes_read > 0U) && decode_active) {
-        deliver_rx_frames(b, dr.bytes_read, on_pltu, ctx, delivered);
+        const std::uint64_t read_syms =
+            static_cast<std::uint64_t>(sx1276_pio_rx_read_words()) * 32ULL;
+        const std::uint64_t drained_syms =
+            static_cast<std::uint64_t>(dr.bytes_read) * 8ULL;
+        const RxChunkTiming timing{
+            (read_syms >= drained_syms) ? (read_syms - drained_syms) : 0ULL,
+            b.rx_sync.channel_symbols_in,
+            dev.cfg.bitrate_bps};
+        delivered = deliver_rx_frames(b, dr.bytes_read, timing, on_pltu, ctx);
     }
     if (b.rx_sync.stats.bad_crc_count >= b.last_bad_crc_total) {
         b.last_poll_crc_errors =

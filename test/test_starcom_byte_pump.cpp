@@ -2912,3 +2912,37 @@ TEST(StarcomBytePump, R47DirectRxSinkAndDll168MaxPacketSize) {
     EXPECT_EQ(v.copp.farm.v_r, 1U);
     EXPECT_EQ(v.copp.rx_n, 0U);
 }
+
+// Stage 4a: ProxLinkSession Type 2 TIME DISTRIBUTION & SET CONTROL Time Sample roundtrip.
+TEST(StarcomBytePump, Stage4aType2TimeDistAndControlTimeSampleRoundtrip) {
+    static BytePump stn{};
+    static BytePump veh{};
+    pump_init(stn, starcom::ccsds::Scid{2}, starcom::ccsds::Scid{1});
+    pump_init(veh, starcom::ccsds::Scid{1}, starcom::ccsds::Scid{2});
+    stn.mac.mode = starcom::ccsds::MacMode::active;
+    stn.mac.state = starcom::ccsds::MacState::s50;
+    stn.mac.transmit_on = true;
+    stn.mac.modulation = true;
+    veh.mac.mode = starcom::ccsds::MacMode::active;
+    veh.mac.state = starcom::ccsds::MacState::s60;
+
+    starcom::ccsds::TimeDistSpdu td{};
+    td.type = starcom::ccsds::TimeDistType::time_transfer;
+    td.clock_coarse_s = 2176243237ULL;
+    td.clock_fine = 0x800000U;
+    td.send_delay_coarse_s = 0U;
+    td.send_delay_fine = 0x1000U;
+    ASSERT_TRUE(pump_request_time_sample(stn, 2U));
+    ASSERT_TRUE(pump_queue_time_distribution(stn, td));
+    std::array<std::byte, kAirMtu> pltu{};
+    const auto pn = pump_air_to_send(stn, pltu);
+    ASSERT_TRUE(pn.has_value() && (*pn > 0U));
+    pump_handle_air(veh, std::span<const std::byte>(pltu.data(), *pn));
+    EXPECT_EQ(pump_poll_mac_notify(veh),
+              starcom::ccsds::MacNotify::time_distribution_rx);
+    EXPECT_EQ(veh.mac.rx_time_sample_left, 2U);
+    starcom::ccsds::TimeDistSpdu rx_td{};
+    ASSERT_TRUE(starcom::ccsds::macLastRxTimeDistribution(veh.mac, rx_td));
+    EXPECT_EQ(rx_td.clock_coarse_s, td.clock_coarse_s);
+    EXPECT_EQ(rx_td.clock_fine, td.clock_fine);
+}

@@ -475,6 +475,10 @@ Sx1276WordAnchor sx1276_pio_rx_anchor() {
 #endif
 }
 
+uint32_t sx1276_pio_rx_read_words() {
+    return g_pio.rx_read_words;
+}
+
 Sx1276PioMode sx1276_pio_mode() {
     return g_pio.mode;
 }

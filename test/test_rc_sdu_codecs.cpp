@@ -300,9 +300,80 @@ TEST(RcSduCodecs, RejectsShortBuffers) {
     const rc::TelemetryState t{};
     const rc::CmdSduFields f{400U, 0U, {0.0F, 0.0F, 0.0F, 0.0F, 0.0F}};
     const rc::ccsds::CommandAckPayload ack{};
+    const rc::DiagTmFields diag{};
     EXPECT_EQ(rc::pack_nav_sdu_user(tiny, sizeof(tiny), t), 0U);
     EXPECT_EQ(rc::pack_cmd_sdu_user(tiny, sizeof(tiny), f), 0U);
     EXPECT_EQ(rc::pack_ack_sdu_user(tiny, sizeof(tiny), ack), 0U);
+    EXPECT_EQ(rc::pack_diag_sdu_user(tiny, sizeof(tiny), diag), 0U);
+}
+
+TEST(RcSduCodecs, Cuc53Cuc12Cuc42ExactIntegerRoundTrips) {
+    for (uint64_t sub : {0ULL, 1ULL, 500000ULL, 999999ULL, 123456ULL}) {
+        const uint64_t tai_us = 2176243237ULL * 1000000ULL + sub;
+        uint64_t c53 = 0ULL;
+        uint32_t f24 = 0U;
+        rc::cuc53_from_tai_us(tai_us, &c53, &f24);
+        const uint64_t back53 = rc::cuc53_to_tai_us(c53, f24);
+        const int64_t err53 = static_cast<int64_t>(back53) - static_cast<int64_t>(tai_us);
+        EXPECT_LE(err53 < 0 ? -err53 : err53, 1LL);
+
+        uint32_t c42 = 0U;
+        uint16_t f16 = 0U;
+        rc::cuc42_from_tai_us(tai_us, &c42, &f16);
+        const uint64_t back42 = rc::cuc42_to_tai_us(c42, f16);
+        const int64_t err42 = static_cast<int64_t>(back42) - static_cast<int64_t>(tai_us);
+        EXPECT_LE(err42 < 0 ? -err42 : err42, 16LL);
+    }
+
+    for (uint32_t us : {0U, 120U, 120870U, 1000500U, 255000000U}) {
+        uint8_t c = 0U;
+        uint16_t f = 0U;
+        rc::cuc12_from_us(us, &c, &f);
+        const uint32_t back = rc::cuc12_to_us(c, f);
+        const int32_t err = static_cast<int32_t>(back) - static_cast<int32_t>(us);
+        EXPECT_LE(err < 0 ? -err : err, 16);
+    }
+}
+
+TEST(RcSduCodecs, DiagTmPackUnpackAndSessionTimeDistFlow) {
+    rc::DiagTmFields in{};
+    in.met_ms = 25000U;
+    in.flags = static_cast<uint8_t>(
+        rc::kDiagFlagFskActive | rc::kDiagFlagTaiCorrelated |
+        rc::kDiagFlagTimeDistSynced | rc::kDiagFlagTxTagValid);
+    in.tx_rate_idx = 5U;
+    in.rx_rate_idx = 4U;
+    in.last_tx_fsn = 17U;
+    in.last_rx_fsn = 9U;
+    in.last_rssi_dbm = -58;
+    in.last_fei_hz = -2136;
+    in.tx_tag_coarse_s = 2176243250U;
+    in.tx_tag_fine = 0x4000U;
+    in.rx_tag_coarse_s = 2176243249U;
+    in.rx_tag_fine = 0xC000U;
+    in.corr_err_us = -142;
+    in.time_dist_rx_count = 3U;
+    in.rx_crc_errors = 1U;
+
+    uint8_t buf[rc::kDiagSduUserBytes] = {};
+    ASSERT_EQ(rc::pack_diag_sdu_user(buf, sizeof(buf), in), rc::kDiagSduUserBytes);
+    rc::DiagTmFields out{};
+    ASSERT_TRUE(rc::unpack_diag_sdu_user(buf, sizeof(buf), &out));
+    EXPECT_EQ(out.met_ms, in.met_ms);
+    EXPECT_EQ(out.flags, in.flags);
+    EXPECT_EQ(out.tx_rate_idx, 5U);
+    EXPECT_EQ(out.rx_rate_idx, 4U);
+    EXPECT_EQ(out.last_tx_fsn, 17U);
+    EXPECT_EQ(out.last_rx_fsn, 9U);
+    EXPECT_EQ(out.last_rssi_dbm, -58);
+    EXPECT_EQ(out.last_fei_hz, -2136);
+    EXPECT_EQ(out.tx_tag_coarse_s, in.tx_tag_coarse_s);
+    EXPECT_EQ(out.tx_tag_fine, in.tx_tag_fine);
+    EXPECT_EQ(out.rx_tag_coarse_s, in.rx_tag_coarse_s);
+    EXPECT_EQ(out.rx_tag_fine, in.rx_tag_fine);
+    EXPECT_EQ(out.corr_err_us, -142);
+    EXPECT_EQ(out.time_dist_rx_count, 3U);
+    EXPECT_EQ(out.rx_crc_errors, 1U);
 }
 
 }  // namespace

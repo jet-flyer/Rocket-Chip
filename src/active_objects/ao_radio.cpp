@@ -392,6 +392,12 @@ static bool handle_tx_idle_start(RadioAo* me, const rc::RadioTxEvt* tx_evt) {
 
 static void handle_tx_done(RadioAo* me) {
     RadioAoState& s = me->state;
+    if ((s.active_modem == Sx1276Modem::kFsk) && g_fskBridge.last_tx_asm_valid) {
+        AO_Telemetry_note_tx_time_tag(g_fskBridge.last_tx_asm_ref_us,
+                                      g_fskBridge.last_tx_asm_fsn,
+                                      g_fskBridge.last_tx_asm_qos_exp);
+        g_fskBridge.last_tx_asm_valid = false;
+    }
     note_completed_air(s);
     radio_rate_inc_tx_done();
     s.tx_consec_fail = 0;
@@ -697,7 +703,8 @@ static void note_fsk_rx_meta(RadioAoState& s) {
     link_baseline_rx_window_frame(now_us());
 }
 
-static void deliver_valid_rx_pltu(RadioAo* me, const uint8_t* buf, uint8_t len) {
+static void deliver_valid_rx_pltu(RadioAo* me, const uint8_t* buf, uint8_t len,
+                                  uint64_t rx_asm_us) {
     RadioAoState& s = me->state;
     stage_t_log_rx(s.tx_active, s.last_rx_rssi, s.last_rx_snr, true, len, 0U);
     if constexpr (job::kRole == job::DeviceRole::kRelay) {
@@ -712,10 +719,12 @@ static void deliver_valid_rx_pltu(RadioAo* me, const uint8_t* buf, uint8_t len) 
     evt.len = len;
     evt.rssi = s.last_rx_rssi;
     evt.snr = s.last_rx_snr;
+    evt.rx_asm_us = rx_asm_us;
     QActive_publish_(&evt.super, &me->super, me->super.prio);
 }
 
-static void on_fsk_rx_pltu(void* ctx, const uint8_t* pltu, uint16_t len) {
+static void on_fsk_rx_pltu(void* ctx, const uint8_t* pltu, uint16_t len,
+                           uint64_t rx_asm_ref_us) {
     if ((ctx == nullptr) || (pltu == nullptr) || (len == 0U) || (len > 255U)) {
         return;
     }
@@ -723,7 +732,7 @@ static void on_fsk_rx_pltu(void* ctx, const uint8_t* pltu, uint16_t len) {
     RadioAoState& s = me->state;
     note_fsk_rx_meta(s);
     rc::rx_quality_note(g_rxqOk, s.last_rx_rssi, s.last_rx_snr);
-    deliver_valid_rx_pltu(me, pltu, static_cast<uint8_t>(len));
+    deliver_valid_rx_pltu(me, pltu, static_cast<uint8_t>(len), rx_asm_ref_us);
 }
 
 static void handle_fsk_rx_poll(RadioAo* me, bool merge_sample) {
@@ -781,7 +790,7 @@ static void handle_rx_poll(RadioAo* me) {
     }
     rc::rx_quality_note(g_rxqOk, s.radio.last_rssi, s.radio.last_snr);
     note_rx_packet(s);
-    deliver_valid_rx_pltu(me, buf, len);
+    deliver_valid_rx_pltu(me, buf, len, 0ULL);
 }
 
 // ============================================================================

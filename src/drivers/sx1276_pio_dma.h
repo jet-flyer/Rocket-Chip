@@ -110,6 +110,7 @@ Sx1276RxDrainResult sx1276_pio_rx_drain(uint8_t* bytes_out, uint32_t max_bytes);
 // Tear-free word-boundary timestamp anchors & state accessors.
 Sx1276WordAnchor sx1276_pio_tx_anchor();
 Sx1276WordAnchor sx1276_pio_rx_anchor();
+uint32_t sx1276_pio_rx_read_words();
 Sx1276PioMode sx1276_pio_mode();
 Sx1276PioStats sx1276_pio_stats();
 

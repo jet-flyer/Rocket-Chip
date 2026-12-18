@@ -125,6 +125,9 @@ starcom::ccsds::Result<std::size_t> pump_pack_cmd_packet(
 starcom::ccsds::Result<std::size_t> pump_pack_ack_packet(
     ProxLinkSession& p, std::span<std::byte> out,
     const ccsds::CommandAckPayload& ack) noexcept;
+starcom::ccsds::Result<std::size_t> pump_pack_diag_packet(
+    ProxLinkSession& p, std::span<std::byte> out,
+    const DiagTmFields& diag) noexcept;
 
 // 133.0-B-2 §4.3.2: track RX sequence continuity on p.sp for apid.
 void pump_note_rx_seq(ProxLinkSession& p, starcom::ccsds::Apid apid,
@@ -192,6 +195,14 @@ std::uint8_t pump_hail_catalog_idx(ProxLinkSession const& p) noexcept;
 bool pump_set_max_frame_length(ProxLinkSession& p,
                                std::uint16_t max_len) noexcept;
 std::uint16_t pump_max_frame_length(ProxLinkSession const& p) noexcept;
+bool pump_record_egress_time_tag(ProxLinkSession& p, std::uint64_t time_tag,
+                                 std::uint8_t fsn, bool qos_expedited) noexcept;
+bool pump_record_ingress_time_tag(ProxLinkSession& p, std::uint64_t time_tag,
+                                  std::uint8_t fsn, bool qos_expedited) noexcept;
+bool pump_request_time_sample(ProxLinkSession& p,
+                              std::uint8_t sample_count) noexcept;
+bool pump_queue_time_distribution(
+    ProxLinkSession& p, starcom::ccsds::TimeDistSpdu const& td) noexcept;
 bool pump_take_event(ProxLinkSession& p, PumpEvent& out) noexcept;
 
 }  // namespace rc::starcom_adapt

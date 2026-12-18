@@ -119,6 +119,26 @@ constexpr uint8_t kOffBattMv      = 44U;
 constexpr uint8_t kOffFlags       = 46U;
 constexpr uint8_t kOffCucL1Tai    = 47U;
 
+// Diag wire byte offsets (37 B total).
+constexpr uint8_t kDiagOffFlags       = 6U;
+constexpr uint8_t kDiagOffTxRate      = 7U;
+constexpr uint8_t kDiagOffRxRate      = 8U;
+constexpr uint8_t kDiagOffTxFsn       = 9U;
+constexpr uint8_t kDiagOffRxFsn       = 10U;
+constexpr uint8_t kDiagOffRssi        = 11U;
+constexpr uint8_t kDiagOffFei         = 13U;
+constexpr uint8_t kDiagOffTxTagCoarse = 17U;
+constexpr uint8_t kDiagOffTxTagFine   = 21U;
+constexpr uint8_t kDiagOffRxTagCoarse = 23U;
+constexpr uint8_t kDiagOffRxTagFine   = 27U;
+constexpr uint8_t kDiagOffCorrErr     = 29U;
+constexpr uint8_t kDiagOffTdCount     = 33U;
+constexpr uint8_t kDiagOffCrcErr      = 35U;
+
+constexpr uint64_t kUsPerSec = 1000000ULL;
+constexpr uint64_t kFine24Scale = 1ULL << 24U;
+constexpr uint64_t kFine16Scale = 1ULL << 16U;
+
 }  // namespace
 
 CucLevel2Time cuc_l2_from_ms(uint32_t ms) noexcept {
@@ -172,6 +192,87 @@ bool cuc_l1_to_utc(uint32_t tai_seconds, CivilUtcFields* out) noexcept {
     out->minute = static_cast<uint8_t>((sod % 3600U) / 60U);
     out->second = static_cast<uint8_t>(sod % 60U);
     return true;
+}
+
+void cuc53_from_tai_us(uint64_t tai_us, uint64_t* coarse_s,
+                       uint32_t* fine_24) noexcept {
+    uint64_t s = tai_us / kUsPerSec;
+    const uint64_t rem = tai_us % kUsPerSec;
+    uint64_t fine = ((rem << 24U) + (kUsPerSec / 2ULL)) / kUsPerSec;
+    if (fine >= kFine24Scale) {
+        fine -= kFine24Scale;
+        ++s;
+    }
+    if (coarse_s != nullptr) {
+        *coarse_s = s & 0xFFFFFFFFFFULL;
+    }
+    if (fine_24 != nullptr) {
+        *fine_24 = static_cast<uint32_t>(fine);
+    }
+}
+
+uint64_t cuc53_to_tai_us(uint64_t coarse_s, uint32_t fine_24) noexcept {
+    const uint64_t rem =
+        ((static_cast<uint64_t>(fine_24 & 0xFFFFFFU) * kUsPerSec) +
+         (kFine24Scale / 2ULL)) >>
+        24U;
+    return ((coarse_s & 0xFFFFFFFFFFULL) * kUsPerSec) + rem;
+}
+
+void cuc12_from_us(uint32_t delay_us, uint8_t* coarse_s,
+                   uint16_t* fine_16) noexcept {
+    uint32_t s = delay_us / static_cast<uint32_t>(kUsPerSec);
+    if (s > 255U) {
+        s = 255U;
+    }
+    const uint32_t rem = delay_us % static_cast<uint32_t>(kUsPerSec);
+    uint64_t fine = ((static_cast<uint64_t>(rem) << 16U) + (kUsPerSec / 2ULL)) / kUsPerSec;
+    if (fine >= kFine16Scale) {
+        if (s < 255U) {
+            ++s;
+            fine = 0ULL;
+        } else {
+            fine = kFine16Scale - 1ULL;
+        }
+    }
+    if (coarse_s != nullptr) {
+        *coarse_s = static_cast<uint8_t>(s);
+    }
+    if (fine_16 != nullptr) {
+        *fine_16 = static_cast<uint16_t>(fine);
+    }
+}
+
+uint32_t cuc12_to_us(uint8_t coarse_s, uint16_t fine_16) noexcept {
+    const uint64_t rem =
+        ((static_cast<uint64_t>(fine_16) * kUsPerSec) + (kFine16Scale / 2ULL)) >>
+        16U;
+    return (static_cast<uint32_t>(coarse_s) * static_cast<uint32_t>(kUsPerSec)) +
+           static_cast<uint32_t>(rem);
+}
+
+void cuc42_from_tai_us(uint64_t tai_us, uint32_t* coarse_s,
+                       uint16_t* fine_16) noexcept {
+    uint64_t s = tai_us / kUsPerSec;
+    const uint64_t rem = tai_us % kUsPerSec;
+    uint64_t fine = ((rem << 16U) + (kUsPerSec / 2ULL)) / kUsPerSec;
+    if (fine >= kFine16Scale) {
+        fine -= kFine16Scale;
+        ++s;
+    }
+    if (coarse_s != nullptr) {
+        *coarse_s = static_cast<uint32_t>(s & 0xFFFFFFFFULL);
+    }
+    if (fine_16 != nullptr) {
+        *fine_16 = static_cast<uint16_t>(fine);
+    }
+}
+
+uint64_t cuc42_to_tai_us(uint32_t coarse_s, uint16_t fine_16) noexcept {
+    const uint64_t rem =
+        ((static_cast<uint64_t>(fine_16) * kUsPerSec) + (kFine16Scale / 2ULL)) >>
+        16U;
+    return (static_cast<uint64_t>(coarse_s) * kUsPerSec) + rem;
 }
 
 uint8_t pack_nav_sdu_user(uint8_t* out, uint8_t out_len,
@@ -364,6 +465,58 @@ bool unpack_ack_sdu_user(const uint8_t* in, uint8_t in_len,
         out.tminus.vehicle_now_sod = get_u32_be(in + 10U);
     }
     *ack = out;
+    return true;
+}
+
+uint8_t pack_diag_sdu_user(uint8_t* out, uint8_t out_len,
+                           const DiagTmFields& diag) noexcept {
+    if ((out == nullptr) || (out_len < kDiagSduUserBytes)) {
+        return 0U;
+    }
+    const CucLevel2Time l2 = cuc_l2_from_ms(diag.met_ms);
+    put_u32_be(out + kOffCucL2Coarse, l2.coarse_s);
+    put_u16_be(out + kOffCucL2Fine, l2.fine_subsec);
+    out[kDiagOffFlags] = diag.flags;
+    out[kDiagOffTxRate] = diag.tx_rate_idx;
+    out[kDiagOffRxRate] = diag.rx_rate_idx;
+    out[kDiagOffTxFsn] = diag.last_tx_fsn;
+    out[kDiagOffRxFsn] = diag.last_rx_fsn;
+    put_i16_be(out + kDiagOffRssi, diag.last_rssi_dbm);
+    put_i32_be(out + kDiagOffFei, diag.last_fei_hz);
+    put_u32_be(out + kDiagOffTxTagCoarse, diag.tx_tag_coarse_s);
+    put_u16_be(out + kDiagOffTxTagFine, diag.tx_tag_fine);
+    put_u32_be(out + kDiagOffRxTagCoarse, diag.rx_tag_coarse_s);
+    put_u16_be(out + kDiagOffRxTagFine, diag.rx_tag_fine);
+    put_i32_be(out + kDiagOffCorrErr, diag.corr_err_us);
+    put_u16_be(out + kDiagOffTdCount, diag.time_dist_rx_count);
+    put_u16_be(out + kDiagOffCrcErr, diag.rx_crc_errors);
+    return kDiagSduUserBytes;
+}
+
+bool unpack_diag_sdu_user(const uint8_t* in, uint8_t in_len,
+                          DiagTmFields* diag) noexcept {
+    if ((in == nullptr) || (diag == nullptr) || (in_len != kDiagSduUserBytes)) {
+        return false;
+    }
+    DiagTmFields out{};
+    const CucLevel2Time l2{
+        get_u32_be(in + kOffCucL2Coarse), get_u16_be(in + kOffCucL2Fine)};
+    out.met_ms = cuc_l2_to_ms(l2);
+    out.flags = in[kDiagOffFlags];
+    out.tx_rate_idx = in[kDiagOffTxRate];
+    out.rx_rate_idx = in[kDiagOffRxRate];
+    out.last_tx_fsn = in[kDiagOffTxFsn];
+    out.last_rx_fsn = in[kDiagOffRxFsn];
+    out.last_rssi_dbm = get_i16_be(in + kDiagOffRssi);
+    out.last_fei_hz = get_i32_be(in + kDiagOffFei);
+    out.tx_tag_coarse_s = get_u32_be(in + kDiagOffTxTagCoarse);
+    out.tx_tag_fine = get_u16_be(in + kDiagOffTxTagFine);
+    out.rx_tag_coarse_s = get_u32_be(in + kDiagOffRxTagCoarse);
+    out.rx_tag_fine = get_u16_be(in + kDiagOffRxTagFine);
+    out.corr_err_us = get_i32_be(in + kDiagOffCorrErr);
+    out.time_dist_rx_count = get_u16_be(in + kDiagOffTdCount);
+    out.rx_crc_errors = get_u16_be(in + kDiagOffCrcErr);
+    *diag = out;
     return true;
 }
 

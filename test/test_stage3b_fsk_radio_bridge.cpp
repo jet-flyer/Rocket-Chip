@@ -24,6 +24,7 @@
 #include "drivers/sx1276_pio_dma.h"
 #include "host_stub_counters.h"
 #include "rocketchip/fsk_catalog_gen.h"
+#include "rocketchip/fsk_time_cal.h"
 #include "safety/rf_tx_kill.h"
 #include "starcom/ccsds/pltu.h"
 #include "starcom/ccsds/spdu.h"
@@ -111,11 +112,13 @@ void shift_bytes_to_rx_words(const uint8_t* octets, size_t nbytes,
 
 struct CaptureCtx {
     std::vector<std::vector<uint8_t>> pltus;
+    std::vector<uint64_t> asm_us;
 };
 
-void on_pltu_cb(void* ctx, const uint8_t* pltu, uint16_t len) {
+void on_pltu_cb(void* ctx, const uint8_t* pltu, uint16_t len, uint64_t rx_asm_us) {
     auto* c = static_cast<CaptureCtx*>(ctx);
     c->pltus.emplace_back(pltu, pltu + len);
+    c->asm_us.push_back(rx_asm_us);
 }
 
 }  // namespace
@@ -475,4 +478,85 @@ TEST(Stage3bFskRadioBridge, LowRateFskUsesCompactIdleBitsAndFitsTokenWindow) {
     }
     ASSERT_EQ(cap.pltus.size(), 1U);
     EXPECT_EQ(cap.pltus[0], pltu);
+}
+
+TEST(Stage4aTimingBridge, PioTxRxAsmCorrelationAt2kAnd256kAcrossIdleGaps) {
+    for (uint8_t rate_idx : {uint8_t{0U}, uint8_t{7U}}) {
+        reset_hw();
+        Sx1276Fsk fsk{};
+        ASSERT_EQ(sx1276_fsk_init(&fsk, kCs, kRst, kIrq,
+                                  rc::ao_radio_fsk_cfg_from_idx(rate_idx)),
+                  Sx1276Status::kOk);
+        rc::ao_radio_fsk_bridge_init(g_tx_bridge, rate_idx, rate_idx);
+        rc::ao_radio_fsk_bridge_init(g_rx_bridge, rate_idx, rate_idx);
+        g_tx_bridge.chip_idx = rate_idx;
+        g_rx_bridge.chip_idx = rate_idx;
+
+        const uint32_t rate = rc::kFskCatalogTable[rate_idx].symbol_rate_bps;
+        const std::vector<uint8_t> pltu = build_test_pltu(53U, 1U, 32U);
+        ASSERT_TRUE(rc::ao_radio_fsk_start_tx(fsk, g_tx_bridge, pltu.data(),
+                                              static_cast<uint16_t>(pltu.size()), false));
+        const uint64_t t_tx_start_us = 1000000ULL;
+        const uint64_t expected_tx_end_us = t_tx_start_us +
+            ((static_cast<uint64_t>(g_tx_bridge.tx_expected_words) * 32ULL * 1000000ULL +
+              (rate / 2ULL)) /
+             rate);
+        rc::sx1276_pio_test_advance_tx_words(g_tx_bridge.tx_expected_words, expected_tx_end_us);
+        rc::sx1276_pio_test_tx_dma_complete();
+        ASSERT_EQ(rc::ao_radio_fsk_poll_tx(fsk, g_tx_bridge), Sx1276TxPollResult::kDone);
+        ASSERT_TRUE(g_tx_bridge.last_tx_asm_valid);
+        EXPECT_EQ(g_tx_bridge.last_tx_asm_fsn, 53U);
+        const uint64_t expected_tx_ref_us = t_tx_start_us +
+            rc::fsk_expected_pre_asm_air_us(
+                rate_idx, rc::kFskDefaultPreambleOctets,
+                rc::ao_radio_fsk_idle_info_bits(rate), true) -
+            ((1000000ULL + (rate / 2ULL)) / rate) +
+            rc::fsk_tx_modem_delay_us(rate_idx);
+        const int64_t tx_err = static_cast<int64_t>(g_tx_bridge.last_tx_asm_ref_us) -
+                               static_cast<int64_t>(expected_tx_ref_us);
+        EXPECT_LE(tx_err < 0 ? -tx_err : tx_err, static_cast<int64_t>(1000000ULL / rate + 50ULL));
+
+        // Build RX stream with 4 words of unaligned prior idle (at exact start_rx + 0us),
+        // then feed TX octets starting at known RF time t_rf_tx_start_us.
+        ASSERT_EQ(sx1276_fsk_start_rx(&fsk), Sx1276Status::kOk);
+        CaptureCtx cap{};
+        rc::radio_top::ModemSample ms{};
+        std::vector<uint32_t> idle_words(8U, 0xAAAAAAAAU);
+        rc::sx1276_pio_test_push_rx_words(idle_words.data(),
+                                          static_cast<uint32_t>(idle_words.size()),
+                                          t_tx_start_us - 1000ULL);
+        // Poll RX with decode_active == false (zero carrier) so those idle words are skipped.
+        g_regs[sx1276::reg::kIrqFlags1] = 0U;
+        (void)rc::ao_radio_fsk_poll_rx(fsk, g_rx_bridge, ms, &on_pltu_cb, &cap);
+        EXPECT_TRUE(cap.pltus.empty());
+
+        std::vector<uint32_t> rx_words;
+        const size_t nbytes = g_tx_bridge.tx_expected_words * 4U;
+        const uint8_t* raw = reinterpret_cast<const uint8_t*>(g_tx_bridge.tx_octets);
+        shift_bytes_to_rx_words(raw, nbytes, 3U, false, rx_words);
+        // Anchor the last word's timestamp including TX + RX modem delay + 3-bit shift.
+        const uint64_t wire_bits = static_cast<uint64_t>(rx_words.size()) * 32ULL - 3ULL;
+        const uint64_t rx_end_us = g_tx_bridge.last_tx_asm_ref_us -
+            (static_cast<uint64_t>(rc::fsk_expected_pre_asm_air_us(
+                rate_idx, rc::kFskDefaultPreambleOctets,
+                rc::ao_radio_fsk_idle_info_bits(rate), true))) +
+            rc::fsk_rx_modem_delay_us(rate_idx) +
+            ((wire_bits * 1000000ULL + (rate / 2ULL)) / rate);
+        g_regs[sx1276::reg::kIrqFlags1] =
+            sx1276::fsk_irq1::kPreambleDetect | sx1276::fsk_irq1::kRssi;
+        g_regs[sx1276::reg::kRssiValue] = 156U;
+        rc::sx1276_pio_test_push_rx_words(rx_words.data(),
+                                          static_cast<uint32_t>(rx_words.size()),
+                                          rx_end_us);
+        (void)rc::ao_radio_fsk_poll_rx(fsk, g_rx_bridge, ms, &on_pltu_cb, &cap);
+        for (int flush = 0; flush < 3 && cap.pltus.empty(); ++flush) {
+            (void)rc::ao_radio_fsk_poll_rx(fsk, g_rx_bridge, ms, &on_pltu_cb, &cap);
+        }
+        ASSERT_EQ(cap.pltus.size(), 1U);
+        ASSERT_EQ(cap.asm_us.size(), 1U);
+        const int64_t corr_err = static_cast<int64_t>(g_tx_bridge.last_tx_asm_ref_us) -
+                                 static_cast<int64_t>(cap.asm_us[0]);
+        EXPECT_LE(corr_err < 0 ? -corr_err : corr_err, 600LL)
+            << "rate=" << rate << " corr_err=" << corr_err;
+    }
 }

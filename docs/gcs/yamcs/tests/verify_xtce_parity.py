@@ -319,7 +319,7 @@ def main() -> int:
     # 2. Emit live C++ Space Packet vectors
     emitted = subprocess.check_output([str(args.emitter)], text=True)
     vectors = json.loads(emitted)["vectors"]
-    assert len(vectors) == 5, f"Expected 5 vectors, got {len(vectors)}"
+    assert len(vectors) == 6, f"Expected 6 vectors, got {len(vectors)}"
 
     if args.offline or not args.live_yamcs:
         types, params, containers = parse_xtce(xml_path)

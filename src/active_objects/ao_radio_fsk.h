@@ -59,6 +59,12 @@ struct RadioFskBridge {
     std::uint32_t last_poll_crc_errors = 0U;
     std::uint8_t carrier_hold_ticks = 0U;
     bool force_hang = false;
+    starcom::ccsds::CsTxAsmMark tx_asm_mark{};
+    bool tx_asm_mark_valid = false;
+    std::uint64_t last_tx_asm_ref_us = 0ULL;
+    std::uint8_t last_tx_asm_fsn = 0U;
+    bool last_tx_asm_qos_exp = false;
+    bool last_tx_asm_valid = false;
     std::uint8_t tx_pltu_buf[kRadioFskMaxTxPltuBytes] = {};
     std::byte tx_octets[kRadioFskTxOctetsCap] = {};
     std::uint32_t tx_words[kRadioFskTxWordsCap] = {};
@@ -68,7 +74,8 @@ struct RadioFskBridge {
 };
 
 using RadioFskPltuCallback = void (*)(void* ctx, const std::uint8_t* pltu,
-                                      std::uint16_t len);
+                                      std::uint16_t len,
+                                      std::uint64_t rx_asm_ref_us);
 
 // Map generated FSK catalog row index onto driver configuration (<= 2 dBm).
 Sx1276FskConfig ao_radio_fsk_cfg_from_idx(std::uint8_t idx,

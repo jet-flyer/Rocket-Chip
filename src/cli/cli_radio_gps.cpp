@@ -236,6 +236,7 @@ void cmd_radio_status() {
                    static_cast<unsigned long>(rc::kFskCatalogTable[ri].symbol_rate_bps / 1000U),
                    static_cast<unsigned long>(rs->fsk_rx_overruns),
                    rs->fsk_stream_locked ? 1U : 0U);
+        AO_Telemetry_print_timing_status();
     }
 
     rc::rc_log("ID: flight-%s tree=%s\n", kGitHash, kFirmwareTreeId);

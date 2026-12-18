@@ -25,6 +25,7 @@
 #include "rocketchip/radio_config.h"
 #include "rocketchip/radio_config_table.h"
 #include "rocketchip/fsk_catalog_gen.h"
+#include "rocketchip/fsk_time_cal.h"
 #include "rocketchip/job.h"
 #include "starcom_adapt/sc_air.h"
 #include "starcom_adapt/prox_link_session.h"
@@ -102,6 +103,42 @@ static constexpr uint8_t kStarcomDrainCap = 2;
 // One slot per posted frame; QP posts the pointer (R-70 / 6f.1).
 static rc::ScTxRing g_scTxRing;
 
+// Stage 4a: §5 Time Correlation & APID 0x002 Diagnostics state.
+static constexpr uint8_t kTagHistCap = 16U;
+static constexpr uint32_t kDefaultBenchEpochTaiS = 2176243237U;  // 2026-12-18T00:00:00Z + 37 s TAI
+static constexpr uint32_t kStampToPioStartUs = 120U;
+
+struct TimeTagHist {
+    uint8_t  fsn[kTagHistCap] = {};
+    uint64_t tai_us[kTagHistCap] = {};
+    uint8_t  head = 0U;
+    uint8_t  count = 0U;
+};
+
+struct StarcomTimingState {
+    int64_t  tai_offset_us = 0;
+    bool     tai_correlated = false;
+    bool     time_dist_synced = false;
+    bool     pending_td_stamp = false;
+    bool     send_diag_pending = false;
+    uint16_t time_dist_rx_count = 0U;
+    uint64_t last_tx_asm_us = 0ULL;
+    uint8_t  last_tx_fsn = 0U;
+    bool     last_tx_valid = false;
+    uint64_t last_rx_asm_us = 0ULL;
+    uint8_t  last_rx_fsn = 0U;
+    bool     last_rx_valid = false;
+    bool     corr_valid = false;
+    int32_t  corr_err_us = 0;
+    int32_t  corr_rx_err_us = 0;
+    rc::DiagTmFields last_rx_diag{};
+    bool     last_rx_diag_valid = false;
+    TimeTagHist tx_hist{};
+    TimeTagHist rx_hist{};
+};
+
+static StarcomTimingState g_timingState;
+
 // Forward declarations
 static QState telem_ao_initial(TelemAo * const me, QEvt const * const e);
 static QState telem_ao_running(TelemAo * const me, QEvt const * const e);
@@ -116,6 +153,228 @@ static uint32_t now_ms() {
 #else
     return 0;
 #endif
+}
+
+static uint64_t mono_us() {
+#ifndef ROCKETCHIP_HOST_TEST
+    return time_us_64();
+#else
+    return 0ULL;
+#endif
+}
+
+static uint64_t to_tai_us(uint64_t local_us) {
+    const int64_t signed_tai = static_cast<int64_t>(local_us) + g_timingState.tai_offset_us;
+    return (signed_tai > 0) ? static_cast<uint64_t>(signed_tai) : 0ULL;
+}
+
+static void push_tag_hist(TimeTagHist& h, uint8_t fsn, uint64_t tai_us) {
+    const uint8_t slot = static_cast<uint8_t>((h.head + h.count) % kTagHistCap);
+    h.fsn[slot] = fsn;
+    h.tai_us[slot] = tai_us;
+    if (h.count < kTagHistCap) {
+        ++h.count;
+    } else {
+        h.head = static_cast<uint8_t>((h.head + 1U) % kTagHistCap);
+    }
+}
+
+static bool find_tag_hist(const TimeTagHist& h, uint8_t fsn, uint64_t* out_us) {
+    for (uint8_t back = 1U; back <= h.count; ++back) {
+        const uint8_t idx = static_cast<uint8_t>((h.head + h.count - back) % kTagHistCap);
+        if (h.fsn[idx] == fsn) {
+            *out_us = h.tai_us[idx];
+            return true;
+        }
+    }
+    return false;
+}
+
+static void try_sync_gps_tai_offset() {
+    if (g_timingState.tai_correlated) {
+        return;
+    }
+    shared_sensor_data_t snap = {};
+    if (!seqlock_read(&g_sensorSeqlock, &snap) || !snap.gps_time_valid ||
+        (snap.gps_month == 0U) || (snap.gps_day == 0U)) {
+        return;
+    }
+    const rc::CivilUtcFields utc{
+        static_cast<uint16_t>(2000U + snap.gps_year),
+        snap.gps_month, snap.gps_day,
+        snap.gps_hour, snap.gps_minute, snap.gps_second};
+    const rc::CucLevel1Tai l1 = rc::cuc_l1_from_utc(utc);
+    if (!l1.correlated) {
+        return;
+    }
+    const uint64_t tai_us = static_cast<uint64_t>(l1.tai_seconds) * 1000000ULL;
+    g_timingState.tai_offset_us = static_cast<int64_t>(tai_us) - static_cast<int64_t>(mono_us());
+    g_timingState.tai_correlated = true;
+}
+
+static void stamp_pending_time_dist() {
+    try_sync_gps_tai_offset();
+    uint32_t send_delay_us = 0U;
+    uint8_t tx_idx = rc::kFskHailingCatalogIdx;
+#ifndef ROCKETCHIP_HOST_TEST
+    const RadioAoState* rs = AO_Radio_get_state();
+    if (rs != nullptr) {
+        tx_idx = rs->fsk_tx_idx;
+        if (rs->active_modem == Sx1276Modem::kFsk) {
+            const uint8_t safe_idx = (tx_idx < rc::kFskCatalogSize)
+                ? tx_idx : rc::kFskHailingCatalogIdx;
+            const auto& e = rc::kFskCatalogTable[safe_idx];
+            const uint32_t idle = rc::ao_radio_fsk_idle_info_bits(e.symbol_rate_bps);
+            const bool coded = (e.phy_encoding == 0x01U);
+            send_delay_us = rc::fsk_expected_pre_asm_air_us(
+                safe_idx, rc::kFskDefaultPreambleOctets, idle, coded) +
+                rc::fsk_tx_modem_delay_us(safe_idx) + kStampToPioStartUs;
+        }
+    }
+#else
+    (void)tx_idx;
+#endif
+    starcom::ccsds::TimeDistSpdu td{};
+    td.type = starcom::ccsds::TimeDistType::time_transfer;
+    rc::cuc53_from_tai_us(to_tai_us(mono_us()), &td.clock_coarse_s, &td.clock_fine);
+    rc::cuc12_from_us(send_delay_us, &td.send_delay_coarse_s, &td.send_delay_fine);
+    g_pump.mac.pending_time_dist = td;
+    g_timingState.pending_td_stamp = false;
+}
+
+static void handle_time_dist_rx() {
+    starcom::ccsds::TimeDistSpdu td{};
+    if (!starcom::ccsds::macLastRxTimeDistribution(g_pump.mac, td) ||
+        (td.type != starcom::ccsds::TimeDistType::time_transfer) ||
+        !g_timingState.last_rx_valid) {
+        return;
+    }
+    const uint64_t tx_ref_tai_us =
+        rc::cuc53_to_tai_us(td.clock_coarse_s, td.clock_fine) +
+        static_cast<uint64_t>(rc::cuc12_to_us(td.send_delay_coarse_s, td.send_delay_fine)) +
+        static_cast<uint64_t>(rc::cuc12_to_us(td.owlt_coarse_s, td.owlt_fine));
+    g_timingState.tai_offset_us =
+        static_cast<int64_t>(tx_ref_tai_us) - static_cast<int64_t>(g_timingState.last_rx_asm_us);
+    g_timingState.tai_correlated = true;
+    g_timingState.time_dist_synced = true;
+    ++g_timingState.time_dist_rx_count;
+    push_tag_hist(g_timingState.rx_hist, g_timingState.last_rx_fsn, tx_ref_tai_us);
+    if constexpr (!job::kRadioModeRx) {
+        g_timingState.send_diag_pending = true;
+    }
+}
+
+static bool submit_diag_tm_packet(TelemAo* me) {
+    rc::DiagTmFields d{};
+    d.met_ms = me->latest_telem.met_ms;
+    d.last_tx_fsn = g_timingState.last_tx_fsn;
+    d.last_rx_fsn = g_timingState.last_rx_fsn;
+    d.time_dist_rx_count = g_timingState.time_dist_rx_count;
+    if (g_timingState.tai_correlated) {
+        d.flags |= rc::kDiagFlagTaiCorrelated;
+        if (g_timingState.last_tx_valid) {
+            rc::cuc42_from_tai_us(to_tai_us(g_timingState.last_tx_asm_us),
+                                  &d.tx_tag_coarse_s, &d.tx_tag_fine);
+            d.flags |= rc::kDiagFlagTxTagValid;
+        }
+        if (g_timingState.last_rx_valid) {
+            rc::cuc42_from_tai_us(to_tai_us(g_timingState.last_rx_asm_us),
+                                  &d.rx_tag_coarse_s, &d.rx_tag_fine);
+            d.flags |= rc::kDiagFlagRxTagValid;
+        }
+    }
+    if (g_timingState.time_dist_synced) {
+        d.flags |= rc::kDiagFlagTimeDistSynced;
+    }
+#ifndef ROCKETCHIP_HOST_TEST
+    const RadioAoState* rs = AO_Radio_get_state();
+    if (rs != nullptr) {
+        if (rs->active_modem == Sx1276Modem::kFsk) {
+            d.flags |= rc::kDiagFlagFskActive;
+        }
+        d.tx_rate_idx = rs->fsk_tx_idx;
+        d.rx_rate_idx = rs->fsk_rx_idx;
+        d.last_rssi_dbm = rs->last_rx_rssi;
+        d.last_fei_hz = rs->last_rx_fei_hz;
+        d.rx_crc_errors = static_cast<uint16_t>(
+            (rs->rx_crc_errors <= 0xFFFFU) ? rs->rx_crc_errors : 0xFFFFU);
+    }
+#endif
+    std::byte pkt[6U + rc::kDiagSduUserBytes];
+    const auto n = rc::starcom_adapt::pump_pack_diag_packet(g_pump, pkt, d);
+    if (!n.has_value() || (*n == 0U)) {
+        return false;
+    }
+    const auto sub = rc::starcom_adapt::pump_submit_sdu(
+        g_pump, std::span<const std::byte>(pkt, *n), true);
+    if (sub.has_value()) {
+        g_timingState.send_diag_pending = false;
+        return true;
+    }
+    return false;
+}
+
+static void note_rx_pltu_time_tag(std::span<const std::byte> octets,
+                                  uint64_t rx_asm_us) {
+    if (rx_asm_us == 0ULL) {
+        return;
+    }
+    const auto pltu = starcom::ccsds::decodePltu(octets);
+    if (!pltu) {
+        return;
+    }
+    const auto v3 = starcom::ccsds::decodeV3(pltu->frame);
+    if (!v3) {
+        return;
+    }
+    const uint8_t fsn = v3->fields.fsn;
+    const bool qos_exp = v3->fields.qos_expedited;
+    (void)rc::starcom_adapt::pump_record_ingress_time_tag(
+        g_pump, rx_asm_us, fsn, qos_exp);
+    g_timingState.last_rx_asm_us = rx_asm_us;
+    g_timingState.last_rx_fsn = fsn;
+    g_timingState.last_rx_valid = true;
+    try_sync_gps_tai_offset();
+    if (g_timingState.tai_correlated) {
+        push_tag_hist(g_timingState.rx_hist, fsn, to_tai_us(rx_asm_us));
+    }
+}
+
+static void handle_diag_tm_sdu(std::span<const std::byte> data) {
+    if (data.size() != rc::kDiagSduUserBytes) {
+        return;
+    }
+    uint8_t user[rc::kDiagSduUserBytes];
+    for (std::size_t i = 0U; i < rc::kDiagSduUserBytes; ++i) {
+        user[i] = static_cast<uint8_t>(data[i]);
+    }
+    rc::DiagTmFields diag{};
+    if (!rc::unpack_diag_sdu_user(user, rc::kDiagSduUserBytes, &diag)) {
+        return;
+    }
+    g_timingState.last_rx_diag = diag;
+    g_timingState.last_rx_diag_valid = true;
+    g_timingState.last_tx_fsn = diag.last_tx_fsn;
+    g_timingState.time_dist_rx_count = diag.time_dist_rx_count;
+    g_timingState.time_dist_synced =
+        (diag.flags & rc::kDiagFlagTimeDistSynced) != 0U;
+    uint64_t matched_rx_tai_us = 0ULL;
+    if (((diag.flags & rc::kDiagFlagTxTagValid) != 0U) &&
+        find_tag_hist(g_timingState.rx_hist, diag.last_tx_fsn, &matched_rx_tai_us)) {
+        const uint64_t veh_tx_tai =
+            rc::cuc42_to_tai_us(diag.tx_tag_coarse_s, diag.tx_tag_fine);
+        g_timingState.corr_err_us = static_cast<int32_t>(
+            static_cast<int64_t>(veh_tx_tai) - static_cast<int64_t>(matched_rx_tai_us));
+        g_timingState.corr_valid = true;
+    }
+    uint64_t matched_tx_tai_us = 0ULL;
+    if (((diag.flags & rc::kDiagFlagRxTagValid) != 0U) &&
+        find_tag_hist(g_timingState.tx_hist, diag.last_rx_fsn, &matched_tx_tai_us)) {
+        const uint64_t veh_rx_tai =
+            rc::cuc42_to_tai_us(diag.rx_tag_coarse_s, diag.rx_tag_fine);
+        g_timingState.corr_rx_err_us = static_cast<int32_t>(
+            static_cast<int64_t>(matched_tx_tai_us) - static_cast<int64_t>(veh_rx_tai));
+    }
 }
 
 static bool read_gps_sod(uint32_t* sod, void* /*ctx*/) {
@@ -360,6 +619,8 @@ static void starcom_handle_mac_notify(starcom::ccsds::MacNotify n) {
     } else if (n == starcom::ccsds::MacNotify::hail_fail) {
         // c10: 211.0 4.2.2.5.4-5 is abort + notify only.
         rc::rc_log("[SC] hail fail\n");
+    } else if (n == starcom::ccsds::MacNotify::time_distribution_rx) {
+        handle_time_dist_rx();
     }
     starcom_end_hop(n);
 }
@@ -442,6 +703,15 @@ static bool starcom_drain_to_radio() {
         }
     }
 #endif
+    if (g_timingState.send_diag_pending && !g_pump.copp.exp_full) {
+        (void)submit_diag_tm_packet(&g_telemAo);
+    }
+    if (g_timingState.pending_td_stamp &&
+        (starcom::ccsds::macFifoSource(g_pump.mac) ==
+         starcom::ccsds::MacFifoSource::spdu) &&
+        g_pump.mac.time_dist_pending && (g_pump.mac.mac_queue_len == 0U)) {
+        stamp_pending_time_dist();
+    }
     return rc::drain_frames(g_pump, g_scTxRing, kStarcomDrainCap,
                             starcom_post_tx_evt, starcom_on_frame_selected);
 }
@@ -680,6 +950,12 @@ static bool starcom_handle_sdu(TelemAo* me, std::span<const std::byte> sdu) {
         }
         return starcom_handle_nav_sdu(me, pkt->data, pkt->fields.seq_count);
     }
+    if (pkt->fields.apid == rc::starcom_adapt::kDiagApid) {
+        if (!pkt->fields.telecommand) {
+            handle_diag_tm_sdu(pkt->data);
+        }
+        return false;
+    }
     if (pkt->fields.apid == rc::starcom_adapt::kCmdApid) {
         if (!pkt->fields.telecommand) {
             return false;
@@ -755,6 +1031,8 @@ static void starcom_handle_rx(TelemAo* me, const rc::RadioRxEvt* rx_evt) {
         in[i] = std::byte{rx_evt->buf[i]};
     }
     if (note_starcom_pltu_crc(std::span<const std::byte>(in, n))) {
+        note_rx_pltu_time_tag(std::span<const std::byte>(in, n),
+                              rx_evt->rx_asm_us);
         me->starcom_rx_ok_count++;
         me->starcom_last_rx_ms = now_ms();
         me->starcom_last_rx_rssi = rx_evt->rssi;
@@ -930,7 +1208,9 @@ uint8_t AO_Telemetry_cycle_rate() {
 }
 
 static void power_on_starcom_session() {
+    g_timingState = StarcomTimingState{};
     rc::starcom_adapt::pump_init_for_this_job(g_pump);
+    starcom::ccsds::macSetContinuousTimeTag(g_pump.mac, true);
     constexpr bool kCaller = job::kRadioModeRx;
     constexpr starcom::ccsds::Tick kStationListenBeforeHailMs = 100U;
     rc::starcom_adapt::pump_power_on_listen_before_hail(
@@ -1058,6 +1338,79 @@ bool AO_Telemetry_drain_after_tx() {
 void AO_Telemetry_tx_event_taken() {
     g_scTxRing.note_taken();
 }
+
+void AO_Telemetry_note_tx_time_tag(uint64_t egress_ref_us, uint8_t fsn,
+                                    bool qos_exp) {
+    if (egress_ref_us == 0ULL) {
+        return;
+    }
+    (void)rc::starcom_adapt::pump_record_egress_time_tag(
+        g_pump, egress_ref_us, fsn, qos_exp);
+    g_timingState.last_tx_asm_us = egress_ref_us;
+    g_timingState.last_tx_fsn = fsn;
+    g_timingState.last_tx_valid = true;
+    try_sync_gps_tai_offset();
+    if (g_timingState.tai_correlated) {
+        push_tag_hist(g_timingState.tx_hist, fsn, to_tai_us(egress_ref_us));
+    }
+}
+
+StarcomTimingStatus AO_Telemetry_get_timing_status() {
+    StarcomTimingStatus s{};
+    s.tai_correlated = g_timingState.tai_correlated;
+    s.time_dist_synced = g_timingState.time_dist_synced;
+    s.tx_tag_valid = g_timingState.last_tx_valid;
+    s.rx_tag_valid = g_timingState.last_rx_valid;
+    s.corr_valid = g_timingState.corr_valid;
+    s.last_tx_fsn = g_timingState.last_tx_fsn;
+    s.last_rx_fsn = g_timingState.last_rx_fsn;
+    s.time_dist_rx_count = g_timingState.time_dist_rx_count;
+    s.corr_err_us = g_timingState.corr_err_us;
+    s.corr_rx_err_us = g_timingState.corr_rx_err_us;
+    return s;
+}
+
+void AO_Telemetry_print_timing_status() {
+    const StarcomTimingStatus ts = AO_Telemetry_get_timing_status();
+    rc::rc_log("TIME: corr=%u synced=%u td_rx=%u tx_ok=%u rx_ok=%u err_us=%ld rx_err_us=%ld tx_fsn=%u rx_fsn=%u\n",
+               ts.tai_correlated ? 1U : 0U,
+               ts.time_dist_synced ? 1U : 0U,
+               static_cast<unsigned>(ts.time_dist_rx_count),
+               ts.tx_tag_valid ? 1U : 0U,
+               ts.rx_tag_valid ? 1U : 0U,
+               static_cast<long>(ts.corr_err_us),
+               static_cast<long>(ts.corr_rx_err_us),
+               static_cast<unsigned>(ts.last_tx_fsn),
+               static_cast<unsigned>(ts.last_rx_fsn));
+}
+
+#if defined(ROCKETCHIP_DEV_MODE)
+bool AO_Telemetry_trigger_time_dist(uint64_t seed_tai_us) {
+    if (seed_tai_us > 0ULL) {
+        g_timingState.tai_offset_us =
+            static_cast<int64_t>(seed_tai_us) - static_cast<int64_t>(mono_us());
+        g_timingState.tai_correlated = true;
+    } else {
+        try_sync_gps_tai_offset();
+        if (!g_timingState.tai_correlated) {
+            const uint64_t bench_tai_us =
+                static_cast<uint64_t>(kDefaultBenchEpochTaiS) * 1000000ULL;
+            g_timingState.tai_offset_us =
+                static_cast<int64_t>(bench_tai_us) - static_cast<int64_t>(mono_us());
+            g_timingState.tai_correlated = true;
+        }
+    }
+    starcom::ccsds::TimeDistSpdu td{};
+    td.type = starcom::ccsds::TimeDistType::time_transfer;
+    if (!rc::starcom_adapt::pump_queue_time_distribution(g_pump, td)) {
+        return false;
+    }
+    g_timingState.pending_td_stamp = true;
+    g_timingState.corr_valid = false;
+    (void)starcom_drain_to_radio();
+    return true;
+}
+#endif
 
 void AO_Telemetry_send_command(uint16_t command, const MavCmdParams& params) {
     AO_Telemetry_send_tracked_command(command, params.p1, params.p2,

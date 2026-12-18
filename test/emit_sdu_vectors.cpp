@@ -164,7 +164,47 @@ int main() {
         "\"ccsds_data_len\": 13, "
         "\"ack_cmd_seq\": 12, \"ack_cmd_id\": 31013, \"ack_result\": \"ACCEPTED\", "
         "\"ack_reject_reason\": 0, \"ack_payload_kind\": \"TMINUS_ECHO\", "
-        "\"ack_tminus_accepted_sod\": 43500, \"ack_tminus_vehicle_now_sod\": 43200}}\n");
+        "\"ack_tminus_accepted_sod\": 43500, \"ack_tminus_vehicle_now_sod\": 43200}},\n");
+
+    // 6. APID 0x002 DiagTm (TM, sec_hdr=1, 37 B SDU -> 43 B total)
+    rc::DiagTmFields diag{};
+    diag.met_ms = 25000U;
+    diag.flags = static_cast<uint8_t>(
+        rc::kDiagFlagFskActive | rc::kDiagFlagTaiCorrelated |
+        rc::kDiagFlagTimeDistSynced | rc::kDiagFlagTxTagValid |
+        rc::kDiagFlagRxTagValid);
+    diag.tx_rate_idx = 5U;
+    diag.rx_rate_idx = 4U;
+    diag.last_tx_fsn = 17U;
+    diag.last_rx_fsn = 9U;
+    diag.last_rssi_dbm = -58;
+    diag.last_fei_hz = -2136;
+    diag.tx_tag_coarse_s = 2176243250U;
+    diag.tx_tag_fine = 0x4000U;
+    diag.rx_tag_coarse_s = 2176243249U;
+    diag.rx_tag_fine = 0xC000U;
+    diag.corr_err_us = -142;
+    diag.time_dist_rx_count = 3U;
+    diag.rx_crc_errors = 1U;
+    const auto diag_n = pump_pack_diag_packet(veh, pkt, diag);
+    if (!diag_n.has_value()) {
+        return 6;
+    }
+    std::printf("    {\"name\": \"diag_tm\", \"container\": \"DiagTm\", \"hex\": \"");
+    print_hex(std::span<const std::byte>(pkt.data(), *diag_n));
+    std::printf(
+        "\", \"expected\": {"
+        "\"ccsds_version\": 0, \"ccsds_type\": 0, \"ccsds_sec_hdr_flag\": 1, "
+        "\"ccsds_apid\": 2, \"ccsds_seq_flags\": 3, \"ccsds_seq_count\": 0, "
+        "\"ccsds_data_len\": 36, "
+        "\"cuc_l2_coarse_s\": 25, \"cuc_l2_fine\": 0, "
+        "\"diag_flags\": 31, \"diag_tx_rate_idx\": 5, \"diag_rx_rate_idx\": 4, "
+        "\"diag_last_tx_fsn\": 17, \"diag_last_rx_fsn\": 9, "
+        "\"diag_last_rssi_dbm\": -58, \"diag_last_fei_hz\": -2136, "
+        "\"diag_tx_tag_coarse_s\": 2176243250, \"diag_tx_tag_fine\": 16384, "
+        "\"diag_rx_tag_coarse_s\": 2176243249, \"diag_rx_tag_fine\": 49152, "
+        "\"diag_corr_err_us\": -142, \"diag_time_dist_rx_count\": 3, "
+        "\"diag_rx_crc_errors\": 1}}\n");
 
     std::printf("  ]\n}\n");
     return 0;

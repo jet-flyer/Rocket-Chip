@@ -6,7 +6,7 @@
 Mirrors the exact big-endian wire layouts in src/starcom_adapt/rc_sdu_codecs.{h,cpp}
 and directional APIDs in src/starcom_adapt/prox_link_session.h:
   - 0x001 NavTm        (TM, sec_hdr=1, 57 B: 6 B pri hdr + 6 B CUC L2 + 40 B nav + 1 B flags + 4 B CUC L1 TAI)
-  - 0x002 DiagTm       (reserved)
+  - 0x002 DiagTm       (TM, sec_hdr=1, 43 B: 6 B pri hdr + 6 B CUC L2 + 31 B link/time correlation)
   - 0x003 CmdTc        (TC, sec_hdr=0, 30 B: 6 B pri hdr + 24 B big-endian command)
   - 0x006 CmdAckTm     (TM, sec_hdr=0, 12/18/20 B: 6 B pri hdr + 6 B base + typed sub-payload)
 
@@ -224,6 +224,117 @@ def build_system() -> System:
             ParameterEntry(battery_mv),
             ParameterEntry(flags),
             ParameterEntry(cuc_l1_tai_s),
+        ],
+    )
+
+    # =========================================================================
+    # APID 0x002: DiagTm (TM, sec_hdr=1, 37 B Packet Data Field -> 43 B total)
+    # =========================================================================
+    diag_flags = IntegerParameter(
+        system=sys_rc,
+        name="diag_flags",
+        signed=False,
+        encoding=uint8_t,
+        short_description="[0]=fsk [1]=tai [2]=td_synced [3]=tx_tag_valid [4]=rx_tag_valid",
+    )
+    diag_tx_rate_idx = IntegerParameter(
+        system=sys_rc, name="diag_tx_rate_idx", signed=False, encoding=uint8_t
+    )
+    diag_rx_rate_idx = IntegerParameter(
+        system=sys_rc, name="diag_rx_rate_idx", signed=False, encoding=uint8_t
+    )
+    diag_last_tx_fsn = IntegerParameter(
+        system=sys_rc, name="diag_last_tx_fsn", signed=False, encoding=uint8_t
+    )
+    diag_last_rx_fsn = IntegerParameter(
+        system=sys_rc, name="diag_last_rx_fsn", signed=False, encoding=uint8_t
+    )
+    diag_last_rssi_dbm = IntegerParameter(
+        system=sys_rc,
+        name="diag_last_rssi_dbm",
+        signed=True,
+        units="dBm",
+        encoding=int16_t,
+    )
+    diag_last_fei_hz = IntegerParameter(
+        system=sys_rc,
+        name="diag_last_fei_hz",
+        signed=True,
+        units="Hz",
+        encoding=int32_t,
+    )
+    diag_tx_tag_coarse_s = IntegerParameter(
+        system=sys_rc,
+        name="diag_tx_tag_coarse_s",
+        signed=False,
+        units="s",
+        encoding=uint32_t,
+    )
+    diag_tx_tag_fine = IntegerParameter(
+        system=sys_rc,
+        name="diag_tx_tag_fine",
+        signed=False,
+        units="1/65536 s",
+        encoding=uint16_t,
+    )
+    diag_rx_tag_coarse_s = IntegerParameter(
+        system=sys_rc,
+        name="diag_rx_tag_coarse_s",
+        signed=False,
+        units="s",
+        encoding=uint32_t,
+    )
+    diag_rx_tag_fine = IntegerParameter(
+        system=sys_rc,
+        name="diag_rx_tag_fine",
+        signed=False,
+        units="1/65536 s",
+        encoding=uint16_t,
+    )
+    diag_corr_err_us = IntegerParameter(
+        system=sys_rc,
+        name="diag_corr_err_us",
+        signed=True,
+        units="us",
+        encoding=int32_t,
+    )
+    diag_time_dist_rx_count = IntegerParameter(
+        system=sys_rc,
+        name="diag_time_dist_rx_count",
+        signed=False,
+        encoding=uint16_t,
+    )
+    diag_rx_crc_errors = IntegerParameter(
+        system=sys_rc, name="diag_rx_crc_errors", signed=False, encoding=uint16_t
+    )
+
+    Container(
+        system=sys_rc,
+        name="DiagTm",
+        base=space_packet,
+        condition=all_of(
+            eq(ccsds_type, 0),
+            eq(ccsds_sec_hdr_flag, 1),
+            eq(ccsds_apid, 2),
+        ),
+        short_description="Link & time correlation diagnostics (APID 0x002, 37 B big-endian SDU)",
+        entries=[
+            ParameterEntry(cuc_l2_coarse_s),
+            ParameterEntry(cuc_l2_fine),
+            ParameterEntry(diag_flags),
+            ParameterEntry(diag_tx_rate_idx),
+            ParameterEntry(diag_rx_rate_idx),
+            ParameterEntry(diag_last_tx_fsn),
+            ParameterEntry(diag_last_rx_fsn),
+            ParameterEntry(diag_last_rssi_dbm),
+            ParameterEntry(diag_last_fei_hz),
+            ParameterEntry(diag_tx_tag_coarse_s),
+            ParameterEntry(diag_tx_tag_fine),
+            ParameterEntry(diag_rx_tag_coarse_s),
+            ParameterEntry(diag_rx_tag_fine),
+            ParameterEntry(diag_corr_err_us),
+            ParameterEntry(diag_time_dist_rx_count),
+            ParameterEntry(diag_rx_crc_errors),
         ],
     )
 

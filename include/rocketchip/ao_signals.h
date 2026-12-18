@@ -151,6 +151,7 @@ struct RadioRxEvt {
     uint8_t len;
     int16_t rssi;        // dBm
     int8_t  snr;         // dB
+    uint64_t rx_asm_us;  // Correlated local ingress ASM bit-23 timestamp (0 = none)
 };
 
 // Radio link quality status

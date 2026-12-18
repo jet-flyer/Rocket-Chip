@@ -119,6 +119,7 @@ src/diag/radio_rate_counters*
 src/diag/link_baseline*
 include/rocketchip/radio_config*
 include/rocketchip/fsk_catalog_gen.h
+include/rocketchip/fsk_time_cal.h
 include/rocketchip/mavlink_encoder*
 include/rocketchip/command_ack*
 src/station/station_cmd_coordinator*
@@ -473,6 +474,7 @@ src/active_objects/radio_hsm/radio_hsm_run.c
 include/rocketchip/radio_config.h
 include/rocketchip/radio_config_table.h
 include/rocketchip/fsk_catalog_gen.h
+include/rocketchip/fsk_time_cal.h
 
 # Tier 7: board and role selection (pins, including pyro pins; job headers)
 include/rocketchip/board.h

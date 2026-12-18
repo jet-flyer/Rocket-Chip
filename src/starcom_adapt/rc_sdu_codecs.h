@@ -6,7 +6,7 @@
 //
 // Directional APIDs (CCSDS 133.0-B-2 §3.3.2.2, §4.1.3.3.4.2):
 //   0x001 Nav TM    (secondary_header = true,  51 B: 6 B CUC L2 + 40 B nav + 1 B flags + 4 B CUC L1 TAI)
-//   0x002 Diag TM   (reserved)
+//   0x002 Diag TM   (secondary_header = true,  37 B: 6 B CUC L2 + 31 B link/time correlation)
 //   0x003 Cmd TC    (secondary_header = false, 24 B: cmd_id BE + seq + pad + 5x float32 BE)
 //   0x006 CmdAck TM (secondary_header = false, 6/12/14 B: 6 B base + typed sub-payload)
 //
@@ -72,6 +72,20 @@ uint32_t cuc_l2_to_ms(CucLevel2Time t) noexcept;
 CucLevel1Tai cuc_l1_from_utc(const CivilUtcFields& utc) noexcept;
 bool cuc_l1_to_utc(uint32_t tai_seconds, CivilUtcFields* out) noexcept;
 
+// Exact integer CUC (5,3) 40b coarse s + 24b fine (1/2^24 s) and CUC (1,2)
+// 8b coarse s + 16b fine (1/65536 s) helpers for Type 2 TIME DISTRIBUTION SPDU.
+void cuc53_from_tai_us(uint64_t tai_us, uint64_t* coarse_s,
+                       uint32_t* fine_24) noexcept;
+uint64_t cuc53_to_tai_us(uint64_t coarse_s, uint32_t fine_24) noexcept;
+void cuc12_from_us(uint32_t delay_us, uint8_t* coarse_s,
+                   uint16_t* fine_16) noexcept;
+uint32_t cuc12_to_us(uint8_t coarse_s, uint16_t fine_16) noexcept;
+
+// Helper to convert monotonic TAI microseconds into CUC Level 1 (4,2) pair.
+void cuc42_from_tai_us(uint64_t tai_us, uint32_t* coarse_s,
+                       uint16_t* fine_16) noexcept;
+uint64_t cuc42_to_tai_us(uint32_t coarse_s, uint16_t fine_16) noexcept;
+
 // ============================================================================
 // Wire SDU Sizes
 // ============================================================================
@@ -87,6 +101,31 @@ inline constexpr uint8_t kAckSduNoneBytes        = 6U;
 inline constexpr uint8_t kAckSduRadioConfigBytes = 12U;  // base(6) + bw(2)+nav+sf+cr+pwr
 inline constexpr uint8_t kAckSduTMinusBytes      = 14U;  // base(6) + accepted_sod(4)+veh_now(4)
 inline constexpr uint8_t kAckSduMaxUserBytes     = 14U;
+inline constexpr uint8_t kDiagSduUserBytes       = 37U;  // 6 CUC L2 + 31 B link/time diag
+
+inline constexpr uint8_t kDiagFlagFskActive      = 0x01U;
+inline constexpr uint8_t kDiagFlagTaiCorrelated  = 0x02U;
+inline constexpr uint8_t kDiagFlagTimeDistSynced = 0x04U;
+inline constexpr uint8_t kDiagFlagTxTagValid     = 0x08U;
+inline constexpr uint8_t kDiagFlagRxTagValid     = 0x10U;
+
+struct DiagTmFields {
+    uint32_t met_ms = 0U;
+    uint8_t  flags = 0U;
+    uint8_t  tx_rate_idx = 0U;
+    uint8_t  rx_rate_idx = 0U;
+    uint8_t  last_tx_fsn = 0U;
+    uint8_t  last_rx_fsn = 0U;
+    int16_t  last_rssi_dbm = 0;
+    int32_t  last_fei_hz = 0;
+    uint32_t tx_tag_coarse_s = 0U;
+    uint16_t tx_tag_fine = 0U;
+    uint32_t rx_tag_coarse_s = 0U;
+    uint16_t rx_tag_fine = 0U;
+    int32_t  corr_err_us = 0;
+    uint16_t time_dist_rx_count = 0U;
+    uint16_t rx_crc_errors = 0U;
+};
 
 // ============================================================================
 // Telecommand SDU Fields (APID 0x003, TC)
@@ -125,6 +164,13 @@ uint8_t pack_ack_sdu_user(uint8_t* out, uint8_t out_len,
 
 bool unpack_ack_sdu_user(const uint8_t* in, uint8_t in_len,
                          ccsds::CommandAckPayload* ack) noexcept;
+
+// Diag TM (APID 0x002): 6 B CUC L2 secondary header + 31 B link/time correlation.
+uint8_t pack_diag_sdu_user(uint8_t* out, uint8_t out_len,
+                           const DiagTmFields& diag) noexcept;
+
+bool unpack_diag_sdu_user(const uint8_t* in, uint8_t in_len,
+                          DiagTmFields* diag) noexcept;
 
 }  // namespace rc
 

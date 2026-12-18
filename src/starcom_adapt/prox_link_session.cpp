@@ -19,6 +19,8 @@ namespace {
 void ensure_sp_paths(ProxLinkSession& p) noexcept {
   // 133.0-B-2 §4.1.3.4.3.4: registerPath preserves existing counters.
   (void)p.sp.registerPath(kNavApid, starcom::ccsds::ServiceType::octet_string);
+  (void)p.sp.registerPath(kDiagApid,
+                          starcom::ccsds::ServiceType::octet_string);
   (void)p.sp.registerPath(kCmdApid, starcom::ccsds::ServiceType::octet_string);
   (void)p.sp.registerPath(kCmdAckApid,
                           starcom::ccsds::ServiceType::octet_string);
@@ -190,6 +192,9 @@ void dispatch_set_control(ProxLinkSession& p, std::span<const std::byte> chunk,
     return;
   }
   consumed = true;
+  if (ctl->time_sample > 0U) {
+    starcom::ccsds::macOnTimeSampleDirective(p.mac, ctl->time_sample);
+  }
   if (ctl->pass) {
     // Table 6-10 E47 before E49. Other directives still see S62.
     phy_bridge_note_frame_evidence(p.phy, p.rx_off_for_tx, p.phy_now, p.mac);
@@ -239,6 +244,19 @@ bool dispatch_p_frame_spdu(ProxLinkSession& p, std::span<const std::byte> data,
       dispatch_set_control(p, chunk, now, consumed);
     } else {
       /* no action: directive type is not SET PL, SET TX, SET RX, or SET CONTROL */
+    }
+  }
+  std::size_t pos = 0U;
+  while (pos < data.size()) {
+    const auto view = starcom::ccsds::nextSpdu(data, pos);
+    if (!view) {
+      break;
+    }
+    if (view->kind == starcom::ccsds::SpduKind::type2) {
+      const auto td = starcom::ccsds::decodeType2TimeDistBody(view->body);
+      if (td && starcom::ccsds::macOnTimeDistributionReceived(p.mac, *td)) {
+        consumed = true;
+      }
     }
   }
   return consumed;
@@ -488,6 +506,25 @@ starcom::ccsds::Result<std::size_t> pump_pack_ack_packet(
   req.octets = std::span<const std::byte>(user_b.data(), n);
   req.apid = kCmdAckApid;
   req.secondary_header = false;
+  req.telecommand = false;
+  return p.sp.octetStringRequest(out, req);
+}
+
+starcom::ccsds::Result<std::size_t> pump_pack_diag_packet(
+    ProxLinkSession& p, std::span<std::byte> out,
+    const DiagTmFields& diag) noexcept {
+  ensure_sp_paths(p);
+  uint8_t user[kDiagSduUserBytes] = {};
+  if (pack_diag_sdu_user(user, sizeof(user), diag) != kDiagSduUserBytes) {
+    return starcom::ccsds::Result<std::size_t>{
+        tl::unexpect, starcom::ccsds::Error::buffer_too_small};
+  }
+  std::array<std::byte, kDiagSduUserBytes> user_b{};
+  copy_user(user_b, user, user_b.size());
+  starcom::ccsds::OctetStringRequest req{};
+  req.octets = user_b;
+  req.apid = kDiagApid;
+  req.secondary_header = true;  // 6-byte CUC Level 2 (4,2) secondary header
   req.telecommand = false;
   return p.sp.octetStringRequest(out, req);
 }
@@ -765,6 +802,29 @@ bool pump_set_max_frame_length(ProxLinkSession& p,
 
 std::uint16_t pump_max_frame_length(ProxLinkSession const& p) noexcept {
   return static_cast<std::uint16_t>(starcom::ccsds::macMaxFrameLength(p.mac));
+}
+
+bool pump_record_egress_time_tag(ProxLinkSession& p, std::uint64_t time_tag,
+                                 std::uint8_t fsn, bool qos_expedited) noexcept {
+  return starcom::ccsds::macRecordEgressTimeTag(p.mac, time_tag, fsn,
+                                                qos_expedited);
+}
+
+bool pump_record_ingress_time_tag(ProxLinkSession& p, std::uint64_t time_tag,
+                                  std::uint8_t fsn,
+                                  bool qos_expedited) noexcept {
+  return starcom::ccsds::macRecordIngressTimeTag(p.mac, time_tag, fsn,
+                                                 qos_expedited);
+}
+
+bool pump_request_time_sample(ProxLinkSession& p,
+                              std::uint8_t sample_count) noexcept {
+  return starcom::ccsds::macRequestTimeSample(p.mac, sample_count);
+}
+
+bool pump_queue_time_distribution(
+    ProxLinkSession& p, starcom::ccsds::TimeDistSpdu const& td) noexcept {
+  return starcom::ccsds::macQueueTimeDistribution(p.mac, td);
 }
 
 bool pump_take_event(ProxLinkSession& p, PumpEvent& out) noexcept {

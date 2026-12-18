@@ -167,4 +167,25 @@ struct PendingCmdStatus {
 };
 void AO_Telemetry_get_pending_cmd_status(PendingCmdStatus* out);
 
+// Stage 4a / 211.0-B-6 §5 Timing Services & APID 0x002 correlation.
+struct StarcomTimingStatus {
+    bool     tai_correlated = false;
+    bool     time_dist_synced = false;
+    bool     tx_tag_valid = false;
+    bool     rx_tag_valid = false;
+    bool     corr_valid = false;
+    uint8_t  last_tx_fsn = 0U;
+    uint8_t  last_rx_fsn = 0U;
+    uint16_t time_dist_rx_count = 0U;
+    int32_t  corr_err_us = 0;
+    int32_t  corr_rx_err_us = 0;
+};
+
+void AO_Telemetry_note_tx_time_tag(uint64_t egress_ref_us, uint8_t fsn, bool qos_exp);
+StarcomTimingStatus AO_Telemetry_get_timing_status();
+void AO_Telemetry_print_timing_status();
+#if defined(ROCKETCHIP_DEV_MODE)
+bool AO_Telemetry_trigger_time_dist(uint64_t seed_tai_us = 0ULL);
+#endif
+
 #endif // ROCKETCHIP_AO_TELEMETRY_H

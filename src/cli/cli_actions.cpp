@@ -512,6 +512,14 @@ void run_action(ActionId act) {
             AO_Radio_inject_brief_fade_ms(1200U);
             rc::rc_log("RADIO: brief fade 1200ms armed\n");
             break;
+        case ActionId::kDebugTimeDist:
+            if constexpr (job::kRadioModeRx) {
+                const bool queued = AO_Telemetry_trigger_time_dist(0ULL);
+                rc::rc_log("[SC] TIME DISTRIBUTION %s\n",
+                           queued ? "queued" : "refused (not active)");
+            }
+            AO_Telemetry_print_timing_status();
+            break;
 #else
         case ActionId::kDebugSensors:
         case ActionId::kDebugI2cScan:
