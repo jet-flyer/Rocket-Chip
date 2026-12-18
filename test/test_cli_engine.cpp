@@ -202,7 +202,7 @@ TEST(CliEngine, VehicleDebugHasI2cKeysNoStationCalOrFlight) {
 
 #if defined(ROCKETCHIP_DEV_MODE)
 TEST(CliEngine, DebugOForcesOneTxTimeout) {
-    EXPECT_EQ(kVehicleItemCount, 69u);
+    EXPECT_EQ(kVehicleItemCount, 70u);
     Engine e{};
     init(e);
     on_key(e, kVehicleItems, kVehicleItemCount, 'q');
@@ -350,6 +350,18 @@ TEST(CliEngine, DebugTControlsScTraceBothRoles) {
     EXPECT_EQ(sc->act, ActionId::kDebugTimeDist);
     EXPECT_EQ(on_key(s, kStationItems, kStationItemCount, 'c').act,
               ActionId::kDebugTimeDist);
+
+    const Item* vm = find(kVehicleItems, kVehicleItemCount, MenuId::kDebug, 'm');
+    ASSERT_NE(vm, nullptr);
+    EXPECT_EQ(vm->act, ActionId::kDebugFecBench);
+    EXPECT_EQ(on_key(v, kVehicleItems, kVehicleItemCount, 'm').act,
+              ActionId::kDebugFecBench);
+
+    const Item* sm = find(kStationItems, kStationItemCount, MenuId::kDebug, 'm');
+    ASSERT_NE(sm, nullptr);
+    EXPECT_EQ(sm->act, ActionId::kDebugFecBench);
+    EXPECT_EQ(on_key(s, kStationItems, kStationItemCount, 'm').act,
+              ActionId::kDebugFecBench);
 }
 #else
 TEST(CliEngine, FieldDebugHasNoScTrace) {

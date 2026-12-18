@@ -37,6 +37,7 @@
 #if defined(ROCKETCHIP_DEV_MODE)
 #include "radio_tx_force.h"
 #include "radio_post_tx_lock.h"
+#include "diag/fsk_fec_bench.h"
 #include "diag/station_dio_bench.h"
 #endif
 #include <string.h>
@@ -1269,6 +1270,21 @@ const RadioHsmHooks* radio_ao_hsm_hooks() {
 
 static void radio_ao_handle_tick(RadioAo* me) {
     RadioAoState& s = me->state;
+#if defined(ROCKETCHIP_DEV_MODE)
+    if (fsk_fec_bench_active()) {
+        if (s.tx_active) {
+            handle_tx_poll(me);
+            return;
+        }
+        if (s.active_modem == Sx1276Modem::kLoRa) {
+            radio_ao_receiver_off(me);
+            preserve_core_safety(s.fsk.core, s.radio.core);
+            s.active_modem = Sx1276Modem::kFsk;
+        }
+        fsk_fec_bench_tick(&s.fsk);
+        return;
+    }
+#endif
     const RadioHsmState cur = radio_hsm_state(&me->hsm);
     if ((cur == RADIO_HSM_TX_MODULATED) && s.tx_active) {
         handle_tx_poll(me);
@@ -1285,14 +1301,29 @@ static QState radio_ao_running(RadioAo * const me, QEvt const * const e) {
     switch (e->sig) {
     case rc::SIG_RADIO_TX:
         AO_Telemetry_tx_event_taken();
+#if defined(ROCKETCHIP_DEV_MODE)
+        if (fsk_fec_bench_active()) {
+            return Q_HANDLED();
+        }
+#endif
         me->cur_tx_evt = rc::evt_cast<rc::RadioTxEvt>(e);
         (void)radio_hsm_dispatch(&me->hsm, RADIO_HSM_EV_TX_REQ);
         me->cur_tx_evt = nullptr;
         return Q_HANDLED();
     case rc::SIG_RADIO_CONFIG_APPLY:
+#if defined(ROCKETCHIP_DEV_MODE)
+        if (fsk_fec_bench_active()) {
+            return Q_HANDLED();
+        }
+#endif
         (void)radio_hsm_dispatch(&me->hsm, RADIO_HSM_EV_CONFIG_REQ);
         return Q_HANDLED();
     case SIG_RADIO_CONTROLS:
+#if defined(ROCKETCHIP_DEV_MODE)
+        if (fsk_fec_bench_active()) {
+            return Q_HANDLED();
+        }
+#endif
         (void)radio_hsm_dispatch(&me->hsm, RADIO_HSM_EV_CONTROLS);
         return Q_HANDLED();
     case SIG_RADIO_RETUNE_DONE:
@@ -1405,6 +1436,11 @@ static void radio_ao_receiver_off(RadioAo* me) {
 }
 
 void AO_Radio_set_controls(const rc::radio_top::Controls& c) {
+#if defined(ROCKETCHIP_DEV_MODE)
+    if (fsk_fec_bench_active()) {
+        return;
+    }
+#endif
     RadioAoState& s = g_radioAo.state;
     Sx1276LoRa* dev = &s.radio;
     const bool rx_was_allowed = ao_radio_rx_allowed(s);

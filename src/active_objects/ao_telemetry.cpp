@@ -49,6 +49,9 @@
 #include "rocketchip/rc_log.h"
 #include "diag/radio_rate_counters.h"
 #include "diag/link_baseline.h"
+#if defined(ROCKETCHIP_DEV_MODE) && !defined(ROCKETCHIP_HOST_TEST)
+#include "diag/fsk_fec_bench.h"
+#endif
 #include "logging/flash_gate.h"  // FSK item 2: MAC poll-gap tracker
 #include <string.h>
 #include <span>
@@ -1142,6 +1145,11 @@ static QState telem_ao_initial(TelemAo * const me, QEvt const * const e) {
 static QState telem_ao_running(TelemAo * const me, QEvt const * const e) {
     switch (e->sig) {
     case SIG_TELEM_TICK: {
+#if defined(ROCKETCHIP_DEV_MODE) && !defined(ROCKETCHIP_HOST_TEST)
+        if (fsk_fec_bench_active()) {
+            return Q_HANDLED();
+        }
+#endif
 #if !defined(ROCKETCHIP_RADIO_OFF)  // bench build: no Starcom MAC pump
 #ifndef ROCKETCHIP_HOST_TEST
         starcom_take_modem_sample();

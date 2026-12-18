@@ -520,6 +520,9 @@ void run_action(ActionId act) {
             }
             AO_Telemetry_print_timing_status();
             break;
+        case ActionId::kDebugFecBench:
+            rc_os_start_fec_bench();
+            break;
 #else
         case ActionId::kDebugSensors:
         case ActionId::kDebugI2cScan:

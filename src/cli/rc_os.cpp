@@ -21,6 +21,9 @@
 #include "station/gcs_mavlink.h"
 #include "calibration/calibration_manager.h"
 #include "ao_flight_director.h"
+#if defined(ROCKETCHIP_DEV_MODE)
+#include "diag/fsk_fec_bench.h"
+#endif
 #include "pico/stdlib.h"
 #include "pico/time.h"
 
@@ -57,6 +60,10 @@ static uint8_t g_tminusPos = 0;
 
 #if defined(ROCKETCHIP_DEV_MODE)
 static bool g_devModeRuntime = false;
+static bool g_fecBenchAsk = false;
+static char g_fecBenchBuf[2] = {};
+static uint8_t g_fecBenchPos = 0;
+static uint32_t g_fecBenchStartMs = 0;
 #endif
 
 bool rc_os_imu_available = false;
@@ -96,6 +103,8 @@ void rc_os_init() {
     g_usbDisconnectSinceMs = 0;
 #if defined(ROCKETCHIP_DEV_MODE)
     g_devModeRuntime = false;
+    g_fecBenchAsk = false;
+    g_fecBenchPos = 0;
 #endif
 }
 
@@ -193,6 +202,51 @@ void rc_os_start_tminus_zulu() {
     g_tminusPos = 0;
     tminus_prompt();
 }
+
+#if defined(ROCKETCHIP_DEV_MODE)
+void rc_os_start_fec_bench() {
+    g_fecBenchAsk = true;
+    g_fecBenchPos = 0;
+    g_fecBenchStartMs = to_ms_since_boot(get_absolute_time());
+    rc::rc_log("FEC_BENCH? mode(0..2)+lna(0..5): ");
+}
+
+static int handle_fec_bench_prompt() {
+    if (!g_fecBenchAsk) {
+        return -1;
+    }
+    const uint32_t now = to_ms_since_boot(get_absolute_time());
+    if ((now - g_fecBenchStartMs) > kArmConfirmTimeoutMs) {
+        rc::rc_log("\nFEC_BENCH aborted (timeout)\n");
+        g_fecBenchAsk = false;
+        show_prompt();
+        return 1;
+    }
+    const int c = getchar_timeout_us(0);
+    if (c == PICO_ERROR_TIMEOUT) {
+        return 0;
+    }
+    if (c == rc::cli::kEsc) {
+        rc::rc_log("\nFEC_BENCH cancelled\n");
+        g_fecBenchAsk = false;
+        show_prompt();
+        return 1;
+    }
+    if ((c >= '0') && (c <= '9')) {
+        rc::rc_log("%c", c);
+        g_fecBenchBuf[g_fecBenchPos++] = static_cast<char>(c);
+        if (g_fecBenchPos >= 2U) {
+            rc::rc_log("\n");
+            g_fecBenchAsk = false;
+            (void)fsk_fec_bench_start(
+                static_cast<uint8_t>(g_fecBenchBuf[0] - '0'),
+                static_cast<uint8_t>(g_fecBenchBuf[1] - '0'));
+            show_prompt();
+        }
+    }
+    return 1;
+}
+#endif
 
 static int handle_tminus_line() {
     if (g_tminusAsk == TMinusAsk::kNone) {
@@ -381,9 +435,15 @@ static void dispatch_key(int c) {
         case rc::cli::Event::kUnknown:
             break;
     }
+#if defined(ROCKETCHIP_DEV_MODE)
+    if ((g_tminusAsk == TMinusAsk::kNone) && !g_fecBenchAsk) {
+        show_prompt();
+    }
+#else
     if (g_tminusAsk == TMinusAsk::kNone) {
         show_prompt();
     }
+#endif
 }
 
 bool rc_os_update() {
@@ -392,6 +452,7 @@ bool rc_os_update() {
                                        &g_usbDisconnectSinceMs)) {
 #if defined(ROCKETCHIP_DEV_MODE)
         g_devModeRuntime = false;
+        g_fecBenchAsk = false;
 #endif
         g_wasConnected  = false;
         g_bannerPrinted = false;
@@ -434,6 +495,15 @@ bool rc_os_update() {
     if (tminus_result == 1) {
         return true;
     }
+#if defined(ROCKETCHIP_DEV_MODE)
+    const int fec_result = handle_fec_bench_prompt();
+    if (fec_result == 0) {
+        return false;
+    }
+    if (fec_result == 1) {
+        return true;
+    }
+#endif
 
     // A cal or prompt state reads its own keys. The 'l' and 'x' flash jobs
     // do not, so keys go to dispatch_key and the busy rules reply.

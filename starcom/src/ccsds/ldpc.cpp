@@ -131,34 +131,45 @@ constexpr std::size_t kCirc = 128;
 constexpr std::size_t kCircOctets = 16;
 constexpr std::size_t kBlocks = 8;
 
-std::uint32_t bitAt(std::uint8_t const* oct, std::size_t i) noexcept
+std::uint64_t loadBe64(std::uint8_t const* p) noexcept
 {
-  return (static_cast<std::uint32_t>(oct[i / 8]) >> (kOctetMsb - (i % 8U))) & 1U;
+  std::uint64_t v = 0ULL;
+  for (std::size_t i = 0U; i < 8U; ++i)
+  {
+    v = (v << 8U) | static_cast<std::uint64_t>(p[i]);
+  }
+  return v;
 }
 
-void xorBit(std::uint8_t* oct, std::size_t i) noexcept
+void storeBe64(std::uint8_t* p, std::uint64_t v) noexcept
 {
-  oct[i / 8] = static_cast<std::uint8_t>(
-      oct[i / 8] ^ static_cast<std::uint8_t>(1U << (kOctetMsb - (i % 8U))));
+  for (std::size_t i = 0U; i < 8U; ++i)
+  {
+    p[i] = static_cast<std::uint8_t>(v >> ((7U - i) * 8U));
+  }
 }
 
 // Right-circulant C[row,col] = r[(col-row) mod 128].
 void xorCirc(std::uint8_t* p, std::uint8_t const* u, std::uint8_t const* r) noexcept
 {
-  for (std::size_t i = 0; i < kCirc; ++i)
+  std::uint64_t p_hi = loadBe64(p);
+  std::uint64_t p_lo = loadBe64(p + 8U);
+  std::uint64_t r_hi = loadBe64(r);
+  std::uint64_t r_lo = loadBe64(r + 8U);
+  for (std::size_t i = 0U; i < kCirc; ++i)
   {
-    if (bitAt(u, i) != 0U)
+    if (((static_cast<std::uint32_t>(u[i >> 3U]) >> (kOctetMsb - (i & 7U))) & 1U) != 0U)
     {
-      for (std::size_t j = 0; j < kCirc; ++j)
-      {
-        const std::size_t src = (j - i) & (kCirc - 1U);
-        if (bitAt(r, src) != 0U)
-        {
-          xorBit(p, j);
-        }
-      }
+      p_hi ^= r_hi;
+      p_lo ^= r_lo;
     }
+    const std::uint64_t next_hi = (r_hi >> 1U) | (r_lo << 63U);
+    const std::uint64_t next_lo = (r_lo >> 1U) | (r_hi << 63U);
+    r_hi = next_hi;
+    r_lo = next_lo;
   }
+  storeBe64(p, p_hi);
+  storeBe64(p + 8U, p_lo);
 }
 
 // 211.2 section 3.4.5: h(x)=x^8+x^6+x^4+x^3+x^2+x+1, init all-ones, period 255.

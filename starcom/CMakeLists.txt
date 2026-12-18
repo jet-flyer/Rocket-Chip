@@ -63,6 +63,7 @@ starcom_apply_sanitizer(starcom)
 set_source_files_properties(
   src/ccsds/conv.cpp
   src/ccsds/cs_stream.cpp
+  src/ccsds/ldpc.cpp
   PROPERTIES COMPILE_OPTIONS "$<$<CXX_COMPILER_ID:GNU,Clang>:-O3>")
 
 if(STARCOM_BUILD_HOST_ADAPTERS)

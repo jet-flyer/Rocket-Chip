@@ -44,8 +44,8 @@ struct Xorshift64 {
 std::vector<std::byte> make_nav_pltu(std::uint8_t seq) {
     std::array<std::byte, kNavFrameBytes> frame{};
     frame[0] = std::byte{0x80U};  // TFVN = 2
-    frame[1] = std::byte{0x01U};
-    frame[2] = std::byte{0x00U};
+    frame[1] = std::byte{0x5AU};
+    frame[2] = std::byte{0x20U};
     frame[3] = std::byte{static_cast<std::uint8_t>(kNavFrameBytes - 1U)};
     frame[4] = std::byte{seq};
     for (std::size_t i = 5U; i < frame.size(); ++i) {
@@ -239,6 +239,156 @@ TEST(Stage4bFecBench, EqualInfoRateBscFerComparison) {
             EXPECT_LT(l.fer, 0.05);
         }
     }
+}
+
+void append_noise(std::vector<std::byte>& dst, std::size_t n, Xorshift64& rng) {
+    for (std::size_t i = 0U; i < n; ++i) {
+        dst.push_back(std::byte{static_cast<std::uint8_t>(rng.next_u64() & 0xFFU)});
+    }
+}
+
+std::size_t run_ten_burst_stream(int mode, std::uint32_t acq_bits, bool use_noise,
+                                 std::uint8_t bit_shift = 0U,
+                                 std::size_t chunk_bytes = 80U) {
+    static starcom::ccsds::CsTxStream tx{};
+    static starcom::ccsds::CsRxSync rx{};
+    static starcom::ccsds::LdpcCsmSync csm{};
+    static starcom::ccsds::LdpcDecodeWork work{};
+    Xorshift64 rng{0x12345678ABCDEF01ULL};
+
+    std::vector<std::byte> wire;
+    if (use_noise) {
+        append_noise(wire, 256U, rng);
+    }
+    for (std::size_t burst = 0U; burst < 10U; ++burst) {
+        for (int p = 0; p < 16; ++p) {
+            wire.push_back(std::byte{0x55U});
+        }
+        if (mode == 2) {
+            std::array<std::byte, 6U * starcom::ccsds::kLdpcMessageOctets> msg{};
+            static constexpr std::uint8_t kPn[4] = {0x35U, 0x2EU, 0xF8U, 0x53U};
+            for (std::size_t i = 0U; i < msg.size(); ++i) {
+                msg[i] = std::byte{kPn[i & 3U]};
+            }
+            std::size_t pos = 8U;
+            for (std::size_t k = 0U; k < 10U; ++k) {
+                const auto pltu = make_nav_pltu(static_cast<std::uint8_t>((burst * 10U) + k));
+                std::copy(pltu.begin(), pltu.end(), msg.begin() + static_cast<std::ptrdiff_t>(pos));
+                pos += pltu.size();
+            }
+            std::array<std::byte, 6U * starcom::ccsds::kLdpcCodedOctets> coded{};
+            const auto enc = starcom::ccsds::ldpcEncodeStream(coded, msg);
+            if (!enc.has_value()) {
+                return 0U;
+            }
+            wire.insert(wire.end(), coded.begin(), coded.begin() + static_cast<std::ptrdiff_t>(*enc));
+        } else {
+            starcom::ccsds::CsTxConfig tcfg{};
+            tcfg.coding = (mode == 1)
+                ? starcom::ccsds::CsCoding::conv_k7_r12
+                : starcom::ccsds::CsCoding::uncoded;
+            tcfg.preamble_octets = 0U;
+            tcfg.acq_bits = acq_bits;
+            tcfg.tail_bits = 128U;
+            starcom::ccsds::csTxStart(tx, tcfg);
+            std::vector<std::byte> burst_octets(1664U);
+            std::size_t total = 0U;
+            for (std::size_t k = 0U; k < 10U; ++k) {
+                const auto pltu = make_nav_pltu(static_cast<std::uint8_t>((burst * 10U) + k));
+                if (!starcom::ccsds::csTxQueuePltu(tx, pltu).has_value()) {
+                    return 0U;
+                }
+                while (starcom::ccsds::csTxPltuInProgress(tx) && (total < burst_octets.size())) {
+                    total += starcom::ccsds::csTxPull(tx, std::span<std::byte>(&burst_octets[total], 1U));
+                }
+            }
+            starcom::ccsds::csTxEndData(tx);
+            total += starcom::ccsds::csTxPull(
+                tx, std::span<std::byte>(&burst_octets[total], burst_octets.size() - total));
+            wire.insert(wire.end(), burst_octets.begin(),
+                        burst_octets.begin() + static_cast<std::ptrdiff_t>(total));
+        }
+        if (use_noise && (burst < 9U)) {
+            append_noise(wire, 160U, rng);
+        }
+    }
+
+    if (bit_shift > 0U && bit_shift < 8U && !wire.empty()) {
+        std::uint8_t carry = 0U;
+        for (std::byte& b : wire) {
+            const std::uint8_t cur = std::to_integer<std::uint8_t>(b);
+            const std::uint8_t next = static_cast<std::uint8_t>(
+                (carry << (8U - bit_shift)) | (cur >> bit_shift));
+            carry = static_cast<std::uint8_t>(cur & ((1U << bit_shift) - 1U));
+            b = std::byte{next};
+        }
+        wire.push_back(std::byte{static_cast<std::uint8_t>(carry << (8U - bit_shift))});
+    }
+
+    starcom::ccsds::CsRxConfig rcfg{};
+    rcfg.coding = (mode == 1)
+        ? starcom::ccsds::CsCoding::conv_k7_r12
+        : starcom::ccsds::CsCoding::uncoded;
+    rcfg.allow_1bit_asm_when_locked = true;
+    rcfg.lock_timeout_bits = starcom::ccsds::kCsDefaultLockTimeoutBits;
+    starcom::ccsds::csRxInit(rx, rcfg);
+    starcom::ccsds::csRxSetCarrierPresent(rx, true);
+    starcom::ccsds::ldpcCsmSyncInit(csm);
+
+    std::array<bool, 100> seen{};
+    std::array<std::byte, 256> rx_frame{};
+    std::array<std::byte, starcom::ccsds::kLdpcMessageOctets> msg_out{};
+
+    auto handle_cs = [&](std::span<const std::byte> s) {
+        std::span<const std::byte> rem = s;
+        while (true) {
+            const auto step = starcom::ccsds::csRxStep(rx, rem, rx_frame);
+            rem = rem.subspan(step.bytes_consumed);
+            if (step.has_frame && (step.frame.frame.size() == kNavFrameBytes)) {
+                const std::uint8_t seq = std::to_integer<std::uint8_t>(step.frame.frame[4]);
+                if (seq < 100U) {
+                    seen[seq] = true;
+                }
+            }
+            if (!step.has_frame && (step.bytes_consumed == 0U || rem.empty())) {
+                break;
+            }
+        }
+    };
+
+    for (std::size_t off = 0U; off < wire.size(); off += chunk_bytes) {
+        const std::size_t take = std::min<std::size_t>(chunk_bytes, wire.size() - off);
+        const std::span<const std::byte> chunk(&wire[off], take);
+        if (mode == 2) {
+            std::span<const std::byte> rem = chunk;
+            while (true) {
+                const auto cstep = starcom::ccsds::ldpcCsmSyncStep(csm, rem, msg_out, work);
+                rem = rem.subspan(cstep.bytes_consumed);
+                if (cstep.has_block && cstep.converged) {
+                    handle_cs(msg_out);
+                }
+                if (!cstep.has_block && (cstep.bytes_consumed == 0U || rem.empty())) {
+                    break;
+                }
+            }
+        } else {
+            handle_cs(chunk);
+        }
+    }
+
+    std::size_t ok = 0U;
+    for (bool v : seen) {
+        if (v) {
+            ++ok;
+        }
+    }
+    return ok;
+}
+
+TEST(Stage4bFecBench, TenBurstFramingWithNoiseGapsAllThreeModes) {
+    EXPECT_EQ(run_ten_burst_stream(0, 128U, true, 0U, 256U), 100U);
+    EXPECT_EQ(run_ten_burst_stream(1, 256U, true, 3U, 256U), 100U);
+    EXPECT_EQ(run_ten_burst_stream(2, 128U, true, 3U, 256U), 100U);
 }
 
 }  // namespace

@@ -539,6 +539,8 @@ src/diag/diag_stats.cpp
 src/diag/diag_stats.h
 src/diag/flash_stall_stats.cpp
 src/diag/flash_stall_stats.h
+src/diag/fsk_fec_bench.cpp
+src/diag/fsk_fec_bench.h
 src/diag/link_baseline.cpp
 src/diag/link_baseline.h
 src/diag/radio_rate_counters.cpp

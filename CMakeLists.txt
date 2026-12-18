@@ -775,9 +775,11 @@ else()
     if(ROCKETCHIP_DEV_MODE)
         target_sources(rocketchip PRIVATE
             src/diag/station_dio_bench.cpp
+            src/diag/fsk_fec_bench.cpp
         )
         list(APPEND ROCKETCHIP_SOURCES
             src/diag/station_dio_bench.cpp
+            src/diag/fsk_fec_bench.cpp
         )
     endif()
     if(ROCKETCHIP_ENABLE_PIO_BACKUP_TIMER AND NOT ROCKETCHIP_DEV_MODE)
