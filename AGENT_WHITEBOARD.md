@@ -62,7 +62,7 @@ Every `"lock"` readout reads `fop.plcw_heard && mac_mode == active` (`ao_telemet
 
 ### Power SET reject codes on hardware (2026-10-21)
 
-Two-board soak of `7abfea14` done (baseline report, "Push-gate soaks (2026-10-21)"). The SET replies (2-17 accept, reject codes, +20 opt-in) cannot be benched on this firmware: the station only steps 2 dBm presets, and MAVLink returns UNSUPPORTED. Needs Nathan's pick: a station power SET command, or a test build with a non-2 dBm preset. The test script for the SET command (`scripts/power_set_check.py`) was never committed and was deleted 2026-10-31; rewrite it if the SET command is picked.
+Two-board soak of `7abfea14` done (baseline report, "Push-gate soaks (2026-10-21)"). Host dispatch coverage is now in `test/test_vehicle_cmd_dispatch.cpp` (`SetRadioConfigPowerRejectCodesAndSingleStepJump`: single-step `2 -> 17 dBm`, `18/19`, out-of-range, `+20` opt-in, and FSK `kRegulatoryLocked`). The over-air SET replies still cannot be benched on this firmware: the station only steps `2 dBm` presets, and MAVLink returns UNSUPPORTED. Needs Nathan's pick: a station power SET command, or a test build with a non-2 dBm preset. The test script for the SET command (`scripts/power_set_check.py`) was never committed and was deleted 2026-10-31; rewrite it if the SET command is picked.
 
 ### Bench items waiting on Nathan
 

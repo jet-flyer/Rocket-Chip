@@ -22,6 +22,7 @@ struct MockVehicleEnv {
     int beacon_calls = 0;
     bool ground_state = true;
     bool high_power = false;
+    bool fsk_modem = false;
     rc::RadioConfig cur_cfg = {
         rc::RadioRole::kTx,
         rc::EncoderType::kCcsds,
@@ -59,6 +60,9 @@ struct MockVehicleEnv {
         };
         e.tx_high_power_enabled = [](void* ctx) {
             return static_cast<MockVehicleEnv*>(ctx)->high_power;
+        };
+        e.is_fsk_modem = [](void* ctx) {
+            return static_cast<MockVehicleEnv*>(ctx)->fsk_modem;
         };
         e.get_runtime_config = [](void* ctx) -> const rc::RadioConfig* {
             auto* m = static_cast<MockVehicleEnv*>(ctx);
@@ -164,6 +168,63 @@ TEST(VehicleCmdDispatch, SetRadioConfigGatesAndPowerOnlyApply) {
     EXPECT_EQ(res_pwr, static_cast<uint8_t>(rc::ccsds::CmdAckResult::kAccepted));
     EXPECT_EQ(mock.radio_req_calls, 1);
     EXPECT_EQ(mock.last_radio_req.power_dbm, 20U);
+}
+
+TEST(VehicleCmdDispatch, SetRadioConfigPowerRejectCodesAndSingleStepJump) {
+    MockVehicleEnv mock;
+    rc::VehicleCmdState st{};
+    const auto env = mock.env();
+
+    auto send_pwr = [&](float pwr_dbm, uint8_t seq) {
+        rc::CmdSduFields cmd{rc::kVehicleCmdSetRadioConfig, seq,
+                             {250.0F, 10.0F, 7.0F, 5.0F, pwr_dbm}};
+        const uint8_t res = rc::vehicle_dispatch_command(st, env, cmd);
+        rc::vehicle_stage_cmd_ack(st, env, cmd, res);
+        return res;
+    };
+
+    // Single-step 2 -> 17 dBm LoRa SET accepted without high-power opt-in
+    EXPECT_EQ(send_pwr(17.0F, 40U),
+              static_cast<uint8_t>(rc::ccsds::CmdAckResult::kAccepted));
+    EXPECT_EQ(mock.radio_req_calls, 1);
+    EXPECT_EQ(mock.last_radio_req.power_dbm, 17U);
+    EXPECT_EQ(st.pending_ack.reserved, 0U);
+
+    // 18 and 19 dBm rejected even with high-power opt-in enabled
+    mock.high_power = true;
+    for (float bad : {18.0F, 19.0F}) {
+        EXPECT_EQ(send_pwr(bad, 41U),
+                  static_cast<uint8_t>(rc::ccsds::CmdAckResult::kDenied));
+        EXPECT_EQ(st.pending_ack.reserved,
+                  static_cast<uint8_t>(rc::RadioPowerReject::kNoRegisterCode));
+    }
+    EXPECT_EQ(mock.radio_req_calls, 1);
+
+    // Out-of-range values (< 2 dBm or > 20 dBm) rejected with kOutOfRange
+    for (float bad : {0.0F, 1.0F, 21.0F}) {
+        EXPECT_EQ(send_pwr(bad, 42U),
+                  static_cast<uint8_t>(rc::ccsds::CmdAckResult::kDenied));
+        EXPECT_EQ(st.pending_ack.reserved,
+                  static_cast<uint8_t>(rc::RadioPowerReject::kOutOfRange));
+    }
+    EXPECT_EQ(mock.radio_req_calls, 1);
+
+    // FSK modem: 2 dBm accepted; > 2 dBm locked by Part 15 guard even with opt-in
+    mock.fsk_modem = true;
+    mock.cur_cfg.power_dbm = 10U;
+    EXPECT_EQ(send_pwr(2.0F, 43U),
+              static_cast<uint8_t>(rc::ccsds::CmdAckResult::kAccepted));
+    EXPECT_EQ(mock.radio_req_calls, 2);
+    EXPECT_EQ(mock.last_radio_req.power_dbm, 2U);
+    EXPECT_EQ(st.pending_ack.reserved, 0U);
+
+    for (float bad : {3.0F, 17.0F, 20.0F}) {
+        EXPECT_EQ(send_pwr(bad, 44U),
+                  static_cast<uint8_t>(rc::ccsds::CmdAckResult::kDenied));
+        EXPECT_EQ(st.pending_ack.reserved,
+                  static_cast<uint8_t>(rc::RadioPowerReject::kRegulatoryLocked));
+    }
+    EXPECT_EQ(mock.radio_req_calls, 2);
 }
 
 TEST(VehicleCmdDispatch, QueryRadioConfigEchoesActiveConfig) {
