@@ -222,6 +222,7 @@ src/drivers/lwgps_opts.h
 lib/lwgps
 # Added 2026-12-02 (classification pass)
 include/rocketchip/fused_state.h
+include/rocketchip/optional_param.h
 include/rocketchip/isa_atmosphere.h
 # ao_logger builds FusedState for the deploy guards (Tier 1, H1/H2), and its
 # flush timing is Tier 4 (H5). One entry covers both.

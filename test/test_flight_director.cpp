@@ -536,6 +536,7 @@ TEST_F(FlightDirectorTest, ProfileStructNoPointers) {
     // IVP-120: +12 bytes (baro_landing_rate_threshold_mps, baro_landing_sustain_ms, descent_max_duration_ms)
     // Pad clock plus the opening-shock profile fields: struct is 408 bytes.
     // Step 3c: +4 bytes for los_timeout_s (struct is 420 bytes).
+    // Easy Fix 4: +4 bytes for OptionalParam<uint32_t> descent_max_duration_ms.
     EXPECT_LE(sizeof(rc::MissionProfile), 428u);
 }
 
@@ -685,6 +686,31 @@ TEST_F(FlightDirectorTest, MainDescentBackstopDoesNotFireBeforeTimeout) {
     set_time(before_backstop);
     rc::flight_director_evaluate_guards(&fd_, f, 0.0f, 9.8f);
     EXPECT_EQ(phase(), rc::FlightPhase::kMainDescent);
+}
+
+TEST_F(FlightDirectorTest, MainDescentBackstopDisabledDoesNotFireEvenWithZeroValue) {
+    rc::MissionProfile profile = rc::kDefaultRocketProfile;
+    profile.descent_max_duration_ms = {.enabled = false, .value = 0u};
+    rc::FlightDirector fd{};
+    rc::fd_effect_host_reset();
+    rc::flight_director_ctor(&fd, &profile);
+    rc::flight_director_init(&fd);
+
+    rc::flight_director_dispatch_signal(&fd, rc::SIG_ARM);
+    rc::flight_director_dispatch_signal(&fd, rc::SIG_LAUNCH);
+    rc::flight_director_dispatch_signal(&fd, rc::SIG_BURNOUT);
+    rc::flight_director_dispatch_signal(&fd, rc::SIG_APOGEE);
+    rc::flight_director_dispatch_signal(&fd, rc::SIG_MAIN_DEPLOY);
+    EXPECT_EQ(rc::flight_director_phase(&fd), rc::FlightPhase::kMainDescent);
+
+    rc::FusedState f = make_descent_fused();
+    f.baro_alt_rate_mps = 3.0f;
+    f.vel_d = -5.0f;
+
+    uint32_t entry = fd.state.phase_entry_ms;
+    fd.tick_ms = entry + 1000000u;
+    rc::flight_director_evaluate_guards(&fd, f, 0.0f, 9.8f);
+    EXPECT_EQ(rc::flight_director_phase(&fd), rc::FlightPhase::kMainDescent);
 }
 
 TEST(FlightDirectorPyroHardware, NoHardwareDoesNotFireOnApogeeOrMain) {

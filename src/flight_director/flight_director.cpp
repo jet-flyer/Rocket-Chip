@@ -313,8 +313,8 @@ static bool handle_main_descent_landing(FlightDirector* me,
     // Path 2: Last-resort backstop. Fires only when ALL physical channels
     // have been silent for descent_max_duration_ms. System-level watchdog,
     // not a landing detector. Distress beacon for recovery.
-    if (me->profile->descent_max_duration_ms > 0 &&
-        elapsed >= me->profile->descent_max_duration_ms) {
+    if (me->profile->descent_max_duration_ms.enabled &&
+        elapsed >= me->profile->descent_max_duration_ms.value) {
         rc::rc_log("[FD] MAIN_DESCENT: max duration elapsed -> LANDED (distress)\n");
         fd_effect_beacon();
         flight_director_dispatch_signal(me, SIG_LANDING);

@@ -220,10 +220,10 @@ void AO_Logger_populate_fused_state(rc::FusedState& fused,
         ? static_cast<uint8_t>(AO_FlightDirector_get_director()->state.current_phase)
         : 0;
 #ifndef ROCKETCHIP_HOST_TEST
-    uint8_t met_start = rc::kDefaultRocketProfile.met_start_phase;
+    rc::MetStartMode met_start = rc::kDefaultRocketProfile.met_start_mode;
     if (AO_FlightDirector_is_initialized() &&
         AO_FlightDirector_get_director()->profile != nullptr) {
-        met_start = AO_FlightDirector_get_director()->profile->met_start_phase;
+        met_start = AO_FlightDirector_get_director()->profile->met_start_mode;
     }
     const uint32_t boot_ms = to_ms_since_boot(get_absolute_time());
     const rc::VehicleMetSample sample = rc::vehicle_met_step(

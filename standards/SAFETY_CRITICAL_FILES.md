@@ -206,6 +206,7 @@ ESKF, detectors, phase machine, Core 1 sensor loop, IMU/baro/I2C drivers, calibr
 | `src/drivers/lwgps_opts.h` | lwGPS options for the NMEA parser | H1, H2 | safety-critical | 1 | compile options for `lwgps.c` |
 | `lib/lwgps/lwgps/src/lwgps/lwgps.c` | NMEA parser that fills the GPS numbers the ESKF fuses | H1, H2 | safety-critical | 1 | compiled in `CMakeLists.txt:403` |
 | `include/rocketchip/fused_state.h` | FusedState type the deploy guards read | H1, H2 | safety-critical | 1 | `guard_evaluator.h:12`, `:76` |
+| `include/rocketchip/optional_param.h` | OptionalParam<T> explicit enable+value template used by MissionProfile, GuardCombinator, ESKF, and MahonyAHRS | H1, H2, H3 | safety-critical | 1 | `mission_profile.h`, `guard_combinator.h`, `eskf.h`, `mahony_ahrs.h` |
 | `include/rocketchip/isa_atmosphere.h` | ISA atmosphere used to turn baro pressure into altitude | H1, H2 | safety-critical | 1 | `baro_dps310.cpp:9`, `:214` |
 | `src/active_objects/ao_logger.cpp` | builds FusedState for the deploy guards (Tier 1); log writer timing (Tier 4, H5). Moved here from Tier 4 | H1, H2, H5 | safety-critical | 1 | `ao_logger.cpp:188` `AO_Logger_populate_fused_state`, called at `ao_flight_director.cpp:122`; `fused_state.h:53–56` |
 | `src/active_objects/ao_logger.h` | companion header of `ao_logger.cpp` | H1, H2, H5 | safety-critical | 1 | interface of the file above |

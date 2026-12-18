@@ -225,10 +225,6 @@ Note to finalize in a proper standards or agent guidance document later (not a f
 
 Some agent tools write their output to `C:\Users\pow-w\agent-tools`. This folder is outside the Rocket Chip repo, so git status, the wrap-up check, and worktree cleanup do not see it. On 2026-12-06 it held 469 files (about 408 MB) and 3 folders, dated 2026-08-21 to 2026-12-06. Most of the files are probably tool output from bot reads; this is not yet checked. Do not clear the folder now (Nathan, 2026-12-06). If a tool you ran writes a file there by accident, delete that file yourself and tell Nathan. Do not delete files that other bots made. Later: decide how to clean this folder, and add it to the wrap-up check.
 
-### Sweep remaining 0 = disabled sentinels (Nathan, 2026-12-08)
-
-Move remaining `0 = disabled` and `0 = skip` sites under the new House Rule in `standards/CODING_STANDARDS.md`. Known targets: `descent_max_duration_ms` (`mission_profile.h:72`, `flight_director.cpp:316`), `guard_combinator` `backup_timeout_ms` (`guard_combinator.cpp:145` vs immediate fire on `0` in `flight_director.cpp:496`), `DEFAULT_LOCATION` / `has_default_location` (`generate_profile.py:428`), `MET_START 0`, and `expected_mag` in `eskf.h:333` and `mahony_ahrs.h:75`. Keep external protocol zeroes (`hail_lifetime = 0`, NMEA/MAVLink enums) exempt.
-
 ### Evaluate scripts/config_wizard/ end-to-end (Nathan, 2026-12-08)
 
 Audit `scripts/config_wizard/` against current `profiles/*.cfg`, `scripts/generate_profile.py`, `docs/ADVANCED_SETTINGS.md`, and terminal UX. The wizard has not had a full pass in a while and needs end-to-end verification before recommending it for field profiles.
@@ -238,6 +234,10 @@ Audit `scripts/config_wizard/` against current `profiles/*.cfg`, `scripts/genera
 Now that the FSK continuous-bitstream overhaul is closed (`2026-12-17`), run a full master standards audit across RocketChip (`src/`, `include/`, `pio/`, generated `STARS` radio/prox statecharts, and `starcom/` templates). `docs/audits/TEMPLATE_AUDIT_JSF_101_106_2026-12-18.md` closed RocketChip `src/`/`include/` template items `T-1`..`T-7` cleanly (`PASS`, `1,589/1,589` host tests, benched and pushed in `88634242`, pending owner sign-off). Still in scope: `starcom/` templates, `clang-tidy config defects (PR-2 / PR-1b)`, and `Two JSF rules broken with no stated reason: braces and names`.
 
 ## Later
+
+### Full-tree audit for remaining in-band sentinel APIs (LATER) (Nathan, 2026-12-18)
+
+The 5 known `0 = disabled` targets (`descent_max_duration_ms`, `guard_combinator` `backup_timeout_ms`, `DEFAULT_LOCATION_EN`, `MET_START`, `expected_mag`) are swept under `OptionalParam<T>` / `MetStartMode`. Run a dedicated whole-tree pass later to find any other uncatalogued `0 = disabled`, `0 = skip`, or in-band magic-value sentinels on config and physical-quantity APIs under the `standards/CODING_STANDARDS.md` House Rule (keeping external wire formats and internal runtime counters/timestamps exempt).
 
 ### Radio config two-phase persist and QP/C 8.1.5 (LATER) (from Council 2026-10-21)
 

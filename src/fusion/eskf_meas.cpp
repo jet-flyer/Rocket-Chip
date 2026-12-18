@@ -177,10 +177,16 @@ static float wrap_pi(float angle) {
 // ============================================================================
 // Compute effective R after two-tier interference detection.
 // Returns negative if hard-rejected (>50% deviation).
-static float mag_interference_r(float mag_norm, float expected_magnitude) {
+static float mag_interference_r(float mag_norm,
+                                OptionalParam<float> expected_magnitude) {
     float r_effective = ESKF::kRMagHeading;
-    if (expected_magnitude > 0.0F) {
-        const float deviation = fabsf(mag_norm - expected_magnitude) / expected_magnitude;
+    if (expected_magnitude.enabled) {
+        if (!std::isfinite(expected_magnitude.value) ||
+            expected_magnitude.value <= 0.0F) {
+            return -1.0F;
+        }
+        const float deviation = fabsf(mag_norm - expected_magnitude.value)
+                              / expected_magnitude.value;
         if (deviation > ESKF::kMagInterferenceRejectThreshold) { return -1.0F; }
         if (deviation > ESKF::kMagInterferenceThreshold) {
             r_effective = ESKF::kRMagHeading * ESKF::kMagInterferenceRScale;
@@ -191,7 +197,8 @@ static float mag_interference_r(float mag_norm, float expected_magnitude) {
 
 // Compute effective mag R: interference → phase R → tilt inflation.
 // Returns negative if hard-rejected (>50% interference or >60° tilt).
-float ESKF::compute_mag_r(float mag_norm, float expected_magnitude,
+float ESKF::compute_mag_r(float mag_norm,
+                          OptionalParam<float> expected_magnitude,
                           float tilt) const {
     float r = mag_interference_r(mag_norm, expected_magnitude);
     if (r < 0.0F) { return -1.0F; }
@@ -212,7 +219,8 @@ float ESKF::compute_mag_r(float mag_norm, float expected_magnitude,
     return r;
 }
 
-bool ESKF::update_mag_heading(const Vec3& mag_body, float expected_magnitude,
+bool ESKF::update_mag_heading(const Vec3& mag_body,
+                              OptionalParam<float> expected_magnitude,
                               float declination_rad) {
     if (!std::isfinite(mag_body.x) || !std::isfinite(mag_body.y) ||
         !std::isfinite(mag_body.z) || !std::isfinite(declination_rad)) {

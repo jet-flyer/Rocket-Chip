@@ -128,9 +128,9 @@ int main(int argc, char* argv[]) {
         if (!std::isnan(sample.mx) && !std::isnan(sample.my) &&
             !std::isnan(sample.mz)) {
             rc::Vec3 mag_body(sample.mx, sample.my, sample.mz);
-            // expected_magnitude=0 skips interference check (no cal reference in replay).
+            // expected_magnitude disabled skips interference check (no cal reference in replay).
             // declination_rad=0 (magnetic heading, no GPS-derived WMM lookup in replay).
-            eskf.update_mag_heading(mag_body, 0.0f, 0.0f);
+            eskf.update_mag_heading(mag_body, {.enabled = false, .value = 0.0f}, 0.0f);
         }
 
         // Bierman leaves dense P lazy; P diagonals only valid after sync.

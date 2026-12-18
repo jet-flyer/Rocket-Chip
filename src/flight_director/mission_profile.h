@@ -18,7 +18,8 @@
 #define ROCKETCHIP_MISSION_PROFILE_H
 
 #include <stdint.h>
-#include <type_traits>
+#include "rocketchip/optional_param.h"
+#include "flight_state.h"
 #include "../fusion/phase_qr.h"
 
 namespace rc {
@@ -31,21 +32,6 @@ enum class ProfileId : uint8_t {
     kHab        = 1,
     kFreeform   = 2,
     kCount      = 3
-};
-
-// ============================================================================
-// Optional physical parameter (House Rule, 2026-12-08)
-//
-// Separates explicit enable state from a physical quantity so 0 is never
-// overloaded to mean "disabled".
-// JSF AV 103 constraint: T must be a non-bool arithmetic type.
-// ============================================================================
-template <typename T>
-struct OptionalParam {
-    static_assert(std::is_arithmetic_v<T> && !std::is_same_v<T, bool>,
-                  "OptionalParam<T> requires a non-bool arithmetic type");
-    bool enabled;
-    T value;
 };
 
 // ============================================================================
@@ -86,7 +72,7 @@ struct MissionProfile {
     // --- Baro-stationary landing (ESKF-independent) ---
     float baro_landing_rate_threshold_mps;  // |alt rate| threshold for stationary (m/s)
     uint32_t baro_landing_sustain_ms;       // Sustain window for baro-stationary guard
-    uint32_t descent_max_duration_ms;       // Last-resort backstop, 0=disabled
+    OptionalParam<uint32_t> descent_max_duration_ms; // Last-resort backstop (explicit enabled + ms)
 
     // Opening shock, every profile. Specific force above a settled canopy (~1 g)
     // and a drop in NED down-speed. Gravity cannot produce that drop.
@@ -133,9 +119,7 @@ struct MissionProfile {
     float default_lon_deg;              // Longitude for no-GPS WMM lookup
     bool  has_default_location;         // True if default_lat/lon are a real location (explicit, replaces 0,0 sentinel)
 
-    // 0 = MET is time since plug-in. Otherwise the FlightPhase that starts
-    // MET when the vehicle detects it. Launch is FlightPhase::kBoost.
-    uint8_t met_start_phase;
+    MetStartMode met_start_mode;        // kPlugIn or kLaunch (explicit enum; replaces 0 sentinel)
     // True: NASA day/hh:mm:ss (HAB). False: hh:mm:ss only (rocket).
     bool met_show_days;
     bool pio_backup_timer_en;           // WIP (R-39): enable PIO backup deploy timers (default false)

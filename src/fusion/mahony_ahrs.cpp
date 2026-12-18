@@ -63,14 +63,18 @@ Vec3 MahonyAHRS::compute_accel_error(const Vec3& accel) const {
 // ============================================================================
 // compute_mag_error: heading-reference correction term
 // ============================================================================
-Vec3 MahonyAHRS::compute_mag_error(const Vec3& mag_body, float expected_mag,
+Vec3 MahonyAHRS::compute_mag_error(const Vec3& mag_body,
+                                    OptionalParam<float> expected_mag,
                                     bool mag_cal_valid) const {
     if (!mag_cal_valid || mag_body.norm() <= kMagMinNormUt) {
         return Vec3();
     }
     // Mag gate: skip if magnitude deviates beyond +/-15%
-    if (expected_mag > 0.0F) {
-        const float ratio = mag_body.norm() / expected_mag;
+    if (expected_mag.enabled) {
+        if (!std::isfinite(expected_mag.value) || expected_mag.value <= 0.0F) {
+            return Vec3();
+        }
+        const float ratio = mag_body.norm() / expected_mag.value;
         if (ratio < (1.0F - kMagGateFraction) ||
             ratio > (1.0F + kMagGateFraction)) {
             return Vec3();
@@ -94,7 +98,8 @@ Vec3 MahonyAHRS::compute_mag_error(const Vec3& mag_body, float expected_mag,
 // update: Mahony complementary filter step
 // ============================================================================
 void MahonyAHRS::update(const Vec3& accel, const Vec3& gyro,
-                        const Vec3& mag_body, float expected_mag,
+                        const Vec3& mag_body,
+                        OptionalParam<float> expected_mag,
                         bool mag_cal_valid, float dt) {
     if (!initialized_) {
         return;

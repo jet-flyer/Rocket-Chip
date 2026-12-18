@@ -33,6 +33,7 @@ static inline uint32_t time_us_32() { return 0; }
 #endif
 
 #include <atomic>
+#include <cmath>
 #include <math.h>
 
 // ============================================================================
@@ -357,14 +358,20 @@ static void eskf_tick_mag(const shared_sensor_data_t& snap) {
     } else {
         // Heading-only fallback — uses yaw state only
         const calibration_store_t* cal = calibration_manager_get();
-        float expected_mag = ((cal->cal_flags & CAL_STATUS_MAG) != 0)
-                            ? cal->mag.expected_radius : 0.0F;
+        const bool mag_cal_valid = (cal->cal_flags & CAL_STATUS_MAG) != 0;
+        const bool has_expected_mag = mag_cal_valid &&
+                                      std::isfinite(cal->mag.expected_radius) &&
+                                      (cal->mag.expected_radius > 0.0F);
+        const rc::OptionalParam<float> expected_mag{
+            .enabled = has_expected_mag,
+            .value = has_expected_mag ? cal->mag.expected_radius : 0.0F
+        };
         float lat_deg;
         float lon_deg;
         if (snap.gps_valid && snap.gps_fix_type >= 2) {
             lat_deg = static_cast<float>(snap.gps_lat_1e7) * kGpsCountsToDegreesF;
             lon_deg = static_cast<float>(snap.gps_lon_1e7) * kGpsCountsToDegreesF;
-        } else if (g_profile != nullptr) {
+        } else if (g_profile != nullptr && g_profile->has_default_location) {
             lat_deg = g_profile->default_lat_deg;
             lon_deg = g_profile->default_lon_deg;
         } else {
@@ -473,9 +480,14 @@ static void eskf_tick_mahony(const shared_sensor_data_t& snap) {
             float dt = static_cast<float>(dt_us) * kUsToSec;
             rc::Vec3 mag_body = snap.mag_valid ? sensor_to_ned_mag(snap) : rc::Vec3();
             const calibration_store_t* cal = calibration_manager_get();
-            float expected_mag = ((cal->cal_flags & CAL_STATUS_MAG) != 0)
-                                ? cal->mag.expected_radius : 0.0F;
-            bool mag_cal_valid = (cal->cal_flags & CAL_STATUS_MAG) != 0;
+            const bool mag_cal_valid = (cal->cal_flags & CAL_STATUS_MAG) != 0;
+            const bool has_expected_mag = mag_cal_valid &&
+                                          std::isfinite(cal->mag.expected_radius) &&
+                                          (cal->mag.expected_radius > 0.0F);
+            const rc::OptionalParam<float> expected_mag{
+                .enabled = has_expected_mag,
+                .value = has_expected_mag ? cal->mag.expected_radius : 0.0F
+            };
             g_mahony.update(accel, gyro, mag_body, expected_mag, mag_cal_valid, dt);
             if (!g_mahony.healthy()) {
                 g_mahonyInitialized = false;

@@ -915,6 +915,11 @@ if(Python3_Interpreter_FOUND)
     )
     set_tests_properties(scripts_generated_profiles PROPERTIES LABELS "python;audit-cycle")
     add_test(
+        NAME scripts_generate_profile
+        COMMAND ${Python3_EXECUTABLE} scripts/test_generate_profile.py
+        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+    )
+    add_test(
         NAME scripts_rc_test_common
         COMMAND ${Python3_EXECUTABLE} scripts/test__rc_test_common.py
         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
@@ -1038,6 +1043,7 @@ if(Python3_Interpreter_FOUND)
         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
     )
     set_tests_properties(
+        scripts_generate_profile
         scripts_rc_test_common
         scripts_python_compileall
         scripts_fault_force_gate_audit

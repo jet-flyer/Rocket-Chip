@@ -22,6 +22,7 @@
 #include "math/mat.h"
 #include "math/quat.h"
 #include "math/vec3.h"
+#include "rocketchip/optional_param.h"
 
 namespace rc {
 
@@ -330,8 +331,10 @@ struct ESKF {
 
     // Magnetometer heading measurement update.
     // mag_body: calibrated magnetometer reading in body frame (µT).
-    // expected_magnitude: expected field magnitude from cal (µT, 0 = skip
-    //   interference check). Two-tier interference detection (council):
+    // expected_magnitude: OptionalParam<float> expected field magnitude from cal (µT).
+    //   .enabled = false skips the interference check.
+    //   .enabled = true checks magnitude against .value (fails closed if <= 0 or
+    //   non-finite). Two-tier interference detection (council):
     //   >25% deviation inflates R by 10x, >50% hard rejects.
     // declination_rad: magnetic declination (rad, East-positive). Added to
     //   measured magnetic heading so the ESKF tracks true heading.
@@ -341,7 +344,8 @@ struct ESKF {
     // H ≈ [0, 0, 1, 0...0] (yaw-only approximation — see constants block).
     // Returns false if non-finite, magnitude too low, interference reject,
     //   or innovation gated out. Solà (2017) §6.2; Bierman UD scalar P update.
-    bool update_mag_heading(const Vec3& magBody, float expectedMagnitude,
+    bool update_mag_heading(const Vec3& magBody,
+                            OptionalParam<float> expectedMagnitude,
                             float declinationRad = 0.0F);
 
     // 3-axis magnetometer fusion (Stage 3D, IVP-99).
@@ -573,7 +577,8 @@ private:
 
     // Compute effective mag R after interference detection, phase R, and tilt inflation.
     // Returns negative if hard-rejected. tilt is combined roll/pitch magnitude (rad).
-    float compute_mag_r(float magNorm, float expectedMagnitude, float tilt) const;
+    float compute_mag_r(float magNorm, OptionalParam<float> expectedMagnitude,
+                        float tilt) const;
 };
 
 } // namespace rc

@@ -265,6 +265,20 @@ def test_cfg_emitter_includes_pio_enable_keys():
     assert "MAIN_TIMER_EN" in cfg_text
 
 
+def test_cfg_emitter_includes_descent_and_location_enable_keys():
+    """cfg_emitter emits DESCENT_MAX_EN and DEFAULT_LOCATION_EN."""
+    cfg_text = emit({
+        "PROFILE_NAME": "Rocket",
+        "DESCENT_MAX_EN": "ENABLED",
+        "DESCENT_MAX_MS": "900000",
+        "DEFAULT_LOCATION_EN": "ENABLED",
+        "DEFAULT_LAT": "33.0",
+        "DEFAULT_LON": "-97.0",
+    })
+    assert "DESCENT_MAX_EN" in cfg_text
+    assert "DEFAULT_LOCATION_EN" in cfg_text
+
+
 # =============================================================================
 # Run all tests
 # =============================================================================

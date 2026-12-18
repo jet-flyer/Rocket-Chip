@@ -38,6 +38,8 @@ static constexpr float kDt = 0.005f;  // 200 Hz
 // Zero East component means magnetic North = true North, simplifying tests.
 static const Vec3 kMagNed(20.0f, 0.0f, 45.0f);
 static constexpr float kMagExpected = 49.24f;  // sqrt(20²+0²+45²) ≈ 49.24
+static constexpr rc::OptionalParam<float> kMagExpectedOpt{
+    .enabled = true, .value = kMagExpected};
 
 static ESKF make_initialized() {
     ESKF eskf;
@@ -65,7 +67,7 @@ TEST(ESKFMagUpdate, Basic) {
 
     const float P22_before = eskf.P(2, 2);  // Yaw covariance
 
-    bool accepted = eskf.update_mag_heading(mag_b, kMagExpected);
+    bool accepted = eskf.update_mag_heading(mag_b, kMagExpectedOpt);
     EXPECT_TRUE(accepted);
 
     // P[2][2] (yaw uncertainty) should decrease
@@ -94,7 +96,7 @@ TEST(ESKFMagUpdate, WrapPiDiscontinuity) {
     Vec3 mag_b = mag_body_from_quat(q_170neg, kMagNed);
 
     // Should be accepted — the 20° difference is within the gate
-    bool accepted = eskf.update_mag_heading(mag_b, kMagExpected);
+    bool accepted = eskf.update_mag_heading(mag_b, kMagExpectedOpt);
     EXPECT_TRUE(accepted);
 
     // NIS should be reasonable for a ~20° innovation
@@ -120,7 +122,7 @@ TEST(ESKFMagUpdate, SafetyNetGateAccepts90DegError) {
     Quat q_90 = Quat::from_euler(0.0f, 0.0f, kPi / 2.0f);
     Vec3 mag_b = mag_body_from_quat(q_90, kMagNed);
 
-    bool accepted = eskf.update_mag_heading(mag_b, kMagExpected);
+    bool accepted = eskf.update_mag_heading(mag_b, kMagExpectedOpt);
     EXPECT_TRUE(accepted) << "100σ safety-net gate should accept 90° error";
     EXPECT_EQ(eskf.mag_total_accepts_, 1u);
 }
@@ -143,11 +145,11 @@ TEST(ESKFMagUpdate, MagInterferenceInflatesR) {
     Vec3 mag_b_normal = mag_body_from_quat(q_10deg, kMagNed);
 
     // Normal update
-    eskf_normal.update_mag_heading(mag_b_normal, kMagExpected);
+    eskf_normal.update_mag_heading(mag_b_normal, kMagExpectedOpt);
 
     // Interference: scale mag by 1.3x (30% above expected — triggers 25% threshold)
     Vec3 mag_b_scaled = mag_b_normal * 1.3f;
-    eskf_interference.update_mag_heading(mag_b_scaled, kMagExpected);
+    eskf_interference.update_mag_heading(mag_b_scaled, kMagExpectedOpt);
 
     // The interference update should produce less P reduction (weaker correction)
     // because R is inflated. P[2][2] after interference should be larger.
@@ -166,7 +168,7 @@ TEST(ESKFMagUpdate, MagInterferenceHardReject) {
     // Scale mag to 2x expected (100% deviation > 50% threshold)
     Vec3 mag_b = mag_body_from_quat(eskf.q, kMagNed) * 2.0f;
 
-    bool accepted = eskf.update_mag_heading(mag_b, kMagExpected);
+    bool accepted = eskf.update_mag_heading(mag_b, kMagExpectedOpt);
     EXPECT_FALSE(accepted);
 }
 
@@ -192,7 +194,7 @@ TEST(ESKFMagUpdate, HeadingConvergence) {
 
     for (int i = 0; i < 100; ++i) {
         eskf.predict(kAccelStationary, kGyroStationary, kDt);
-        eskf.update_mag_heading(mag_b_true, kMagExpected);
+        eskf.update_mag_heading(mag_b_true, kMagExpectedOpt);
     }
 
     // P[2][2] should have shrunk significantly (>80%)
@@ -217,7 +219,7 @@ TEST(ESKFMagUpdate, CovarianceSymmetry) {
 
     for (int i = 0; i < 100; ++i) {
         eskf.predict(kAccelStationary, kGyroStationary, kDt);
-        eskf.update_mag_heading(mag_b, kMagExpected);
+        eskf.update_mag_heading(mag_b, kMagExpectedOpt);
         // Recompute mag_body for updated q
         mag_b = mag_body_from_quat(eskf.q, kMagNed);
     }
@@ -242,7 +244,7 @@ TEST(ESKFMagUpdate, CovariancePositiveDefinite) {
     for (int i = 0; i < 100; ++i) {
         eskf.predict(kAccelStationary, kGyroStationary, kDt);
         Vec3 mag_b = mag_body_from_quat(eskf.q, kMagNed);
-        eskf.update_mag_heading(mag_b, kMagExpected);
+        eskf.update_mag_heading(mag_b, kMagExpectedOpt);
     }
     eskf.sync_dense_covariance();
 
@@ -267,7 +269,7 @@ TEST(ESKFMagUpdate, NISStatistics) {
         eskf.predict(kAccelStationary, kGyroStationary, kDt);
         if (i % 20 == 0) {
             Vec3 mag_b = mag_body_from_quat(eskf.q, kMagNed);
-            eskf.update_mag_heading(mag_b, kMagExpected);
+            eskf.update_mag_heading(mag_b, kMagExpectedOpt);
         }
     }
 
@@ -281,7 +283,7 @@ TEST(ESKFMagUpdate, NISStatistics) {
             eskf.predict(kAccelStationary, kGyroStationary, kDt);
         }
         Vec3 mag_b = mag_body_from_quat(eskf.q, kMagNed);
-        eskf.update_mag_heading(mag_b, kMagExpected);
+        eskf.update_mag_heading(mag_b, kMagExpectedOpt);
         if (eskf.last_mag_nis_ < kChiSq1_95) {
             below_threshold++;
         }
@@ -303,7 +305,7 @@ TEST(ESKFMagUpdate, RejectsNaN) {
     const float P22_before = eskf.P(2, 2);
 
     Vec3 mag_nan(std::numeric_limits<float>::quiet_NaN(), 20.0f, 45.0f);
-    bool accepted = eskf.update_mag_heading(mag_nan, kMagExpected);
+    bool accepted = eskf.update_mag_heading(mag_nan, kMagExpectedOpt);
     EXPECT_FALSE(accepted);
 
     EXPECT_FLOAT_EQ(eskf.P(2, 2), P22_before);
@@ -317,7 +319,7 @@ TEST(ESKFMagUpdate, RejectsLowMagnitude) {
     ESKF eskf = make_initialized();
 
     Vec3 mag_zero(0.01f, 0.01f, 0.01f);  // ~0.017 µT
-    bool accepted = eskf.update_mag_heading(mag_zero, kMagExpected);
+    bool accepted = eskf.update_mag_heading(mag_zero, kMagExpectedOpt);
     EXPECT_FALSE(accepted);
 }
 
@@ -339,7 +341,7 @@ TEST(ESKFMagUpdate, YawOnlyCorrection) {
     Quat q_20 = Quat::from_euler(0.0f, 0.0f, 20.0f * kPi / 180.0f);
     Vec3 mag_b = mag_body_from_quat(q_20, kMagNed);
 
-    eskf.update_mag_heading(mag_b, kMagExpected);
+    eskf.update_mag_heading(mag_b, kMagExpectedOpt);
 
     Vec3 euler_after = eskf.q.to_euler();
 
@@ -362,16 +364,25 @@ TEST(ESKFMagUpdate, YawOnlyCorrection) {
 }
 
 // ============================================================================
-// Test 13: SkipsInterferenceCheckWhenExpectedZero
-// expected_magnitude = 0 → interference check skipped, update proceeds
+// Test 13: SkipsInterferenceCheckWhenExpectedDisabled
+// expected_magnitude.enabled = false → interference check skipped, update proceeds
 // ============================================================================
-TEST(ESKFMagUpdate, SkipsInterferenceCheckWhenExpectedZero) {
+TEST(ESKFMagUpdate, SkipsInterferenceCheckWhenExpectedDisabled) {
     ESKF eskf = make_initialized();
 
-    // Even with 2x magnitude, should accept if expected_magnitude == 0
+    // Even with 2x magnitude and a nonzero stored value, disabled skips check.
     Vec3 mag_b = mag_body_from_quat(eskf.q, kMagNed) * 2.0f;
-    bool accepted = eskf.update_mag_heading(mag_b, 0.0f);
+    bool accepted = eskf.update_mag_heading(
+        mag_b, {.enabled = false, .value = kMagExpected});
     EXPECT_TRUE(accepted);
+}
+
+TEST(ESKFMagUpdate, RejectsEnabledZeroOrNonFiniteExpectedMag) {
+    ESKF eskf = make_initialized();
+    Vec3 mag_b = mag_body_from_quat(eskf.q, kMagNed);
+    EXPECT_FALSE(eskf.update_mag_heading(mag_b, {.enabled = true, .value = 0.0f}));
+    EXPECT_FALSE(eskf.update_mag_heading(
+        mag_b, {.enabled = true, .value = std::numeric_limits<float>::quiet_NaN()}));
 }
 
 // ============================================================================
@@ -390,7 +401,7 @@ TEST(ESKFMagUpdate, MixedBaroMagUpdates) {
         }
         if (i % 20 == 0) {
             Vec3 mag_b = mag_body_from_quat(eskf.q, kMagNed);
-            eskf.update_mag_heading(mag_b, kMagExpected);
+            eskf.update_mag_heading(mag_b, kMagExpectedOpt);
         }
     }
 
@@ -435,7 +446,8 @@ TEST(ESKFMagUpdate, DeclinationConvergence) {
 
     for (int i = 0; i < 100; ++i) {
         eskf.predict(kAccelStationary, kGyroStationary, kDt);
-        eskf.update_mag_heading(mag_b, expected_mag, declination);
+        eskf.update_mag_heading(
+            mag_b, {.enabled = true, .value = expected_mag}, declination);
     }
 
     // Yaw should converge toward TRUE heading 0°, not magnetic heading -14°.
@@ -457,7 +469,7 @@ TEST(ESKFMagUpdate, RejectsNaNDeclination) {
     Vec3 mag_b = mag_body_from_quat(eskf.q, kMagNed);
 
     bool accepted = eskf.update_mag_heading(
-        mag_b, kMagExpected, std::numeric_limits<float>::quiet_NaN());
+        mag_b, kMagExpectedOpt, std::numeric_limits<float>::quiet_NaN());
     EXPECT_FALSE(accepted);
 
     EXPECT_FLOAT_EQ(eskf.P(2, 2), P22_before);
@@ -490,8 +502,8 @@ TEST(ESKFMagUpdate, TiltInflatesR) {
     float P22_level_before = eskfLevel.P(2, 2);
     float P22_tilted_before = eskfTilted.P(2, 2);
 
-    bool acceptedLevel = eskfLevel.update_mag_heading(magLevel, kMagExpected, 0.0f);
-    bool acceptedTilted = eskfTilted.update_mag_heading(magTilted, kMagExpected, 0.0f);
+    bool acceptedLevel = eskfLevel.update_mag_heading(magLevel, kMagExpectedOpt, 0.0f);
+    bool acceptedTilted = eskfTilted.update_mag_heading(magTilted, kMagExpectedOpt, 0.0f);
 
     EXPECT_TRUE(acceptedLevel) << "Level update should be accepted";
     EXPECT_TRUE(acceptedTilted) << "40° tilt update should still be accepted";
@@ -523,7 +535,7 @@ TEST(ESKFMagUpdate, HighTiltRejects) {
     Vec3 magTilted = mag_body_from_quat(eskf.q, kMagNed);
     float P22_before = eskf.P(2, 2);
 
-    bool accepted = eskf.update_mag_heading(magTilted, kMagExpected, 0.0f);
+    bool accepted = eskf.update_mag_heading(magTilted, kMagExpectedOpt, 0.0f);
     EXPECT_FALSE(accepted) << "70° tilt should be hard-rejected (>60° max)";
 
     // P unchanged — update was rejected
@@ -549,7 +561,7 @@ TEST(ESKFMagUpdate, MagResetAfterSustainedRejection) {
 
     // Feed 50+ rejections via tilt — counter increments but no reset fires
     for (uint32_t i = 0; i < ESKF::kMagResetAfterRejects + 5; ++i) {
-        EXPECT_FALSE(eskf.update_mag_heading(magTilted, kMagExpected, 0.0f));
+        EXPECT_FALSE(eskf.update_mag_heading(magTilted, kMagExpectedOpt, 0.0f));
     }
     EXPECT_EQ(eskf.mag_resets_, 0u) << "Tilt rejects should NOT trigger heading reset";
     EXPECT_EQ(eskf.mag_consecutive_rejects_, ESKF::kMagResetAfterRejects + 5);
@@ -558,7 +570,7 @@ TEST(ESKFMagUpdate, MagResetAfterSustainedRejection) {
     // Return to level — accept resets the consecutive counter
     eskf.q = Quat::from_euler(0.0f, 0.0f, 0.0f);
     Vec3 magLevel = mag_body_from_quat(eskf.q, kMagNed);
-    EXPECT_TRUE(eskf.update_mag_heading(magLevel, kMagExpected, 0.0f))
+    EXPECT_TRUE(eskf.update_mag_heading(magLevel, kMagExpectedOpt, 0.0f))
         << "After return to level, should accept";
     EXPECT_EQ(eskf.mag_consecutive_rejects_, 0u);
     EXPECT_EQ(eskf.mag_total_accepts_, 1u);
@@ -573,7 +585,7 @@ TEST(ESKFMagUpdate, CounterResetBehavior) {
     eskf.invalidate_ud_factors();
 
     Vec3 mag = mag_body_from_quat(eskf.q, kMagNed);
-    EXPECT_TRUE(eskf.update_mag_heading(mag, kMagExpected, 0.0f));
+    EXPECT_TRUE(eskf.update_mag_heading(mag, kMagExpectedOpt, 0.0f));
     EXPECT_EQ(eskf.mag_total_accepts_, 1u);
     EXPECT_EQ(eskf.mag_consecutive_rejects_, 0u);
 
@@ -583,7 +595,7 @@ TEST(ESKFMagUpdate, CounterResetBehavior) {
     Vec3 magTilted = mag_body_from_quat(eskf.q, kMagNed);
 
     for (int i = 0; i < 5; ++i) {
-        EXPECT_FALSE(eskf.update_mag_heading(magTilted, kMagExpected, 0.0f));
+        EXPECT_FALSE(eskf.update_mag_heading(magTilted, kMagExpectedOpt, 0.0f));
     }
     EXPECT_EQ(eskf.mag_consecutive_rejects_, 5u);
     EXPECT_EQ(eskf.mag_total_rejects_, 5u);
@@ -593,7 +605,7 @@ TEST(ESKFMagUpdate, CounterResetBehavior) {
     eskf.P(2, 2) = 0.1f;
     eskf.invalidate_ud_factors();
     mag = mag_body_from_quat(eskf.q, kMagNed);
-    EXPECT_TRUE(eskf.update_mag_heading(mag, kMagExpected, 0.0f));
+    EXPECT_TRUE(eskf.update_mag_heading(mag, kMagExpectedOpt, 0.0f));
     EXPECT_EQ(eskf.mag_consecutive_rejects_, 0u);
     EXPECT_EQ(eskf.mag_total_rejects_, 5u);
     EXPECT_EQ(eskf.mag_total_accepts_, 2u);

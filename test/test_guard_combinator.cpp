@@ -387,3 +387,21 @@ TEST_F(CombinatorTest, ConfidenceTrueDoesNotBlockNormal) {
     uint16_t sig = combinator_set_evaluate(&cs, FlightPhase::kCoast, &ev, lo, kTickMs);
     EXPECT_EQ(sig, SIG_APOGEE) << "Normal firing when confident";
 }
+
+TEST_F(CombinatorTest, BackupTimerDisabledDoesNotFireEvenWhenZero) {
+    cs.combinators[0].backup_timeout_ms = {.enabled = false, .value = 0u};
+    SafetyLockout lo = make_lockout_clear();
+
+    for (uint32_t i = 0; i < 2000; ++i) {
+        uint16_t sig = combinator_set_evaluate(&cs, FlightPhase::kCoast, &ev, lo, kTickMs);
+        ASSERT_EQ(sig, SIG_MAX) << "Disabled backup timer must not fire";
+    }
+}
+
+TEST_F(CombinatorTest, BackupTimerEnabledZeroFiresImmediatelyWhenLockoutsClear) {
+    cs.combinators[0].backup_timeout_ms = {.enabled = true, .value = 0u};
+    SafetyLockout lo = make_lockout_clear();
+
+    uint16_t sig = combinator_set_evaluate(&cs, FlightPhase::kCoast, &ev, lo, kTickMs);
+    EXPECT_EQ(sig, SIG_APOGEE) << "Enabled 0 ms backup timer fires immediately";
+}

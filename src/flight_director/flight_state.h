@@ -53,6 +53,12 @@ enum class FlightPhase : uint8_t {
 // Phase name strings for logging and CLI output
 const char* flight_phase_name(FlightPhase phase);
 
+// Explicit MET origin mode (House Rule, 2026-12-08: replaces 0 = plug-in sentinel).
+enum class MetStartMode : uint8_t {
+    kPlugIn = 0,    // MET counts from board power-on / plug-in
+    kLaunch = 1     // MET starts when FlightPhase::kBoost (launch) is detected
+};
+
 // ============================================================================
 // Fault-handler-observable phase accessor (fault-recovery 2026-05-14, B.3)
 //

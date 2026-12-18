@@ -303,6 +303,7 @@ def _merge_user_values(answers: dict[str, str],
         try:
             lat = float(answers["launch_lat"])
             params["DEFAULT_LAT"] = f"{lat:.1f}"
+            params["DEFAULT_LOCATION_EN"] = "ENABLED"
         except ValueError:
             pass
 
@@ -310,6 +311,7 @@ def _merge_user_values(answers: dict[str, str],
         try:
             lon = float(answers["launch_lon"])
             params["DEFAULT_LON"] = f"{lon:.1f}"
+            params["DEFAULT_LOCATION_EN"] = "ENABLED"
         except ValueError:
             pass
 

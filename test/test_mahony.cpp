@@ -36,6 +36,10 @@ static const Vec3 kAccelLevel(0.0f, 0.0f, -kG);
 // Zero East component means magnetic North = true North.
 static const Vec3 kMagNed(20.0f, 0.0f, 45.0f);
 static constexpr float kMagExpected = 49.24f;  // sqrt(20²+0²+45²)
+static constexpr rc::OptionalParam<float> kMagExpectedOpt{
+    .enabled = true, .value = kMagExpected};
+static constexpr rc::OptionalParam<float> kMagExpectedSkipped{
+    .enabled = false, .value = 0.0f};
 
 // Gyro at rest
 static const Vec3 kGyroZero(0.0f, 0.0f, 0.0f);
@@ -98,7 +102,7 @@ TEST(MahonyAHRS, StationaryConvergence) {
 
     const int steps = static_cast<int>(1.0f / kDt);  // 1 second
     for (int i = 0; i < steps; i++) {
-        m.update(kAccelLevel, kGyroZero, kMagBodyLevel, kMagExpected, true, kDt);
+        m.update(kAccelLevel, kGyroZero, kMagBodyLevel, kMagExpectedOpt, true, kDt);
     }
 
     EXPECT_TRUE(m.healthy());
@@ -122,7 +126,7 @@ TEST(MahonyAHRS, GyroIntegration) {
 
     const int steps = static_cast<int>(1.0f / kDt);
     for (int i = 0; i < steps; i++) {
-        m.update(accel_2g, gyro_yaw, Vec3(), 0.0f, false, kDt);
+        m.update(accel_2g, gyro_yaw, Vec3(), kMagExpectedSkipped, false, kDt);
     }
 
     Vec3 euler = m.q.to_euler();
@@ -144,7 +148,7 @@ TEST(MahonyAHRS, AccelGateRejectsHighG) {
 
     const int steps = static_cast<int>(1.0f / kDt);
     for (int i = 0; i < steps; i++) {
-        m.update(accel_2g, Vec3(), Vec3(), 0.0f, false, kDt);  // no gyro, 2g, no mag
+        m.update(accel_2g, Vec3(), Vec3(), kMagExpectedSkipped, false, kDt);  // no gyro, 2g, no mag
     }
 
     // After 1s with no gyro and 2g accel, attitude should be nearly unchanged
@@ -167,7 +171,7 @@ TEST(MahonyAHRS, MagGateRejectsInterference) {
     // Run for 2s with interfered mag + normal accel (no yaw source)
     const int steps = static_cast<int>(2.0f / kDt);
     for (int i = 0; i < steps; i++) {
-        m.update(kAccelLevel, kGyroZero, mag_interfered, kMagExpected, true, kDt);
+        m.update(kAccelLevel, kGyroZero, mag_interfered, kMagExpectedOpt, true, kDt);
     }
 
     // Attitude should remain near identity (mag gated, accel + correct static)
@@ -187,13 +191,13 @@ TEST(MahonyAHRS, MagGateSkipsIfCalInvalid) {
     // Apply 45° yaw via gyro, then zero gyro + mag_cal_valid=false
     // The mag update should NOT pull yaw back toward 0
     const Vec3 gyro_yaw(0.0f, 0.0f, -kPi / 4.0f);  // 45°/s
-    m.update(kAccelLevel, gyro_yaw, kMagBodyLevel, kMagExpected, false, kDt);
+    m.update(kAccelLevel, gyro_yaw, kMagBodyLevel, kMagExpectedOpt, false, kDt);
     const float yaw_after_rotate = m.q.to_euler().z;
 
     // Now hold still with mag_cal_valid=false for 2s
     const int steps = static_cast<int>(2.0f / kDt);
     for (int i = 0; i < steps; i++) {
-        m.update(kAccelLevel, kGyroZero, kMagBodyLevel, kMagExpected, false, kDt);
+        m.update(kAccelLevel, kGyroZero, kMagBodyLevel, kMagExpectedOpt, false, kDt);
     }
 
     // Yaw should not have converged back (no mag correction)
@@ -212,14 +216,14 @@ TEST(MahonyAHRS, KiSpinCutoff) {
 
     // Pre-run a few steps to let integral settle
     for (int i = 0; i < 10; i++) {
-        m.update(kAccelLevel, kGyroZero, kMagBodyLevel, kMagExpected, true, kDt);
+        m.update(kAccelLevel, kGyroZero, kMagBodyLevel, kMagExpectedOpt, true, kDt);
     }
     const Vec3 integral_before = m.integral_error;
 
     // Now spin at 30°/s (above 20°/s cutoff)
     const Vec3 gyro_spin(0.0f, 0.0f, -30.0f * kPi / 180.0f);
     for (int i = 0; i < 20; i++) {
-        m.update(kAccelLevel, gyro_spin, kMagBodyLevel, kMagExpected, true, kDt);
+        m.update(kAccelLevel, gyro_spin, kMagBodyLevel, kMagExpectedOpt, true, kDt);
     }
     const Vec3 integral_during = m.integral_error;
 
@@ -241,7 +245,7 @@ TEST(MahonyAHRS, StartupKpDecays) {
     const float duration = MahonyAHRS::kStartupDurationS + 1.0f;
     const int steps = static_cast<int>(duration / kDt);
     for (int i = 0; i < steps; i++) {
-        m.update(kAccelLevel, kGyroZero, kMagBodyLevel, kMagExpected, true, kDt);
+        m.update(kAccelLevel, kGyroZero, kMagBodyLevel, kMagExpectedOpt, true, kDt);
     }
 
     // elapsed_s should have advanced past startup window
@@ -278,7 +282,7 @@ TEST(MahonyAHRS, QuatNormStability) {
     const Vec3 gyro_slow(0.05f, 0.03f, 0.02f);  // slow multi-axis rotation
 
     for (int i = 0; i < 10000; i++) {
-        m.update(kAccelLevel, gyro_slow, kMagBodyLevel, kMagExpected, true, kDt);
+        m.update(kAccelLevel, gyro_slow, kMagBodyLevel, kMagExpectedOpt, true, kDt);
     }
 
     EXPECT_TRUE(m.healthy());
@@ -296,4 +300,52 @@ TEST(MahonyAHRS, HealthyRejectsNaN) {
     // Corrupt the quaternion
     m.q.w = std::numeric_limits<float>::quiet_NaN();
     EXPECT_FALSE(m.healthy());
+}
+
+
+TEST(MahonyAHRS, MagGateSkipsWhenExpectedDisabled) {
+    MahonyAHRS m_disabled = make_initialized();
+    MahonyAHRS m_enabled = make_initialized();
+    const Quat q_start = Quat::from_euler(0.0f, 0.0f, 30.0f * kPi / 180.0f);
+    m_disabled.q = q_start;
+    m_disabled.q.normalize();
+    m_enabled.q = q_start;
+    m_enabled.q.normalize();
+    const float yaw_start = m_disabled.q.to_euler().z;
+
+    // 2x expected magnitude: rejected if enabled, accepted when disabled.
+    const Vec3 mag_2x = kMagBodyLevel * 2.0f;
+    const rc::OptionalParam<float> disabled_with_val{
+        .enabled = false, .value = kMagExpected};
+    const int steps = static_cast<int>(1.0f / kDt);
+    for (int i = 0; i < steps; i++) {
+        m_disabled.update(kAccelLevel, kGyroZero, mag_2x, disabled_with_val, true, kDt);
+        m_enabled.update(kAccelLevel, kGyroZero, mag_2x, kMagExpectedOpt, true, kDt);
+    }
+
+    EXPECT_TRUE(m_disabled.healthy());
+    EXPECT_TRUE(m_enabled.healthy());
+    EXPECT_NEAR(m_enabled.q.to_euler().z, yaw_start, 1e-3f)
+        << "Enabled expected_mag must reject 2x mag interference";
+    EXPECT_LT(fabsf(m_disabled.q.to_euler().z), fabsf(yaw_start) - 0.05f)
+        << "Disabled expected_mag must skip the +/-15% gate and pull yaw toward North";
+}
+
+TEST(MahonyAHRS, MagGateFailsClosedWhenEnabledZeroOrNaN) {
+    MahonyAHRS m = make_initialized();
+    m.q = Quat::from_euler(0.0f, 0.0f, 30.0f * kPi / 180.0f);
+    m.q.normalize();
+    const float yaw_start = m.q.to_euler().z;
+
+    const rc::OptionalParam<float> enabled_zero{.enabled = true, .value = 0.0f};
+    const rc::OptionalParam<float> enabled_nan{
+        .enabled = true, .value = std::numeric_limits<float>::quiet_NaN()};
+    for (int i = 0; i < 200; i++) {
+        m.update(kAccelLevel, kGyroZero, kMagBodyLevel, enabled_zero, true, kDt);
+        m.update(kAccelLevel, kGyroZero, kMagBodyLevel, enabled_nan, true, kDt);
+    }
+
+    EXPECT_TRUE(m.healthy());
+    EXPECT_NEAR(m.q.to_euler().z, yaw_start, 0.01f)
+        << "Enabled zero or NaN expected_mag must fail closed without rotating yaw";
 }

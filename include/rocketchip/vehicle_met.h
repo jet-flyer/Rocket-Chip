@@ -11,10 +11,7 @@
 
 namespace rc {
 
-// 0: MET is time since plug-in. Any other value is a FlightPhase.
-// Flight profiles use FlightPhase::kBoost (launch).
-static constexpr uint8_t kMetStartPlugIn = 0;
-
+// Explicit MET start mode enum (replaces 0 = plug-in sentinel).
 struct VehicleMet {
     bool seen;
     bool latched;
@@ -30,10 +27,10 @@ struct VehicleMetSample {
 // First sample is not an edge. Idle and Armed clear a latch so the
 // next detected start can begin again. Abort or fault after the latch
 // keeps the same T0.
-inline VehicleMetSample vehicle_met_step(VehicleMet* state, uint8_t start_phase,
+inline VehicleMetSample vehicle_met_step(VehicleMet* state, MetStartMode start_mode,
                                          uint8_t phase, uint32_t boot_ms) {
     VehicleMetSample out{};
-    if (start_phase == kMetStartPlugIn) {
+    if (start_mode == MetStartMode::kPlugIn) {
         state->seen = true;
         state->prev = phase;
         state->latched = false;
@@ -63,8 +60,9 @@ inline VehicleMetSample vehicle_met_step(VehicleMet* state, uint8_t start_phase,
         out.mission = true;
         return out;
     }
-    const bool crossed = state->prev < start_phase &&
-                         phase >= start_phase &&
+    constexpr uint8_t kLaunchPhase = static_cast<uint8_t>(FlightPhase::kBoost);
+    const bool crossed = state->prev < kLaunchPhase &&
+                         phase >= kLaunchPhase &&
                          phase <= static_cast<uint8_t>(FlightPhase::kLanded);
     state->prev = phase;
     if (crossed) {

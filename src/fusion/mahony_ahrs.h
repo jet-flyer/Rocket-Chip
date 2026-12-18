@@ -16,6 +16,7 @@
 
 #include "math/quat.h"
 #include "math/vec3.h"
+#include "rocketchip/optional_param.h"
 
 namespace rc {
 
@@ -52,7 +53,7 @@ struct MahonyAHRS {
     static constexpr float kAccelGateHigh = 1.1F * 9.80665F;   // ~10.79 m/s²
 
     // Mag gate: reject if magnitude deviates >±15% from expected.
-    // Council tightened from ±25%. Set expected_mag=0 to skip check.
+    // Council tightened from ±25%. Set expected_mag.enabled=false to skip check.
     static constexpr float kMagGateFraction = 0.15F;
     // Init/update skip mag heading when |mag| <= this (µT). Not “zero vector”.
     static constexpr float kMagMinNormUt = 1.0F;
@@ -72,11 +73,12 @@ struct MahonyAHRS {
     // Update attitude estimate.
     // accel, gyro: body-frame IMU readings (m/s², rad/s).
     // mag_body: body-frame calibrated mag reading (µT).
-    // expected_mag: calibrated field magnitude (µT). 0 = skip mag gate.
+    // expected_mag: OptionalParam<float> calibrated field magnitude (µT).
+    //   .enabled = false skips mag gate; .enabled = true fails closed if <= 0 or non-finite.
     // mag_cal_valid: if false, skip mag correction entirely (council addition).
     // dt: seconds; non-finite or <=0 is a no-op.
     void update(const Vec3& accel, const Vec3& gyro,
-                const Vec3& magBody, float expectedMag,
+                const Vec3& magBody, OptionalParam<float> expectedMag,
                 bool magCalValid, float dt);
 
     // Angular divergence between two quaternions (rad).
@@ -97,7 +99,7 @@ private:
 
     // Mag heading-reference error: cross product of measured vs predicted field.
     // Returns zero vector if mag is invalid, too small, or fails gate.
-    Vec3 compute_mag_error(const Vec3& magBody, float expectedMag,
+    Vec3 compute_mag_error(const Vec3& magBody, OptionalParam<float> expectedMag,
                            bool magCalValid) const;
 };
 

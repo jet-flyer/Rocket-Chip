@@ -261,7 +261,7 @@ TEST(ESKFZupt, WorksWithBaroAndMag) {
 
         // Mag at ~10Hz equivalent
         if (i % 20 == 0) {
-            eskf.update_mag_heading(mag_north, 0.0f, 0.0f);
+            eskf.update_mag_heading(mag_north, {.enabled = false, .value = 0.0f}, 0.0f);
         }
     }
 

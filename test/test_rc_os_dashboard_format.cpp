@@ -45,13 +45,13 @@ TEST(DashFormat, VehicleMetFollowsDetectionNotTheStation) {
     const uint8_t boost = static_cast<uint8_t>(rc::FlightPhase::kBoost);
     const uint8_t coast = static_cast<uint8_t>(rc::FlightPhase::kCoast);
     const uint8_t abort = static_cast<uint8_t>(rc::FlightPhase::kAbort);
-    const uint8_t launch = static_cast<uint8_t>(rc::FlightPhase::kBoost);
+    constexpr rc::MetStartMode launch = rc::MetStartMode::kLaunch;
 
     auto joined = rc::vehicle_met_step(&clock, launch, coast, 50000);
     EXPECT_FALSE(joined.mission);
 
     clock = {};
-    auto plug = rc::vehicle_met_step(&clock, rc::kMetStartPlugIn, idle, 4000);
+    auto plug = rc::vehicle_met_step(&clock, rc::MetStartMode::kPlugIn, idle, 4000);
     EXPECT_TRUE(plug.mission);
     EXPECT_EQ(plug.met_ms, 4000U);
 

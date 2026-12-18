@@ -50,6 +50,8 @@ SECTIONS = [
     ("LANDING DETECTION", [
         ("LAND_VEL", "m/s"),
         ("LAND_HOLD_MS", "ms"),
+        ("DESCENT_MAX_EN", "ENABLED or DISABLED"),
+        ("DESCENT_MAX_MS", "ms — last-resort descent backstop"),
     ]),
     ("SAFETY LOCKOUTS", [
         ("DEPLOY_LOCKOUT_MPS", "m/s — max speed for chute deploy"),
@@ -73,6 +75,7 @@ SECTIONS = [
         ("MAIN_TIMER_S", "seconds from ARM"),
     ]),
     ("DEFAULT LOCATION", [
+        ("DEFAULT_LOCATION_EN", "ENABLED or DISABLED"),
         ("DEFAULT_LAT", "degrees North"),
         ("DEFAULT_LON", "degrees East (negative = West)"),
     ]),

@@ -161,7 +161,7 @@ std::vector<RefRow> run_replay(const std::string& input_path) {
         if (!std::isnan(sample.mx) && !std::isnan(sample.my) &&
             !std::isnan(sample.mz)) {
             rc::Vec3 mag_body(sample.mx, sample.my, sample.mz);
-            eskf.update_mag_heading(mag_body, 0.0f, 0.0f);
+            eskf.update_mag_heading(mag_body, {.enabled = false, .value = 0.0f}, 0.0f);
         }
 
         // Bierman leaves dense P lazy; P diagonals only valid after sync.
@@ -364,7 +364,8 @@ TEST(ReplayAidedRegression, VerticalFlightMultiSensorLazyUD) {
         if (!std::isnan(sample.mx) && !std::isnan(sample.my) &&
             !std::isnan(sample.mz)) {
             eskf.update_mag_heading(
-                rc::Vec3(sample.mx, sample.my, sample.mz), 0.0f, 0.0f);
+                rc::Vec3(sample.mx, sample.my, sample.mz),
+                {.enabled = false, .value = 0.0f}, 0.0f);
         }
 
         ASSERT_TRUE(eskf.healthy()) << "Unhealthy at step " << step;
@@ -483,7 +484,8 @@ TEST(ReplayAidedRegression, ConstTurnTruthSeededWithMag) {
             !std::isnan(sample.mx) && !std::isnan(sample.my) &&
             !std::isnan(sample.mz)) {
             eskf.update_mag_heading(
-                rc::Vec3(sample.mx, sample.my, sample.mz), 0.0f, 0.0f);
+                rc::Vec3(sample.mx, sample.my, sample.mz),
+                {.enabled = false, .value = 0.0f}, 0.0f);
         }
 
         ASSERT_TRUE(eskf.healthy()) << "Unhealthy at step " << step;

@@ -68,6 +68,10 @@ TEST(MissionProfileRocket, TimeoutsMatchCfg) {
     EXPECT_EQ(rc::kDefaultRocketProfile.abort_timeout_ms, 300000u);
     EXPECT_EQ(rc::kDefaultRocketProfile.coast_timeout_ms, 15000u);
     EXPECT_FLOAT_EQ(rc::kDefaultRocketProfile.los_timeout_s, 7.0f);
+    EXPECT_TRUE(rc::kDefaultRocketProfile.descent_max_duration_ms.enabled);
+    EXPECT_EQ(rc::kDefaultRocketProfile.descent_max_duration_ms.value, 900000u);
+    EXPECT_TRUE(rc::kDefaultRocketProfile.has_default_location);
+    EXPECT_EQ(rc::kDefaultRocketProfile.met_start_mode, rc::MetStartMode::kLaunch);
 }
 
 TEST(MissionProfileRocket, SafetyLockoutsMatchCfg) {
@@ -122,6 +126,10 @@ TEST(MissionProfileHab, RequiresGpsAndRadio) {
 TEST(MissionProfileHab, LongerArmedTimeout) {
     EXPECT_GT(rc::kHabProfile.armed_timeout_ms,
               rc::kDefaultRocketProfile.armed_timeout_ms);
+    EXPECT_TRUE(rc::kHabProfile.descent_max_duration_ms.enabled);
+    EXPECT_EQ(rc::kHabProfile.descent_max_duration_ms.value, 3600000u);
+    EXPECT_TRUE(rc::kHabProfile.has_default_location);
+    EXPECT_EQ(rc::kHabProfile.met_start_mode, rc::MetStartMode::kLaunch);
 }
 
 // ============================================================================
@@ -143,6 +151,7 @@ TEST(MissionProfileStruct, NoPointers) {
     // Opening-shock fields: 2 floats + uint32.
     // OptionalParam<float> (R-39 knock-on): +8 bytes for two enabled flags + padding.
     // Step 3c: +4 bytes for los_timeout_s.
+    // Easy Fix 4: +4 bytes for OptionalParam<uint32_t> descent_max_duration_ms.
     EXPECT_LE(sizeof(rc::MissionProfile), 428u);
 }
 
@@ -169,7 +178,7 @@ TEST(MissionProfileStruct, ProfileIdCount) {
 
 // ============================================================================
 // OptionalParam<T> Instantiation Tests (JSF AV Rule 102)
-// Concrete instantiations in firmware: OptionalParam<float>
+// Concrete instantiations in firmware: OptionalParam<float>, OptionalParam<uint32_t>
 // ============================================================================
 
 TEST(OptionalParamFloat, DisabledPreservesStoredValue) {
@@ -193,4 +202,27 @@ TEST(OptionalParamFloat, StandardLayoutAndTriviallyCopyable) {
     static_assert(std::is_standard_layout_v<rc::OptionalParam<float>>,
                   "OptionalParam<float> must stay standard-layout");
     EXPECT_EQ(sizeof(rc::OptionalParam<float>), 8u);
+}
+
+TEST(OptionalParamUint32, DisabledPreservesStoredValue) {
+    constexpr rc::OptionalParam<uint32_t> kParam{.enabled = false, .value = 900000u};
+    EXPECT_FALSE(kParam.enabled);
+    EXPECT_EQ(kParam.value, 900000u);
+}
+
+TEST(OptionalParamUint32, EnabledZeroDistinctFromDisabledZero) {
+    constexpr rc::OptionalParam<uint32_t> kEnabledZero{.enabled = true, .value = 0u};
+    constexpr rc::OptionalParam<uint32_t> kDisabledZero{.enabled = false, .value = 0u};
+    EXPECT_TRUE(kEnabledZero.enabled);
+    EXPECT_FALSE(kDisabledZero.enabled);
+    EXPECT_EQ(kEnabledZero.value, 0u);
+    EXPECT_EQ(kDisabledZero.value, 0u);
+}
+
+TEST(OptionalParamUint32, StandardLayoutAndTriviallyCopyable) {
+    static_assert(std::is_trivially_copyable_v<rc::OptionalParam<uint32_t>>,
+                  "OptionalParam<uint32_t> must stay trivially copyable");
+    static_assert(std::is_standard_layout_v<rc::OptionalParam<uint32_t>>,
+                  "OptionalParam<uint32_t> must stay standard-layout");
+    EXPECT_EQ(sizeof(rc::OptionalParam<uint32_t>), 8u);
 }

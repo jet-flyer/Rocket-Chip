@@ -23,8 +23,8 @@ from pathlib import Path
 # ============================================================================
 # Field definitions: (cfg_name, cpp_field, type, validation)
 #
-# Types: 'float', 'uint32', 'bool', 'opt_float'
-# Validation: (min, max) for scalars, (en_cfg_key, min, max) for opt_float, None for bools
+# Types: 'float', 'uint32', 'bool', 'opt_float', 'opt_uint32'
+# Validation: (min, max) for scalars, (en_cfg_key, min, max) for opt_*, None for bools
 # ============================================================================
 FIELDS = [
     # IMPORTANT: Order must match MissionProfile struct declaration in
@@ -50,7 +50,7 @@ FIELDS = [
     # Baro-stationary landing detection (IVP-120)
     ('BARO_LAND_RATE_MPS',  'baro_landing_rate_threshold_mps', 'float',  (0.05, 5.0)),
     ('BARO_LAND_HOLD_MS',   'baro_landing_sustain_ms',        'uint32', (500, 60000)),
-    ('DESCENT_MAX_MS',      'descent_max_duration_ms',        'uint32', (0, 36000000)),
+    ('DESCENT_MAX_MS',      'descent_max_duration_ms',        'opt_uint32', ('DESCENT_MAX_EN', 1000, 36000000)),
     # Opening shock. Spike is specific force; delta-V is a drop in descent speed.
     ('CHUTE_SPIKE_MPS2',    'chute_spike_mps2',           'float',  (10.0, 200.0)),
     ('CHUTE_DELTAV_MPS',    'chute_deltav_mps',           'float',  (0.5, 50.0)),
@@ -220,6 +220,26 @@ def validate_and_convert(params):
                         f'[{min_val}, {max_val}]')
                 result[cpp_field] = ('opt_float', (enabled, val))
 
+            elif ftype == 'opt_uint32':
+                en_key, min_val, max_val = bounds
+                if en_key not in params or not params[en_key]:
+                    errors.append(f'Missing required enable field: {en_key}')
+                    continue
+                en_raw = params[en_key][0].upper()
+                if en_raw not in ('ENABLED', 'DISABLED'):
+                    errors.append(
+                        f'{en_key} = {params[en_key][0]}: must be ENABLED or DISABLED')
+                    continue
+                enabled = (en_raw == 'ENABLED')
+                val = int(raw)
+                if val < 0:
+                    errors.append(f'{cfg_name} = {val}: must be non-negative')
+                elif enabled and (val < min_val or val > max_val):
+                    errors.append(
+                        f'{cfg_name} = {val}: when {en_key} is ENABLED, must be in '
+                        f'[{min_val}, {max_val}]')
+                result[cpp_field] = ('opt_uint32', (enabled, val))
+
         except ValueError:
             errors.append(f'{cfg_name} = {raw}: invalid {ftype} value')
 
@@ -291,24 +311,56 @@ def validate_and_convert(params):
 
     # Check for unknown fields
     known = {f[0] for f in FIELDS}
-    known.update(f[3][0] for f in FIELDS if f[2] == 'opt_float')
+    known.update(f[3][0] for f in FIELDS if f[2] in ('opt_float', 'opt_uint32'))
     known.update(f[0] for f in QR_FIELDS)
     known.update(f[0] for f in RADIO_FIELDS)
     known.add('RADIO_MODEM')
     known.add('QR_RAMP_STEPS')
+    known.add('DEFAULT_LOCATION_EN')
     known.add('MET_START')
     known.add('MET_DAYS')
     known.add('PIO_BACKUP_TIMER')
-    met_raw = '0'
+
+    # Explicit DEFAULT_LOCATION_EN (replaces old 0,0 sentinel)
+    default_loc_en = False
+    if 'DEFAULT_LOCATION_EN' not in params or not params['DEFAULT_LOCATION_EN']:
+        errors.append('Missing required enable field: DEFAULT_LOCATION_EN')
+    else:
+        loc_en_raw = params['DEFAULT_LOCATION_EN'][0].upper()
+        if loc_en_raw not in ('ENABLED', 'DISABLED'):
+            errors.append(
+                f'DEFAULT_LOCATION_EN = {params["DEFAULT_LOCATION_EN"][0]}: '
+                f'must be ENABLED or DISABLED')
+        else:
+            default_loc_en = (loc_en_raw == 'ENABLED')
+    if 'default_lat_deg' in result and 'default_lon_deg' in result:
+        dlat = result['default_lat_deg'][1]
+        dlon = result['default_lon_deg'][1]
+        if not math.isfinite(dlat):
+            errors.append(f'DEFAULT_LAT = {dlat}: must be finite')
+        elif default_loc_en and (dlat < -90.0 or dlat > 90.0):
+            errors.append(
+                f'DEFAULT_LAT = {dlat}: when DEFAULT_LOCATION_EN is ENABLED, '
+                f'must be in [-90.0, 90.0]')
+        if not math.isfinite(dlon):
+            errors.append(f'DEFAULT_LON = {dlon}: must be finite')
+        elif default_loc_en and (dlon < -180.0 or dlon > 180.0):
+            errors.append(
+                f'DEFAULT_LON = {dlon}: when DEFAULT_LOCATION_EN is ENABLED, '
+                f'must be in [-180.0, 180.0]')
+    result['has_default_location'] = ('bool', default_loc_en)
+
+    met_raw = 'plug_in'
     if 'MET_START' in params and params['MET_START']:
         met_raw = params['MET_START'][0].lower()
-    if met_raw in ('launch', 'boost', '2'):
-        result['met_start_phase'] = ('uint8', 2)
-    elif met_raw in ('0', 'plug', 'boot', 'none'):
-        result['met_start_phase'] = ('uint8', 0)
+    if met_raw in ('launch', 'boost'):
+        result['met_start_mode'] = ('met_mode', 'MetStartMode::kLaunch')
+    elif met_raw in ('plug_in', 'plug', 'boot'):
+        result['met_start_mode'] = ('met_mode', 'MetStartMode::kPlugIn')
     else:
-        errors.append(f'MET_START = {met_raw}: use launch or 0')
-        result['met_start_phase'] = ('uint8', 0)
+        errors.append(
+            f'MET_START = {met_raw}: use launch or plug_in (numeric 0 is disallowed)')
+        result['met_start_mode'] = ('met_mode', 'MetStartMode::kPlugIn')
     days_raw = '0'
     if 'MET_DAYS' in params and params['MET_DAYS']:
         days_raw = params['MET_DAYS'][0].lower()
@@ -490,13 +542,17 @@ def generate_header(name, values, qr_data, ramp_steps, cfg_path, symbol,
             lines.append(
                 f'    .{cpp_field} = {{.enabled = {"true" if en else "false"}, '
                 f'.value = {fval}f}},')
+        elif ftype == 'opt_uint32':
+            en, uval = val
+            lines.append(
+                f'    .{cpp_field} = {{.enabled = {"true" if en else "false"}, '
+                f'.value = {uval}}},')
 
-    # has_default_location: derived — true iff a real default location is configured
-    # (replaces the old 0,0 float-equality sentinel; JSF AV 202 / no float ==).
-    _dlat = values['default_lat_deg'][1] or 0
-    _dlon = values['default_lon_deg'][1] or 0
-    lines.append(f'    .has_default_location = {"true" if (_dlat != 0 or _dlon != 0) else "false"},')
-    lines.append(f'    .met_start_phase = {values["met_start_phase"][1]},')
+    # has_default_location: explicit DEFAULT_LOCATION_EN key (replaces old 0,0 sentinel)
+    lines.append(
+        f'    .has_default_location = '
+        f'{"true" if values["has_default_location"][1] else "false"},')
+    lines.append(f'    .met_start_mode = {values["met_start_mode"][1]},')
     lines.append(f'    .met_show_days = {"true" if values["met_show_days"][1] else "false"},')
     lines.append(f'    .pio_backup_timer_en = {"true" if values["pio_backup_timer_en"][1] else "false"},')
 
@@ -526,6 +582,14 @@ def generate_header(name, values, qr_data, ramp_steps, cfg_path, symbol,
     lines.append(f'static_assert(!({symbol}.drogue_timer_s.enabled && {symbol}.main_timer_s.enabled) ||')
     lines.append(f'              {symbol}.main_timer_s.value > {symbol}.drogue_timer_s.value,')
     lines.append(f'              "MAIN_TIMER_S must exceed DROGUE_TIMER_S when both are ENABLED");')
+    lines.append(f'static_assert({symbol}.coast_timeout_ms > 0,')
+    lines.append(f'              "COAST_TIMEOUT_MS must be positive");')
+    lines.append(f'static_assert({symbol}.main_backup_ms > 0,')
+    lines.append(f'              "MAIN_BACKUP_MS must be positive");')
+    lines.append(f'static_assert(!{symbol}.descent_max_duration_ms.enabled || {symbol}.descent_max_duration_ms.value > 0,')
+    lines.append(f'              "DESCENT_MAX_MS must be positive when DESCENT_MAX_EN is ENABLED");')
+    lines.append(f'static_assert(!{symbol}.has_default_location || ({symbol}.default_lat_deg >= -90.0f && {symbol}.default_lat_deg <= 90.0f && {symbol}.default_lon_deg >= -180.0f && {symbol}.default_lon_deg <= 180.0f),')
+    lines.append(f'              "DEFAULT_LAT/LON out of range when DEFAULT_LOCATION_EN is ENABLED");')
     # Emit RadioConfig (IVP-96)
     sf, bw, cr = _derive_rf_params(radio_cfg)
     protocol_enum = 'EncoderType::kCcsds' if radio_cfg['RADIO_PROTOCOL'] == 0 else 'EncoderType::kMavlink'

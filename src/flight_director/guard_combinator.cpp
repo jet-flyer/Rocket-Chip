@@ -24,7 +24,7 @@ struct CombinatorSpec {
     const GuardId* ids;
     uint8_t n;
     uint16_t signal;
-    uint32_t backup_ms;
+    OptionalParam<uint32_t> backup_timeout_ms;
     uint16_t phases;
 };
 
@@ -33,7 +33,7 @@ static void init_combinator(GuardCombinator& c, const CombinatorSpec& spec) {
     c.num_guards = (spec.n > 4) ? 4 : spec.n;
     for (uint8_t i = 0; i < c.num_guards; ++i) { c.guard_ids[i] = spec.ids[i]; }
     c.signal = spec.signal;
-    c.backup_timeout_ms = spec.backup_ms;
+    c.backup_timeout_ms = spec.backup_timeout_ms;
     c.valid_phases = spec.phases;
     c.elapsed_ms = 0;
     c.fired = false;
@@ -50,7 +50,8 @@ void combinator_set_init(CombinatorSet* cs, const MissionProfile& profile) {
             ? CombinatorType::kAnd : CombinatorType::kOr;
         init_combinator(cs->combinators[cs->num_combinators],
                         {type, apogee_guards, 2,
-                         SIG_APOGEE, profile.coast_timeout_ms,
+                         SIG_APOGEE,
+                         OptionalParam<uint32_t>{.enabled = true, .value = profile.coast_timeout_ms},
                          phase_bit(FlightPhase::kCoast)});
         ++cs->num_combinators;
     }
@@ -60,7 +61,8 @@ void combinator_set_init(CombinatorSet* cs, const MissionProfile& profile) {
         GuardId main_guards[] = { GuardId::kMainDeploy };
         init_combinator(cs->combinators[cs->num_combinators],
                         {CombinatorType::kOr, main_guards, 1,
-                         SIG_MAIN_DEPLOY, profile.main_backup_ms,
+                         SIG_MAIN_DEPLOY,
+                         OptionalParam<uint32_t>{.enabled = true, .value = profile.main_backup_ms},
                          phase_bit(FlightPhase::kDrogueDescent)});
         ++cs->num_combinators;
     }
@@ -142,7 +144,7 @@ static uint16_t evaluate_one_combinator(GuardCombinator& c, uint16_t phase_mask,
 
     // Layer 3: Timer backup (requires lockouts clear, or ESKF-unhealthy
     // bypasses velocity lockout per Council A2)
-    if (c.backup_timeout_ms > 0 && c.elapsed_ms >= c.backup_timeout_ms) {
+    if (c.backup_timeout_ms.enabled && c.elapsed_ms >= c.backup_timeout_ms.value) {
         bool lockout_clear_for_timer = !t_locked &&
             (!vel_locked || !lockout.eskf_healthy);
 

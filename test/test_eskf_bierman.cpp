@@ -469,8 +469,8 @@ TEST(ESKFBierman, LongMagAidingStaysFinite) {
 
     for (int32_t i = 0; i < 2500; ++i) {
         eskf.predict(kAccelStationary, kGyroStationary, kDt);
-        // expected_magnitude=0 skips interference hard-reject (replay pattern)
-        eskf.update_mag_heading(mag_body, 0.0f, 0.0f);
+        // expected_magnitude disabled skips interference hard-reject (replay pattern)
+        eskf.update_mag_heading(mag_body, {.enabled = false, .value = 0.0f}, 0.0f);
         if ((i % 100) == 99) {
             eskf.sync_dense_covariance();
             for (int32_t j = 0; j < 15; ++j) {
