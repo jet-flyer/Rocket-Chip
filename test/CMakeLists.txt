@@ -1213,3 +1213,13 @@ if(Python3_FOUND)
 else()
     message(WARNING "Python 3 interpreter not found - skipping the Prox (STARS) tests")
 endif()
+
+# JSF AV 101-106 remediation (T-4, T-7): evt_cast<E> and DEBUG-enabled rc_debug.h
+add_executable(test_template_safety test_template_safety.cpp)
+target_include_directories(test_template_safety PRIVATE
+    ${CMAKE_SOURCE_DIR}/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/host_stubs
+    ${CMAKE_SOURCE_DIR}/lib/qep)
+target_compile_definitions(test_template_safety PRIVATE DEBUG)
+target_link_libraries(test_template_safety PRIVATE qep rc_log GTest::gtest_main)
+gtest_discover_tests(test_template_safety)

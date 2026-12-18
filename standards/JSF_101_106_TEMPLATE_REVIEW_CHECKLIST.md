@@ -86,5 +86,6 @@ Enumerate every concrete instantiation built across host tests and flight images
 
 ## 4. Inspection Verdict & Sign-Off
 
-- **Inspection result:** `PASS` / `PASS WITH EXCEPTIONS` / `FAIL`
+- **Inspection result:** `PASS` / `PARTIAL` (open rework — not an approved deviation) / `FAIL`
+  - *Terminology note:* `PARTIAL` follows `standards/STANDARDS_AUDIT.md` (mandatory `Shall` rules pass; `Should` or minor rework items remain open) and never grants a standards deviation. Only explicit owner sign-off adds a row to `standards/ACCEPTED_STANDARDS_DEVIATIONS.md`.
 - **Human sign-off (Nathan):** `<Pending / Approved YYYY-MM-DD>`

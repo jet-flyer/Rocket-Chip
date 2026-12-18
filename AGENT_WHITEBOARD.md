@@ -287,9 +287,9 @@ Move remaining `0 = disabled` and `0 = skip` sites under the new House Rule in `
 
 Audit `scripts/config_wizard/` against current `profiles/*.cfg`, `scripts/generate_profile.py`, `docs/ADVANCED_SETTINGS.md`, and terminal UX. The wizard has not had a full pass in a while and needs end-to-end verification before recommending it for field profiles.
 
-### Targeted JSF 101-106 audit of existing C++ templates (Nathan, 2026-12-08)
+### Full standards audit (post-FSK) (2026-12-18)
 
-Run a targeted inspection of existing `src/` templates under JSF AV Rules 101-106 before the next milestone audit. `docs/audits/STANDARDS_AUDIT_2026-02-07.md:138` predated C++20 and marked templates N/A. Targets: `src/math/mat.h`, `src/logging/record_ring.h`, `src/flight_director/flight_actions.h`, `src/calibration/lm_solver.h`, `src/logging/crc32.h`, and `src/log/rc_log.cpp`. Use `standards/JSF_101_106_TEMPLATE_REVIEW_CHECKLIST.md`.
+Now that the FSK continuous-bitstream overhaul is closed (`2026-12-17`), run a full master standards audit across RocketChip (`src/`, `include/`, `pio/`, generated `STARS` radio/prox statecharts, and `starcom/` templates). `docs/audits/TEMPLATE_AUDIT_JSF_101_106_2026-12-18.md` closed RocketChip `src/`/`include/` template items `T-1`..`T-7` cleanly (`PASS`, `1,589/1,589` host tests, pending owner sign-off and push-gate bench). Still in scope: `starcom/` templates, `clang-tidy config defects (PR-2 / PR-1b)`, and `Two JSF rules broken with no stated reason: braces and names`.
 
 ## Later
 

@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <cstring>
 #include <span>
+#include <type_traits>
 
 #include "rocketchip/ao_signals.h"
 #include "starcom_adapt/prox_link_session.h"
@@ -66,6 +67,10 @@ inline bool drain_frames(starcom_adapt::BytePump& pump,
                          std::uint8_t cap,
                          Post&& post,
                          Sel&& on_selected) {
+    static_assert(std::is_invocable_v<Post, RadioTxEvt*>,
+                  "Post must be callable with RadioTxEvt*");
+    static_assert(std::is_invocable_v<Sel>,
+                  "Sel must be callable with no arguments");
     bool posted = false;
     for (std::uint8_t i = 0U; i < cap; ++i) {
         if (!ring.room()) {

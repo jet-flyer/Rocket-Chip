@@ -18,6 +18,7 @@
 #include <math.h>
 #include <stdarg.h>
 #include <string.h>
+#include <type_traits>
 
 #include "etl/string.h"
 #include "etl/to_string.h"
@@ -141,19 +142,34 @@ etl::format_spec build_etl_spec(const ParsedSpec& spec, bool is_hex_upper, bool 
 // prepend the sign-char manually for non-negative values.
 template <typename T>
 void format_signed_int(etl::istring& out, T value, const ParsedSpec& spec) {
+    static_assert(std::is_signed_v<T> && std::is_integral_v<T>,
+                  "format_signed_int requires a signed integral type");
+    const char sign = (value >= T{0})
+        ? (spec.force_sign ? '+' : (spec.space_sign ? ' ' : '\0'))
+        : '\0';
     etl::format_spec fmt = build_etl_spec(spec, false, false);
-    if (value >= T{0}) {
-        // Handle leading sign char for + and ' ' flags by reducing the
-        // effective width by 1 and pre-appending the char.
-        if (spec.force_sign) {
-            out.push_back('+');
-            if (fmt.get_width() > 0U) { fmt.width(fmt.get_width() - 1U); }
-        } else if (spec.space_sign) {
-            out.push_back(' ');
-            if (fmt.get_width() > 0U) { fmt.width(fmt.get_width() - 1U); }
-        }
+    if (sign == '\0') {
+        etl::to_string(value, out, fmt, true);
+        return;
     }
-    etl::to_string(value, out, fmt, true);
+    etl::string<32> digits;
+    fmt.width(0U);
+    etl::to_string(value, digits, fmt, true);
+    const size_t total = 1U + digits.size();
+    const size_t pad = (spec.width > total) ? (spec.width - total) : 0U;
+    if (spec.left_align) {
+        out.push_back(sign);
+        out.append(digits.data(), digits.size());
+        for (size_t i = 0; i < pad; ++i) { out.push_back(' '); }
+    } else if (spec.zero_pad) {
+        out.push_back(sign);
+        for (size_t i = 0; i < pad; ++i) { out.push_back('0'); }
+        out.append(digits.data(), digits.size());
+    } else {
+        for (size_t i = 0; i < pad; ++i) { out.push_back(' '); }
+        out.push_back(sign);
+        out.append(digits.data(), digits.size());
+    }
 }
 
 // Format a string with width/alignment.

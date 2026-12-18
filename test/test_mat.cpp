@@ -391,3 +391,29 @@ TEST(MatTest, StateIndicesAreContiguous) {
     EXPECT_EQ(rc::eskf::kIdxBaroBias - rc::eskf::kIdxWindNE, 2);  // wind is 2 states
     EXPECT_EQ(rc::eskf::kStateSize - rc::eskf::kIdxBaroBias, 1);   // baro_bias is 1 state
 }
+
+TEST(MatTest, Mat24AndVec24DirectOperations) {
+    static_assert(sizeof(rc::Mat24) == 24U * 24U * sizeof(float), "Mat24 size");
+    static_assert(sizeof(rc::Vec24) == 24U * sizeof(float), "Vec24 size");
+
+    rc::Mat24 m = rc::Mat24::identity();
+    EXPECT_TRUE(m.diagonal_positive());
+    EXPECT_TRUE(m.is_finite());
+    EXPECT_NEAR(m.trace(), 24.0f, kTol);
+
+    m.set_zero();
+    EXPECT_FALSE(m.diagonal_positive());
+    EXPECT_NEAR(m.trace(), 0.0f, kTol);
+
+    m.set_identity();
+    m(0, 23) = 2.0f;
+    rc::Vec24 v;
+    for (int32_t i = 0; i < 24; ++i) {
+        v(i, 0) = static_cast<float>(i + 1);
+    }
+    const rc::Vec24 out = m * v;
+    EXPECT_NEAR(out(0, 0), 1.0f + 2.0f * 24.0f, kTol);
+    for (int32_t i = 1; i < 24; ++i) {
+        EXPECT_NEAR(out(i, 0), v(i, 0), kTol);
+    }
+}

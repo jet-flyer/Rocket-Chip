@@ -172,6 +172,29 @@ TEST(RecordRing, RejectsOversizedAndEmpty) {
     EXPECT_TRUE(ring.empty());
 }
 
+TEST(RecordRing, RejectsNullAndZeroLimitPreservingState) {
+    RecordRing<3, 4> ring;
+    EXPECT_FALSE(ring.push(nullptr, 1));
+    EXPECT_EQ(ring.front(nullptr), nullptr);
+    EXPECT_TRUE(ring.empty());
+
+    const uint8_t rec1[2] = {0x11U, 0x22U};
+    const uint8_t big[5] = {};
+    ASSERT_TRUE(ring.push(rec1, 2));
+    EXPECT_EQ(ring.size(), 1U);
+
+    // Invalid push_keep_newest calls must fail without evicting existing records.
+    EXPECT_FALSE(ring.push_keep_newest(rec1, 2, 0U));
+    EXPECT_FALSE(ring.push_keep_newest(nullptr, 2, 1U));
+    EXPECT_FALSE(ring.push_keep_newest(big, 5, 1U));
+    EXPECT_EQ(ring.size(), 1U);
+
+    const uint8_t* data = ring.front(nullptr);
+    ASSERT_NE(data, nullptr);
+    EXPECT_EQ(data[0], 0x11U);
+    EXPECT_EQ(data[1], 0x22U);
+}
+
 namespace {
 // 3 g at ±16 g (2048 LSB/g), 100 ms hold, 10 x 4444 us gap limit.
 constexpr AccelTriggerConfig kTrig = {6144U, 100000U, 44440U};

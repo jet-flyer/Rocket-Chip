@@ -7,6 +7,8 @@
 #ifndef ROCKETCHIP_RC_DEBUG_H
 #define ROCKETCHIP_RC_DEBUG_H
 
+#include <type_traits>
+
 #include "pico/time.h"
 #include "rocketchip/rc_log.h"
 
@@ -21,18 +23,30 @@ namespace dbg_impl {
 
 template<typename... Args>
 inline void print(const char* fmt, Args... args) {
+    static_assert((std::is_trivial_v<Args> && ...),
+                  "DBG_PRINT/DBG_ERROR arguments must be trivial for varargs");
     if constexpr (kDebugEnabled) {
         rc::rc_log("[%lu] ", (unsigned long)time_us_32());
-        rc::rc_log(fmt, args...);
+        if constexpr (sizeof...(Args) == 0U) {
+            rc::rc_log("%s", fmt);
+        } else {
+            rc::rc_log(fmt, args...);
+        }
         rc::rc_log("\n");
     }
 }
 
 template<typename... Args>
 inline void error(const char* fmt, Args... args) {
+    static_assert((std::is_trivial_v<Args> && ...),
+                  "DBG_PRINT/DBG_ERROR arguments must be trivial for varargs");
     if constexpr (kDebugEnabled) {
         rc::rc_log("[%lu] ERROR: ", (unsigned long)time_us_32());
-        rc::rc_log(fmt, args...);
+        if constexpr (sizeof...(Args) == 0U) {
+            rc::rc_log("%s", fmt);
+        } else {
+            rc::rc_log(fmt, args...);
+        }
         rc::rc_log("\n");
     }
 }

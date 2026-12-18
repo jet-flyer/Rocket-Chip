@@ -294,3 +294,33 @@ TEST(RcLog, BenchSimAbort) {
     EXPECT_EQ(captured(),
               libc_format("[FD] ABORT from %s\n", "BOOST"));
 }
+
+// ============================================================================
+// JSF AV 102 — signed long, long long, and force/space sign flags
+// ============================================================================
+
+TEST(RcLog, SignedLong) {
+    rc::rc_log_test::host_capture_reset();
+    rc::rc_log("%ld %ld %ld", 123456L, -123456L, 0L);
+    EXPECT_EQ(captured(), libc_format("%ld %ld %ld", 123456L, -123456L, 0L));
+}
+
+TEST(RcLog, SignedLongLong) {
+    constexpr long long kBig = 1234567890123LL;
+    rc::rc_log_test::host_capture_reset();
+    rc::rc_log("%lld %lld %lld", kBig, -kBig, 0LL);
+    EXPECT_EQ(captured(), libc_format("%lld %lld %lld", kBig, -kBig, 0LL));
+}
+
+TEST(RcLog, SignedForceAndSpaceFlags) {
+    constexpr long long kBig = 4200000000000LL;
+    rc::rc_log_test::host_capture_reset();
+    rc::rc_log("%+d %+d %+d|% d % d % d", 7, -7, 0, 7, -7, 0);
+    EXPECT_EQ(captured(),
+              libc_format("%+d %+d %+d|% d % d % d", 7, -7, 0, 7, -7, 0));
+
+    rc::rc_log_test::host_capture_reset();
+    rc::rc_log("%+ld|% lld|%+6d|%+06d|%-+6d", 99L, kBig, 5, 5, 5);
+    EXPECT_EQ(captured(),
+              libc_format("%+ld|% lld|%+6d|%+06d|%-+6d", 99L, kBig, 5, 5, 5));
+}

@@ -17,6 +17,7 @@ namespace rc {
 
 template <int32_t Rows, int32_t Cols>
 struct Mat {
+    static_assert(Rows > 0 && Cols > 0, "Mat dimensions must be positive");
     float data[Rows][Cols]{};
 
     // Element access
@@ -69,6 +70,7 @@ struct Mat {
     // Matrix multiply: (Rows x Cols) * (Cols x P) -> (Rows x P)
     template <int32_t P>
     Mat<Rows, P> operator*(const Mat<Cols, P>& rhs) const {
+        static_assert(P > 0, "Matrix multiply output columns must be positive");
         Mat<Rows, P> result;
         for (int32_t r = 0; r < Rows; ++r) {
             for (int32_t p = 0; p < P; ++p) {
@@ -199,6 +201,7 @@ using Vec24 = Mat<24, 1>;
 // dense_fpft_add in eskf.cpp, not this helper.
 template <int32_t N>
 Mat<N, N> fpft_dense(const Mat<N, N>& F, const Mat<N, N>& P) {
+    static_assert(N > 0, "Matrix dimension N must be positive");
     // Compute F*P first, then (F*P)*F^T
     Mat<N, N> FP = F * P;
     return FP * F.transposed();
@@ -210,10 +213,11 @@ Mat<N, N> fpft_dense(const Mat<N, N>& F, const Mat<N, N>& P) {
 // Returns {K, innovation, S, nis}. K is Nx1, the rest are scalar.
 template <int32_t N>
 struct ScalarUpdateResult {
-    Mat<N, 1> K;          // Kalman gain (Nx1)
-    float innovation;     // z - H*x (scalar)
-    float S;              // Innovation covariance H*P*H^T + R (scalar)
-    float nis;            // innovation^2 / S, or 0 when S <= 1e-30
+    static_assert(N > 0, "Matrix dimension N must be positive");
+    Mat<N, 1> K;              // Kalman gain (Nx1)
+    float innovation = 0.0F;  // z - H*x (scalar)
+    float S = 0.0F;           // Innovation covariance H*P*H^T + R (scalar)
+    float nis = 0.0F;         // innovation^2 / S, or 0 when S <= 1e-30
 };
 
 // N is a compile-time size (host tests use 2/3/15; not the flight UD path).
@@ -225,6 +229,7 @@ ScalarUpdateResult<N> scalar_update(
     float z,
     float R)
 {
+    static_assert(N > 0, "Matrix dimension N must be positive");
     // PHt = P * H^T  (Nx1)
     Mat<N, 1> PHt = P * H.transposed();
 
@@ -258,6 +263,7 @@ ScalarUpdateResult<N> scalar_update(
 // N is compile-time (host tests 2/3).
 template <int32_t N>
 bool cholesky(const Mat<N, N>& A, Mat<N, N>& L) {
+    static_assert(N > 0, "Matrix dimension N must be positive");
     L = Mat<N, N>::zeros();
 
     for (int32_t i = 0; i < N; ++i) {
@@ -272,7 +278,7 @@ bool cholesky(const Mat<N, N>& A, Mat<N, N>& L) {
                 if (diag <= 0.0F) {
                     return false;  // Non-positive pivot; L left partial
                 }
-                L(i, j) = sqrtf(diag);
+                L(i, j) = std::sqrt(diag);
             } else {
                 L(i, j) = (A(i, j) - sum) / L(j, j);
             }

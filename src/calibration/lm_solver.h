@@ -11,8 +11,9 @@
 // Host-testable in isolation. FP-1 retired — this is not "no pointer in scope."
 
 #include <math.h>
-#include <stdint.h>
-#include <string.h>
+#include <cstdint>
+#include <cstring>
+#include <type_traits>
 
 // LM damping (ArduPilot-shaped).
 constexpr float kMagLmLambdaInit = 1.0F;
@@ -29,10 +30,24 @@ bool mat_inverse(const float* src, float* dst, uint8_t n);
 bool lm_compute_step(const float* params, float* newParams,
                      const float* jtjInv, const float* jtfi, uint8_t numParams);
 
+template <typename Fn>
+inline bool lm_fn_valid(Fn fn) {
+    if constexpr (std::is_pointer_v<Fn>) {
+        return fn != nullptr;
+    }
+    return true;
+}
+
 // Compute mean squared residuals over samples[0..numSamples-1].
 template <typename ResFn>
 float lm_mean_sq_residuals(const float (*samples)[3], uint16_t numSamples,
                            const float* params, ResFn residualFn) {
+    static_assert(std::is_invocable_r_v<float, ResFn, const float[3], const float*>,
+                  "ResFn must be callable as float(const float[3], const float*)");
+    if (samples == nullptr || params == nullptr || numSamples == 0U ||
+        !lm_fn_valid(residualFn)) {
+        return 0.0F;
+    }
     float sum = 0.0F;
     for (uint16_t i = 0; i < numSamples; i++) {
         float r = residualFn(samples[i], params);
@@ -48,10 +63,18 @@ void lm_accumulate_jtj(const float (*samples)[3], uint16_t numSamples,
                        const float* params, uint8_t numParams,
                        float* jtj, float* jtfi,
                        ResFn residualFn, JacFn jacobianFn) {
-    if (numParams == 0 || numParams > kLmMaxParams) { return; }
-    float jacob[kLmMaxParams];
-    memset(jtj, 0, numParams * numParams * sizeof(float));
-    memset(jtfi, 0, numParams * sizeof(float));
+    static_assert(std::is_invocable_r_v<float, ResFn, const float[3], const float*>,
+                  "ResFn must be callable as float(const float[3], const float*)");
+    static_assert(std::is_invocable_v<JacFn, const float[3], const float*, float*>,
+                  "JacFn must be callable as void(const float[3], const float*, float*)");
+    if (samples == nullptr || params == nullptr || jtj == nullptr || jtfi == nullptr ||
+        numParams == 0U || numParams > kLmMaxParams ||
+        !lm_fn_valid(residualFn) || !lm_fn_valid(jacobianFn)) {
+        return;
+    }
+    float jacob[kLmMaxParams] = {};
+    std::memset(jtj, 0, static_cast<size_t>(numParams) * numParams * sizeof(float));
+    std::memset(jtfi, 0, static_cast<size_t>(numParams) * sizeof(float));
     for (uint16_t i = 0; i < numSamples; i++) {
         float r = residualFn(samples[i], params);
         jacobianFn(samples[i], params, jacob);
@@ -77,9 +100,18 @@ void lm_solve(const float (*samples)[3], uint16_t numSamples,
               uint8_t numParams, uint8_t maxIter,
               float* jtj, float* jtjInv,
               ResFn residualFn, JacFn jacobianFn) {
-    if (numParams == 0 || numParams > kLmMaxParams) { return; }
+    static_assert(std::is_invocable_r_v<float, ResFn, const float[3], const float*>,
+                  "ResFn must be callable as float(const float[3], const float*)");
+    static_assert(std::is_invocable_v<JacFn, const float[3], const float*, float*>,
+                  "JacFn must be callable as void(const float[3], const float*, float*)");
+    if (samples == nullptr || params == nullptr || bestParams == nullptr ||
+        bestFitness == nullptr || jtj == nullptr || jtjInv == nullptr ||
+        numSamples == 0U || numParams == 0U || numParams > kLmMaxParams ||
+        !lm_fn_valid(residualFn) || !lm_fn_valid(jacobianFn)) {
+        return;
+    }
     float lambda = kMagLmLambdaInit;
-    float jtfi[kLmMaxParams];
+    float jtfi[kLmMaxParams] = {};
     for (uint8_t iter = 0; iter < maxIter; iter++) {
         lm_accumulate_jtj(samples, numSamples, params, numParams,
                           jtj, jtfi, residualFn, jacobianFn);
@@ -89,14 +121,14 @@ void lm_solve(const float (*samples)[3], uint16_t numSamples,
         }
         if (!mat_inverse(jtj, jtjInv, numParams)) { break; }
 
-        float newParams[kLmMaxParams];
+        float newParams[kLmMaxParams] = {};
         if (!lm_compute_step(params, newParams, jtjInv, jtfi, numParams)) { break; }
 
         float fitness = lm_mean_sq_residuals(samples, numSamples, newParams, residualFn);
         if (fitness < *bestFitness) {
             *bestFitness = fitness;
-            memcpy(bestParams, newParams, numParams * sizeof(float));
-            memcpy(params, newParams, numParams * sizeof(float));
+            std::memcpy(bestParams, newParams, static_cast<size_t>(numParams) * sizeof(float));
+            std::memcpy(params, newParams, static_cast<size_t>(numParams) * sizeof(float));
             lambda *= kMagLmLambdaDown;
         } else {
             lambda *= kMagLmLambdaUp;

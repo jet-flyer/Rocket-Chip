@@ -358,3 +358,40 @@ TEST(LmSolver, MatInverseRejectsSingular) {
     float out[9];
     EXPECT_FALSE(mat_inverse(singular, out, n));
 }
+
+TEST(LmSolver, GuardsZeroSamplesAndNullInputs) {
+    const float samples[1][3] = {{1.0F, 0.0F, 0.0F}};
+    float params[kMagSphereParams] = {1.0F, 2.0F, 3.0F, 4.0F};
+    float bestParams[kMagSphereParams] = {1.0F, 2.0F, 3.0F, 4.0F};
+    float bestFitness = 99.0F;
+    float jtj[kMagSphereParams * kMagSphereParams] = {};
+    float jtjInv[kMagSphereParams * kMagSphereParams] = {};
+
+    using ResFnPtr = float (*)(const float[3], const float*);
+    using JacFnPtr = void (*)(const float[3], const float*, float*);
+    const ResFnPtr nullRes = nullptr;
+    const JacFnPtr nullJac = nullptr;
+
+    EXPECT_FLOAT_EQ(lm_mean_sq_residuals(samples, 0U, params, calc_sphere_residual), 0.0F);
+    EXPECT_FLOAT_EQ(lm_mean_sq_residuals(nullptr, 1U, params, calc_sphere_residual), 0.0F);
+    EXPECT_FLOAT_EQ(lm_mean_sq_residuals(samples, 1U, nullptr, calc_sphere_residual), 0.0F);
+    EXPECT_FLOAT_EQ(lm_mean_sq_residuals(samples, 1U, params, nullRes), 0.0F);
+
+    lm_solve(samples, 0U, params, bestParams, &bestFitness,
+             kMagSphereParams, kMagSphereIterations, jtj, jtjInv,
+             calc_sphere_residual, calc_sphere_jacobian);
+    lm_solve(nullptr, 1U, params, bestParams, &bestFitness,
+             kMagSphereParams, kMagSphereIterations, jtj, jtjInv,
+             calc_sphere_residual, calc_sphere_jacobian);
+    lm_solve(samples, 1U, params, bestParams, &bestFitness,
+             kMagSphereParams, kMagSphereIterations, jtj, jtjInv,
+             nullRes, calc_sphere_jacobian);
+    lm_solve(samples, 1U, params, bestParams, &bestFitness,
+             kMagSphereParams, kMagSphereIterations, jtj, jtjInv,
+             calc_sphere_residual, nullJac);
+
+    EXPECT_FLOAT_EQ(bestFitness, 99.0F);
+    for (uint8_t i = 0; i < kMagSphereParams; i++) {
+        EXPECT_FLOAT_EQ(bestParams[i], static_cast<float>(i + 1U));
+    }
+}

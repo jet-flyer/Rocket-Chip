@@ -7,8 +7,8 @@
 #ifndef ROCKETCHIP_RECORD_RING_H
 #define ROCKETCHIP_RECORD_RING_H
 
-#include <stdint.h>
-#include <string.h>
+#include <cstdint>
+#include <cstring>
 
 namespace rc::spl {
 
@@ -16,6 +16,7 @@ template <uint32_t Slots, uint32_t SlotBytes>
 class RecordRing {
 public:
     static_assert(Slots > 0U, "Ring needs at least one slot");
+    static_assert(SlotBytes > 0U, "SlotBytes must be > 0");
     static_assert(SlotBytes <= 0xFFU, "Slot length is stored in a byte");
 
     uint32_t size() const { return count_; }
@@ -23,21 +24,24 @@ public:
     bool full() const { return count_ == Slots; }
     void clear() { head_ = 0; count_ = 0; }
 
-    // Logging: false (record not stored) when full or oversized.
+    // Logging: false (record not stored) when null, full, or oversized.
     bool push(const uint8_t* rec, uint32_t len) {
-        if (len == 0U || len > SlotBytes || full()) {
+        if (rec == nullptr || len == 0U || len > SlotBytes || full()) {
             return false;
         }
         Slot& s = slots_[(head_ + count_) % Slots];
         s.len = static_cast<uint8_t>(len);
-        memcpy(s.bytes, rec, len);
+        std::memcpy(s.bytes, rec, len);
         ++count_;
         return true;
     }
 
     // Armed: drops the oldest so at most limit records remain after the push.
     bool push_keep_newest(const uint8_t* rec, uint32_t len, uint32_t limit) {
-        if (limit == 0U || limit > Slots) {
+        if (rec == nullptr || len == 0U || len > SlotBytes || limit == 0U) {
+            return false;
+        }
+        if (limit > Slots) {
             limit = Slots;
         }
         while (count_ >= limit) {
@@ -46,13 +50,17 @@ public:
         return push(rec, len);
     }
 
-    // Oldest record; len 0 when empty.
+    // Oldest record; len 0 when empty (if len is non-null).
     const uint8_t* front(uint32_t* len) const {
         if (empty()) {
-            *len = 0;
+            if (len != nullptr) {
+                *len = 0U;
+            }
             return nullptr;
         }
-        *len = slots_[head_].len;
+        if (len != nullptr) {
+            *len = slots_[head_].len;
+        }
         return slots_[head_].bytes;
     }
 

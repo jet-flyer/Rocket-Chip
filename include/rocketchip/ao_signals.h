@@ -42,6 +42,8 @@ template <typename E>
 inline const E* evt_cast(QEvt const* e) {
     static_assert(std::is_standard_layout<E>::value,
                   "QP/C event must be standard-layout (QEvt first member) for first-member downcast");
+    static_assert(std::is_same_v<decltype(E::super), QEvt>,
+                  "E::super must have type QEvt");
     static_assert(offsetof(E, super) == 0,
                   "QEvt super must be the first member");
     return reinterpret_cast<const E*>(e);
