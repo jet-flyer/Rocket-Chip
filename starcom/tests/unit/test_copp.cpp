@@ -298,6 +298,11 @@ void test_fop_p_invalid_plcw_and_timer()
   fopPInit(f, mib);
   CHECK(fopPNeedFrame(f, false, true) == FopPSend::new_seq);
 
+  Plcw16 ok0{};
+  ok0.report_value = 0;
+  fopPOnPlcw(f, ok0, true);
+  CHECK(f.plcw_heard);
+
   Plcw16 bad{};
   bad.report_value = 9;  // > V(S)=1
   fopPOnPlcw(f, bad, true);
@@ -307,6 +312,7 @@ void test_fop_p_invalid_plcw_and_timer()
   CHECK(f.state == FopPState::s1_active);
   fopPTick(f, 5);
   CHECK(f.synch_expired_latched);
+  CHECK(!f.plcw_heard);
   CHECK(f.state == FopPState::s2_resync);
   CHECK(fopPNeedFrame(f, false, true) == FopPSend::none);
 
@@ -314,10 +320,12 @@ void test_fop_p_invalid_plcw_and_timer()
   ok.report_value = 0;
   fopPOnPlcw(f, ok, true);
   CHECK(f.state == FopPState::s1_active);
+  CHECK(f.plcw_heard);
 
   fopPReset(f);
   CHECK(f.v_s == 0);
   CHECK(f.state == FopPState::s1_active);
+  CHECK(!f.plcw_heard);
 }
 
 void test_canned_pltu_to_plcw()

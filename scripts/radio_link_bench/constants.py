@@ -187,13 +187,13 @@ def relay_forward_verdict(status: dict[str, int] | None,
 
 # --- W2b opt-in checks (--checks) --------------------------------------
 # CLI COP-P line (vehicle t, and station debug s / cli_print_station_status).
-# The firmware prints "lock" for fop.plcw_heard: peer PLCW heard this session,
-# a latch, not a live book state. Counters: N(R)/V(S) are FOP, V(R) is FARM
-# (211.0 §7). MAC mode I L T A (inactive, connecting-L, connecting-T, active)
-# and the MAC S-number. The dashboard form ("COP-P lock", no colon) is not
-# matched by this regex.
+# Current firmware prints "sync" when fop.plcw_heard && fop.state == s1_active
+# && mac_mode == active; legacy pre-sync-fix images print "lock" (kept for bisect).
+# Counters: N(R)/V(S) are FOP, V(R) is FARM (211.0 §7). MAC mode I L T A
+# (inactive, connecting-L, connecting-T, active) and the MAC S-number.
+# The dashboard form ("COP-P sync"/"COP-P lock", no colon) is not matched here.
 COPP_RE = re.compile(
-    r"COP-P:\s+(lock|waiting peer PLCW)\s+N\(R\)=(\d+)\s+V\(S\)=(\d+)\s+"
+    r"COP-P:\s+(sync|lock|waiting peer PLCW)\s+N\(R\)=(\d+)\s+V\(S\)=(\d+)\s+"
     r"V\(R\)=(\d+)\s+MAC\s+([ILTA])/s(\d+)"
 )
 # Receive counts of the contact a retune ended (ao_telemetry.cpp,

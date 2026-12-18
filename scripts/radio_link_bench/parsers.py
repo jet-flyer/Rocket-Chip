@@ -163,11 +163,10 @@ def last_hop_accept(text: str) -> tuple[int, int, int, int] | None:
 
 
 def has_copp_lock(text: str) -> bool:
-    # Dashboard phrase "COP-P lock" (no colon) is printed only when peer
-    # PLCW heard, MAC active and RF live. CLI "COP-P: lock" is the heard
-    # latch only. This helper is for the 12/12 observe window, which reads
-    # those printed phrases as they appear.
-    return bool(re.search(r"COP-P:?\s+lock", text, re.I))
+    # Dashboard phrase "COP-P sync" (legacy "COP-P lock", no colon) is printed
+    # only when peer PLCW heard, FOP s1_active, MAC active, and RF live.
+    # CLI "COP-P: sync" requires peer PLCW heard, FOP s1_active, and MAC active.
+    return bool(re.search(r"COP-P:?\s+(?:sync|lock)", text, re.I))
 
 
 
@@ -274,7 +273,7 @@ def second_reset_short_boards(bench, roles: list[str],
 
 
 def all_copp(text: str) -> list[CoppState]:
-    return [CoppState(m.group(1) == "lock", int(m.group(2)), int(m.group(3)),
+    return [CoppState(m.group(1) in ("sync", "lock"), int(m.group(2)), int(m.group(3)),
                       int(m.group(4)), m.group(5), int(m.group(6)))
             for m in COPP_RE.finditer(text)]
 

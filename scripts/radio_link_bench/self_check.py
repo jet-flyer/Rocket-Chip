@@ -548,6 +548,12 @@ def run_w2b_self_check(check) -> None:
           and not copp_heard_and_active(last_copp(tline(1, 1, heard="waiting peer PLCW")))
           and not copp_heard_and_active(None),
           "copp: heard-and-active means peer PLCW heard and MAC mode A")
+    check(has_copp_lock("COP-P: sync  N(R)=0 V(S)=1 V(R)=1  MAC A/s60\n")
+          and has_copp_lock("Air: starcom  COP-P sync  N(R)=0 V(S)=0 V(R)=0  MAC A/s60  nav"),
+          "copp: has_copp_lock accepts current 'COP-P sync' format")
+    c_sync = last_copp("COP-P: sync  N(R)=1 V(S)=2 V(R)=3  MAC A/s50\n")
+    check(c_sync is not None and c_sync.heard and c_sync.nr == 1 and c_sync.vs == 2 and c_sync.vr == 3,
+          "copp: last_copp parses current 'COP-P: sync' format")
 
     # Real station debug s / cli_print_station_status format.
     STN_S_FRESH = (

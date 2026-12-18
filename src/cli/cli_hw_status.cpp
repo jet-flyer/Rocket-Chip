@@ -514,8 +514,9 @@ void cli_print_boot_summary() {
             static const char* kMacMode = "ILTA";
             const char mc =
                 (sc.mac_mode < 4) ? kMacMode[sc.mac_mode] : '?';
+            const bool copp_sync = sc.peer_plcw && (sc.mac_mode == 3U);
             rc::rc_log("  COP-P: %s  N(R)=%u V(S)=%u V(R)=%u  MAC %c/s%u%s\n",
-                       sc.peer_plcw ? "lock" : "waiting peer PLCW",
+                       copp_sync ? "sync" : "waiting peer PLCW",
                        static_cast<unsigned>(sc.nn_r),
                        static_cast<unsigned>(sc.v_s),
                        static_cast<unsigned>(sc.farm_vr),

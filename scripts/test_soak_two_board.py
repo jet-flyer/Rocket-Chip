@@ -84,12 +84,17 @@ def main() -> int:
     assert soak.last_str(V3, soak.VEH_GIT_RE) == 'c7d70cc6'
     assert soak.last_str(V2, soak.VEH_GIT_RE) is None
 
-    assert soak.COP_P_RE == r'COP-P:?\s+(lock|waiting(?: peer PLCW)?)'
+    assert soak.COP_P_RE == r'COP-P:?\s+(sync|lock|waiting(?: peer PLCW)?)'
     assert soak.last_str(S1, soak.COP_P_RE) == 'lock'
+    assert soak.last_str(
+        'COP-P: sync  N(R)=3 V(S)=4 V(R)=2  MAC A/s1', soak.COP_P_RE) == 'sync'
     assert soak.last_str(S2, soak.COP_P_RE) == 'waiting peer PLCW'
     assert re.search(OLD_COP_P_RE, S1) is None
     assert soak.last_str(
         'Air: starcom  COP-P waiting  MAC A/s50', soak.COP_P_RE) == 'waiting'
+    assert soak.last_str(
+        'Air: starcom  COP-P sync  N(R)=2 V(S)=1 V(R)=2  MAC A/s50  nav',
+        soak.COP_P_RE) == 'sync'
     assert soak.last_str(
         'Air: starcom  COP-P lock  N(R)=2 V(S)=1 V(R)=2  MAC A/s50  nav',
         soak.COP_P_RE) == 'lock'

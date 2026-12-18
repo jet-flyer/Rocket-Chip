@@ -40,7 +40,7 @@ VEH_GIT_RE = r"\bflight-([0-9a-f]{7,40})\b"
 # live and the MAC is active. The menu shows lock whenever the PLCW is set.
 # So the progress line can say waiting while the final score says lock.
 # That is expected.
-COP_P_RE = r"COP-P:?\s+(lock|waiting(?: peer PLCW)?)"
+COP_P_RE = r"COP-P:?\s+(sync|lock|waiting(?: peer PLCW)?)"
 
 # CLI `t` LINK line. Pattern copied from scripts/baseline_lora.py:209-212.
 LINK_RE = re.compile(

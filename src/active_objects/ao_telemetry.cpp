@@ -1333,7 +1333,8 @@ void link_baseline_dump(void) {
 StarcomLinkStatus AO_Telemetry_get_starcom_link() {
     StarcomLinkStatus s{};
     s.on           = true;
-    s.peer_plcw    = g_pump.copp.fop.plcw_heard;
+    s.peer_plcw    = g_pump.copp.fop.plcw_heard &&
+                     (g_pump.copp.fop.state == starcom::ccsds::FopPState::s1_active);
     s.nav_sdu      = g_telemAo.starcom_nav_sdu;
     s.v_s          = g_pump.copp.fop.v_s;
     s.nn_r         = g_pump.copp.fop.nn_r;

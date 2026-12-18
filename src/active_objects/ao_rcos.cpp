@@ -103,8 +103,9 @@ static void enter_cli_menu() {
     {
         const StarcomLinkStatus sc = AO_Telemetry_get_starcom_link();
         if (sc.on) {
+            const bool copp_sync = sc.peer_plcw && (sc.mac_mode == 3U);
             rc::rc_log("  COP-P: %s  N(R)=%u V(S)=%u%s\n",
-                       sc.peer_plcw ? "lock" : "waiting peer PLCW",
+                       copp_sync ? "sync" : "waiting peer PLCW",
                        static_cast<unsigned>(sc.nn_r),
                        static_cast<unsigned>(sc.v_s),
                        sc.nav_sdu ? "  nav" : "");

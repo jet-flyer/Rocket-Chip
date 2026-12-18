@@ -898,7 +898,7 @@ def write_summary(veh_path: str, stn_path: str) -> None:
 
     # COP-P
     copp_v = last_match(soak_v, r"COP-P: ([^\n]+)")
-    copp_s = last_match(soak_s, r"COP-P:?\s+((?:lock|waiting)[^\n]*)")
+    copp_s = last_match(soak_s, r"COP-P:?\s+((?:sync|lock|waiting)[^\n]*)")
 
     # Counters at end for the fail field (consecutive, not a delta).
     fail_now = tx1[1] if tx1 else None

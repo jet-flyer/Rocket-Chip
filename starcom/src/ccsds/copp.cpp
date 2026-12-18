@@ -489,6 +489,7 @@ bool fopPTick(FopP& f, Tick now) noexcept
   }
   // SE4. 211.0-B-6 Annex D item 8: COP-P LOSS OF SYNCHRONIZATION.
   f.synch_expired_latched = true;
+  f.plcw_heard = false;
   clearSynch(f);
   if (f.state == FopPState::s1_active && f.mib.resync_local)
   {

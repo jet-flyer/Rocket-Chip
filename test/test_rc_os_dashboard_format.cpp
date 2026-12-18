@@ -250,7 +250,7 @@ TEST(DashFormat, AirLockIncludesVr) {
     rc::dash::format_air_row(buf, sizeof(buf), "starcom", true, true, true,
                              true, 2, 1, 2, 3, 50);
     EXPECT_STREQ(buf,
-                 "Air: starcom  COP-P lock  N(R)=2 V(S)=1 V(R)=2  MAC A/s50  nav");
+                 "Air: starcom  COP-P sync  N(R)=2 V(S)=1 V(R)=2  MAC A/s50  nav");
 }
 
 TEST(DashFormat, AirPlcwDuringConnectingIsWaiting) {

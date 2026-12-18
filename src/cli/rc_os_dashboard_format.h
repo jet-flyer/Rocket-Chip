@@ -496,7 +496,7 @@ inline int format_air_row(char* out, size_t n, const char* dialect, bool on,
     const bool locked = peer_plcw && rf_live && (mac_mode == 3U);
     if (locked) {
         return static_cast<int>(rc_snprintf(
-            out, n, "Air: %s  COP-P lock  N(R)=%u V(S)=%u V(R)=%u  MAC %c/s%u%s",
+            out, n, "Air: %s  COP-P sync  N(R)=%u V(S)=%u V(R)=%u  MAC %c/s%u%s",
             dialect,
             static_cast<unsigned>(nn_r),
             static_cast<unsigned>(v_s),

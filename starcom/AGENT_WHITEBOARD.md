@@ -51,12 +51,6 @@ Moved from the root board 2026-10-21. The RC-side file list (MAVLink paths to so
 
 ---
 
-## COP-P sync indication (OPEN) (2026-10-19)
-
-Moved from the root board 2026-10-21 (root row: COP-P open checks, item 4, "lock" never goes stale). **What Prox-1 says (Duke, 211.0-B-6).** It has no COP-P "lock". The closest concept is FOP-P sync. SYNCH_TIMER (7.2.2 i) is cleared by a valid PLCW (SE2) and started by an invalid one (SE3), and expiry (SE4) gives COP-P LOSS OF SYNCHRONIZATION (Annex D item 8). No table event starts it on plain silence (Duke's reading). The informative prose in 4.2.2.1 expects a not-synchronized notice when no valid PLCW arrives in time. Timeout values and display behavior are left to the implementation.
-
----
-
 ## CCSDS-driven LED and notification bridge (OPEN) (2026-12-16)
 
 Replace the Station LoRa-only RSSI LED bar logic (`src/active_objects/ao_radio.cpp` `handle_rssi_bar()` -> `AO_LedEngine`) with a CCSDS-driven link-state notification surface (MAC hailing/connecting, active session, COP-P sync/loss, and signal quality across both LoRa and FSK bearers). Keep Starcom core (`starcom/src/ccsds/`) strictly protocol-pure; place the CCSDS-to-notification mapping in a non-core Starcom layer (adapter/helper) so RocketChip's `AO_LedEngine` only renders hardware LEDs. Tied to `COP-P sync indication` above.
