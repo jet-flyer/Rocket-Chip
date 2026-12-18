@@ -275,7 +275,7 @@ These were verified as wrong/stale in the doc on its own terms:
 - CLCW bit layout attributed to 232.1-B-2 — wrong; the format lives in 232.0-B-4.
 - PLTU/ASM attributed to the 211.1-B-4 PHY doc (§1.3) — wrong owner; it's 211.2-B-3 (C&S).
 - AX5043 "closer to compliant PHY" — category error (suppressed-carrier BPSK ≠ residual-carrier 60° PM).
-- SX1276 datasheet cited as Rev. 4 (March 2015) — stale; current is Rev. 7 (May 2020).
+- SX1276 datasheet cited as Rev. 4 (March 2015) — note (`D-3` 2026-12-17): the repo stores Rev. 4 March 2015 (`docs/hardware/datasheets/SX1276-datasheet.pdf`), so living firmware/compliance docs standardize on Rev. 4 page/section citations (`Rev. 7` May 2020 only adds minor register wording updates).
 - Structural defect: §2.3's "software PHY achievable" is left un-retracted ahead of its own §2.5 reversal, and the file body is physically scrambled (duplicated §2.1–2.3 tail). Not a fact error per se, but it actively misleads a reader who stops early.
 
 **Grok library-dev doc (`STARCOM_LIBRARY_DEVELOPMENT_RESEARCH_GROK.md`):**

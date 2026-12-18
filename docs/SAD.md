@@ -66,9 +66,9 @@ This document defines the software architecture for RocketChip, a modular motion
 │ TELEMETRY     │    │  GPS PACK     │    │  PYRO/TVC     │
 │     PACK      │    │               │    │     PACK      │
 ├───────────────┤    ├───────────────┤    ├───────────────┤
-│  RFM95W       │    │  PA1010D or   │    │  Pyro Ch x2   │
-│  LoRa Radio   │    │  similar GPS  │    │  Servo x2     │
-│  915MHz/868MHz│    │  + Backup Baro│    │  Arm Switch   │
+│  SX1276       │    │  PA1010D or   │    │  Pyro Ch x2   │
+│ (FSK + LoRa)  │    │  similar GPS  │    │  Servo x2     │
+│  915MHz/PIO1  │    │  + Backup Baro│    │  Arm Switch   │
 └───────────────┘    └───────────────┘    └───────────────┘
         │                                         │
         └────── MVP REQUIREMENT ──────────────────┘
@@ -90,7 +90,7 @@ This document defines the software architecture for RocketChip, a modular motion
 | Pack | Part | Adafruit P/N | Specs | Interface |
 |------|------|--------------|-------|-----------|
 | GPS | PA1010D Mini GPS | #4415 | 10Hz, -165dBm sensitivity | UART (preferred, 57600 baud) or I2C (0x10) |
-| Telemetry | RFM95W LoRa FeatherWing 915MHz | #3231 | 915MHz ISM, ~2km range | SPI |
+| Telemetry | RFM95W (SX1276) FeatherWing 915MHz | #3231 | 915MHz FSK continuous + LoRa fallback (est. ~2km omni LOS, field walk pending) | SPI + PIO1/PIO2 |
 
 #### Titan Tier Upgrades (Future)
 
@@ -210,7 +210,7 @@ rocketchip/
 │   │   ├── IMU_ICM20948.*         # ICM-20948 9-DoF driver
 │   │   ├── Baro_DPS310.*          # DPS310 barometer driver
 │   │   ├── GPS_PA1010D.*          # PA1010D GPS driver (NMEA)
-│   │   ├── Radio_RFM95W.*         # RFM95W LoRa driver
+│   │   ├── sx1276_*.*             # SX1276 FSK/LoRa driver + PIO1/PIO2 DMA (replaces RFM95W)
 │   │   ├── Storage.*              # Flash storage
 │   │   └── LED.*                  # NeoPixel/status LED driver
 │   │

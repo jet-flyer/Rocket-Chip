@@ -317,47 +317,35 @@ Nathan, 2026-10-25: add Twiggs Space Lab as a hardware reference goal; STEM-focu
 
 **Status**: Adafruit Fruit Jam (#6200) on hand for RC GCS development. HyperPixel display and LoRa Bonnet provide integrated radio + display. Cyberdeck HAT/Bonnet available for portable keyboard-integrated builds. Pi Zero 2W available as lightweight alternative or relay node.
 
-**Previous approach (deprecated)**: Feather M0 + RFM95W breakout as RX bridge - code in `ground_station/` for reference only.
+**Previous approach (deprecated)**: Feather M0 + RFM95W breakout as RX bridge - code in `ground_station/` for reference only (and `rfm95w` driver retired in Stage 2b `99438dab`).
 
 ### Radio Configuration
 
-Radio parameters are configured in `src/hal/Radio_RFM95W.cpp`:
+Current firmware drives the SX1276 (`#3231` / `#3072` HopeRF RFM95W carrier boards) via `src/drivers/sx1276_{regs.h,core.cpp,lora.cpp,fsk.cpp,pio_dma.cpp}` + `pio/sx1276_fsk_bitstream.pio` + `pio/rf_tx_kill.pio`, orchestrated by the STARS HSM in `src/active_objects/radio_gen/` and `src/active_objects/ao_radio_fsk.cpp`:
 
-| Parameter | Value | Notes |
-|-----------|-------|-------|
-| Frequency | 915.0 MHz | US ISM band |
-| Spreading Factor | SF7 | Fastest, ~5.5 kbps |
-| Bandwidth | 125 kHz | Standard LoRa |
-| Coding Rate | 4/5 | Minimum error correction |
-| Sync Word | 0x12 | Private network |
-| TX Power (module max) | +20 dBm | SX1276 datasheet, duty-cycled; see RFM95W / SX1276 PA limits below |
-| TX Power (firmware limit) | 2-17 dBm, +20 dBm opt-in | Clamp since `7abfea14`; boot 2 dBm |
+| Parameter | Primary Mode (FSK Bitstream) | Fallback Mode (LoRa CSS) | Notes |
+|-----------|------------------------------|--------------------------|-------|
+| Frequency | 915.0 MHz | 915.0 MHz | US 902–928 MHz ISM / upcoming Part 97 |
+| Modulation / Rate | 2-FSK Continuous (`DataMode=0`), `2..256 ksym/s` (`8` CCSDS rates) | SF7, BW250/125/500, CR 4/5, Sync `0x12` | `tools/fsk_catalog/fsk_catalog.json` / `radio_config_table.h` |
+| Max Frame / PLTU | `2048 B` V-3 / `2055 B` PLTU | `248 B` V-3 / `255 B` PLTU | Per-modem MIB (`DLL-167`, Stage 1A/2c) |
+| TX Power (driver cap) | `2 dBm` fixed Part 15 guard (`kErrRegulatoryLocked` above `2 dBm`) | `2–17 dBm`, `+20 dBm` opt-in (`100 ms` burst / `1%` cooldown) | Boot `2 dBm`; `RegOcp = 0x31` (`140 mA`) actively set; `PIO2 SM3` HW RF kill (`10.0 s` / `100 ms`) |
 
-**Note**: Ground station must use matching settings. See `ground_station/radio_rx.cpp` for reference implementation (deprecated).
+**Note**: Ground station (`build_station_*`) uses the same `sx1276_*` driver stack.
 
-### RFM95W / SX1276 PA limits (datasheet, not measured)
+### SX1276 PA limits (datasheet Rev. 4; unmeasured at RF port)
 
-- SX1276 DS Rev 7 p.83: continuous operation up to +17 dBm, duty-cycled operation up to +20 dBm.
-- Table 35 p.84: duty at +20 dBm is 1% maximum, VSWR at the antenna port is 3:1 maximum, over −40 to +85 °C. The page names no heat, no other damage mode, and no time window.
-- Table 6: 120 mA typical at +20 dBm, 87 mA typical at +17 dBm.
-- Default over-current trim is 100 mA (p.95).
+- SX1276 DS Rev. 4 (March 2015, `docs/hardware/datasheets/SX1276-datasheet.pdf`) §5.4.2 p.83 / Table 35 p.84: continuous PA_BOOST up to `+17 dBm`; duty-cycled operation up to `+20 dBm` at `<= 1%` duty cycle and `<= 3:1` VSWR over `-40` to `+85 °C`. (Rev. 4 p.83/84 values match Rev. 7 citations.)
+- Table 6: `120 mA` typical at `+20 dBm`, `87 mA` typical at `+17 dBm` (chip-level typicals; actual board supply current on `#3231`/`#3072` unmeasured on bench ammeter).
+- `sx1276_core.cpp` now writes `RegOcp = 0x31` (`140 mA` OcpTrim, overriding the `0x2B` `100 mA` reset default) and enforces the `+20 dBm` `100 ms` / `1%` cooldown (`kErrDutyCycleLimit`) plus `PIO2 SM3` CPU-independent `NRESET` kill (`pio/rf_tx_kill.pio`). Actual conducted RF power and VSWR remain unmeasured (`standards/RF_COMPLIANCE.md`).
 
-### RFM95W module and carrier boards: check datasheet figures against them (2026-11-29)
+### RFM95W module and carrier boards: board reality vs datasheet (`2026-11-29` audit closure)
 
-SX1276 datasheet figures describe the bare chip. Rocket Chip uses the HopeRF RFM95W module on two carrier boards: the Adafruit Radio FeatherWing #3231 on the vehicle, and the Adafruit RFM95W breakout #3072 on the station's SPI1 adapter (Buzz, ROOM 2026-11-29). Check each chip figure against the module's fixed RF matching, the PA output it routes, its crystal, and anything the board adds or limits. When a bench result on the real boards differs from a datasheet value, the bench result wins.
+SX1276 datasheet figures describe the bare chip. Rocket Chip uses the HopeRF RFM95W module on two carrier boards: the Adafruit Radio FeatherWing `#3231` on the vehicle, and the Adafruit RFM95W breakout `#3072` on the station's SPI1 adapter. Check each chip figure against module matching, board LDO/buffers (`#3072` AP2112K-3.3 ~55 µA + 74HC4050 ~2 µA dwarf bare chip `0.2 µA` sleep), crystal, and wired pins:
 
-Sourced module and board facts:
-
-- Only PA_BOOST reaches the antenna; RFO is not used. Maximum output is +20 dBm. Source: HopeRF RFM95W datasheet (Goddard, ROOM 2026-11-29). So the minimum TX power is 2 dBm, the PA_BOOST floor (Buzz, ROOM 2026-11-29).
-- The crystal is a plain 32 MHz crystal, not a TCXO. Source: HopeRF RFM95W datasheet (Goddard, ROOM 2026-11-29). Its frequency offset limits how narrow the RX bandwidth can go. The B3 crystal-offset test measures that offset on our boards (Buzz, ROOM 2026-11-29).
-- Both boards bring out DIO1 to DIO5 as pads, with DIO0 as the IRQ line, at 3.3 V with no level shifting. So a DIO4 pad exists on the vehicle wing. Sources: [Radio FeatherWing pinouts](https://learn.adafruit.com/radio-featherwing/pinouts) and [#3072 breakout pinouts](https://learn.adafruit.com/adafruit-rfm69hcw-and-rfm96-rfm95-rfm98-lora-packet-padio-breakouts/pinouts) (Goddard, ROOM 2026-11-29).
-
-Still to check:
-
-- Whether a DIO pad (DIO4 included) is wired to an MCU pin on each build. A pad on the board is not a connection.
-- The module's RF matching network and how it changes the chip's sensitivity and output figures at 915 MHz.
-
-S17 has two halves. The board half only checks packet loss. The spectrum-width half needs an SDR or a spectrum analyzer; that is S8, which is blocked at present (Buzz, ROOM 2026-11-29).
+- **PA output & floor:** Only `PA_BOOST` reaches the antenna; `RFO` is not used (`+2 dBm` minimum, `+20 dBm` max datasheet; conducted power unmeasured on board).
+- **Crystal (`B3`):** Plain `32 MHz` crystal, not a TCXO. Thermal `B3` FEI soak measured TX–RX frequency offset `< 13 ppm` (`docs/reports/2026-12-16_fsk-stage0-b3-fei-soak.md`), compatible with all `8` FSK rates down to `2 ksym/s` (using `AfcClear` `265258ee`).
+- **DIO routing (verified on hardware):** Both `#3231` and `#3072` wire `DIO0` (LoRa IRQ), `DIO1` (FSK `DCLK`), and `DIO2` (FSK `DATA`) to RP2350 GPIO (`PIO1` continuous FSK DMA verified end-to-end across `2..256 ksym/s` in `2026-12-17_fsk-stage3-acceptance.md`). `DIO4` (`PreambleDetect`) is **only a pad** on `#3231`/`#3072` and is **not** wired to an RP2350 GPIO; firmware polls `RegIrqFlags1` `PreambleDetect` + RSSI latch over SPI (`522e03f7`).
+- **Parked / Open measurements:** Board-level TX spectrum mask / 6 dB OBW (`T5` / `B8`) stays parked (no spectrum analyzer); VNA antenna VSWR (`<= 3:1`), conducted RF power, and outdoor `T1` / `T9` RHCP range walk stay open for field day.
 
 ## Market Benchmarks
 

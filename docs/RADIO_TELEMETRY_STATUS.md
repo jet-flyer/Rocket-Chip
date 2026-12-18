@@ -2,7 +2,7 @@
 
 **Purpose:** Single tracking document for all radio, telemetry, and ground station work — done, planned, and deferred. Prevents decisions from being buried in council minutes.
 
-**Last Updated:** 2026-10-21
+**Last Updated:** 2026-12-17 (FSK Stages 1A–4b complete; `sx1276_*` driver stack & `APID 0x002 DiagTm` live)
 
 ---
 
@@ -21,9 +21,9 @@ Application (FD, Logger) → submit_packet(apid, pri, data, len)
          ↓ SIG_TELEM_FRAME
 AO_Telemetry (protocol) → CCSDS/MAVLink encoding, APID mux, rate dividers
          ↓ SIG_RADIO_TX / ↑ SIG_RADIO_RX    ↓ SIG_GCS_CMD (uplink)
-AO_Radio (hardware)     → RadioScheduler     AO_FlightDirector
-         ↓ SPI                               (stub handler for 12A)
-Radio Driver (rfm95w)
+AO_Radio (hardware)     → STARS radio_gen HSM + ao_radio_fsk   AO_FlightDirector
+         ↓ SPI + PIO1/PIO2                      (live flight/station dispatch)
+Radio Driver (sx1276_core / sx1276_fsk / sx1276_lora / sx1276_pio_dma)
 ```
 
 - AO_Telemetry is radio-agnostic. AO_Radio is protocol-agnostic.
@@ -34,29 +34,16 @@ Radio Driver (rfm95w)
 - Relay: link-layer only in AO_Radio (CRC check, no payload decode).
 - Radio init failure: probe-first, "no hardware" flag, Telem still encodes for USB MAVLink.
 
-### TX power (2026-10-21)
+### TX power (`sx1276_core.cpp`, 2026-12-17)
 
-The driver writes one PA setting in `rfm95w_set_tx_power()`.
+The clean-slate driver writes PA & OCP settings in `sx1276_set_tx_power()` (`rfm95w` retired in Stage 2b `99438dab`):
 
-A request below +2 dBm is raised to +2 dBm. That raise is quiet. It is not a cap clamp.
+- **FSK Continuous Mode (`sx1276_fsk`):** Hard Part 15 guard locks FSK TX power to **`<= +2 dBm`** (`kErrRegulatoryLocked` rejects higher requests via profile, CLI, or OTA) until post-FSK Part 97 unlock (`OD-2`).
+- **LoRa Fallback (`sx1276_lora`):** Continuous cap is `+17 dBm` (`RegPaDac = 0x84`); `+20 dBm` (`RegPaDac = 0x87`, `OutputPower = 15`) requires `sx1276_set_tx_high_power(dev, true)` or `RC_RFM95_ALLOW_20DBM`, and `18`/`19 dBm` are rejected (`CmdAckResult::kDenied`, reason `1/2/3`).
+- **`RegOcp = 0x31` (`140 mA`)** is actively configured on power changes (overriding `0x2B` `100 mA` reset default; Rev. 4 §5.4.2 p.83, p.109).
+- **`+20 dBm` Safety Enforcement:** `sx1276_core.cpp` limits `+20 dBm` bursts to `100 ms` with a `99x` cooldown (`<= 1%` duty, `kErrDutyCycleLimit`) and `PIO2 SM3` (`pio/rf_tx_kill.pio`) enforces CPU-independent `NRESET` kill (`10.0 s` `<= +17 dBm` / `100 ms` `+20 dBm`; Rev. 4 §5.4.3 p.84 Table 35). Conducted power, board current draw, and antenna VSWR (`<= 3:1`) remain unmeasured on RF test equipment.
 
-The continuous cap is +17 dBm. `RegPaDac` stays 0x84. A request above the cap is clamped. The driver logs `RADIO: TX power clamp <requested> -> <applied> dBm`.
-
-+20 dBm uses `RegPaDac` 0x87 and `OutputPower` 15. Call `rfm95w_set_tx_high_power(dev, true)` before `rfm95w_set_tx_power`. Or build with `RC_RFM95_ALLOW_20DBM`. A value above +17 dBm does not by itself select +20 dBm.
-
-18 dBm and 19 dBm have no datasheet PA code. `SET_RADIO_CONFIG` rejects them. The reason code is 2. The config is not stored.
-
-`SET_RADIO_CONFIG` allows 2 dBm through 17 dBm. It allows 20 dBm only when the opt-in is on. Without the opt-in, a request above 17 dBm is rejected. The reason code is 3. A request below 2 dBm or above 20 dBm is rejected. The reason code is 1. The vehicle sends `CmdAckResult::kDenied`. The reason is `CommandAckPayload.reserved`. The station uses the same rule before it sends. A reject does not change the saved config or the station mirror.
-
-One SET may move power across that whole range. There is no per-command step limit.
-
-`rfm95w_set_tx_power()` returns the dBm it wrote. That value is stored in `RadioConfig.power_dbm`. CFG, the CLI, the dashboard, the saved config, and the station apply path use that stored value.
-
-`RegOcp` is not written. That write waits for a bench supply-current check. Rev. 4 §5.4.2 p.83 says to set OcpTrim for the highest power. The register table is p.109. The reset value is 0x2B (100 mA).
-
-+20 dBm requires the caller to keep the duty cycle at or below 1% and the VSWR at or below 3:1 (SX1276 Rev. 4 §5.4.3 p.84 Table 35). The driver does not enforce either limit.
-
-The PDF in this repo is SX1276 Rev. 4, March 2015. Older comments named Rev. 6 and Rev. 7. Those names do not match the PDF.
+The PDF in this repo is SX1276 DS Rev. 4, March 2015 (`docs/hardware/datasheets/SX1276-datasheet.pdf`). Older comments named Rev. 6 and Rev. 7. Those names do not match the PDF.
 
 ### Device Roles (Three Jobs)
 
@@ -84,10 +71,13 @@ The PDF in this repo is SX1276 Rev. 4, March 2015. Older comments named Rev. 6 a
 
 ### Data Structures (IVP-49, Stage 6)
 
-- **TelemetryState** (45B packed): quaternion Q15, lat/lon 1e7, alt mm, velocity cm/s, baro, GPS fix/sats, flight state, health, battery, MET
-- **FlightMetadata**: UTC epoch anchor for MET-to-wall-clock reconstruction
-- **CCSDS packet**: 6B primary header + 4B secondary (MET) + 42B nav payload + 2B CRC = 54B
-- **APID definitions**: kApidNav=0x001 (legacy nav TX/RX), kApidNavWithConfig=0x004 (flight TX), kApidCmdAck=0x003 (ACK), kApidDiag=0x002 (**reserved** for future low-rate diagnostics — council 2026-02-27 two-tier plan; no encoder yet, number held to avoid collision)
+- **Space Packet structures (`133.0-B-2` / `301.0-B-4`, `rc_sdu_codecs.{h,cpp}`):**
+  - `0x001` (`kNavApid` / `NavTm`, `57 B`): `6 B` primary + `12 B` CUC L2 `(4,2)` & L1 `(4,0)` TAI secondary header + `39 B` big-endian nav body (Expedited QoS).
+  - `0x002` (`kApidDiag` / `DiagTm`, `43 B`, **LIVE in Stage 4a `da86975a`**): `6 B` primary + `6 B` CUC L2 + `31 B` link/time correlation diagnostics (`kDiagSduUserBytes = 37`, Expedited QoS).
+  - `0x003` (`kCmdApid` / `CmdTc`, `30 B`): telecommands, station -> vehicle (`Sequence Controlled`).
+  - `0x006` (`kCmdAckApid` / `CmdAck`, `12/18/20 B`): command ACKs, vehicle -> station (`Sequence Controlled`).
+  - `0x004` (`kApidNavWithConfig`): retired pre-Starcom nav format (removed in Step 4.3 `326b6d39`).
+  - Legacy `rfm95w_send()` notes below remain historical record of Stage 12A architecture evolution.
 
 ### Radio Hardware Verified
 
@@ -153,15 +143,14 @@ IVP-62a–d all complete on main. `ivp62-wip` branch deleted (content ported).
 
 Remaining: QGC USB jitter polish (Stage 14A).
 
-### IVP-63: FSK Continuous Bitstream (Titan Tier)
+### FSK Continuous Bitstream — **LIVE (Stages 1A–4b, `774666ad..0a729a26`)**
 
-**Separate driver from LoRa.** Same SX1276 chip but fundamentally different software stack.
+**Replaced historical LoRa-only baseline as primary bearer:** Uses the `sx1276_fsk` + `PIO1` DMA (`DIO1 DCLK` / `DIO2 DATA`) + `PIO2 SM3` RF kill stack alongside `sx1276_lora` runtime fallback (`OD-3` 1-bit `SET PL EXTENSIONS` switch, `44f5b80f`):
 
-- SX1276 FSK continuous mode: raw bitstream 1.2-300 kbps, no packet engine
-- Requires software bit-sync, CCSDS sync markers, Transfer Frame construction
-- Ground-side needs DSP: sync detection, bit-slip correction, frame alignment
-- IRIG/PCM heritage — natural fit for IRIG ground station tools
-- **Council unanimous: do not mix with LoRa RadioScheduler**
+- `8` CCSDS discrete coded symbol rates `2..256 ksym/s` (`2048 B` V-3 / `2055 B` PLTU max, `tools/fsk_catalog/fsk_catalog.json`) verified live (`scripts/stage3_fsk_bench.py`: `36/36`, `300 s` soak at `514.7 us/B` vs LoRa `1257.4 us/B`).
+- `211.2-B-3` continuous stream (`CsTxStream` `0x352EF853` Idle / `CsRxSync`), `K=7` Conv default FEC + `LDPC(2048,1024)` + 64-bit CSM verified live down to `G6 -48 dB` LNA attenuation (`scripts/stage4b_fec_bench.py` `18/18`).
+- `211.0-B-6 §5` CUC time correlation verified `< 1 ms` across `2..256 ksym/s` (`scripts/stage4a_time_bench.py` `11/11`, `-154..+163 us`, `APID 0x002 DiagTm`).
+- Historical Stage 12A/14 council bullets below are superseded by `starcom::ccsds` COP-P/MAC + `docs/plans/active/FSK_BITSTREAM_PICS_OVERHAUL_PLAN_2026-12-16.md`.
 
 ### IVP-64: Radio Mode Profiles (Stage 13/14)
 
@@ -215,19 +204,18 @@ When bidirectional comms are wired up:
 
 ---
 
-## Link Budget Reference
+## Link Budget Reference (Calculated Estimates; Field Range Walk Pending)
 
-| Metric | Value | Source |
+| Metric | Value | Source / Qualification |
 |--------|-------|--------|
-| Max LoRa payload | 128 bytes | SX1276 datasheet |
-| CCSDS packet (54B) airtime @ SF7/BW250 | ~25 ms | Calculated |
-| MAVLink 3-msg (105B) airtime @ SF7/BW250 | ~45 ms | Calculated |
-| Duty cycle @ 10Hz CCSDS | ~25% | Calculated |
-| TX power (field) | 20 dBm | RFM95W PA_BOOST |
-| SX1276 sensitivity @ SF7/BW250 | -120 dBm | Datasheet |
-| Link margin @ 10 km | +29.3 dB | Link budget calc |
-| Practical range (omni-omni, ground) | ~2 km LOS | Estimated |
-| Practical range (to apogee) | ~5-8 km | Better Fresnel zone |
+| Max LoRa payload | 255 bytes (PLTU) / 248 B V-3 | SX1276 FIFO cap (`kV3DataMax=243` LoRa fallback; `2048 B` V-3 / `2055 B` PLTU on FSK) |
+| FSK vs LoRa throughput (`64k/32k` soak) | `514.7 us/B` (`25.1%` duty) vs `1257.4 us/B` (`59.1%` duty) | Measured on bench (`2026-12-17_fsk-stage3-acceptance.md`) |
+| CCSDS packet (57B NavTm) airtime @ SF7/BW250 | ~25 ms | Calculated |
+| TX power (LoRa field opt-in / FSK current guard) | `+17..+20 dBm` LoRa / `<= +2 dBm` FSK | `sx1276_core` (conducted RF power & VSWR unmeasured; `+17 dBm` FSK awaits Part 97) |
+| SX1276 sensitivity @ SF7/BW250 | -120 dBm | Datasheet (unmeasured on `#3231`/`#3072`) |
+| Link margin @ 10 km (LoRa) | +29.3 dB | Calculated link budget (no field measurement yet) |
+| Practical range (omni-omni, ground) | ~2 km LOS | Estimated (`B-U11`; outdoor `T1`/`T9` RHCP walk pending) |
+| Practical range (to apogee) | ~5-8 km | Estimated (better Fresnel zone; unmeasured) |
 
 ---
 

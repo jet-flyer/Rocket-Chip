@@ -148,7 +148,11 @@ rocketchip/
 │   │   ├── spi_bus.cpp/.h         # SPI0 bus init, read/write, burst (GPIO-controlled CS)
 │   │   ├── icm20948.cpp/.h        # ICM-20948 9-DoF IMU (I2C bypass mode)
 │   │   ├── baro_dps310.cpp/.h     # DPS310 barometer
-│   │   ├── rfm95w.cpp/.h          # RFM95W (SX1276) LoRa radio driver
+│   │   ├── sx1276_regs.h          # SX1276 register map (Rev. 4) & masks
+│   │   ├── sx1276_core.cpp/.h     # SX1276 SPI core, ImageCal, RegOcp=0x31, +20 dBm 1% cooldown
+│   │   ├── sx1276_lora.cpp/.h     # SX1276 LoRa fallback modem (255 B FIFO)
+│   │   ├── sx1276_fsk.cpp/.h      # SX1276 FSK continuous bitstream modem (2..256 ksym/s)
+│   │   ├── sx1276_pio_dma.cpp/.h  # PIO1 DCLK/DATA DMA engine + PIO2 SM3 RF kill wiring
 │   │   ├── gps_pa1010d.cpp/.h     # PA1010D GPS (I2C NMEA, 255-byte GlobalTop drain)
 │   │   ├── gps_uart.cpp/.h        # GPS UART backend (preferred, 57600 baud / 10Hz)
 │   │   ├── gps.h                  # Transport-neutral GPS interface
@@ -395,7 +399,7 @@ See `docs/SAD.md` Section 3.2 for the planned production architecture. Below ref
 | **calibration** | Split modules (Step 4.6): `cal_solvers_imu_baro` + `cal_solver_mag` (solvers), `cal_apply` (Tier 1 flight apply), `cal_storage` (Tier 4 flash adapter) |
 | **calibration_storage** | Dual-sector flash persistence for calibration data |
 | **rc_os / cli** | CLI command handlers (Step 4.5a) — `rc_os_commands` routes `cli_hw_status`, `cli_sensor_eskf`, `cli_flight_log`, `cli_radio_gps` + `cal_ui_wizard` |
-| **ao_radio** | AO priority 8 — RFM95W, tx_active lock, RX polling, station link post, relay |
+| **ao_radio** | AO priority 8 — STARS `radio_gen/` HSM + `ao_radio_fsk` + `sx1276_*` driver, Tables 3-2/3-3 gates, RX/TX dispatch, relay |
 | **ao_flight_director** | AO priority 7 — HSM: IDLE→ARMED→BOOST→...→LANDED, pyro commands |
 | **ao_health_monitor** | AO priority 6 — 2-bit subsystem health encoding, fault escalation, auto-DISARM |
 | **ao_notify** | AO priority 5 — Notification intent → backend resolution (LED, audio, radio); Stage L adds beacon overlay, pre-arm-fail + boot-init visuals |
@@ -403,7 +407,7 @@ See `docs/SAD.md` Section 3.2 for the planned production architecture. Below ref
 | **ao_telemetry** | AO priority 3 — Thin QP AO wrapper orchestrating `prox_link_session`, `station_cmd_coordinator`, `vehicle_cmd_dispatch`, and `usb_gcs_bridge` |
 | **ao_led_engine** | AO priority 2 — NeoPixel animation rendering (Vehicle only) |
 | **ao_rcos** | AO priority 1 — Slim CLI/dashboard AO (Step 4.5b extracted 20 Hz cal wizard into `cal_ui_wizard`) |
-| **starcom_adapt** | RC Starcom consumer — `prox_link_session` (`SpacePacketEndpoint<4>`), `rc_sdu_codecs` (big-endian CUC/APID `0x001`/`0x003`/`0x006`), `bearer_timing`, `phy_signal_bridge`, `comm_catalog_map`, `starcom_diag_events`, STARS `prox`/`prox_gen` |
+| **starcom_adapt** | RC Starcom consumer — `prox_link_session` (`SpacePacketEndpoint<4>`), `rc_sdu_codecs` (CUC/APID `0x001`/`0x002`/`0x003`/`0x006`), `bearer_timing`, `phy_signal_bridge`, `comm_catalog_map`, `starcom_diag_events`, STARS `prox`/`prox_gen` |
 
 ## Execution Architecture
 

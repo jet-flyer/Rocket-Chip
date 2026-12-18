@@ -258,15 +258,15 @@ Supersedes the earlier T5–T10 fix plan. T7's retry-timer change (code in
 tree as commit `1591794`) remains pinned but is now secondary to the
 Batch B architectural fix (T14 RxDone-anchored TX).
 
-### T11 — SX1276 register hygiene (LnaBoost + AgcAutoOn) — **CODE IN TREE** (2026-04-21)
+### T11 — SX1276 register hygiene (LnaBoost + AgcAutoOn) — **CODE IN TREE** (2026-04-21; historical `rfm95w` record — `sx1276_lora`/`sx1276_fsk` active since Stage 2b `99438dab`)
 
-**What changed:** `src/drivers/rfm95w.{h,cpp}` now writes `RegLna` (0x0C)
+**What changed:** `src/drivers/rfm95w.{h,cpp}` (now superseded by `src/drivers/sx1276_{core,lora,fsk}.cpp`) wrote `RegLna` (0x0C)
 and `RegModemConfig3` (0x26) in `configure_modem()`:
-- `RegLna = 0x23`: LnaGain=001 (G1 max), LnaBoostHf=11 (+3 dB on 868/915 MHz
-  HF port). SX1276 datasheet §5.5.3. Matches ArduPilot AP_Radio default
+- `RegLna = 0x23`: LnaGain=001 (G1 max), LnaBoostHf=11 (datasheet claims +3 dB on 868/915 MHz
+  HF port; actual RF gain on `#3231`/`#3072` was not independently isolated/measured on bench, see T12). Matches ArduPilot AP_Radio default
   since 2018.
 - `RegModemConfig3 = 0x04`: LowDataRateOptimize=0 (off for SF≤10 at
-  BW≥125), AgcAutoOn=1 (adaptive LNA gain). Datasheet §5.4.3.
+  BW≥125), AgcAutoOn=1 (adaptive LNA gain). (`D-6`/`D-7`/`B-U9` audit qualification: `RegLna`/`RegModemConfig3` follow `SX1276-datasheet.pdf` Rev. 4.)
 
 **Audit:** `rfm95w_read_audit()` reads RegInvertIQ (0x33), RegModemConfig2,
 RegLna, RegModemConfig3 at boot and snapshots them into `RadioAoState`.

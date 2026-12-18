@@ -845,6 +845,12 @@
       "ref": "579f0976:starcom/src/ccsds/v3.cpp decodeV3:7/encodeV3:41; tests/unit/test_v3.cpp",
       "date": "2026-10-29",
       "by": "Duke"
+    },
+    {
+      "level": "host-test",
+      "ref": "2daebbb0:starcom/tests/unit/test_copp.cpp test_track_p1_wrong_scid_and_multi_spdu_pframe & test_mac.cpp test_track_p1_source_and_frame_validation",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
     }
   ],
   "211.0-B-6 3.2.2.7.2": [
@@ -901,6 +907,12 @@
       "ref": "579f0976:starcom/src/ccsds/v3.cpp decodeV3:7/encodeV3:41; tests/unit/test_v3.cpp",
       "date": "2026-10-29",
       "by": "Duke"
+    },
+    {
+      "level": "host-test",
+      "ref": "2daebbb0:starcom/tests/unit/test_copp.cpp test_track_p1_wrong_scid_and_multi_spdu_pframe & test_mac.cpp test_track_p1_source_and_frame_validation",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
     }
   ],
   "211.0-B-6 3.2.2.10.1": [
@@ -949,6 +961,12 @@
       "ref": "579f0976:starcom/src/ccsds/v3.cpp decodeV3:7/encodeV3:41; tests/unit/test_v3.cpp",
       "date": "2026-10-29",
       "by": "Duke"
+    },
+    {
+      "level": "host-test",
+      "ref": "774666ad:starcom/tests/unit/test_copp.cpp test_dll167_maximum_frame_length_rx_and_tx & test_mac.cpp test_mac_dynamic_maximum_frame_length",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
     }
   ],
   "211.0-B-6 3.2.3.2.1": [
@@ -1269,6 +1287,12 @@
       "ref": "579f0976:starcom/src/ccsds/mac.cpp; test_mac.cpp test_set_vr_persistent",
       "date": "2026-10-29",
       "by": "Duke"
+    },
+    {
+      "level": "host-test",
+      "ref": "dfadc678:starcom/tests/unit/test_mac.cpp test_mib_p2_untested_rows_dll131_160_176_177_179",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
     }
   ],
   "211.0-B-6 7.2.3.2.2": [
@@ -1525,6 +1549,832 @@
       "ref": "579f0976:starcom/src/ccsds/crc32.cpp:7,:14; test_pltu.cpp test_crc_v3_header_only golden BCC004E7",
       "date": "2026-10-29",
       "by": "Duke"
+    }
+  ],
+  "211.2-B-3 3.3": [
+    {
+      "level": "host-test",
+      "ref": "774666ad:starcom/tests/unit/test_cs_stream.cpp test_tx_stream_phases_idle_and_marks (0x352EF853 Idle acq/inter-frame/tail)",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.2-B-3 3.3.2.1": [
+    {
+      "level": "host-test",
+      "ref": "774666ad:starcom/tests/unit/test_cs_stream.cpp test_tx_stream_phases_idle_and_marks (0x352EF853 Idle acq/inter-frame/tail)",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.2-B-3 3.3.2.2": [
+    {
+      "level": "host-test",
+      "ref": "774666ad:starcom/tests/unit/test_cs_stream.cpp test_tx_stream_phases_idle_and_marks (0x352EF853 Idle acq/inter-frame/tail)",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.2-B-3 3.3.3.2.1": [
+    {
+      "level": "host-test",
+      "ref": "774666ad:starcom/tests/unit/test_cs_stream.cpp test_tx_stream_phases_idle_and_marks (0x352EF853 Idle acq/inter-frame/tail)",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.2-B-3 3.3.4.2.1": [
+    {
+      "level": "host-test",
+      "ref": "774666ad:starcom/tests/unit/test_cs_stream.cpp test_tx_stream_phases_idle_and_marks (0x352EF853 Idle acq/inter-frame/tail)",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.2-B-3 3.3.5.2.1": [
+    {
+      "level": "host-test",
+      "ref": "774666ad:starcom/tests/unit/test_cs_stream.cpp test_tx_stream_phases_idle_and_marks (0x352EF853 Idle acq/inter-frame/tail)",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.2-B-3 3.5.3": [
+    {
+      "level": "host-test",
+      "ref": "774666ad:starcom/tests/unit/test_cs_stream.cpp test_tx_stream_phases_idle_and_marks (0x352EF853 Idle acq/inter-frame/tail)",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.2-B-3 3.4.3": [
+    {
+      "level": "host-test",
+      "ref": "0a729a26:starcom/tests/unit/test_coding.cpp test_conv_decode_roundtrip_and_errors, test_conv_decode_node_sync_phase1, test_conv_g2_inversion_max_run_14",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    },
+    {
+      "level": "board-confirmed",
+      "ref": "0a729a26:docs/reports/2026-12-17_fsk-stage4b-fec-bench.md (scripts/stage4b_fec_bench.py live S6 Conv RF bench PASS)",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.2-B-3 3.4.3.1": [
+    {
+      "level": "host-test",
+      "ref": "0a729a26:starcom/tests/unit/test_coding.cpp test_conv_decode_roundtrip_and_errors, test_conv_decode_node_sync_phase1, test_conv_g2_inversion_max_run_14",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    },
+    {
+      "level": "board-confirmed",
+      "ref": "0a729a26:docs/reports/2026-12-17_fsk-stage4b-fec-bench.md (scripts/stage4b_fec_bench.py live S6 Conv RF bench PASS)",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.2-B-3 3.4.3.2": [
+    {
+      "level": "host-test",
+      "ref": "0a729a26:starcom/tests/unit/test_coding.cpp test_conv_decode_roundtrip_and_errors, test_conv_decode_node_sync_phase1, test_conv_g2_inversion_max_run_14",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    },
+    {
+      "level": "board-confirmed",
+      "ref": "0a729a26:docs/reports/2026-12-17_fsk-stage4b-fec-bench.md (scripts/stage4b_fec_bench.py live S6 Conv RF bench PASS)",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.2-B-3 3.4.3.3": [
+    {
+      "level": "host-test",
+      "ref": "0a729a26:starcom/tests/unit/test_coding.cpp test_conv_decode_roundtrip_and_errors, test_conv_decode_node_sync_phase1, test_conv_g2_inversion_max_run_14",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    },
+    {
+      "level": "board-confirmed",
+      "ref": "0a729a26:docs/reports/2026-12-17_fsk-stage4b-fec-bench.md (scripts/stage4b_fec_bench.py live S6 Conv RF bench PASS)",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.2-B-3 3.4.4": [
+    {
+      "level": "host-test",
+      "ref": "bd023a04:starcom/tests/unit/test_coding.cpp test_ldpc_decode_clean_and_noisy, test_ldpc_csm_sync_phases_and_pltu",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    },
+    {
+      "level": "board-confirmed",
+      "ref": "0a729a26:docs/reports/2026-12-17_fsk-stage4b-fec-bench.md (scripts/stage4b_fec_bench.py live S6 LDPC(2048,1024)+CSM 0 errors)",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.2-B-3 3.4.4.1": [
+    {
+      "level": "host-test",
+      "ref": "bd023a04:starcom/tests/unit/test_coding.cpp test_ldpc_decode_clean_and_noisy, test_ldpc_csm_sync_phases_and_pltu",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    },
+    {
+      "level": "board-confirmed",
+      "ref": "0a729a26:docs/reports/2026-12-17_fsk-stage4b-fec-bench.md (scripts/stage4b_fec_bench.py live S6 LDPC(2048,1024)+CSM 0 errors)",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.2-B-3 3.4.4.2": [
+    {
+      "level": "host-test",
+      "ref": "bd023a04:starcom/tests/unit/test_coding.cpp test_ldpc_decode_clean_and_noisy, test_ldpc_csm_sync_phases_and_pltu",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    },
+    {
+      "level": "board-confirmed",
+      "ref": "0a729a26:docs/reports/2026-12-17_fsk-stage4b-fec-bench.md (scripts/stage4b_fec_bench.py live S6 LDPC(2048,1024)+CSM 0 errors)",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.2-B-3 3.4.4.3": [
+    {
+      "level": "host-test",
+      "ref": "bd023a04:starcom/tests/unit/test_coding.cpp test_ldpc_decode_clean_and_noisy, test_ldpc_csm_sync_phases_and_pltu",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    },
+    {
+      "level": "board-confirmed",
+      "ref": "0a729a26:docs/reports/2026-12-17_fsk-stage4b-fec-bench.md (scripts/stage4b_fec_bench.py live S6 LDPC(2048,1024)+CSM 0 errors)",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.2-B-3 3.4.4.4": [
+    {
+      "level": "host-test",
+      "ref": "bd023a04:starcom/tests/unit/test_coding.cpp test_ldpc_decode_clean_and_noisy, test_ldpc_csm_sync_phases_and_pltu",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    },
+    {
+      "level": "board-confirmed",
+      "ref": "0a729a26:docs/reports/2026-12-17_fsk-stage4b-fec-bench.md (scripts/stage4b_fec_bench.py live S6 LDPC(2048,1024)+CSM 0 errors)",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.2-B-3 3.4.4.5": [
+    {
+      "level": "host-test",
+      "ref": "bd023a04:starcom/tests/unit/test_coding.cpp test_ldpc_decode_clean_and_noisy, test_ldpc_csm_sync_phases_and_pltu",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    },
+    {
+      "level": "board-confirmed",
+      "ref": "0a729a26:docs/reports/2026-12-17_fsk-stage4b-fec-bench.md (scripts/stage4b_fec_bench.py live S6 LDPC(2048,1024)+CSM 0 errors)",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.2-B-3 3.4.4.6": [
+    {
+      "level": "host-test",
+      "ref": "bd023a04:starcom/tests/unit/test_coding.cpp test_ldpc_decode_clean_and_noisy, test_ldpc_csm_sync_phases_and_pltu",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    },
+    {
+      "level": "board-confirmed",
+      "ref": "0a729a26:docs/reports/2026-12-17_fsk-stage4b-fec-bench.md (scripts/stage4b_fec_bench.py live S6 LDPC(2048,1024)+CSM 0 errors)",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.2-B-3 3.4.4.7": [
+    {
+      "level": "host-test",
+      "ref": "bd023a04:starcom/tests/unit/test_coding.cpp test_ldpc_decode_clean_and_noisy, test_ldpc_csm_sync_phases_and_pltu",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    },
+    {
+      "level": "board-confirmed",
+      "ref": "0a729a26:docs/reports/2026-12-17_fsk-stage4b-fec-bench.md (scripts/stage4b_fec_bench.py live S6 LDPC(2048,1024)+CSM 0 errors)",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.2-B-3 3.4.5": [
+    {
+      "level": "host-test",
+      "ref": "bd023a04:starcom/tests/unit/test_coding.cpp test_ldpc_decode_clean_and_noisy, test_ldpc_csm_sync_phases_and_pltu",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    },
+    {
+      "level": "board-confirmed",
+      "ref": "0a729a26:docs/reports/2026-12-17_fsk-stage4b-fec-bench.md (scripts/stage4b_fec_bench.py live S6 LDPC(2048,1024)+CSM 0 errors)",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.2-B-3 3.4.5.2.1": [
+    {
+      "level": "host-test",
+      "ref": "bd023a04:starcom/tests/unit/test_coding.cpp test_ldpc_decode_clean_and_noisy, test_ldpc_csm_sync_phases_and_pltu",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    },
+    {
+      "level": "board-confirmed",
+      "ref": "0a729a26:docs/reports/2026-12-17_fsk-stage4b-fec-bench.md (scripts/stage4b_fec_bench.py live S6 LDPC(2048,1024)+CSM 0 errors)",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.2-B-3 3.4.5.2.2": [
+    {
+      "level": "host-test",
+      "ref": "bd023a04:starcom/tests/unit/test_coding.cpp test_ldpc_decode_clean_and_noisy, test_ldpc_csm_sync_phases_and_pltu",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    },
+    {
+      "level": "board-confirmed",
+      "ref": "0a729a26:docs/reports/2026-12-17_fsk-stage4b-fec-bench.md (scripts/stage4b_fec_bench.py live S6 LDPC(2048,1024)+CSM 0 errors)",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.2-B-3 3.4.5.2.3": [
+    {
+      "level": "host-test",
+      "ref": "bd023a04:starcom/tests/unit/test_coding.cpp test_ldpc_decode_clean_and_noisy, test_ldpc_csm_sync_phases_and_pltu",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    },
+    {
+      "level": "board-confirmed",
+      "ref": "0a729a26:docs/reports/2026-12-17_fsk-stage4b-fec-bench.md (scripts/stage4b_fec_bench.py live S6 LDPC(2048,1024)+CSM 0 errors)",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.2-B-3 3.4.5.2.8": [
+    {
+      "level": "host-test",
+      "ref": "bd023a04:starcom/tests/unit/test_coding.cpp test_ldpc_decode_clean_and_noisy, test_ldpc_csm_sync_phases_and_pltu",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    },
+    {
+      "level": "board-confirmed",
+      "ref": "0a729a26:docs/reports/2026-12-17_fsk-stage4b-fec-bench.md (scripts/stage4b_fec_bench.py live S6 LDPC(2048,1024)+CSM 0 errors)",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.2-B-3 3.4.5.2.9": [
+    {
+      "level": "host-test",
+      "ref": "bd023a04:starcom/tests/unit/test_coding.cpp test_ldpc_decode_clean_and_noisy, test_ldpc_csm_sync_phases_and_pltu",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    },
+    {
+      "level": "board-confirmed",
+      "ref": "0a729a26:docs/reports/2026-12-17_fsk-stage4b-fec-bench.md (scripts/stage4b_fec_bench.py live S6 LDPC(2048,1024)+CSM 0 errors)",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.2-B-3 3.4.5.2.10": [
+    {
+      "level": "host-test",
+      "ref": "bd023a04:starcom/tests/unit/test_coding.cpp test_ldpc_decode_clean_and_noisy, test_ldpc_csm_sync_phases_and_pltu",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    },
+    {
+      "level": "board-confirmed",
+      "ref": "0a729a26:docs/reports/2026-12-17_fsk-stage4b-fec-bench.md (scripts/stage4b_fec_bench.py live S6 LDPC(2048,1024)+CSM 0 errors)",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.2-B-3 3.6.2": [
+    {
+      "level": "host-test",
+      "ref": "bd023a04:starcom/tests/unit/test_coding.cpp test_ldpc_decode_clean_and_noisy, test_ldpc_csm_sync_phases_and_pltu",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    },
+    {
+      "level": "board-confirmed",
+      "ref": "0a729a26:docs/reports/2026-12-17_fsk-stage4b-fec-bench.md (scripts/stage4b_fec_bench.py live S6 LDPC(2048,1024)+CSM 0 errors)",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.2-B-3 3.5.5": [
+    {
+      "level": "board-confirmed",
+      "ref": "72c17304:docs/reports/2026-12-17_fsk-stage3-acceptance.md (PIO1 DCLK/DATA 2..256 ksym/s live continuous stream)",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.2-B-3 3.5.6": [
+    {
+      "level": "host-test",
+      "ref": "da86975a:test/test_stage3b_fsk_radio_bridge.cpp + starcom/tests/unit/test_mac.cpp test_section5_time_buffers_and_distribution",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    },
+    {
+      "level": "board-confirmed",
+      "ref": "265258ee:scripts/stage4a_time_bench.py (11/11 live correlation samples -154..+163 us, < 1 ms gate)",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.2-B-3 3.6.8": [
+    {
+      "level": "host-test",
+      "ref": "da86975a:test/test_stage3b_fsk_radio_bridge.cpp + starcom/tests/unit/test_mac.cpp test_section5_time_buffers_and_distribution",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    },
+    {
+      "level": "board-confirmed",
+      "ref": "265258ee:scripts/stage4a_time_bench.py (11/11 live correlation samples -154..+163 us, < 1 ms gate)",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.0-B-6 B1.2.6": [
+    {
+      "level": "host-test",
+      "ref": "44f5b80f:test/test_stage3a_fsk_catalog_and_guard.cpp & test_mac.cpp test_b126_phy_data_rate_codecs",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    },
+    {
+      "level": "board-confirmed",
+      "ref": "6bd9395e:docs/reports/2026-12-17_fsk-stage3-acceptance.md (8 FSK rates 2..256 ksym/s COMM_CHANGE PASS)",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.0-B-6 B1.2.6.1": [
+    {
+      "level": "host-test",
+      "ref": "44f5b80f:test/test_stage3a_fsk_catalog_and_guard.cpp & test_mac.cpp test_b126_phy_data_rate_codecs",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    },
+    {
+      "level": "board-confirmed",
+      "ref": "6bd9395e:docs/reports/2026-12-17_fsk-stage3-acceptance.md (8 FSK rates 2..256 ksym/s COMM_CHANGE PASS)",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.0-B-6 B1.2.6.2": [
+    {
+      "level": "host-test",
+      "ref": "44f5b80f:test/test_stage3a_fsk_catalog_and_guard.cpp & test_mac.cpp test_b126_phy_data_rate_codecs",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    },
+    {
+      "level": "board-confirmed",
+      "ref": "6bd9395e:docs/reports/2026-12-17_fsk-stage3-acceptance.md (8 FSK rates 2..256 ksym/s COMM_CHANGE PASS)",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.0-B-6 B1.2.6.3": [
+    {
+      "level": "host-test",
+      "ref": "44f5b80f:test/test_stage3a_fsk_catalog_and_guard.cpp & test_mac.cpp test_b126_phy_data_rate_codecs",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    },
+    {
+      "level": "board-confirmed",
+      "ref": "6bd9395e:docs/reports/2026-12-17_fsk-stage3-acceptance.md (8 FSK rates 2..256 ksym/s COMM_CHANGE PASS)",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.0-B-6 B1.2.6.4": [
+    {
+      "level": "host-test",
+      "ref": "44f5b80f:test/test_stage3a_fsk_catalog_and_guard.cpp & test_mac.cpp test_b126_phy_data_rate_codecs",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    },
+    {
+      "level": "board-confirmed",
+      "ref": "6bd9395e:docs/reports/2026-12-17_fsk-stage3-acceptance.md (8 FSK rates 2..256 ksym/s COMM_CHANGE PASS)",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.0-B-6 3.2.4.4.3": [
+    {
+      "level": "host-test",
+      "ref": "dfadc678:starcom/tests/unit/test_mac.cpp test_type2_time_dist_spdu_codec & test_section5_time_buffers_and_distribution",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.0-B-6 4.2.4": [
+    {
+      "level": "host-test",
+      "ref": "dfadc678:starcom/tests/unit/test_mac.cpp test_type2_time_dist_spdu_codec & test_section5_time_buffers_and_distribution",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.0-B-6 4.2.4.1": [
+    {
+      "level": "host-test",
+      "ref": "dfadc678:starcom/tests/unit/test_mac.cpp test_type2_time_dist_spdu_codec & test_section5_time_buffers_and_distribution",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.0-B-6 4.2.4.2": [
+    {
+      "level": "host-test",
+      "ref": "dfadc678:starcom/tests/unit/test_mac.cpp test_type2_time_dist_spdu_codec & test_section5_time_buffers_and_distribution",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.0-B-6 5.2.1": [
+    {
+      "level": "host-test",
+      "ref": "dfadc678:starcom/tests/unit/test_mac.cpp test_type2_time_dist_spdu_codec & test_section5_time_buffers_and_distribution",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.0-B-6 5.2.2": [
+    {
+      "level": "host-test",
+      "ref": "dfadc678:starcom/tests/unit/test_mac.cpp test_type2_time_dist_spdu_codec & test_section5_time_buffers_and_distribution",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.0-B-6 5.2.3": [
+    {
+      "level": "host-test",
+      "ref": "dfadc678:starcom/tests/unit/test_mac.cpp test_type2_time_dist_spdu_codec & test_section5_time_buffers_and_distribution",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.0-B-6 5.2.4": [
+    {
+      "level": "host-test",
+      "ref": "dfadc678:starcom/tests/unit/test_mac.cpp test_type2_time_dist_spdu_codec & test_section5_time_buffers_and_distribution",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.0-B-6 5.2.5": [
+    {
+      "level": "host-test",
+      "ref": "dfadc678:starcom/tests/unit/test_mac.cpp test_type2_time_dist_spdu_codec & test_section5_time_buffers_and_distribution",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.0-B-6 5.2.6": [
+    {
+      "level": "host-test",
+      "ref": "dfadc678:starcom/tests/unit/test_mac.cpp test_type2_time_dist_spdu_codec & test_section5_time_buffers_and_distribution",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.0-B-6 5.2.7": [
+    {
+      "level": "host-test",
+      "ref": "dfadc678:starcom/tests/unit/test_mac.cpp test_type2_time_dist_spdu_codec & test_section5_time_buffers_and_distribution",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.0-B-6 5.4.1": [
+    {
+      "level": "host-test",
+      "ref": "dfadc678:starcom/tests/unit/test_mac.cpp test_type2_time_dist_spdu_codec & test_section5_time_buffers_and_distribution",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.0-B-6 5.4.2.2": [
+    {
+      "level": "host-test",
+      "ref": "dfadc678:starcom/tests/unit/test_mac.cpp test_type2_time_dist_spdu_codec & test_section5_time_buffers_and_distribution",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.0-B-6 5.4.2.3": [
+    {
+      "level": "host-test",
+      "ref": "dfadc678:starcom/tests/unit/test_mac.cpp test_type2_time_dist_spdu_codec & test_section5_time_buffers_and_distribution",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.0-B-6 5.4.2.4": [
+    {
+      "level": "host-test",
+      "ref": "dfadc678:starcom/tests/unit/test_mac.cpp test_type2_time_dist_spdu_codec & test_section5_time_buffers_and_distribution",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.0-B-6 6.3.3.2.5": [
+    {
+      "level": "host-test",
+      "ref": "dfadc678:starcom/tests/unit/test_mac.cpp test_type2_time_dist_spdu_codec & test_section5_time_buffers_and_distribution",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.0-B-6 B2": [
+    {
+      "level": "host-test",
+      "ref": "dfadc678:starcom/tests/unit/test_mac.cpp test_type2_time_dist_spdu_codec & test_section5_time_buffers_and_distribution",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.0-B-6 B2.1.1": [
+    {
+      "level": "host-test",
+      "ref": "dfadc678:starcom/tests/unit/test_mac.cpp test_type2_time_dist_spdu_codec & test_section5_time_buffers_and_distribution",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.0-B-6 B2.2.1": [
+    {
+      "level": "host-test",
+      "ref": "dfadc678:starcom/tests/unit/test_mac.cpp test_type2_time_dist_spdu_codec & test_section5_time_buffers_and_distribution",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.0-B-6 B2.3.1": [
+    {
+      "level": "host-test",
+      "ref": "dfadc678:starcom/tests/unit/test_mac.cpp test_type2_time_dist_spdu_codec & test_section5_time_buffers_and_distribution",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.0-B-6 B2.4.1": [
+    {
+      "level": "host-test",
+      "ref": "dfadc678:starcom/tests/unit/test_mac.cpp test_type2_time_dist_spdu_codec & test_section5_time_buffers_and_distribution",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.0-B-6 B2.5.1": [
+    {
+      "level": "host-test",
+      "ref": "dfadc678:starcom/tests/unit/test_mac.cpp test_type2_time_dist_spdu_codec & test_section5_time_buffers_and_distribution",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.0-B-6 5.3": [
+    {
+      "level": "board-confirmed",
+      "ref": "265258ee:src/active_objects/ao_telemetry.cpp + include/rocketchip/fsk_time_cal.h (scripts/stage4a_time_bench.py 11/11 < 1 ms)",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.0-B-6 5.4.2.1": [
+    {
+      "level": "board-confirmed",
+      "ref": "265258ee:src/active_objects/ao_telemetry.cpp + include/rocketchip/fsk_time_cal.h (scripts/stage4a_time_bench.py 11/11 < 1 ms)",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.0-B-6 4.4.2.1": [
+    {
+      "level": "host-test",
+      "ref": "dfadc678:starcom/tests/unit/test_copp.cpp test_copp_send_notices_and_separate_rx_queues",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.0-B-6 4.4.3.1": [
+    {
+      "level": "host-test",
+      "ref": "dfadc678:starcom/tests/unit/test_copp.cpp test_copp_send_notices_and_separate_rx_queues",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.0-B-6 8.2": [
+    {
+      "level": "host-test",
+      "ref": "dfadc678:starcom/tests/unit/test_copp.cpp test_copp_send_notices_and_separate_rx_queues",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.0-B-6 8.3": [
+    {
+      "level": "host-test",
+      "ref": "dfadc678:starcom/tests/unit/test_copp.cpp test_copp_send_notices_and_separate_rx_queues",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.0-B-6 8.3.1": [
+    {
+      "level": "host-test",
+      "ref": "dfadc678:starcom/tests/unit/test_copp.cpp test_copp_send_notices_and_separate_rx_queues",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.0-B-6 6.2.4.7": [
+    {
+      "level": "host-test",
+      "ref": "dfadc678:starcom/tests/unit/test_mac.cpp test_comm_change_waiting_period_dll156",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.0-B-6 6.2.4.11": [
+    {
+      "level": "host-test",
+      "ref": "dfadc678:starcom/tests/unit/test_mac.cpp test_mib_p2_untested_rows_dll131_160_176_177_179",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.0-B-6 6.2.3.7": [
+    {
+      "level": "host-test",
+      "ref": "2daebbb0:starcom/tests/unit/test_mac.cpp test_track_p1_source_and_frame_validation",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.0-B-6 6.2.3.9": [
+    {
+      "level": "host-test",
+      "ref": "2daebbb0:starcom/tests/unit/test_mac.cpp test_track_p1_source_and_frame_validation",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.0-B-6 6.2.3.10": [
+    {
+      "level": "host-test",
+      "ref": "2daebbb0:starcom/tests/unit/test_mac.cpp test_track_p1_source_and_frame_validation",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.0-B-6 6.2.4.2": [
+    {
+      "level": "host-test",
+      "ref": "2daebbb0:starcom/tests/unit/test_mac.cpp test_track_p1_source_and_frame_validation",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.0-B-6 6.3.3.1": [
+    {
+      "level": "host-test",
+      "ref": "2daebbb0:starcom/tests/unit/test_mac.cpp test_track_p1_source_and_frame_validation",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.0-B-6 6.3.3.1.7": [
+    {
+      "level": "host-test",
+      "ref": "2daebbb0:starcom/tests/unit/test_mac.cpp test_track_p1_source_and_frame_validation",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.0-B-6 6.6.1": [
+    {
+      "level": "host-test",
+      "ref": "2daebbb0:starcom/tests/unit/test_mac.cpp test_track_p1_source_and_frame_validation",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.0-B-6 6.6.1.2": [
+    {
+      "level": "host-test",
+      "ref": "2daebbb0:starcom/tests/unit/test_mac.cpp test_track_p1_source_and_frame_validation",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.0-B-6 6.7.2": [
+    {
+      "level": "host-test",
+      "ref": "2daebbb0:starcom/tests/unit/test_copp.cpp test_track_p1_wrong_scid_and_multi_spdu_pframe & test_mac.cpp test_track_p1_source_and_frame_validation",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.0-B-6 6.7.3": [
+    {
+      "level": "host-test",
+      "ref": "2daebbb0:starcom/tests/unit/test_copp.cpp test_track_p1_wrong_scid_and_multi_spdu_pframe & test_mac.cpp test_track_p1_source_and_frame_validation",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.0-B-6 6.7.3.2.1": [
+    {
+      "level": "host-test",
+      "ref": "2daebbb0:starcom/tests/unit/test_copp.cpp test_track_p1_wrong_scid_and_multi_spdu_pframe & test_mac.cpp test_track_p1_source_and_frame_validation",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.0-B-6 6.7.3.2.2": [
+    {
+      "level": "host-test",
+      "ref": "2daebbb0:starcom/tests/unit/test_copp.cpp test_track_p1_wrong_scid_and_multi_spdu_pframe & test_mac.cpp test_track_p1_source_and_frame_validation",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.0-B-6 6.7.3.2.3": [
+    {
+      "level": "host-test",
+      "ref": "2daebbb0:starcom/tests/unit/test_copp.cpp test_track_p1_wrong_scid_and_multi_spdu_pframe & test_mac.cpp test_track_p1_source_and_frame_validation",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.1-B-4 3.3.6.1": [
+    {
+      "level": "board-confirmed",
+      "ref": "6bd9395e:docs/reports/2026-12-17_fsk-stage3-acceptance.md (8 FSK rates 2..256 ksym/s live PASS; Note 4 met)",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.1-B-4 3.4.1.1": [
+    {
+      "level": "board-confirmed",
+      "ref": "docs/reports/2026-12-16_fsk-stage0-b3-fei-soak.md (B3 XTAL drift < 13 ppm thermal soak; N5 whole-3.4 exception kept)",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.1-B-4 3.2.2": [
+    {
+      "level": "host-test",
+      "ref": "20b09dcd:test/test_ao_radio_states.cpp & test/test_radio_top_edge.cpp",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
+    }
+  ],
+  "211.1-B-4 3.2.3": [
+    {
+      "level": "host-test",
+      "ref": "20b09dcd:test/test_ao_radio_states.cpp & test/test_radio_top_edge.cpp",
+      "date": "2026-12-17",
+      "by": "Rocket-Chip Stage 5"
     }
   ]
 }
