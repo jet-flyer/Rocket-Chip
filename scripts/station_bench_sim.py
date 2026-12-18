@@ -24,6 +24,10 @@ Four tests:
      0x00 or 0xFF) fails whatever the radio is expected to be.
   N/A checks print as "hw_na: <check> (<part> not fitted)" and unexpected
   hardware as "hw_warn: hw-unexpected:<role>:<part> ..." for the gate.
+  R-75 TEMP: on any FAIL the script reads the station GPS status and the
+  I2C scan, writes everything to logs/bench_fail/ in the main checkout
+  ("bench_fail_log: <path>"), and prints "known_issue: R-75 (...)" when the
+  FAIL is the known station GPS latch (judge_r75). The exit code stays 1.
 
 Hardware target: REQUIRES STATION FIRMWARE — refuses to run on vehicle.
 The script auto-detects USB CDC ports by VID:PID 0x2E8A:0x0009 and
@@ -59,6 +63,7 @@ import functools
 import os
 import re
 import serial
+import subprocess
 import sys
 import threading
 import time
@@ -126,6 +131,24 @@ ASSERTION_MARKERS = [
     'HARDFAULT', 'MEMMANAGE', 'BUSFAULT', 'USAGEFAULT',
 ]
 
+# R-75 TEMP: remove with the R-75 known-issue path when R-75 is verified
+# fixed (docs/PROBLEM_REPORTS.md R-75). Firmware: cmd_station_gps() and
+# cli_print_i2c_scan() (the scan skips 0x10, so it cannot show the GPS).
+RE_GPS_STATUS = re.compile(r'Station GPS: ([a-z ]+?) \(attempted=(\d)\)')
+RE_GPS_ABRT = re.compile(r'i2c_abrt=0x([0-9a-fA-F]{8})@0x([0-9a-fA-F]{2})')
+RE_SCAN_LINES = re.compile(r'SDA=GPIO\d+ \(state=(\d)\), SCL=GPIO\d+ \(state=(\d)\)')
+RE_SCAN_FOUND = re.compile(r'(\d+) device\(s\) found')
+ABRT_7B_ADDR_NOACK = 0x1          # DW_apb_i2c IC_TX_ABRT_SOURCE bit 0
+R75_GPS_ADDR = '10'               # PA1010D
+R75_HW_DETAIL = 'GPS expected but shown [N/A]'
+R75_MARKER = 'known_issue: R-75'  # read by scripts/ci/pre_push_gate.py
+FAIL_LOG_ENV = 'RC_BENCH_FAIL_DIR'
+# Watchdog time added for capture_on_fail: its fixed waits are about 14 s
+# (goto_main_from_anywhere 2.6 s + 1 + 2 + 1 + 1.5 + 4 + 1 s); 30 s is about
+# twice that. Seen 2026-12-18: without it the capture ran
+# past the 60 s watchdog (exit 2) and the gate never saw the R-75 marker.
+CAPTURE_BUDGET_S = 30.0
+
 
 # =============================================================================
 # Wall-clock watchdog
@@ -138,17 +161,33 @@ ASSERTION_MARKERS = [
 # already wedged) but is the only way to escape a serial-port C-call.
 # =============================================================================
 
+_WATCHDOG_EXTRA_S = [0.0]  # R-75 TEMP: time added by extend_watchdog()
+
+
 def _start_watchdog(deadline_s, label='station_bench_sim'):
+    start = time.monotonic()
+
     def _bark():
-        time.sleep(deadline_s)
+        while True:
+            left = start + deadline_s + _WATCHDOG_EXTRA_S[0] - time.monotonic()
+            if left <= 0:
+                break
+            time.sleep(min(left, 0.5))
         sys.stderr.write(
             f'\n[WATCHDOG] {label} exceeded --max-runtime '
-            f'{deadline_s:.0f}s wall-clock; force-exiting (code 2)\n')
+            f'{deadline_s:.0f}s (+{_WATCHDOG_EXTRA_S[0]:.0f}s fail capture) '
+            f'wall-clock; force-exiting (code 2)\n')
         sys.stderr.flush()
         os._exit(2)
     t = threading.Thread(target=_bark, daemon=True, name='watchdog')
     t.start()
     return t
+
+
+def extend_watchdog(extra_s):
+    """R-75 TEMP. Give the fail capture its own time, so it never uses the
+    test budget. A hung capture is still hard-killed."""
+    _WATCHDOG_EXTRA_S[0] += extra_s
 
 
 # =============================================================================
@@ -395,6 +434,90 @@ def test_radio_version(port, state, verbose=False):
     return ok, detail
 
 
+def judge_r75(fails, asserts, gps_out, scan_out):
+    """R-75 TEMP. (match, detail). Pure, host-tested.
+
+    Match only the known station GPS latch: the one failed test is Hardware
+    Status with the GPS shown [N/A], no fault markers, the GPS status says
+    not connected with an address NACK at 0x10, and the I2C scan shows both
+    lines idle high with at least one other device answering. Anything else
+    is a normal FAIL."""
+    if fails != [('Hardware Status', R75_HW_DETAIL)] or asserts:
+        return False, 'not a GPS-only Hardware Status FAIL'
+    st = RE_GPS_STATUS.search(gps_out or '')
+    if not st or st.group(1).strip() != 'not connected':
+        return False, 'GPS status is not "not connected"'
+    ab = RE_GPS_ABRT.search(gps_out or '')
+    if not ab or ab.group(2).lower() != R75_GPS_ADDR \
+            or not int(ab.group(1), 16) & ABRT_7B_ADDR_NOACK:
+        return False, 'no address NACK at 0x10 in i2c_abrt'
+    ln = RE_SCAN_LINES.search(scan_out or '')
+    if not ln or ln.groups() != ('1', '1'):
+        return False, 'I2C lines not idle high'
+    found = RE_SCAN_FOUND.search(scan_out or '')
+    if not found or int(found.group(1)) < 1:
+        return False, 'no other I2C device answers'
+    return True, (f'station PA1010D GPS at 0x10 does not ACK; I2C lines idle '
+                  f'high; {found.group(1)} other device(s) answer')
+
+
+def capture_on_fail(port):
+    """R-75 TEMP. Read the station GPS status and the I2C scan after a FAIL.
+    Same navigation as the tests: goto_main_from_anywhere, then [main] 'g' ->
+    [gps] 's', back 'z'; 'q' -> [debug] 'i', back Esc. Fixed waits: about
+    14 s (CAPTURE_BUDGET_S adds margin to the watchdog for them)."""
+    goto_main_from_anywhere(port)
+    send_and_read(port, 'g', 1.0)
+    gps = send_and_read(port, 's', 2.0)
+    send_and_read(port, 'z', 1.0)
+    send_and_read(port, 'q', 1.5)
+    scan = send_and_read(port, 'i', 4.0)
+    send_and_read(port, ESC, 1.0)
+    return gps, scan
+
+
+def fail_log_dir():
+    """R-75 TEMP. logs/bench_fail/ of the main checkout. The gate runs this
+    script from the bench worktree; the main checkout is the parent of the
+    common git dir. RC_BENCH_FAIL_DIR overrides it (host tests)."""
+    env = os.environ.get(FAIL_LOG_ENV)
+    if env:
+        return Path(env)
+    try:
+        common = subprocess.run(['git', 'rev-parse', '--git-common-dir'],
+                                cwd=_SCRIPTS_DIR, capture_output=True,
+                                text=True, check=True).stdout.strip()
+        p = Path(common)
+        if not p.is_absolute():
+            p = (Path(_SCRIPTS_DIR) / p).resolve()
+        return p.parent / 'logs' / 'bench_fail'
+    except (OSError, subprocess.CalledProcessError):
+        return Path(_SCRIPTS_DIR).resolve().parent / 'logs' / 'bench_fail'
+
+
+def save_fail_log(commit, port_name, report, state, gps, scan):
+    """R-75 TEMP. Write the bench report and every captured read to one file.
+    Returns its path, or None when it cannot be written (the FAIL stands)."""
+    stamp = time.strftime('%Y-%m-%d_%H%M%S')
+    d = fail_log_dir()
+    path = d / f'{stamp}_stn_{(commit or "worktree")[:12]}.txt'
+    parts = [f'station_bench_sim FAIL {time.strftime("%Y-%m-%dT%H:%M:%S%z")}',
+             f'commit: {commit or "working tree"}', f'port: {port_name}', '',
+             '== report ==', report]
+    for title, text in (('gps (g -> s)', gps), ('i2c scan (q -> i)', scan),
+                        ('hardware status (q -> b)', state.get('hw', '')),
+                        ('diag (q -> d)', state.get('diag', '')),
+                        ('boot / main menu', state.get('boot', ''))):
+        parts += ['', f'== {title} ==', text or '(nothing read)']
+    try:
+        d.mkdir(parents=True, exist_ok=True)
+        path.write_text('\n'.join(parts) + '\n', encoding='utf-8')
+    except OSError as e:
+        print(f'  WARNING: bench fail log not written ({e})')
+        return None
+    return path
+
+
 TESTS = [
     ('Boot + main menu',          test_boot_and_main_menu),
     ('Hardware Status',           test_hardware_status),
@@ -497,14 +620,21 @@ def _station_bench_run_inner(ser: serial.Serial,
     passed = 0
     failed = 0
     skipped = 0
+    fails = []    # R-75 TEMP: (test name, detail) of each failed test
+    report = []   # R-75 TEMP: the printed result lines, for the fail log
     start = time.time()
     deadline = start + args.max_runtime
+
+    def out(line):
+        print(line)
+        report.append(line)
 
     for i, (name, fn) in enumerate(TESTS):
         if time.time() >= deadline:
             elapsed = time.time() - start
-            print(f'  [ABORT] Runtime exceeded {args.max_runtime:.0f}s after {elapsed:.1f}s')
+            out(f'  [ABORT] Runtime exceeded {args.max_runtime:.0f}s after {elapsed:.1f}s')
             failed += len(TESTS) - i
+            fails.append(('ABORT', 'runtime'))
             break
         try:
             ok, detail = fn(ser, state, args.verbose)
@@ -517,27 +647,41 @@ def _station_bench_run_inner(ser: serial.Serial,
             passed += 1
         else:
             failed += 1
+            fails.append((name, detail))
         suffix = f' -- {detail}' if (ok is None or not ok or args.verbose) else ''
-        print(f'  [{status}]  {i + 1}. {name}{suffix}')
+        out(f'  [{status}]  {i + 1}. {name}{suffix}')
 
     all_output = ''.join(state.get(k, '') for k in ('boot', 'hw', 'diag'))
     hits = scan_asserts(all_output)
     if hits:
-        print(f'  [FAIL]  QP/fault assertion markers in output: {hits}')
+        out(f'  [FAIL]  QP/fault assertion markers in output: {hits}')
         failed += 1
     else:
-        print(f'  [PASS]  No QP/fault assertions across all tests')
+        out(f'  [PASS]  No QP/fault assertions across all tests')
 
     for check, part in state.get('hw_na', []):
-        print(board_config.hw_na_line(check, part))
+        out(board_config.hw_na_line(check, part))
     for part, what in state.get('hw_warn', []):
-        print(board_config.hw_warn_line('station', part, what))
+        out(board_config.hw_warn_line('station', part, what))
     elapsed = time.time() - start
     total = passed + failed
     na = f', {skipped} N/A' if skipped else ''
-    print(f'\n  RESULT: {passed}/{total} PASS{na}  ({elapsed:.1f}s)')
+    out(f'\n  RESULT: {passed}/{total} PASS{na}  ({elapsed:.1f}s)')
     print('=' * 38)
 
+    if failed:
+        # R-75 TEMP: keep the evidence of every FAIL; mark the known GPS latch.
+        extend_watchdog(CAPTURE_BUDGET_S)
+        try:
+            gps, scan = capture_on_fail(ser)
+        except serial.SerialException as e:
+            gps, scan = f'(serial error: {e})', ''
+        path = save_fail_log(args.commit, port_name, '\n'.join(report), state, gps, scan)
+        if path:
+            print(f'bench_fail_log: {path}')
+        match, why = judge_r75(fails, hits, gps, scan)
+        if match:
+            print(f'{R75_MARKER} ({why})')
     return 0 if failed == 0 else 1
 
 

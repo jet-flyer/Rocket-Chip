@@ -111,6 +111,16 @@ Per pushed ref (stdin: <local-ref> <local-sha> <remote-ref> <remote-sha>):
     [dev]" lines (the re-run reset: role, serial, port, verified result,
     and similar). Off by default; it changes no decision. Set it for one
     push: RC_GATE_DEV=1 git push.
+    R-75 TEMP (known issue; remove when R-75 is verified fixed): a station
+    bench FAIL that station_bench_sim marks "known_issue: R-75" (the only
+    failed check is the GPS shown [N/A], the GPS NACKs at 0x10, the I2C bus
+    is idle and other devices answer) does not go to the re-run, FLAKY or
+    bisect path. The gate logs it in <git dir>/rc-bench-known-issue.log and
+    blocks with: USB power-cycle the station, then run the same command
+    again. No note is written. At most R75_MAX_STOPS such stops per commit;
+    a further R-75 FAIL on the same commit takes the normal path. The gate
+    does not check that a power cycle happened, or that the cause is R-75
+    and not new code.
     A FLAKY result keeps the failed run's output in the flaky log, indented
     under its log line (E4). The gate never writes an image check line
     that says DIFFERS into a PASS record: it blocks (E6).
@@ -184,7 +194,8 @@ Per pushed ref (stdin: <local-ref> <local-sha> <remote-ref> <remote-sha>):
     fails in the bench; unexpected hardware only warns.
     Warnings never block, and each carries a fixed id: shape-max-firmware,
     shape-isolate, bench-flaky, radio-gap, unknown-serial,
-    no-board-serial, inhibit-unused, hw-unexpected:<role>:<part>.
+    no-board-serial, inhibit-unused, hw-unexpected:<role>:<part>,
+    r75-known-issue (R-75 TEMP).
  6. On a tip PASS: write the git note (with expect: and na: lines when
     profiles are in use; a note is reused only for the same expect: line).
     Rev 3 lines (PRELIMINARY): image_check: per benched role (the role
@@ -284,6 +295,10 @@ _RE_NOGO_FAIL = re.compile(r'^[^\n]*\bFAIL\b[^\n]*\bNO-GO\b', re.MULTILINE)
 _RE_BOARD = re.compile(r'^board_usb_serial:\s*(\S+)\s*$', re.MULTILINE)
 NOTE_FORMAT = bench_record.NOTE_FORMAT
 FRESH_ENV = 'RC_BENCH_FRESH'
+# R-75 TEMP: remove with r75_known_issue() when R-75 is verified fixed.
+R75_MARKER = 'known_issue: R-75'          # printed by station_bench_sim.py
+KNOWN_ISSUE_LOG = 'rc-bench-known-issue.log'
+R75_MAX_STOPS = 2  # R-75 can recur right after a replug (rare): allow 2
 UNKNOWN_SERIAL = 'unknown'
 PRESETS: Dict[str, str] = {r: v[1] for r, v in ROLES.items()}
 
@@ -1321,6 +1336,43 @@ def log_flaky(repo: Path, sha: str, runs: List[str], detail: str,
             f.write(f'    {line}\n')
 
 
+_RE_FAIL_LOG = re.compile(r'^bench_fail_log: (.+)$', re.M)
+
+
+def r75_known_issue(repo: Path, sha: str, role: str, exc: BenchFail) -> None:
+    """R-75 TEMP. A station bench FAIL that station_bench_sim marked as the
+    known R-75 GPS latch: log it and block with a power-cycle instruction
+    (GateFail), so it never reaches the re-run, FLAKY or bisect path. On the
+    (R75_MAX_STOPS + 1)th match for the same commit, warn and return: the
+    FAIL then takes the normal path. Any other FAIL returns at once."""
+    if role != 'station' or R75_MARKER not in (exc.output or ''):
+        return
+    log = _git_dir_file(repo, KNOWN_ISSUE_LOG)
+    text = log.read_text(encoding='utf-8') if log.is_file() else ''
+    n = sum(1 for ln in text.splitlines() if f' R-75 {sha} ' in f'{ln} ') + 1
+    m = _RE_FAIL_LOG.search(exc.output or '')
+    fail_log = m.group(1).strip() if m else '-'
+    stamp = datetime.datetime.now().astimezone().isoformat(timespec='seconds')
+    with log.open('a', encoding='utf-8') as f:
+        f.write(f'{stamp} R-75 {sha} stop={n} log={fail_log}\n')
+    if n > R75_MAX_STOPS:
+        warn(f'station bench FAIL on {sha[:12]} matches known issue R-75 for '
+             f'the {n}th time, after {R75_MAX_STOPS} power-cycle stops. It '
+             f'takes the normal path now (re-run, then bisect). Log: '
+             f'{fail_log}.', 'r75-known-issue')
+        return
+    raise GateFail(
+        f'station bench FAIL on {sha[:12]} matches known issue R-75 (station '
+        f'PA1010D GPS at 0x10 does not answer; I2C bus idle; other devices '
+        f'answer). No re-run, no FLAKY line, no bisect, no note. USB '
+        f'power-cycle the station (unplug, plug in), then run the same command '
+        f'again (--bench, or git push). Stop {n} of {R75_MAX_STOPS} for this '
+        f'commit; a further R-75 FAIL on it takes the normal path. Not '
+        f'checked: that the board was power-cycled, or that the cause is R-75 '
+        f'and not new code. Log: {fail_log}; count: '
+        f'{log}.')
+
+
 @dataclass
 class BenchCtx:
     """What every bench of one push shares (computed once from the tip)."""
@@ -1403,6 +1455,7 @@ def bench_one(repo: Path, ctx: BenchCtx, sha: str, record: bool) -> None:
         except BenchFail as exc:
             if exc.serial and exc.serial != UNKNOWN_SERIAL:
                 ctx.boards[r] = exc.serial
+            r75_known_issue(repo, sha, r, exc)  # R-75 TEMP
             raise
         if boards[r] != UNKNOWN_SERIAL:
             ctx.boards[r] = boards[r]

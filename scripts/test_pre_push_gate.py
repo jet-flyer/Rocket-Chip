@@ -55,6 +55,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import types
 # Hermetic: a real scripts/ci/boards.local.json on this PC must not
 # change results. Tests that need a config pass one explicitly.
 os.environ['RC_BOARDS_CONFIG'] = os.path.join(tempfile.gettempdir(), 'rc-no-boards-config.json')
@@ -1161,6 +1162,7 @@ def hw_expect_tests(pg) -> None:
     rv, _, _ = sb.judge_radio_version('no radio line', None)
     check('no --expect -> radio still required (legacy)', rv is False)
     hw_status_table(sb)
+    r75_station_tests(sb)
     try:
         import bench_sim as vb
     except ImportError as exc:
@@ -1168,6 +1170,63 @@ def hw_expect_tests(pg) -> None:
         return
     vehicle_radio_table(vb)
     statechart_replay(pg, bc, sb, vb)
+
+
+def r75_station_tests(sb) -> None:
+    """R-75 TEMP: judge_r75 matches only the known station GPS latch, and a
+    FAIL log is written with every captured read. Firmware text from the
+    2026-12-18 00:06 station capture (flight-a5cf8191)."""
+    print('test_r75_station_judge (R-75 TEMP)')
+    hw = [('Hardware Status', sb.R75_HW_DETAIL)]
+    gps = ('[gps] Station GPS: not connected (attempted=0)\n'
+           '  PMTK writes: [-999,-999,-999]  window_hit:0  init:0  rst:0  '
+           'i2c_abrt=0x00000001@0x10\n  err0=none  010=none  o010=0\n')
+    scan = ('I2C bus scan:\n  Instance: I2C0\n'
+            '  SDA=GPIO20 (state=1), SCL=GPIO21 (state=1)\n'
+            '  Configured freq: 400000 Hz\n  0x18 (Unknown)\n  1 device(s) found\n')
+    ok, why = sb.judge_r75(hw, [], gps, scan)
+    check('R-75: GPS-only [N/A], NACK at 0x10, idle bus, 0x18 answers -> match',
+          ok and '0x10' in why and '1 other device' in why, why)
+    cases = {
+        'a second failed test': (hw + [('Health pipeline populated', 'x')], [], gps, scan),
+        'GPS not shown (no [N/A] line)': ([('Hardware Status', 'GPS expected but not shown')],
+                                          [], gps, scan),
+        'another part failed too': ([('Hardware Status', 'DPS310 shown [FAIL] (baro absent); '
+                                      + sb.R75_HW_DETAIL)], [], gps, scan),
+        'fault markers': (hw, ['ASSERT'], gps, scan),
+        'GPS initialized': (hw, [], gps.replace('not connected (attempted=0)',
+                                                'initialized (attempted=1)'), scan),
+        'abort at another address': (hw, [], gps.replace('@0x10', '@0x18'), scan),
+        'abort without ADDR_NOACK': (hw, [], gps.replace('0x00000001@', '0x00000002@'), scan),
+        'no abort line': (hw, [], '[gps] Station GPS: not connected (attempted=0)\n', scan),
+        'SDA held low': (hw, [], gps, scan.replace('(state=1), SCL', '(state=0), SCL')),
+        'SCL held low': (hw, [], gps, scan.replace('GPIO21 (state=1)', 'GPIO21 (state=0)')),
+        'no other device': (hw, [], gps, scan.replace('  0x18 (Unknown)\n  1 device(s) found',
+                                                      '  No devices found')),
+        'no capture read': (hw, [], '', ''),
+    }
+    for name, args in cases.items():
+        ok, why = sb.judge_r75(*args)
+        check(f'R-75: {name} -> no match (normal FAIL)', not ok, why)
+
+    print('test_bench_fail_log (R-75 TEMP)')
+    d = Path(tempfile.mkdtemp(prefix='rc_failog_'))
+    with env_set(**{sb.FAIL_LOG_ENV: str(d)}):
+        p = sb.save_fail_log('a' * 40, 'COM7', '  [FAIL]  2. Hardware Status -- x',
+                             {'hw': 'HWTEXT', 'diag': 'DIAGTEXT', 'boot': 'BOOTTEXT'},
+                             gps, scan)
+    text = p.read_text(encoding='utf-8') if p else ''
+    check('fail log: in RC_BENCH_FAIL_DIR, named <stamp>_stn_<sha12>.txt',
+          p is not None and p.parent == d and p.name.endswith('_stn_' + 'a' * 12 + '.txt'), str(p))
+    check('fail log: report, GPS status, scan, Hardware Status, diag and boot text',
+          all(s in text for s in ('[FAIL]  2. Hardware Status', 'not connected (attempted=0)',
+                                  'SDA=GPIO20 (state=1)', 'HWTEXT', 'DIAGTEXT', 'BOOTTEXT',
+                                  'commit: ' + 'a' * 40, 'port: COM7')), text)
+    with env_set(**{sb.FAIL_LOG_ENV: ''}):
+        default = sb.fail_log_dir()
+    check('fail log default: logs/bench_fail of the main checkout (git common dir parent)',
+          default.parts[-2:] == ('logs', 'bench_fail')
+          and (default.parent.parent / '.git').exists(), str(default))
 
 
 def hw_status_table(sb) -> None:
@@ -1811,6 +1870,13 @@ def irl_workflow_tests(repo: Path, pg, td: Path, base: str) -> None:
     def fake_bench_one(repo_, ctx, sha, record):
         calls.append((sha, record))
         res = outcomes[sha].pop(0)
+        if res == 'R75':  # R-75 TEMP: what bench_one does with a marked station FAIL
+            exc = pg.BenchFail(f'fake R-75 {sha[:7]}', output=(
+                '[station bench]\n  [FAIL]  2. Hardware Status -- GPS expected but shown [N/A]\n'
+                'bench_fail_log: /logs/bench_fail/x_stn.txt\n'
+                f'{pg.R75_MARKER} (fake)\n'))
+            pg.r75_known_issue(repo_, sha, 'station', exc)
+            raise exc
         if res == 'FAIL':
             raise pg.BenchFail(f'fake FAIL {sha[:7]}', output=fail_text.get(sha, ''))
 
@@ -1938,6 +2004,104 @@ def irl_workflow_tests(repo: Path, pg, td: Path, base: str) -> None:
         rc, out = push()
         check('flake of another check -> no notice', rc == 1 and 'also flaked' not in out, out)
         fail_text.clear()
+
+        print('test_r75_known_issue_flow (R-75 TEMP)')
+        known_log = pg._git_dir_file(repo, pg.KNOWN_ISSUE_LOG)
+        known_log.unlink(missing_ok=True)
+        flaky_log.unlink(missing_ok=True)
+        for stop in (1, 2):
+            calls.clear()
+            resets.clear()
+            bisect_file.unlink(missing_ok=True)
+            outcomes.update({tip: ['R75']})
+            rc, msg = push()
+            check(f'R-75 match, stop {stop}: blocked with the power-cycle instruction',
+                  rc == 1 and 'known issue R-75' in msg and 'power-cycle the station' in msg
+                  and f'Stop {stop} of {pg.R75_MAX_STOPS}' in msg
+                  and 'Not checked' in msg and '/logs/bench_fail/x_stn.txt' in msg, msg)
+            check(f'R-75 stop {stop}: no re-run, no MCU reset, no FLAKY line, no bisect',
+                  calls == [(tip, True)] and resets == [] and not flaky_log.exists()
+                  and pg.load_bisect(repo, tip) == {}, f'{calls} {resets}')
+        lines = known_log.read_text(encoding='utf-8').splitlines()
+        check('R-75 log: one line per stop with commit, stop number and fail log',
+              len(lines) == 2 and all(f' R-75 {tip} ' in ln for ln in lines)
+              and 'stop=1' in lines[0] and 'stop=2' in lines[1]
+              and lines[1].endswith('log=/logs/bench_fail/x_stn.txt'), str(lines))
+        calls.clear()
+        resets.clear()
+        bisect_file.unlink(missing_ok=True)
+        outcomes.update({tip: ['R75', 'PASS']})
+        rc, out = push()
+        check('R-75 third match on the same commit -> warning, then the normal path '
+              '(re-run after a reset; FAIL then PASS is FLAKY)',
+              rc == 1 and 'WARNING [r75-known-issue]' in out and 'FLAKY' in out
+              and calls == [(tip, True), (tip, False)] and resets == [tip], out)
+        exc = pg.BenchFail('x', output=f'{pg.R75_MARKER} (fake)\n')
+        before = known_log.read_text(encoding='utf-8')
+        check('R-75 marker from the vehicle bench -> ignored (normal path)',
+              captured(pg.r75_known_issue, repo, 'v' * 40, 'vehicle', exc) == ''
+              and known_log.read_text(encoding='utf-8') == before)
+        check('station FAIL without the marker -> ignored (normal path)',
+              captured(pg.r75_known_issue, repo, 'v' * 40, 'station',
+                       pg.BenchFail('x', output='[station bench]\nFAIL\n')) == ''
+              and known_log.read_text(encoding='utf-8') == before)
+        known_log.unlink(missing_ok=True)
+
+        print('test_r75_bench_one_wiring (R-75 TEMP; real bench_one, build and flash stubbed)')
+        names = ('bench_key', 'primary_tree', 'bench_worktree', 'early_board_check',
+                 'prepare_worktree', 'build_role', 'flash_skip_ok', 'flash_recorded',
+                 'read_board_flight_hash', 'run_bench', 'bench_one')
+        ft_names = ('elf_tree_id', 'resolve_tool')
+        keep = {n: getattr(pg, n) for n in names}
+        keep_ft = {n: getattr(pg.ft, n) for n in ft_names}
+        marked = f'[station bench]\nbench_fail_log: /x.txt\n{pg.R75_MARKER} (fake)\n'
+        run_out: dict = {}
+
+        def fake_run_bench(wt, script, sha_, label, **kw):
+            raise pg.BenchFail(f'{label}: FAIL (exit 1)', output=run_out[script])
+        try:
+            pg.bench_one = saved['bench_one']  # the real one (fake_bench_one is set above)
+            pg.bench_key = lambda *a, **k: ('key', {})
+            pg.primary_tree = lambda r: r
+            pg.bench_worktree = lambda p: p
+            pg.early_board_check = lambda *a, **k: None
+            pg.prepare_worktree = lambda *a: None
+            pg.build_role = lambda wt, r, want, v: (Path(f'{r}.elf'), 'img')
+            pg.flash_skip_ok = lambda *a: (True, 'flashed')
+            pg.flash_recorded = lambda elf: None
+            pg.read_board_flight_hash = lambda r: 'img'
+            pg.run_bench = fake_run_bench
+            pg.ft.elf_tree_id = lambda wt, s: 'tree'
+            pg.ft.resolve_tool = lambda *a: 'picotool'
+            sha_w = 'w' * 40
+
+            def one(role, text):
+                run_out[pg.ROLES[role][2]] = text
+                plan = types.SimpleNamespace(roles=[role], radio=False, commits=[sha_w])
+                ctx = types.SimpleNamespace(plan=plan, roles=[role], expects={},
+                                            boards={})
+                try:
+                    with contextlib.redirect_stdout(io.StringIO()):
+                        pg.bench_one(repo, ctx, sha_w, True)
+                    return 'returned'
+                except pg.BenchFail:
+                    return 'BenchFail'
+                except pg.GateFail as e:
+                    return 'GateFail: ' + str(e)
+            got = one('station', marked)
+            check('real bench_one: marked station FAIL -> GateFail (R-75 stop), '
+                  'not BenchFail', got.startswith('GateFail') and 'known issue R-75' in got, got)
+            check('real bench_one: unmarked station FAIL -> BenchFail (normal path)',
+                  one('station', '[station bench]\nFAIL\n') == 'BenchFail')
+            check('real bench_one: marked vehicle FAIL -> BenchFail (normal path)',
+                  one('vehicle', marked) == 'BenchFail')
+        finally:
+            for n, v in keep.items():
+                setattr(pg, n, v)
+            for n, v in keep_ft.items():
+                setattr(pg.ft, n, v)
+            known_log.unlink(missing_ok=True)
+        flaky_log.unlink(missing_ok=True)
         check('earlier_flake_dates: dates once each, oldest first; unknown never matches',
               pg.earlier_flake_dates('2026-11-02T01:00:00-06:00 FLAKY a runs=FAIL,PASS check=x\n'
                                      '2026-11-02T03:00:00-06:00 FLAKY b runs=FAIL,PASS check=x\n'
