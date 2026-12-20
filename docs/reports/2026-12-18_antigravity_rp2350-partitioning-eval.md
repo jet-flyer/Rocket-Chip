@@ -5,7 +5,7 @@
 - **Scope:** Evaluate spatial (memory) and temporal (timing/CPU/bus) partitioning options on the RP2350 for RocketChip, and define constraints for the Phase 2 internal logging rework.
 - **Origin:** `AGENT_WHITEBOARD.md` HIGH PRIORITY row (`2026-12-02`), originating from [`standards/SAFETY_CRITICAL_FILES_EVAL.md`](../../standards/SAFETY_CRITICAL_FILES_EVAL.md) (2026-12-02 entry: finding `G2`, decision `A14`).
 - **Tree evaluated:** `7466af0f` (`main`)
-- **Status:** Evaluation report — pending owner sign-off. No firmware or Hard-Protected standards files were changed.
+- **Status:** Research note (updated 2026-12-19) — kept active on `AGENT_WHITEBOARD.md` for a dedicated partitioning session later. No firmware or Hard-Protected standards files were changed.
 
 > **Claim labels:** Each claim is marked **Fact** (read from code, SDK headers, ELF measurements, or cited standards) or **Inference** (analysis, recommendation, or unmeasured projection).
 
@@ -185,7 +185,73 @@ These constraints match [`docs/plans/deferred/TINY2350_AND_LOGGING_PLAN_2026-11-
 
 ---
 
-## 8. Open Decisions for Owner Sign-Off
+## 8. Follow-Up Research Notes (2026-12-19)
+
+### 8.1 Standards Proportionality and Formal NASA / Aerospace MCU Mission Comparison
+
+- **Fact (Regulatory scope):**
+  - `FAA AC 450.141-1A` applies to **commercial** launch and reentry licenses under `14 CFR Part 450`, not amateur rockets under `14 CFR Part 101`.
+  - `DO-178C` governs certified commercial aviation software.
+  - Under `NASA NPR 7150.2D`, CubeSats and SmallSats are normally **Class D**, except software routines that directly control hazards (pyro, propulsion, inhibits), which become **Class D Safety-Critical (`SWE-134`)**.
+  - RocketChip cites `NASA-GB-8719.13 §2.1.6` and `FAA AC 450.141-1A §6.1.1` because the physical shared-RAM failure mode holds on any MCU, regardless of legal applicability.
+
+- **Fact (Formal aerospace MCU missions):**
+
+| Formal Mission / Platform | Hardware | How Separation Is Done |
+|---|---|---|
+| **NASA Ingenuity** (Mars Helicopter) | Qualcomm Snapdragon (Linux) + **2× TI TMS570** (Cortex-R lockstep, ECC, MPU) + **Microsemi ProASIC3L FPGA** | **Physical three-domain split:** Linux runs vision nav and telemetry; the lockstep TMS570 MCUs run deterministic 500 Hz IMU and rotor control; the FPGA acts as an independent hardware watchdog, arbiter, and actuator bridge. |
+| **NASA Hybrid SmallSats** (Vorago **VA41630 / VA10820** + SoC/FPGA) | Rad-hard Cortex-M4/M0 supervisor (EDAC SRAM) + COTS SoC/FPGA | **Physical two-chip split:** The rad-hard MCU sits directly on power, safe-mode, and inhibit lines and can power-cycle the main SoC. |
+| **JPL Lunar Flashlight / NEA Scout / BioSentinel** (deep-space 6U CubeSats) | Rad-hard C&DH (**GR712RC** dual-core LEON3FT running **F´**, or **UT699**) + **subsystem MCUs** | **Physical subsystem split:** Propulsion, EPS, and ADCS run on separate localized MCUs over CAN/SPI/I2C instead of sharing one MCU's RAM with payload or mission software. |
+| **Single-MCU CubeSat / subsystem nodes** (Vorago VA41630 OBC, NASA JSC R5 STM32 nodes) | Single Cortex-M0/M4/M7 (FreeRTOS or bare executive) | **Uniform single domain:** No TrustZone or ARINC-653 hypervisor inside the Cortex-M. Keeps the MCU codebase small and uniform under Class D / Class D-SC (`SWE-134`) rigor, backed by hardware watchdogs and hardware inhibits. |
+
+- **Fact (Non-NASA MCU flight controllers for comparison):**
+
+| Project / Platform | MCU / Architecture | How Partitioning Is Handled |
+|---|---|---|
+| **Altus Metrum TeleMega** (HPR flight computer) | STM32L151, AltOS (**cooperative non-preemptive**, like QV) | Single flat memory space. No MPU task isolation. Relies on small clean code, `Idle` vs. `Flight` mode gating, and hardware pyro isolation (separate pyro rail, FETs, tilt lockout). |
+| **ArduPilot** (UAV autopilot) | STM32F4/F7/H7, ChibiOS | Single flat memory space. Uses the STM32 MPU for stack guards, cache rules, and illegal-write traps rather than unprivileged task partitioning. |
+| **PX4** (UAV autopilot) | STM32, NuttX (`CONFIG_BUILD_FLAT`) | Standard Pixhawk builds run flat for performance, using the MPU mainly for stack guards and memory attributes. |
+| **OreSat** (CubeSat) | STM32F0/F4 (ChibiOS) + separate Linux SoC | Uses physical separation across MCUs over CANopen rather than heavy MPU walls inside one STM32. |
+
+- **Inference (Gemini conclusion):** Formal missions almost never build heavy intra-core hypervisors or TrustZone inside one Cortex-M microcontroller. On single-RP2350 boards (Feather, Tiny 2350), treating all compiled code as one flight-critical domain with uniform rigor plus lightweight on-chip guardrails matches real single-MCU aerospace practice. When true fault-containment separation is desired, physical multi-chip separation (**Gemini dual-MCU tier**) is the proven formal aerospace solution.
+
+### 8.2 RP2350 Design Intent: SRAM Banks, `ACCESSCTRL`, `FORCE_CORE_NS`, and ARM TrustZone-M ("Trust Mode")
+
+- **Fact (10 SRAM banks):** RP2350 divides SRAM into `SRAM0..3` (256 KiB 4-way striped at `0x20000000`), `SRAM4..7` (256 KiB 4-way striped at `0x20040000`), `SRAM8` (`SCRATCH_X`, 4 KiB), and `SRAM9` (`SCRATCH_Y`, 4 KiB). These banks were built primarily for parallel multi-master bus bandwidth and dedicated per-core scratch/stack banks. Having an independent `ACCESSCTRL_SRAM0..9` register on every bank also enables per-bank security or master isolation.
+- **Fact (ARM TrustZone-M):** Both Cortex-M33 cores implement ARM TrustZone for ARMv8-M (`rp2350-arm-s` Secure vs. `rp2350-arm-ns` Non-Secure). It splits execution into two hardware worlds (**Secure** and **Non-Secure**), each with its own stack pointer, vector table, and 8-region MPU:
+  - Inside each core, the 8-region **SAU** (Security Attribution Unit) defines Secure vs. Non-Secure address ranges.
+  - On the chip bus, **`ACCESSCTRL`** controls which SRAM banks, GPIO pins (`GPIO_NSMASK`), PIO blocks, DMA channels, and peripherals Non-Secure code can touch, with one-way `LOCK` bits until chip reset.
+  - Non-Secure code can enter Secure code only through explicit hardware gateway instructions (`SG`); illegal accesses trigger a hardware fault.
+  - TrustZone-M was designed mainly for cybersecurity (protecting OTP keys, secure boot, and crypto from untrusted code).
+- **Fact (`ACCESSCTRL.FORCE_CORE_NS`):** Contains a bit for **`CORE1`** only (`hardware/structs/accessctrl.h:38`). Raspberry Pi explicitly added it for asymmetric dual-core TrustZone isolation: Core 0 runs as the trusted Secure core, and Core 1 is permanently forced Non-Secure on the bus.
+- **Fact (Practical TrustZone limits on current boards):**
+  - Erratum `E3` ([`standards/RP2350_ERRATA.md`](../../standards/RP2350_ERRATA.md) line 359) affects stepping **A2 QFN-60** (both Feather and Tiny 2350) for Non-Secure `PADS` register protection. Fixed on A4 (Fruit Jam, Forgix).
+  - Pico SDK defaults to single-image Secure mode (`rp2350-arm-s`). TrustZone requires a two-image build and an explicit Non-Secure Callable (`NSC`) gateway ABI.
+  - Because `FORCE_CORE_NS` applies only to **Core 1**, placing USB/CLI/comms in Non-Secure mode would require initializing USB (`stdio_usb_init()`) on Core 1.
+- **Fact (Secure-mode master bits):** Even without TrustZone Non-Secure mode, every `ACCESSCTRL` register provides separate `CORE0`, `CORE1`, `DMA`, and `DBG` enable bits plus one-way `LOCK` bits until chip reset. Any reliance on these bits on A2 Feather/Tiny boards must be bench-verified against `E3`.
+
+### 8.3 Asymmetric Core 0 vs. Core 1 Option: Safety Core vs. I/O Core (For Dedicated Future Session)
+
+- **Fact (Current legacy split):** Today's core split grew out of load balancing: **Core 0** runs Flight Director, ESKF, pyro decisions, USB TinyUSB, CLI menus, ANSI dashboard, Starcom/radio, and flash writes, while **Core 1** only polls `I2C0` sensors (and sits idle on Station).
+- **Inference (Safety-first asymmetric split):**
+  - **Core 1 = Flight Safety Core:** Owns `I2C0` sensors + ESKF/Mahony + Flight Director + `PIO2` safety triggers + watchdog feed. Lives in `SRAM4..7` (`0x20040000`, 256 KiB; ~90 KiB used today). Runs zero USB, CLI, radio stack, or flash writes.
+  - **Core 0 = Comms / Logging / I/O Core:** Owns USB TinyUSB (SDK pins USB IRQs to Core 0), CLI/RC_OS, Starcom/FSK radio + DMA, Telemetry, LEDs, and Flight Logging + flash writes. Lives in `SRAM0..3` (`0x20000000`, 256 KiB; ~230 KiB used today).
+  - **Shared interface:** Narrow mailbox/seqlock in `SCRATCH_X` (`SRAM8`, 4 KiB) plus the hardware multicore FIFO.
+  - **Hardware walls via `ACCESSCTRL`:** Block Core 0 writes to `SRAM4..7`, restrict `PIO2` writes to Core 1 only, and clear/lock `xip_main.CORE1 = 0` (when Core 1 runs from SRAM) so Core 0 flash writes never pause Core 1.
+- **Prerequisites before adopting:** Custom linker script (`RAM_IO` vs. `RAM_SAFETY`), A2 silicon verification of Secure `ACCESSCTRL` master bits, and `R-33` ESKF tick profiling/optimization so Core 1 has CPU headroom for both sensors and ESKF/FD.
+
+### 8.4 Clarification of "Hardware Guardrails" (Zero New External Hardware)
+
+- **Fact:** None of the baseline or Phase 2 guardrails require new external hardware or PCB changes. All four use blocks already built into the on-board RP2350 and ICM-20948 silicon:
+  1. **RP2350 PMSAv8 MPU** (7 of 8 regions per core currently unused): Execute-Never (`XN`) on data SRAM and log flash.
+  2. **RP2350 `DMA_MPU`** (8 regions, currently off): Confine FSK DMA channels to `g_rxRing`, the TX buffer, and `PIO1` FIFOs.
+  3. **RP2350 `ACCESSCTRL`** (Stage 2B or future Safety-Core split): Hardware bus-master firewall with one-way `LOCK` bits.
+  4. **ICM-20948 built-in FIFO:** Buffers 1 kHz IMU samples inside the sensor during `<= 3 ms` flash writes so zero samples are lost.
+- Only Option D (**Gemini dual-MCU**) introduces external hardware.
+
+---
+
+## 9. Open Decisions for Dedicated Session / Owner Sign-Off
 
 1. **Accept one shared flight-critical domain + low-cost hardware guardrails (and reject a Core 0 RTOS/TrustZone rewrite):** Confirm keeping QP/C QV with uniform standards/static analysis across all compiled files, plus the small MPU `XN`, `DMA_MPU`, and Core 0 WCET guardrails.
 2. **Approve the two-stage Core 0 / Core 1 approach for Phase 2 logging:** Stage 2A first (measured stall budget + ICM-20948 FIFO + `R-33` WCET bounding); Stage 2B later (Core 1 SRAM + `ACCESSCTRL.xip_main.CORE1 = 0` + `PICO_FLASH_ASSUME_CORE1_SAFE=1` after A2 bench verification).
