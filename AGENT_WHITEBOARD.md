@@ -36,6 +36,14 @@ Short index of live parallel work that `git worktree list` alone may not explain
 
 ## Open
 
+### Next Up (2026-12-21 handoff)
+
+1. **CCSDS-driven LED and notification bridge (next active task):** Replace Station LoRa-only RSSI LED bar logic (`src/active_objects/ao_radio.cpp` `handle_rssi_bar()` -> `AO_LedEngine`) with a non-core Starcom adapter mapping MAC hailing/connecting, active session, COP-P sync/loss, and signal quality across both LoRa and FSK bearers (keeping `starcom/src/ccsds/` protocol-pure). See `starcom/AGENT_WHITEBOARD.md` (`CCSDS-driven LED and notification bridge`).
+2. **Stand-in code audit dispositions & Starcom quick owner decisions:** Review `docs/reports/2026-12-21_antigravity_standin-code-audit.md` §4 (live `mavlink_rx.cpp` GCS params, `kPyroAvailable`/`HAS_PYRO`, `ROCKETCHIP_DEV_MODE` WIP gating House Rule) and `starcom/AGENT_WHITEBOARD.md` (`Dead code vs unused Starcom features`).
+3. **Final whiteboard cleanup / reorganization** before starting **Phase 2 internal logging rework** (`docs/plans/deferred/TINY2350_AND_LOGGING_PLAN_2026-11-21.md`).
+
+**Exact state at handoff (`2026-12-21`):** `main` clean and synced with `origin/main` through `a695d81f` (plus this wrap commit). Both boards are flashed and verified on `flight-22aa49b0` (`fwtree 712bd99bf2bf`; `vehicle 4/4`, `station 4/4`, `radio-link 14/14 PASS`; bench note `5e1572ae9acd`): Feather `COM5` (`02FBDDB8E1CA1281`, FeatherWing stack fitted), Fruit Jam `COM7` (`BEC71B8EDC6AEBD1`). OpenOCD is not running. Pre-existing untracked `starcom/build-ninja-mingw-windows/` left untouched.
+
 ### Post-FSK Field & Bench Follow-Ups (2026-12-17, bumped off archived FSK overhaul plan)
 
 Bumped off `docs/plans/historical/FSK_BITSTREAM_PICS_OVERHAUL_PLAN_2026-12-16.md` by owner decision (`2026-12-17`); all non-field software, hardware bench, PICS, and documentation items on that plan are closed. Remaining items to be done:
