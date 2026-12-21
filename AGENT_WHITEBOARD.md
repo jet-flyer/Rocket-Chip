@@ -85,21 +85,17 @@ JSF 60/61 (braces on own lines) are mandatory "will" rules with no exception (JS
 
 ### Pre-commit hook positive controls + gaps (TODO) (2026-10-21)
 
-Hook still works; no change now. Gaps found in a read-only inventory:
-1. Silent skips: G2 (no clang-tidy or `build/compile_commands.json`), G3 (no `build_host`), G4 (python missing or classifier crash).
-2. G1 matches only the literal `<stdio.h>` in `src/*.cpp`; G2 skips `src/cli/**` and all `.h` files.
-3. The audit-cycle citation check (online) runs on every commit; candidate fix `ctest -LE audit-cycle`.
-4. G3 and G4 build the working tree, not the staged snapshot.
-5. No LF/BOM or CHANGELOG checks exist.
-6. Stack-usage check (`scripts/analyze_stack_usage.sh`) still requires a `-fstack-usage` build and is not wired into the hook (the RP2350 Flash/SRAM ELF size check now runs in Gate 4 via `scripts/audit/check_elf_budget.py`).
+Hook works; Gate 2 (`clang-tidy` / `build/compile_commands.json`) and Gates 3/4 now fail closed, and Gate 3 splits online `audit-cycle` tests (`ctest -LE audit-cycle` on normal commits, `-L audit-cycle` when standards/problem-report/profile files are staged). Remaining gaps:
+1. G1 matches only the literal `<stdio.h>` in `src/*.cpp`; G2 skips `src/cli/**` and all `.h` files.
+2. G3 and G4 build the working tree, not the staged snapshot.
+3. No LF/BOM or CHANGELOG checks exist.
+4. Stack-usage check (`scripts/analyze_stack_usage.sh`) still requires a `-fstack-usage` build and is not wired into the hook (the RP2350 Flash/SRAM ELF size check now runs in Gate 4 via `scripts/audit/check_elf_budget.py`).
 
 Plan: scratch `git worktree add` at HEAD in a temp folder, configure the build dirs there, then one known-bad change per check (host-only; no boards).
 
 ### Bench script fixes
 
 `baseline_lora.py` / `soak_two_board.py` bugs: `docs/reports/2026-10-20_buzz_lora_baseline.md`, "Open follow-ups". Scripts still usable via the raw logs. Off-repo bench files: `rc-bench-archive\baseline_lora_2026-10-20\` (bench_layout.jpg, T1-0_PROMPT.md, FLASH_PROMPT.md), `rc-bench-archive\plan_reorg_draft\CHANGES.md`, `rc-bench-archive\pushgate_8a80734d_2026-10-21\`, `rc-bench-archive\pushgate_41a304f5_2026-10-21\`.
-
-`soak_two_board.py` run window (2026-10-30, Goddard): `delta_window_s` starts after the vehicle answers the start `t` and stops after the end key sequence, so it is about 1 s shorter than the span the counts cover. Take both marks at the same point (key sent, or answer seen).
 
 `scripts/radio_link_bench.py` is on main (`1cca9e46`). The FSK plan cites it (GI8, FC-I5).
 
@@ -203,7 +199,7 @@ Review every script the project uses: everything under `scripts/` (including `sc
 
 **`scripts/radio_link_bench.py` first (Nathan, 2026-12-05). Do before the FSK pivot proper.** The push gate runs this script on every radio push and records its "radio-link 14/14 PASS" result. A `D1–D7` bench tooling audit landed in `7b5cc678`, and its `self_check` suite (231 tests) runs in host CTest (`scripts_radio_link_bench_self_check`), but a cross-agent audit and known-bad hardware proof remain open: an agent that did not write it must review what the script sends, parses, and passes, find any pass a broken link could still produce, and prove each step can fail on a known-bad image (needs the boards and the user's go). Also in scope: `scripts/warm_reboot_audit.py` and `bench_record.py`. Starting prompt: `Documents\rc-wrap-2026-12-05\antigravity-radio-bench-review-prompt.md` (off-repo). Plan step W2b extends it.
 
-**Remaining gate / worktree items:** `--plan` wrote the push target as `refs/heads/<branch>` instead of `main`; a worktree without `scripts/ci/boards.local.json` needs `RC_BOARDS_CONFIG` pointed at the real copy in `Rocket-Chip-bench\scripts\ci\boards.local.json`; the gate refuses to bench a tip already on a remote branch (zero commits to check). (`--help`, detached-HEAD `--plan`, banner-verified flash checks, and naming the expected `.flashed.json` directory in the block message are fixed.)
+**Remaining gate / worktree items:** `board_config.py` worktree fallback to primary `boards.local.json`, `pre_push_gate.py --target <branch>`, and `--bench --fresh` on an already-pushed tip are now implemented. (`--help`, detached-HEAD `--plan`, banner-verified flash checks, and naming the expected `.flashed.json` directory in the block message are also fixed.)
 
 ### Re-evaluate the PIO backup timer as a whole (Nathan, 2026-12-01)
 

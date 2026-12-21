@@ -29,6 +29,7 @@ from __future__ import annotations
 import datetime
 import json
 import os
+import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, Iterable, List, Mapping, Optional, Tuple
@@ -71,7 +72,31 @@ class Board:
 
 
 def config_path(env: Mapping[str, str] = os.environ) -> Path:
-    return Path(env[CONFIG_ENV]) if env.get(CONFIG_ENV) else DEFAULT_PATH
+    if env.get(CONFIG_ENV):
+        return Path(env[CONFIG_ENV])
+    if DEFAULT_PATH.is_file():
+        return DEFAULT_PATH
+    try:
+        res = subprocess.run(
+            ['git', 'rev-parse', '--git-common-dir'],
+            cwd=str(DEFAULT_PATH.parent),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if res.returncode == 0 and res.stdout.strip():
+            common_dir = Path(res.stdout.strip())
+            if not common_dir.is_absolute():
+                common_dir = (DEFAULT_PATH.parent / common_dir).resolve()
+            else:
+                common_dir = common_dir.resolve()
+            if common_dir.name == '.git':
+                primary_cfg = common_dir.parent / 'scripts' / 'ci' / 'boards.local.json'
+                if primary_cfg.is_file():
+                    return primary_cfg
+    except OSError:
+        pass
+    return DEFAULT_PATH
 
 
 def load(path: Optional[Path] = None,

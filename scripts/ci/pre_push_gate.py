@@ -1786,6 +1786,16 @@ def handle_branch(repo: Path, remote: str, local_ref: str, local_sha: str,
                   remote_sha: str, plan_only: bool, fresh: bool = False,
                   remote_ref: str = '') -> None:
     plan = make_plan(repo, remote, local_ref, local_sha, remote_sha)
+    if not plan.commits and fresh and not plan_only:
+        say(f'already on remote; --bench --fresh benching HEAD ({local_sha[:12]}) directly.')
+        sections = ft.load(repo, local_sha)
+        head_paths = changed_paths(repo, local_sha)
+        plan.commits = [local_sha]
+        plan.firmware_commits = [local_sha]
+        plan.paths.update(head_paths)
+        plan.vehicle = True
+        plan.station = True
+        plan.radio = bool(matrix.radio(head_paths, sections))
     branch = board_config.branch_of(remote_ref or local_ref)
     active = load_inhibits(repo, local_sha, branch, datetime.date.today())
     say(f'{local_ref} @ {local_sha[:12]}: {len(plan.commits)} commit(s), '
@@ -1846,10 +1856,11 @@ def handle_branch(repo: Path, remote: str, local_ref: str, local_sha: str,
 def main(argv: List[str]) -> int:
     if '-h' in argv[1:] or '--help' in argv[1:]:
         print(
-            'Usage: pre_push_gate.py [--plan | --bench] [--fresh] [<remote>]\n'
+            'Usage: pre_push_gate.py [--plan | --bench] [--fresh] [--target <branch>] [<remote>]\n'
             '  --plan    Show push plan from HEAD vs @{u} without flashing or running bench.\n'
             '  --bench   Run the push gate bench against HEAD without pushing.\n'
             '  --fresh   Ignore cached refs/notes/rc-bench notes.\n'
+            '  --target  Compare HEAD against <remote>/<branch> (for --plan or --bench).\n'
             '  (default) Git pre-push hook mode: reads push ref lines from stdin.',
             flush=True,
         )
@@ -1858,7 +1869,31 @@ def main(argv: List[str]) -> int:
     # --bench: the push line --plan makes, then the real gate. No stdin, no push.
     from_head = plan_only or '--bench' in argv
     fresh = fresh_mode(argv)
-    args = [a for a in argv[1:] if a not in ('--plan', '--bench', '--fresh')]
+    target_branch: Optional[str] = None
+    args: List[str] = []
+    i = 1
+    while i < len(argv):
+        tok = argv[i]
+        if tok in ('--plan', '--bench', '--fresh'):
+            i += 1
+            continue
+        if tok == '--target':
+            if i + 1 >= len(argv) or not argv[i + 1].strip():
+                print('pre-push: --target requires a branch name', flush=True)
+                return 2
+            target_branch = argv[i + 1].strip()
+            i += 2
+            continue
+        if tok.startswith('--target='):
+            val = tok.split('=', 1)[1].strip()
+            if not val:
+                print('pre-push: --target requires a branch name', flush=True)
+                return 2
+            target_branch = val
+            i += 1
+            continue
+        args.append(tok)
+        i += 1
     remote = args[0] if args else 'origin'
     # A hook gets GIT_DIR and others for this repo. Drop them so git calls
     # in the bench worktree and the Pico SDK see their own repo (cwd).
@@ -1867,9 +1902,14 @@ def main(argv: List[str]) -> int:
     os.environ.update(keep)
     repo = Path(git(Path.cwd(), 'rev-parse', '--show-toplevel'))
     if from_head:
-        upstream = git(repo, 'rev-parse', '--symbolic-full-name', '@{u}', check=False)
-        remote_sha = git(repo, 'rev-parse', '@{u}', check=False) or ZERO
-        head_ref = git(repo, 'symbolic-ref', 'HEAD', check=False) or 'HEAD'
+        if target_branch:
+            upstream = f'refs/remotes/{remote}/{target_branch}'
+            remote_sha = git(repo, 'rev-parse', '--verify', '-q', upstream, check=False) or ZERO
+            head_ref = f'refs/heads/{target_branch}'
+        else:
+            upstream = git(repo, 'rev-parse', '--symbolic-full-name', '@{u}', check=False)
+            remote_sha = git(repo, 'rev-parse', '@{u}', check=False) or ZERO
+            head_ref = git(repo, 'symbolic-ref', 'HEAD', check=False) or 'HEAD'
         lines = [f'{head_ref} {git(repo, "rev-parse", "HEAD")} '
                  f'{upstream or "-"} {remote_sha}']
     else:

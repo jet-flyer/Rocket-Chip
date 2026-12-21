@@ -68,18 +68,34 @@ fi
 # longer hard-coded here AND there (LL 40 dual-hardcode defect, fixed 2026-06-24).
 #
 # Needs clang-tidy + build/compile_commands.json from a target configure
-# (cmake -B build -G Ninja). If either is absent, Gate 2 is SKIPPED but Gates
-# 3 + 4 below MUST still run (2026-05-20 fail-open lesson — LL Entry 36 / 40).
+# (cmake -B build -G Ninja). When src/*.cpp files are staged, Gate 2 fails
+# closed if either prerequisite is absent.
 
-if [[ -x "${CLANG_TIDY}" ]] && [[ -f "${BUILD_DIR}/compile_commands.json" ]]; then
-    STAGED_FILES=$(git diff --cached --name-only --diff-filter=ACM | grep '^src/.*\.cpp$')
-    if [[ -n "${STAGED_FILES}" ]]; then
-        if ! bash "${REPO_ROOT}/scripts/audit/full_tree_clang_tidy.sh" ${STAGED_FILES}; then
+STAGED_FILES=$(git diff --cached --name-only --diff-filter=ACM | grep '^src/.*\.cpp$')
+if [[ -n "${STAGED_FILES}" ]]; then
+    if [[ ! -x "${CLANG_TIDY}" ]]; then
+        ALT_CLANG_TIDY="$(command -v clang-tidy 2>/dev/null || true)"
+        if [[ -n "${ALT_CLANG_TIDY}" ]] && [[ -x "${ALT_CLANG_TIDY}" ]]; then
+            CLANG_TIDY="${ALT_CLANG_TIDY}"
+        else
             echo ""
-            echo "Commit blocked: fix the flagged functions / returns / coverage before committing."
-            echo "Fix the cause, stage again, and run the same commit again. Do not use --no-verify."
+            echo "PRE-COMMIT BLOCKED: clang-tidy not found (checked default path and PATH)."
+            echo "Install LLVM clang-tidy or set PATH, then run the same commit again. Do not use --no-verify."
             exit 1
         fi
+    fi
+    if [[ ! -f "${BUILD_DIR}/compile_commands.json" ]]; then
+        echo ""
+        echo "PRE-COMMIT BLOCKED: build/compile_commands.json not found."
+        echo "  Configure once:  cmake -B build -G Ninja"
+        echo "  Then run the same commit again. Do not use --no-verify."
+        exit 1
+    fi
+    if ! CLANG_TIDY="${CLANG_TIDY}" bash "${REPO_ROOT}/scripts/audit/full_tree_clang_tidy.sh" ${STAGED_FILES}; then
+        echo ""
+        echo "Commit blocked: fix the flagged functions / returns / coverage before committing."
+        echo "Fix the cause, stage again, and run the same commit again. Do not use --no-verify."
+        exit 1
     fi
 fi
 
@@ -92,13 +108,24 @@ if [[ -d "${HOST_BUILD}" ]] && [[ -f "${HOST_BUILD}/CTestTestfile.cmake" ]]; the
         echo "Fix the cause, stage again, and run the same commit again. Do not use --no-verify."
         exit 1
     fi
-    (cd "${HOST_BUILD}" && ctest --output-on-failure)
+    (cd "${HOST_BUILD}" && ctest --output-on-failure -LE audit-cycle)
     CTEST_RC=$?
     if [[ ${CTEST_RC} -ne 0 ]]; then
         echo ""
         echo "PRE-COMMIT BLOCKED: host tests failed"
         echo "Fix the cause, stage again, and run the same commit again. Do not use --no-verify."
         exit 1
+    fi
+    if git diff --cached --name-only | grep -qE '^(standards/.*\.md|docs/PROBLEM_REPORTS\.md|profiles/.*\.cfg|scripts/generate_profile\.py|scripts/audit/verify_citations\.py)$'; then
+        echo "pre-commit: running audit-cycle tests..."
+        (cd "${HOST_BUILD}" && ctest --output-on-failure -L audit-cycle)
+        AUDIT_CTEST_RC=$?
+        if [[ ${AUDIT_CTEST_RC} -ne 0 ]]; then
+            echo ""
+            echo "PRE-COMMIT BLOCKED: audit-cycle host tests failed"
+            echo "Fix the cause, stage again, and run the same commit again. Do not use --no-verify."
+            exit 1
+        fi
     fi
     echo "pre-commit: host tests OK"
 else

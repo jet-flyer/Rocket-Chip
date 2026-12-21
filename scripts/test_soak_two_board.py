@@ -198,6 +198,18 @@ def main() -> int:
     assert 'paper_nav_toa_ms: 118.0' in from_args
     assert 'paper_duty_pct: 82' in from_args
 
+    # delta_window_s scoring and source check (marks taken on veh.send(b"t")).
+    scored_win = soak.score('A1', VEH_END, '', 60.0, {}, veh_start=VEH_START,
+                            delta_window_s=48.125)
+    assert 'delta_window_s: 48.1' in scored_win
+    src = (HERE / 'soak_two_board.py').read_text(encoding='utf-8')
+    i_start = src.index('t_start_mark = time.monotonic()')
+    i_start_send = src.index('veh.send(b"t")', i_start)
+    assert i_start_send - i_start < 80
+    i_end = src.index('t_end_mark = time.monotonic()')
+    i_end_send = src.index('veh.send(b"t")', i_end)
+    assert i_end_send - i_end < 80
+
     print('OK')
     return 0
 

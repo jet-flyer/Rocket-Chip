@@ -668,6 +668,7 @@ def main() -> int:
                     try:
                         before = veh.snapshot_text()
                         before_win = last_rate(before, "window_ms")
+                        t_start_mark = time.monotonic()
                         veh.send(b"t")
                         answered = False
                         deadline = time.monotonic() + 2.0
@@ -701,7 +702,8 @@ def main() -> int:
                         stn_now = stn.snapshot_text()
                         stn_start_off = len(stn_now)
                         stn_start_txt = stn_now[:stn_start_off]
-                    t_start_mark = time.monotonic()
+                    if t_start_mark is None:
+                        t_start_mark = time.monotonic()
                     start_marked = True
                     log(
                         f"  t={time.monotonic() - t0:.0f}s start snapshot "
@@ -748,6 +750,7 @@ def main() -> int:
 
             if not cfg2_sent and elapsed >= args.duration - 8.0:
                 try:
+                    t_end_mark = time.monotonic()
                     veh.send(b"t")
                     if stn is not None:
                         # After ARM/DISARM: exit dash once (`x`), then `z`/`t`/`s`.
@@ -762,7 +765,6 @@ def main() -> int:
                     log(f"  t={elapsed:.0f}s CLI t (end CFG + RATE) veh+stn")
                 except Exception as e:
                     log(f"  t={elapsed:.0f}s end-CLI soft-fail ({e!r}) — continue to score")
-                t_end_mark = time.monotonic()
                 cfg2_sent = True
 
             time.sleep(0.2)

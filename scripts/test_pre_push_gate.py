@@ -350,6 +350,7 @@ def main() -> int:
         hw_expect_tests(pg)
         radio_bench_gate_tests(pg, td)
         irl_workflow_tests(repo, pg, td, base)
+        worktree_and_target_tests(repo, pg, td)
     finally:
         shutil.rmtree(td, ignore_errors=True)
     print('ALL CHECKS PASS' if FAILS == 0 else f'{FAILS} CHECK(S) FAILED')
@@ -2555,6 +2556,63 @@ def irl_workflow_tests(repo: Path, pg, td: Path, base: str) -> None:
     body = src[i:src.index('def write_record')]
     check('MCU reset uses picotool reboot -f --ser, sends no CLI key',
           '"reboot", "-f", "--ser"' in body and '.send(' not in body, body[:200])
+
+
+def worktree_and_target_tests(repo: Path, pg, td: Path) -> None:
+    print('test_worktree_boards_config_and_target_and_fresh_pushed')
+    import board_config as bc
+
+    # 1) config_path() falls back to primary worktree's scripts/ci/boards.local.json
+    wt_root = td / 'cfg_primary'
+    wt_sub = td / 'cfg_linked'
+    wt_root.mkdir()
+    git(wt_root, 'init', '-q', '-b', 'main')
+    git(wt_root, 'config', 'user.email', 't@t')
+    git(wt_root, 'config', 'user.name', 't')
+    (wt_root / 'scripts' / 'ci').mkdir(parents=True)
+    (wt_root / 'scripts' / 'ci' / 'boards.local.json').write_text('{"boards": []}\n')
+    (wt_root / 'README.md').write_text('x\n')
+    git(wt_root, 'add', 'README.md')
+    git(wt_root, 'commit', '-q', '-m', 'init')
+    git(wt_root, 'worktree', 'add', '-q', '-b', 'wt', str(wt_sub))
+    (wt_sub / 'scripts' / 'ci').mkdir(parents=True, exist_ok=True)
+    saved_default = bc.DEFAULT_PATH
+    try:
+        bc.DEFAULT_PATH = wt_sub / 'scripts' / 'ci' / 'boards.local.json'
+        got_env = bc.config_path({bc.CONFIG_ENV: str(td / 'override.json')})
+        check('RC_BOARDS_CONFIG env wins over worktree fallback',
+              got_env == td / 'override.json', str(got_env))
+        got_wt = bc.config_path({})
+        check('worktree config_path falls back to primary boards.local.json',
+              got_wt.resolve() == (wt_root / 'scripts' / 'ci' / 'boards.local.json').resolve(),
+              str(got_wt))
+    finally:
+        bc.DEFAULT_PATH = saved_default
+
+    # 2) --plan --target <branch> compares HEAD against origin/<branch>
+    orig_br = git(repo, 'rev-parse', '--abbrev-ref', 'HEAD')
+    git(repo, 'checkout', '-q', '-b', 'target_test')
+    c1 = commit(repo, 'src/main.cpp', '// tgt', 'target fw')
+    git(repo, 'update-ref', 'refs/remotes/origin/main', git(repo, 'rev-parse', 'HEAD~1'))
+    rc, out = gate_argv(repo, ['--plan', '--target', 'main'])
+    check('--plan --target main compares against origin/main',
+          rc == 0 and 'refs/heads/main @' in out and '1 commit(s), 1 firmware' in out, out)
+    git(repo, 'checkout', '-q', orig_br)
+    git(repo, 'branch', '-q', '-D', 'target_test')
+
+    # 3) --bench --fresh on already-pushed tip benches HEAD directly
+    git(repo, 'checkout', '-q', '-b', 'pushed_test')
+    pushed = commit(repo, 'src/main.cpp', '// already pushed', 'pushed fw')
+    git(repo, 'update-ref', 'refs/remotes/origin/pushed_test', pushed)
+    git(repo, 'branch', '-q', '--set-upstream-to=origin/pushed_test')
+    rc, out = gate_argv(repo, ['--bench', '--fresh'])
+    check('--bench --fresh on pushed tip benches HEAD directly',
+          'already on remote; --bench --fresh benching HEAD' in out and STUB in out, out)
+    rc_plan, out_plan = gate_argv(repo, ['--plan'])
+    check('--plan on pushed tip stays 0 commits',
+          rc_plan == 0 and '0 commit(s), 0 firmware' in out_plan, out_plan)
+    git(repo, 'checkout', '-q', orig_br)
+    git(repo, 'branch', '-q', '-D', 'pushed_test')
 
 
 if __name__ == '__main__':
