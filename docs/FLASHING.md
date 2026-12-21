@@ -213,6 +213,11 @@ When more than one RP2350 is connected, every `picotool` command uses
 **The repo is the source of truth.** Grep `docs/` for the serial. A hit
 that names station vs vehicle is authoritative.
 
+When flashing two boards with a new build, flash the easier-to-recover
+board in your current desk setup first (probe-attached or accessible
+BOOTSEL) and confirm USB CDC and boot banner before flashing the second
+board.
+
 Do not trust: agent memory, USB bus/address order, COM-port numbers.
 If the mapping is not in the repo, ask the user.
 

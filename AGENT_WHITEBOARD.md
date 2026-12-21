@@ -221,9 +221,13 @@ Concrete House Rule wording drafted (`2026-12-21`) in [`docs/reports/2026-12-21_
 
 Some agent tools write their output to `C:\Users\pow-w\agent-tools`. This folder is outside the Rocket Chip repo, so git status, the wrap-up check, and worktree cleanup do not see it. On 2026-12-06 it held 469 files (about 408 MB) and 3 folders, dated 2026-08-21 to 2026-12-06. Most of the files are probably tool output from bot reads; this is not yet checked. Do not clear the folder now (Nathan, 2026-12-06). If a tool you ran writes a file there by accident, delete that file yourself and tell Nathan. Do not delete files that other bots made. Later: decide how to clean this folder, and add it to the wrap-up check.
 
+### Early-boot fault visibility watch (expiring note, 2026-12-21)
+
+**Expire / drop on `2027-02-21`** if no early-boot fault recurs and no raw-GPIO fault blink is needed. On `309df63f`, an early-boot `MemManage` fault before `AO_FlightDirector_start()` read uninitialized `g_phaseObservablePair = 0xFFFFFFFFU` → `kFault` → silent `fault_degrade_in_place()` (`wfe`), while `fault_emit_visible_signal()` (`src/safety/fault_protection.cpp:39-43`) is a no-op `TODO`. Fail-safe `kFault` default is intentional; this row only watches whether a visible fault LED blink becomes worth doing.
+
 ### Evaluate scripts/config_wizard/ end-to-end (Nathan, 2026-12-08)
 
-Audit `scripts/config_wizard/` against current `profiles/*.cfg`, `scripts/generate_profile.py`, `docs/ADVANCED_SETTINGS.md`, and terminal UX. The wizard has not had a full pass in a while and needs end-to-end verification before recommending it for field profiles.
+**Quick drift/bug fixes landed (`2026-12-21`):** fixed split-peripheral pyro check in `validation.py`, added 10 missing current profile keys in `cfg_emitter.py`, aligned `derivation.py` (`:.4f` lat/lon, `RadioPreset.DEFAULT` `10 Hz / 2 dBm`, `PROFILE_NAME` spaces→`_`), and added end-to-end `generate_profile.py` tests in `test_taxonomy.py`. **Still open (deeper rework, separate pass):** full UX/architecture rework of `scripts/config_wizard/` against current `docs/ADVANCED_SETTINGS.md` and interactive terminal workflows before recommending it for field profiles.
 
 ### Full standards audit (post-FSK) (2026-12-18)
 

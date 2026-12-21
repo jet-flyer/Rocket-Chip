@@ -302,7 +302,7 @@ def _merge_user_values(answers: dict[str, str],
     if "launch_lat" in answers:
         try:
             lat = float(answers["launch_lat"])
-            params["DEFAULT_LAT"] = f"{lat:.1f}"
+            params["DEFAULT_LAT"] = f"{lat:.4f}"
             params["DEFAULT_LOCATION_EN"] = "ENABLED"
         except ValueError:
             pass
@@ -310,7 +310,7 @@ def _merge_user_values(answers: dict[str, str],
     if "launch_lon" in answers:
         try:
             lon = float(answers["launch_lon"])
-            params["DEFAULT_LON"] = f"{lon:.1f}"
+            params["DEFAULT_LON"] = f"{lon:.4f}"
             params["DEFAULT_LOCATION_EN"] = "ENABLED"
         except ValueError:
             pass
@@ -318,7 +318,7 @@ def _merge_user_values(answers: dict[str, str],
     # Radio config
     radio = answers.get("radio_preset", RadioPreset.DEFAULT.value)
     radio_params = {
-        RadioPreset.DEFAULT.value:    {"RADIO_PROTOCOL": "0", "RADIO_RATE_HZ": "5", "RADIO_POWER_DBM": "20"},
+        RadioPreset.DEFAULT.value:    {"RADIO_PROTOCOL": "0", "RADIO_RATE_HZ": "10", "RADIO_POWER_DBM": "2"},
         RadioPreset.LONG_RANGE.value: {"RADIO_PROTOCOL": "0", "RADIO_RATE_HZ": "2", "RADIO_POWER_DBM": "20"},
         RadioPreset.QGC.value:        {"RADIO_PROTOCOL": "1", "RADIO_RATE_HZ": "5", "RADIO_POWER_DBM": "20"},
         RadioPreset.DISABLED.value:   {"RADIO_PROTOCOL": "0", "RADIO_RATE_HZ": "2", "RADIO_POWER_DBM": "2"},
@@ -333,7 +333,7 @@ def _merge_user_values(answers: dict[str, str],
     name_parts = [cat.title()]
     if sub:
         name_parts.append(sub.replace("_", " ").title())
-    params["PROFILE_NAME"] = "_".join(name_parts)
+    params["PROFILE_NAME"] = "_".join(p.replace(" ", "_") for p in name_parts)
 
 
 # =============================================================================

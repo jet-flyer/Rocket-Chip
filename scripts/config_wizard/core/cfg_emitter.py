@@ -26,10 +26,13 @@ SECTIONS = [
         ("ARMED_TIMEOUT_MS", "Auto-disarm if no launch"),
         ("ABORT_TIMEOUT_MS", "ABORT state timeout"),
         ("COAST_TIMEOUT_MS", "Missed apogee fallback"),
+        ("LOS_TIMEOUT_S", "seconds — link loss-of-signal timeout"),
     ]),
     ("LAUNCH DETECTION", [
         ("LAUNCH_ACCEL", "m/s^2"),
         ("LAUNCH_HOLD_MS", "ms"),
+        ("MET_START", "launch or plug_in"),
+        ("MET_DAYS", "yes or no"),
     ]),
     ("BURNOUT DETECTION", [
         ("BURNOUT_ACCEL", "m/s^2"),
@@ -50,8 +53,13 @@ SECTIONS = [
     ("LANDING DETECTION", [
         ("LAND_VEL", "m/s"),
         ("LAND_HOLD_MS", "ms"),
+        ("BARO_LAND_RATE_MPS", "m/s — baro-stationary rate threshold"),
+        ("BARO_LAND_HOLD_MS", "ms — baro-stationary sustain"),
         ("DESCENT_MAX_EN", "ENABLED or DISABLED"),
         ("DESCENT_MAX_MS", "ms — last-resort descent backstop"),
+        ("CHUTE_SPIKE_MPS2", "m/s^2 — opening shock specific force"),
+        ("CHUTE_DELTAV_MPS", "m/s — opening shock descent-speed drop"),
+        ("CHUTE_HOLD_MS", "ms — opening shock sustain"),
     ]),
     ("SAFETY LOCKOUTS", [
         ("DEPLOY_LOCKOUT_MPS", "m/s — max speed for chute deploy"),
@@ -59,6 +67,8 @@ SECTIONS = [
     ]),
     ("PYROTECHNIC CHANNELS", [
         ("HAS_PYRO", "1=pyro channels available, 0=no pyro"),
+        ("USB_ARM_INH", "1=inhibit ARM over USB, 0=allow"),
+        ("USB_CFG_EN", "1=allow USB console, 0=disable"),
         ("ABORT_DROGUE_BOOST", "Fire drogue on ABORT from BOOST"),
         ("ABORT_DROGUE_COAST", "Fire drogue on ABORT from COAST"),
     ]),

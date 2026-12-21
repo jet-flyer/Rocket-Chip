@@ -213,7 +213,7 @@ def validate_params(params: dict[str, str],
 
     # --- Pyro channels vs recovery type sanity ---
     has_pyro = params.get("HAS_PYRO", "0") == "1"
-    peripherals = answers.get("peripherals", "")
+    peripherals = answers.get("_peripherals_combined", answers.get("peripherals", ""))
     if has_pyro and "pyro_drogue" not in peripherals and "pyro_main" not in peripherals:
         advisories.append(Advisory(
             severity="error",

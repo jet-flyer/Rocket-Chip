@@ -279,6 +279,63 @@ def test_cfg_emitter_includes_descent_and_location_enable_keys():
     assert "DEFAULT_LOCATION_EN" in cfg_text
 
 
+def test_validation_split_peripherals_pyro_ok():
+    """Split peripheral keys (periph_pyro) satisfy pyro sanity check without error."""
+    from scripts.config_wizard.core.derivation import derive
+    from scripts.config_wizard.core.validation import validate
+    answers = {
+        "category": "rocket",
+        "rocket_type": "single_stage",
+        "recovery": "dual_deploy",
+        "motor_class": "G",
+        "periph_featherwing": "lora_radio",
+        "periph_pyro": "pyro_drogue,pyro_main",
+    }
+    params = derive(answers)
+    errors = [a for a in validate(answers, params) if a.severity == "error"]
+    assert len(errors) == 0, f"Unexpected errors with split peripherals: {errors}"
+
+
+def test_cfg_emitter_no_other_section_for_standard_profiles():
+    """Standard derived profiles emit all keys into named sections (no # OTHER)."""
+    from scripts.config_wizard.core.derivation import derive
+    cases = [
+        {"category": "rocket", "rocket_type": "single_stage", "recovery": "dual_deploy", "motor_class": "G"},
+        {"category": "rocket", "rocket_type": "passive", "recovery": "motor_eject", "motor_class": "E"},
+        {"category": "balloon", "balloon_type": "free_flying", "recovery": "cutdown"},
+    ]
+    for answers in cases:
+        params = derive(answers)
+        cfg_text = emit(params, vehicle_desc=answers["category"])
+        assert "# OTHER" not in cfg_text, f"Unexpected # OTHER section for {answers}:\n{cfg_text}"
+        assert " " not in params["PROFILE_NAME"], f"Space in PROFILE_NAME: {params['PROFILE_NAME']!r}"
+
+
+def test_end_to_end_generate_profile_succeeds():
+    """Wizard emit() output compiles cleanly through scripts/generate_profile.py."""
+    import subprocess
+    import tempfile
+    from scripts.config_wizard.core.derivation import derive
+    gen_script = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "..", "generate_profile.py"))
+    cases = [
+        {"category": "rocket", "rocket_type": "single_stage", "recovery": "dual_deploy", "motor_class": "G"},
+        {"category": "rocket", "rocket_type": "passive", "recovery": "motor_eject", "motor_class": "E"},
+        {"category": "balloon", "balloon_type": "free_flying", "recovery": "cutdown"},
+    ]
+    with tempfile.TemporaryDirectory() as td:
+        for idx, answers in enumerate(cases):
+            params = derive(answers)
+            cfg_path = os.path.join(td, f"p{idx}.cfg")
+            out_path = os.path.join(td, f"p{idx}.h")
+            with open(cfg_path, "w", encoding="utf-8") as f:
+                f.write(emit(params, vehicle_desc=f"case-{idx}"))
+            r = subprocess.run(
+                [sys.executable, gen_script, cfg_path, "--output", out_path],
+                capture_output=True, text=True, check=False,
+            )
+            assert r.returncode == 0, f"generate_profile failed for {answers}: {r.stdout}\n{r.stderr}"
+
+
 # =============================================================================
 # Run all tests
 # =============================================================================
