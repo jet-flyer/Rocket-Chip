@@ -487,6 +487,7 @@ extern "C" void qv_idle_bridge(void) {
     extern volatile bool g_fault_core0_stall;
     if (g_fault_core0_stall) { return; }
     extern volatile uint32_t g_fault_watchdog_skip;
+    const uint32_t idle_start_us = time_us_32();
     if (g_fault_watchdog_skip > 0) {
         g_fault_watchdog_skip = g_fault_watchdog_skip - 1;
     } else {
@@ -514,6 +515,8 @@ extern "C" void qv_idle_bridge(void) {
     // was empirically shown to interfere with Core 1's I2C — see LL
     // Entry 39 / commit message of this fix).
     rc_log_drain_to_cdc();
+
+    diag_stats_idle_work_us(time_us_32() - idle_start_us);
 
     // WFI: sleep until next interrupt (100Hz QF tick, USB CDC, etc.).
     // Correct QV idle pattern per Samek. Tick functions above run once per

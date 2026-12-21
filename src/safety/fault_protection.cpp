@@ -7,9 +7,12 @@
 #include "safety/crash_record.h"
 #include "flight_director/flight_state.h"  // FlightPhase + flight_phase_observable_get
 
+#include "hardware/regs/addressmap.h"
 #include "hardware/structs/mpu.h"
 #include "hardware/structs/scb.h"  // for SHCSR.MEMFAULTENA write in stack-guard setup
 #include "pico/time.h"   // for busy_wait_us in fault handler delay
+#include "rocketchip/flash_layout.h"
+#include "rocketchip/linker_symbols.h"
 #include "rocketchip/rc_log.h"  // Q_onError — no printf
 #include "safety/qp_module_id.h"  // Q_onError module index (no pointer cast)
 
@@ -220,6 +223,22 @@ constexpr uint32_t kMpuRlarEnBit         = 1U << 0;
 constexpr uint32_t kMpuCtrlPrivdefenaBit = 1U << 2;
 constexpr uint32_t kMpuCtrlEnableBit     = 1U << 0;
 constexpr uint32_t kScbShcsrMemFaultEna  = 1U << 16;
+constexpr uint32_t kMpuMairNormalWbRwa   = 0xFFU;
+constexpr uint32_t kMpuAttrDevice        = 0U;
+constexpr uint32_t kMpuAttrNormal        = 1U;
+
+static inline void mpu_program_region(uint32_t idx, uint32_t rbar, uint32_t rlar) {
+    mpu_hw->rnr = idx;
+    mpu_hw->rbar = rbar;
+    mpu_hw->rlar = rlar;
+}
+
+#ifndef ROCKETCHIP_HOST_TEST
+static inline bool mpu_verify_region(uint32_t idx, uint32_t rbar, uint32_t rlar) {
+    mpu_hw->rnr = idx;
+    return (mpu_hw->rbar == rbar) && (mpu_hw->rlar == rlar);
+}
+#endif
 
 void mpu_setup_stack_guard(uintptr_t stack_bottom) {
     // Disable MPU during configuration
@@ -229,28 +248,50 @@ void mpu_setup_stack_guard(uintptr_t stack_bottom) {
 
     // Region 0: Stack guard. RO-Privileged, Execute-Never. Stack-overflow
     // writes trip a MemManage fault.
-    mpu_hw->rnr = 0;
-    const uint32_t rbar = (stack_bottom & kMpuAddrAlignMask)
+    const uint32_t rbar0 = (stack_bottom & kMpuAddrAlignMask)
                   | (kMpuShareNonShareable << kMpuRbarShShift)
                   | (kMpuApRoPrivileged << kMpuRbarApShift)
                   | kMpuRbarXnBit;
-    const uint32_t rlar = ((stack_bottom + kMpuGuardSizeBytes - 1) & kMpuAddrAlignMask)
-                  | (0U << kMpuRlarAttrIdxShift)
+    const uint32_t rlar0 = ((stack_bottom + kMpuGuardSizeBytes - 1) & kMpuAddrAlignMask)
+                  | (kMpuAttrDevice << kMpuRlarAttrIdxShift)
                   | kMpuRlarEnBit;
-    mpu_hw->rbar = rbar;
-    mpu_hw->rlar = rlar;
+    mpu_program_region(0U, rbar0, rlar0);
 
-    // MAIR0 attr 0 = Device-nGnRnE (strictest, no caching)
-    mpu_hw->mair[0] = 0;
+    // Region 1: Data-only Flash (log/radio/table/cal above firmware reserve).
+    // RO-Privileged, Execute-Never, Normal WB-RWA (keeps XIP reads cached).
+    const MpuRegionRegs flash_xn = mpu_compute_xn_region(
+        static_cast<uintptr_t>(XIP_BASE) + rc::kFlashFirmwareReserve,
+        static_cast<uintptr_t>(XIP_BASE) + static_cast<uint32_t>(PICO_FLASH_SIZE_BYTES) - 1U,
+        true, kMpuAttrNormal);
+    if (flash_xn.valid) {
+        mpu_program_region(1U, flash_xn.rbar, flash_xn.rlar);
+    }
+
+    // Region 2: Heap/unused SRAM (__bss_end__..__StackLimit). RW-Privileged, XN.
+    // Must start above .bss because Pico SDK hardware_flash/flash.c copies and
+    // executes boot2_copyout[64] from .bss during flash_range_erase/program.
+    const MpuRegionRegs sram_xn = mpu_compute_xn_region(
+        reinterpret_cast<uintptr_t>(&__bss_end__),
+        reinterpret_cast<uintptr_t>(&__StackLimit) - 1U,
+        false, kMpuAttrNormal);
+    if (sram_xn.valid) {
+        mpu_program_region(2U, sram_xn.rbar, sram_xn.rlar);
+    }
+
+    // MAIR0: attr 0 = Device-nGnRnE (stack guard), attr 1 = Normal WB-RWA.
+    mpu_hw->mair[0] = (kMpuMairNormalWbRwa << 8U);
 
     mpu_hw->ctrl = kMpuCtrlPrivdefenaBit | kMpuCtrlEnableBit;
     __dsb();
     __isb();
 
 #ifndef ROCKETCHIP_HOST_TEST
-    if (mpu_hw->rbar != rbar || mpu_hw->rlar != rlar ||
-        (mpu_hw->ctrl & (kMpuCtrlPrivdefenaBit | kMpuCtrlEnableBit)) !=
-            (kMpuCtrlPrivdefenaBit | kMpuCtrlEnableBit)) {
+    const bool r0_ok = mpu_verify_region(0U, rbar0, rlar0);
+    const bool r1_ok = !flash_xn.valid || mpu_verify_region(1U, flash_xn.rbar, flash_xn.rlar);
+    const bool r2_ok = !sram_xn.valid || mpu_verify_region(2U, sram_xn.rbar, sram_xn.rlar);
+    const bool ctrl_ok = (mpu_hw->ctrl & (kMpuCtrlPrivdefenaBit | kMpuCtrlEnableBit)) ==
+                         (kMpuCtrlPrivdefenaBit | kMpuCtrlEnableBit);
+    if (!r0_ok || !r1_ok || !r2_ok || !ctrl_ok) {
         rc::crash_record_capture(rc::kCrashReasonMpuConfigFail, 0, 0);
     }
 #endif

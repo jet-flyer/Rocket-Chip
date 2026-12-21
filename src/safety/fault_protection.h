@@ -5,6 +5,46 @@
 #ifndef ROCKETCHIP_FAULT_PROTECTION_H
 #define ROCKETCHIP_FAULT_PROTECTION_H
 
+#include <stdint.h>
+
+// ============================================================================
+// Constants (moved from main.cpp)
+// ============================================================================
+
+static constexpr uint32_t kMpuGuardSizeBytes = 64;              // Guard region at bottom of stack
+
+// PMSAv8-M RBAR/RLAR encodings (ARMv8-M ARM; RP2350 datasheet §3.7.4.7).
+struct MpuRegionRegs {
+    uint32_t rbar;
+    uint32_t rlar;
+    bool valid;
+};
+
+// Computes a 32-byte-aligned Execute-Never (XN) PMSAv8 MPU region that fits
+// strictly inside [start_addr, end_inclusive] (start rounded UP, end rounded
+// DOWN so adjacent code or scratch sections are never covered).
+inline constexpr MpuRegionRegs mpu_compute_xn_region(uintptr_t start_addr,
+                                                     uintptr_t end_inclusive,
+                                                     bool read_only,
+                                                     uint32_t attr_idx) {
+    constexpr uintptr_t kAlign = 32U;
+    constexpr uintptr_t kAlignMask = ~static_cast<uintptr_t>(kAlign - 1U);
+    if (start_addr > end_inclusive) {
+        return MpuRegionRegs{0U, 0U, false};
+    }
+    const uintptr_t base = (start_addr + (kAlign - 1U)) & kAlignMask;
+    const uintptr_t limit = end_inclusive & kAlignMask;
+    if (base < start_addr || base > limit) {
+        return MpuRegionRegs{0U, 0U, false};
+    }
+    const uint32_t ap = read_only ? 2U : 0U;  // 0b10 = RO-Priv, 0b00 = RW-Priv
+    const uint32_t rbar = static_cast<uint32_t>(base) | (ap << 1U) | 1U;  // XN=1
+    const uint32_t rlar =
+        static_cast<uint32_t>(limit) | ((attr_idx & 7U) << 1U) | 1U;      // EN=1
+    return MpuRegionRegs{rbar, rlar, true};
+}
+
+#ifndef ROCKETCHIP_HOST_TEST
 #include "pico.h"
 #include "hardware/exception.h"
 extern "C" {
@@ -14,12 +54,6 @@ extern "C" {
 #include "rocketchip/board.h"
 
 #include "rocketchip/linker_symbols.h"  // __StackBottom / __StackOneBottom (linker-defined)
-
-// ============================================================================
-// Constants (moved from main.cpp)
-// ============================================================================
-
-static constexpr uint32_t kMpuGuardSizeBytes = 64;              // Guard region at bottom of stack
 
 // kIdle: capture then AIRCR reset. In flight: kFault, PIO timers keep running.
 
@@ -48,12 +82,16 @@ extern "C" void Q_onError(
     char const * const module,
     int_t const id);
 
-// Configures MPU region 0 as stack guard (no-access, XN) at bottom of stack.
+// Configures PMSAv8 MPU regions (per-core):
+//   Region 0: stack guard (RO-Privileged, XN) at bottom of stack.
+//   Region 1: data-only flash (RO-Privileged, XN) above firmware reserve.
+//   Region 2: unused/heap SRAM (RW-Privileged, XN) covering __bss_end__..__StackLimit
+//             (starts above .bss because Pico SDK executes boot2_copyout from .bss).
 // Call from each core with its own __Stack*Bottom symbol.
-// Per-core, PMSAv8. See ARMv8-M Architecture Reference Manual.
 // stackBottom: a linker-symbol address passed as uintptr_t (CAST-1, JSF AV-182 —
 // hardware-interface conversion for the numeric MPU RBAR; provably lossless on the
 // 32-bit target). See standards/ACCEPTED_STANDARDS_DEVIATIONS.md (CAST-1).
 void mpu_setup_stack_guard(uintptr_t stackBottom);
+#endif  // ROCKETCHIP_HOST_TEST
 
 #endif  // ROCKETCHIP_FAULT_PROTECTION_H

@@ -43,6 +43,10 @@
 // All events are currently stack-allocated (QV run-to-completion guarantee).
 #define QF_MAX_EPOOL        1U
 
+// Context switch hook: enabled so diag_stats records Core 0 per-AO WCET
+// high-water marks inside QV_run (zero edits to vendored qv.c).
+#define QF_ON_CONTEXT_SW
+
 // Time events: 1 tick rate at 100Hz (Pico SDK repeating timer, IVP-76)
 // AOs use QF time events with periods relative to this base:
 //   FD: every 1 tick (100Hz), Logger: 2 (50Hz), Telem: 10 (10Hz), LED: 3 (~33Hz)

@@ -15,6 +15,8 @@
 extern "C" {
 extern uint32_t __StackBottom;     // Core 0 stack bottom — start of the MPU guard
 extern uint32_t __StackOneBottom;  // Core 1 stack bottom (SCRATCH_X)
+extern uint32_t __bss_end__;       // Start of heap/unused SRAM (above .bss boot2_copyout)
+extern uint32_t __StackLimit;      // End of main SRAM region (512 KiB)
 }
 
 #endif // ROCKETCHIP_LINKER_SYMBOLS_H

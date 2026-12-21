@@ -400,6 +400,15 @@ target_include_directories(test_rf_tx_kill PRIVATE
 target_compile_definitions(test_rf_tx_kill PRIVATE ROCKETCHIP_HOST_TEST=1)
 gtest_discover_tests(test_rf_tx_kill)
 
+# PMSAv8 MPU XN region calculation (host test)
+add_executable(test_mpu_guard test_mpu_guard.cpp)
+target_link_libraries(test_mpu_guard PRIVATE GTest::gtest_main)
+target_include_directories(test_mpu_guard PRIVATE
+    ${CMAKE_SOURCE_DIR}/src
+    ${CMAKE_SOURCE_DIR}/include)
+target_compile_definitions(test_mpu_guard PRIVATE ROCKETCHIP_HOST_TEST=1)
+gtest_discover_tests(test_mpu_guard)
+
 # Stage 2a: SX1276 PIO1 + DMA continuous FSK bitstream engine (host test)
 add_executable(test_sx1276_pio_dma
     test_sx1276_pio_dma.cpp

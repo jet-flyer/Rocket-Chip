@@ -23,6 +23,11 @@ Q_NORETURN Q_onError(char const * const module, int_t const id) {
     abort();
 }
 
+void QF_onContextSw(QActive *prev, QActive *next) {
+    (void)prev;
+    (void)next;
+}
+
 #else
 // Target implementation provided in main.cpp to access watchdog and NeoPixel
 #endif

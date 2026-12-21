@@ -56,6 +56,17 @@ struct Sx1276PioStats {
     uint32_t tx_kill_arm_failures;
 };
 
+struct DmaMpuRegionRegs {
+    uint32_t bar;
+    uint32_t lar;
+    bool valid;
+};
+
+// Computes RP2350 DMA_MPU BAR/LAR values granting Secure Unprivileged access
+// (S=1, P=0, EN=1) across [start_addr, start_addr + byte_len - 1] (32-byte aligned).
+DmaMpuRegionRegs sx1276_dma_mpu_region_regs(uintptr_t start_addr,
+                                            uint32_t byte_len);
+
 constexpr uint8_t sx1276_pio_gpio_base_for_pins(uint8_t dclk_pin,
                                                 uint8_t data_pin) {
     return (dclk_pin >= kSx1276HighPinThreshold ||

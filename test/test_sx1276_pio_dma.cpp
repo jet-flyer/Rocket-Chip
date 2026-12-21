@@ -280,4 +280,24 @@ TEST_F(Sx1276PioDmaTest, FiniteTxBoundsAndPio2Sm3KillIntegration) {
     EXPECT_FALSE(rc::rf_tx_kill_fired());
 }
 
+TEST_F(Sx1276PioDmaTest, DmaMpuRegionAlignmentAndFlags) {
+    // Zero-length and 32-bit overflow rejected.
+    EXPECT_FALSE(rc::sx1276_dma_mpu_region_regs(0x20001000U, 0U).valid);
+    EXPECT_FALSE(rc::sx1276_dma_mpu_region_regs(0xFFFFFFF0U, 32U).valid);
+
+    // Aligned 2 KiB RX ring -> BAR exact, LAR end block | S=1, P=0, EN=1 (0x05).
+    const rc::DmaMpuRegionRegs rx =
+        rc::sx1276_dma_mpu_region_regs(0x20010800U, rc::kSx1276RxRingBytes);
+    ASSERT_TRUE(rx.valid);
+    EXPECT_EQ(rx.bar, 0x20010800U);
+    EXPECT_EQ(rx.lar, 0x20010FE0U | 0x05U);
+
+    // Unaligned TX buffer expands outward to 32-byte boundaries covering every byte.
+    const rc::DmaMpuRegionRegs tx =
+        rc::sx1276_dma_mpu_region_regs(0x20012014U, 24U);
+    ASSERT_TRUE(tx.valid);
+    EXPECT_EQ(tx.bar, 0x20012000U);
+    EXPECT_EQ(tx.lar, 0x20012020U | 0x05U);
+}
+
 }  // namespace

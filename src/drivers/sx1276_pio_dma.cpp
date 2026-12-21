@@ -12,6 +12,7 @@
 #include "hardware/gpio.h"
 #include "hardware/irq.h"
 #include "hardware/pio.h"
+#include "hardware/regs/dma.h"
 #include "hardware/sync.h"
 #include "pico/time.h"
 #include "rocketchip/board.h"
@@ -28,6 +29,12 @@ constexpr uint32_t kUsPerSec = 1000000U;
 constexpr uint32_t kRxRingMask = kSx1276RxRingWords - 1U;
 constexpr uint32_t kTxIrqFlag = 0U;
 constexpr uint32_t kRxIrqFlag = 1U;
+constexpr uint32_t kDmaMpuAddrMask = ~0x1FU;
+constexpr uint32_t kDmaMpuLarSecUnprivEn = 0x05U;  // S=1, P=0, EN=1
+constexpr uint32_t kDmaMpuRegionPioFifo = 0U;
+constexpr uint32_t kDmaMpuRegionRxRing = 1U;
+constexpr uint32_t kDmaMpuRegionTxBuf = 2U;
+constexpr uint32_t kPioFifoSpanBytes = 8U * sizeof(uint32_t);  // txf[0..3]+rxf[0..3]
 
 struct PioDmaState {
     bool initialized = false;
@@ -90,7 +97,44 @@ uint32_t hw_rx_dma_written_words() {
     return kSx1276RxDmaReloadCount - remaining;
 }
 
+void dma_mpu_set_region(uint32_t idx, uintptr_t start_addr, uint32_t byte_len) {
+    const DmaMpuRegionRegs regs = sx1276_dma_mpu_region_regs(start_addr, byte_len);
+    dma_hw->mpu_region[idx].lar = 0U;
+    if (regs.valid) {
+        dma_hw->mpu_region[idx].bar = regs.bar;
+        dma_hw->mpu_region[idx].lar = regs.lar;
+    }
+}
+
+void dma_mpu_setup_channels(int tx_ch, int rx_ch) {
+    // Uncovered addresses require Secure Privileged (unaffected SDK channels).
+    dma_hw->mpu_ctrl = DMA_MPU_CTRL_S_BITS | DMA_MPU_CTRL_P_BITS;
+    dma_mpu_set_region(kDmaMpuRegionPioFifo,
+                       reinterpret_cast<uintptr_t>(&pio1->txf[0]),
+                       kPioFifoSpanBytes);
+    dma_mpu_set_region(kDmaMpuRegionRxRing,
+                       reinterpret_cast<uintptr_t>(g_rxRing),
+                       kSx1276RxRingBytes);
+    dma_hw->mpu_region[kDmaMpuRegionTxBuf].lar = 0U;
+
+    // Must run before any dma_channel_configure(), which latches SECCFG.LOCK=1.
+    const int channels[2] = {tx_ch, rx_ch};
+    for (int ch : channels) {
+        if (ch >= 0) {
+            const uint32_t u = static_cast<uint32_t>(ch);
+            if ((dma_hw->seccfg_ch[u] & DMA_SECCFG_CH0_LOCK_BITS) == 0U) {
+                dma_hw->seccfg_ch[u] = DMA_SECCFG_CH0_S_BITS;  // S=1, P=0
+            }
+        }
+    }
+    __dsb();
+}
+
 bool start_tx_dma_linear(const uint32_t* words, uint32_t word_count) {
+    dma_mpu_set_region(kDmaMpuRegionTxBuf,
+                       reinterpret_cast<uintptr_t>(words),
+                       word_count * kBytesPerWord);
+    __dsb();
     dma_channel_config cfg = dma_channel_get_default_config(
         static_cast<uint>(g_pio.tx_dma));
     channel_config_set_transfer_data_size(&cfg, DMA_SIZE_32);
@@ -117,6 +161,9 @@ void hw_release_resources() {
         dma_channel_unclaim(static_cast<uint>(g_pio.rx_dma));
         g_pio.rx_dma = -1;
     }
+    dma_hw->mpu_region[kDmaMpuRegionTxBuf].lar = 0U;
+    dma_hw->mpu_region[kDmaMpuRegionRxRing].lar = 0U;
+    dma_hw->mpu_region[kDmaMpuRegionPioFifo].lar = 0U;
     pio_sm_unclaim(pio1, kSx1276PioTxSm);
     pio_sm_unclaim(pio1, kSx1276PioRxSm);
     pio_clear_instruction_memory(pio1);
@@ -124,6 +171,26 @@ void hw_release_resources() {
 #endif
 
 }  // namespace
+
+DmaMpuRegionRegs sx1276_dma_mpu_region_regs(uintptr_t start_addr,
+                                            uint32_t byte_len) {
+    if (byte_len == 0U) {
+        return DmaMpuRegionRegs{0U, 0U, false};
+    }
+    const uint64_t start64 = static_cast<uint64_t>(start_addr);
+    if constexpr (sizeof(uintptr_t) > 4U) {
+        if (start64 > 0xFFFFFFFFULL) {
+            return DmaMpuRegionRegs{0U, 0U, false};
+        }
+    }
+    const uint64_t end_addr = start64 + static_cast<uint64_t>(byte_len) - 1ULL;
+    if (end_addr > 0xFFFFFFFFULL) {
+        return DmaMpuRegionRegs{0U, 0U, false};
+    }
+    const uint32_t bar = static_cast<uint32_t>(start_addr) & kDmaMpuAddrMask;
+    const uint32_t end_aligned = static_cast<uint32_t>(end_addr) & kDmaMpuAddrMask;
+    return DmaMpuRegionRegs{bar, end_aligned | kDmaMpuLarSecUnprivEn, true};
+}
 
 uint32_t sx1276_pack_bytes_to_pio_words(const uint8_t* bytes, uint32_t byte_len,
                                         uint32_t* words_out, uint32_t max_words,
@@ -258,6 +325,7 @@ bool sx1276_pio_init(const Sx1276PioPins& pins) {
     g_pio.rx_off = pio_add_program(pio1, &sx1276_fsk_rx_program);
     g_pio.tx_dma = dma_claim_unused_channel(true);
     g_pio.rx_dma = dma_claim_unused_channel(true);
+    dma_mpu_setup_channels(g_pio.tx_dma, g_pio.rx_dma);
     pio_interrupt_clear(pio1, kTxIrqFlag);
     pio_interrupt_clear(pio1, kRxIrqFlag);
     pio_set_irq0_source_enabled(pio1, pis_interrupt0, true);
@@ -368,6 +436,7 @@ void sx1276_pio_tx_stop(bool disarm_kill) {
     if (g_pio.tx_dma >= 0) {
         dma_channel_abort(static_cast<uint>(g_pio.tx_dma));
     }
+    dma_hw->mpu_region[kDmaMpuRegionTxBuf].lar = 0U;
     pio_sm_set_enabled(pio1, kSx1276PioTxSm, false);
     pio_sm_clear_fifos(pio1, kSx1276PioTxSm);
     park_dio_inputs(g_pio.pins);

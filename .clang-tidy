@@ -330,7 +330,7 @@ CheckOptions:
   # toolchain. House naming does not apply; CERT DCL37-C reserved-id check is
   # already skipped globally for SDK names.
   - key: readability-identifier-naming.GlobalVariableIgnoredRegexp
-    value: '^__Stack(One)?Bottom$'
+    value: '^(__Stack(One)?Bottom|__StackLimit|__bss_end__)$'
 
   # File-scope static variables: g_camelCase (same as globals)
   - key: readability-identifier-naming.StaticVariableCase

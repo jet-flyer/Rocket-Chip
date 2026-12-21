@@ -25,4 +25,7 @@ void diag_stats_dump();
 // iteration. Tracks minimum-seen MSP = deepest stack usage.
 void diag_stats_msp_tick();
 
+// Record active duration (microseconds) of one qv_idle_bridge pass.
+void diag_stats_idle_work_us(uint32_t elapsed_us);
+
 #endif // ROCKETCHIP_DIAG_DIAG_STATS_H

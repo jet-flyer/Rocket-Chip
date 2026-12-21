@@ -93,10 +93,56 @@ extern sensor_seqlock_t g_sensorSeqlock;
 static uint32_t g_mspMin = 0xFFFFFFFFU;
 static uint32_t g_mspInitial = 0;
 
+// Core 0 cooperative WCET high-water marks (QF_onContextSw runs with IRQs off).
+static uint32_t g_aoEnterUs = 0U;
+static uint32_t g_aoMaxUs[QF_MAX_ACTIVE + 1U] = {};
+static uint32_t g_aoBursts[QF_MAX_ACTIVE + 1U] = {};
+static uint32_t g_idleWorkMaxUs = 0U;
+static uint32_t g_idleWorkTicks = 0U;
+
 void diag_stats_msp_tick() {
     uint32_t msp = msp_read();
     if (g_mspInitial == 0) { g_mspInitial = msp; }
     if (msp < g_mspMin) { g_mspMin = msp; }
+}
+
+void diag_stats_idle_work_us(uint32_t elapsed_us) {
+    if (elapsed_us > g_idleWorkMaxUs) {
+        g_idleWorkMaxUs = elapsed_us;
+    }
+    ++g_idleWorkTicks;
+}
+
+extern "C" void QF_onContextSw(QActive *prev, QActive *next) {
+    (void)next;
+    const uint32_t now_us = time_us_32();
+    if (prev != nullptr && prev->prio >= 1U && prev->prio <= QF_MAX_ACTIVE) {
+        const uint32_t dt = now_us - g_aoEnterUs;
+        if (dt > g_aoMaxUs[prev->prio]) {
+            g_aoMaxUs[prev->prio] = dt;
+        }
+        ++g_aoBursts[prev->prio];
+    }
+    g_aoEnterUs = now_us;
+}
+
+static void dump_core0_wcet() {
+    static constexpr const char* kAoNames[QF_MAX_ACTIVE + 1U] = {
+        "idle", "RCOS", "LedEngine", "Telemetry", "Logger",
+        "Notify", "HealthMon", "RfManager", "Radio", "FlightDir"
+    };
+    rc::rc_log("[Core0 WCET]\n");
+    for (uint32_t p = 1U; p <= QF_MAX_ACTIVE; ++p) {
+        if (g_aoBursts[p] > 0U) {
+            rc::rc_log("  prio=%lu %-10s max_us=%lu bursts=%lu\n",
+                       (unsigned long)p, kAoNames[p],
+                       (unsigned long)g_aoMaxUs[p],
+                       (unsigned long)g_aoBursts[p]);
+        }
+    }
+    rc::rc_log("  qv_idle_bridge max_us=%lu ticks=%lu\n",
+               (unsigned long)g_idleWorkMaxUs,
+               (unsigned long)g_idleWorkTicks);
 }
 
 static void dump_ao_queue(const char* name, QActive* ao) {
@@ -237,6 +283,7 @@ void diag_stats_dump() {
     diag_stats_t0_preconditions();
     rc::rc_log("\n=== Diagnostic Stats ===\n");
     dump_msp();
+    dump_core0_wcet();
     dump_ao_queues();
     dump_radio();
     radio_rate_counters_dump();
