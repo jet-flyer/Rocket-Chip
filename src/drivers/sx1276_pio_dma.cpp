@@ -152,12 +152,14 @@ void hw_release_resources() {
     pio_set_irq0_source_enabled(pio1, pis_interrupt0, false);
     pio_set_irq0_source_enabled(pio1, pis_interrupt1, false);
     if (g_pio.tx_dma >= 0) {
-        dma_channel_abort(static_cast<uint>(g_pio.tx_dma));
+        // RP2350-E5 (rp2350-datasheet.pdf §D.4.1, PDF p. 1365): clear EN and
+        // CHAIN_TO before aborting via SDK dma_channel_cleanup().
+        dma_channel_cleanup(static_cast<uint>(g_pio.tx_dma));
         dma_channel_unclaim(static_cast<uint>(g_pio.tx_dma));
         g_pio.tx_dma = -1;
     }
     if (g_pio.rx_dma >= 0) {
-        dma_channel_abort(static_cast<uint>(g_pio.rx_dma));
+        dma_channel_cleanup(static_cast<uint>(g_pio.rx_dma));
         dma_channel_unclaim(static_cast<uint>(g_pio.rx_dma));
         g_pio.rx_dma = -1;
     }
@@ -434,7 +436,8 @@ void sx1276_pio_tx_stop(bool disarm_kill) {
     }
 #ifndef ROCKETCHIP_HOST_TEST
     if (g_pio.tx_dma >= 0) {
-        dma_channel_abort(static_cast<uint>(g_pio.tx_dma));
+        // RP2350-E5 (rp2350-datasheet.pdf §D.4.1, PDF p. 1365).
+        dma_channel_cleanup(static_cast<uint>(g_pio.tx_dma));
     }
     dma_hw->mpu_region[kDmaMpuRegionTxBuf].lar = 0U;
     pio_sm_set_enabled(pio1, kSx1276PioTxSm, false);
@@ -495,7 +498,8 @@ void sx1276_pio_rx_stop() {
     }
 #ifndef ROCKETCHIP_HOST_TEST
     if (g_pio.rx_dma >= 0) {
-        dma_channel_abort(static_cast<uint>(g_pio.rx_dma));
+        // RP2350-E5 (rp2350-datasheet.pdf §D.4.1, PDF p. 1365).
+        dma_channel_cleanup(static_cast<uint>(g_pio.rx_dma));
     }
     pio_sm_set_enabled(pio1, kSx1276PioRxSm, false);
     pio_sm_clear_fifos(pio1, kSx1276PioRxSm);

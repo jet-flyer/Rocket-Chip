@@ -358,10 +358,10 @@ security posture), the row must be re-promoted to the active matrix above.
 | E1 | SIO interpolator | D.9.1 p.1364; A2, A3, A4 | We don't use the interpolator. No `interp_*` calls in `src/`. |
 | E3 | ACCESSCTRL (QFN-60) | D.1.1 p.1351; A2, QFN-60 only | Feather (vehicle) and Tiny 2350 are A2 QFN-60 (affected); Forgix (A4) and Fruit Jam (station, A4, QFN-80) are not. We don't use Non-secure mode or PADS register access control. All our pad access is from Secure. |
 | E4 | Hazard3 (RISC-V) | D.6.1 p.1360; A2, A3, A4 | We build ARM only (`rp2350-arm-s`), never RISC-V. Hazard3-specific errata N/A. |
-| E5 | DMA CHAIN_TO + ABORT | D.4.1 p.1357; A2, A3, A4 | We don't use DMA. No `dma_channel_*` claims in `src/`. |
+| E5 | DMA CHAIN_TO + ABORT | D.4.1 p.1357; A2, A3, A4 | Two non-chained DMA channels (`tx_dma`, `rx_dma`) in `src/drivers/sx1276_pio_dma.cpp` apply the OEM `RP2350-E5` workaround (`docs/hardware/datasheets/rp2350-datasheet.pdf` §D.4.1, PDF p. 1365; https://datasheets.raspberrypi.com/rp2350/rp2350-datasheet.pdf) via Pico SDK `dma_channel_cleanup()` (clears `EN` and `CHAIN_TO` before `CHAN_ABORT`, `src/rp2_common/hardware_dma/dma.c` lines 73–84); no `CHAIN_TO` or DMA IRQs are enabled. Re-promote to Active if chained DMA is added. |
 | E6 | Hazard3 PMPCFG | D.6.2 p.1360; A2, A3, A4 | RISC-V only — N/A. |
 | E7 | Hazard3 mstatus.mie | D.6.3 p.1361; A2, A3, A4 | RISC-V only — N/A. |
-| E8 | DMA zero-length CHAIN_TO | D.4.2 p.1358; A2, A3, A4 | No DMA use — N/A. |
+| E8 | DMA zero-length CHAIN_TO | D.4.2 p.1358; A2, A3, A4 | `src/drivers/sx1276_pio_dma.cpp` uses non-chained DMA only, guards TX `word_count > 0U`, and uses `kSx1276RxDmaReloadCount` for RX — satisfies OEM `RP2350-E8` workaround (`docs/hardware/datasheets/rp2350-datasheet.pdf` §D.4.2, PDF p. 1365; https://datasheets.raspberrypi.com/rp2350/rp2350-datasheet.pdf). Re-promote if chained zero-length DMA is added. |
 | E10 | Bootrom UF2 drag-drop with partition table | D.2.1 p.1351; A2 only | We don't use partition tables. Standard UF2 flashing. Handled by picotool regardless. |
 | E13 | Bootrom invalid IMAGE_DEF before valid | D.2.2 p.1352; A2 only | We have a single valid IMAGE_DEF. SDK's IGNORED item handling is used. |
 | E14 | Bootrom connect_internal_flash() CS1 pin | D.2.3 p.1352; A2 only | We don't call this function. Flash connected to pin 0 by default on Adafruit boards. |

@@ -1438,9 +1438,13 @@ def bench_one(repo: Path, ctx: BenchCtx, sha: str, record: bool) -> None:
             say(f'{r} flash transport: {skip_why[r]}')
     missing = [flash_instructions(wt, r, built[r][0], picotool) for r in need]
     if missing:
+        canary = ('\nIf flashing both boards, flash the easier-to-recover board '
+                  'in your current desk setup first and confirm CDC + banner '
+                  'before flashing the second.' if len(missing) > 1 else '')
         raise GateFail(f'flash the build of {sha[:12]} (picotool over USB, '
                        'for each setup), record it, wait LED+CDC (docs/FLASHING.md), '
-                       'then run the same command again (--bench, or git push). The gate does not flash.\n'
+                       'then run the same command again (--bench, or git push). '
+                       f'The gate does not flash.{canary}\n'
                        + '\n'.join(missing))
 
     results: Dict[str, str] = {}
