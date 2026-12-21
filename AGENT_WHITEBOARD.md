@@ -117,7 +117,7 @@ At 2 dBm the station RSSI LED stays yellow, and run-to-run spread is wide on the
 
 ### SITL and HITL: build the host flight replay first (Nathan, 2026-11-30)
 
-Today: open-loop host replay only (`test_replay_regression` runs the ESKF; `test_flight_director_replay` drives the FD from OpenRocket truth; the ESKF does not feed the FD), plus `bench_sim.py` event inject on the real board. `scripts/fault_injection/replay_nominal.gdb` calls the deleted `replay_inject_start()` and is stale. Council's first item to build: an ESKF-into-FD host replay over more flights (boost, apogee, deploy, landing, crash, brownout) that checks every phase change and action. Closed-loop SITL and HITL come later; decide scope first.
+ESKF-into-FD host flight replay (`test/test_eskf_fd_replay.cpp`, 6 scenarios: OpenRocket nominal, high-altitude dual deploy, ballistic crash, mid-flight brownout reentry, baro freeze during ascent, pad abort) is now implemented and passing in host `ctest`, alongside `test_replay_regression` and `test_flight_director_replay`, plus `bench_sim.py` event inject on the real board. `scripts/fault_injection/replay_nominal.gdb` calls the deleted `replay_inject_start()` and is stale. Closed-loop SITL and HITL come later; decide scope first.
 
 ### Golden known-good image pair (Nathan, 2026-12-01)
 

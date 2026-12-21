@@ -315,6 +315,12 @@ target_link_libraries(test_flight_director_replay PRIVATE rc_flight_director GTe
 gtest_discover_tests(test_flight_director_replay
     WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 
+# SITL/HITL step 1: ESKF-into-FlightDirector host flight replay (6 scenarios).
+add_executable(test_eskf_fd_replay test_eskf_fd_replay.cpp)
+target_link_libraries(test_eskf_fd_replay PRIVATE rc_fusion rc_flight_director GTest::gtest_main)
+gtest_discover_tests(test_eskf_fd_replay
+    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+
 # IVP-69: Go/No-Go checks + command handler tests
 add_executable(test_go_nogo test_go_nogo.cpp)
 target_link_libraries(test_go_nogo PRIVATE rc_flight_director GTest::gtest_main)
