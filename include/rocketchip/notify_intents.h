@@ -92,9 +92,10 @@ enum class FaultIntent : uint8_t {
 // beacon_manual: CLI findme / GCS — pure white 2 Hz; wins over auto.
 // Both clear on SIG_PHASE_CHANGE out of LANDED/ABORT.
 // vehicle_lost: AO_RfManager link-lost latch (not AO_Radio's per-packet RadioIntent).
-// station_*: set by AO_Notify_post_station_link. station_mode matches
-// StationBarMode. Inactive until the first post, so vehicle resolution
-// is unchanged.
+// station_*: set by AO_Notify_post_station_link. station_kind maps
+// starcom::adapters::LinkNotifyKind; station_grade maps SignalGrade;
+// station_bar_level is quantized 1..N (0 when unsynced). Inactive until
+// the first post, so vehicle resolution is unchanged.
 struct NotifyState {
     PhaseIntent  phase;
     CalIntent    cal;
@@ -105,9 +106,9 @@ struct NotifyState {
     bool         beacon_manual;
     bool         vehicle_lost;
     bool         station_active;
-    bool         station_apply;
-    uint8_t      station_mode;
-    int16_t      station_rssi;
+    uint8_t      station_kind;
+    uint8_t      station_grade;
+    uint8_t      station_bar_level;
 };
 
 } // namespace notify

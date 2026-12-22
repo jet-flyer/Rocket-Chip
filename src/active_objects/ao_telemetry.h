@@ -85,6 +85,8 @@ const RxTelemSnapshot* AO_Telemetry_get_rx_state();
 struct StarcomLinkStatus {
     bool on = false;
     bool peer_plcw = false;
+    bool fop_resync = false;          // FopPState::s2_resync (211.0-B-6 §7.2.3.3)
+    bool comm_change_active = false;  // Live COMM_CHANGE hop in progress
     bool nav_sdu = false;
     uint8_t v_s = 0;
     uint8_t nn_r = 0;
@@ -95,6 +97,7 @@ struct StarcomLinkStatus {
     uint32_t last_rx_ms = 0;    // Timestamp (ms since boot) of last valid PLTU
     int16_t  last_rx_rssi = 0;  // RSSI (dBm) of last valid PLTU
     int8_t   last_rx_snr = 0;   // SNR (dB) of last valid PLTU
+    int16_t  last_rx_sens_dbm = -123;  // Per-packet RX sensitivity floor (dBm)
 };
 StarcomLinkStatus AO_Telemetry_get_starcom_link();
 

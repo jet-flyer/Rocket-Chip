@@ -150,75 +150,86 @@ void ws2812_show() {
     }
 }
 
-void ws2812_set_rssi_bar(int16_t rssi, bool no_signal) {
+void ws2812_set_signal_bar(uint8_t lit_pixels, ws2812_rgb_t color) {
     if (!g_state.initialized) { return; }
     g_state.mode = WS2812_MODE_PIXELS;
 
-    // Clear all pixels
+    const uint8_t lit = (lit_pixels > g_state.numLeds) ? g_state.numLeds : lit_pixels;
     for (uint8_t i = 0; i < g_state.numLeds; ++i) {
-        g_state.pixels[i] = kColorOff;
+        g_state.pixels[i] = (i < lit) ? color : kColorOff;
     }
-
-    if (no_signal) {
-        // No signal: pixel 0 = dim red
-        g_state.pixels[0] = {0x10, 0x00, 0x00};
-        ws2812_show();
-        return;
-    }
-
-    // Map RSSI to lit pixel count (steps at -60 / -70 / -80 / -95).
-    uint8_t max_px = g_state.numLeds;
-    uint8_t lit;
-    if (rssi >= -60) {
-        lit = max_px;        // 5/5: excellent
-    } else if (rssi >= -70) {
-        lit = (max_px >= 4) ? 4 : max_px;  // 4/5: good
-    } else if (rssi >= -80) {
-        lit = (max_px >= 3) ? 3 : max_px;  // 3/5: ok
-    } else if (rssi >= -95) {
-        lit = (max_px >= 2) ? 2 : max_px;  // 2/5: weak
-    } else {
-        lit = 1;             // 1/5: very weak
-    }
-
-    // Color: green (strong) → yellow (mid) → red (weak)
-    for (uint8_t i = 0; i < lit; ++i) {
-        if (i < (lit / 2)) {
-            g_state.pixels[i] = kColorGreen;   // Lower LEDs green
-        } else if (i == lit - 1 && rssi < -80) {
-            g_state.pixels[i] = kColorRed;     // Top LED red when weak
-        } else {
-            g_state.pixels[i] = (rssi < -70) ? kColorYellow : kColorGreen;
-        }
-    }
-
     ws2812_show();
 }
 
-// Stage T IVP-T5.5 sub 2g — KITT/Cylon sweep on LED bar.
-// Advances one step per call — caller throttles cadence. Position + direction
-// persist in file-scope statics. Lights exactly 1 pixel at a time.
-void ws2812_set_sweep_bar(ws2812_rgb_t color) {
-    if (!g_state.initialized) { return; }
+static uint32_t sweep_decay_for_period(uint32_t period) {
+    // Keep ~37% brightness 1 pixel behind head across 0.25 / 0.5 / 1 / 2 / 5 Hz.
+    if (period >= 3000U) { return 238U; }
+    if (period >= 1500U) { return 224U; }
+    if (period <= 300U)  { return 95U; }
+    if (period <= 650U)  { return 156U; }
+    return 200U;
+}
+
+static uint32_t sweep_pixel_weight(int32_t dist, bool kitt_tail,
+                                   uint32_t decay, uint8_t* tail_slot) {
+    constexpr int32_t kHaloRadiusQ8 = 384;  // 1.5 pixels
+    if (kitt_tail) {
+        const uint32_t decayed = (static_cast<uint32_t>(*tail_slot) * decay) >> 8;
+        uint32_t head_w = 0U;
+        if (dist < 256) {
+            const uint32_t lin = static_cast<uint32_t>(256 - dist);
+            head_w = (lin * lin) >> 8;
+        }
+        const uint32_t w = (head_w > decayed) ? head_w : decayed;
+        *tail_slot = static_cast<uint8_t>((w > 255U) ? 255U : w);
+        return w;
+    }
+    if (dist < kHaloRadiusQ8) {
+        const uint32_t lin =
+            (static_cast<uint32_t>(kHaloRadiusQ8 - dist) * 256U) /
+            static_cast<uint32_t>(kHaloRadiusQ8);
+        return (lin * lin) >> 8;  // perceptual gamma falloff
+    }
+    return 0U;
+}
+
+// Smooth KITT/Cylon sweep at 33 Hz with sub-pixel cross-fade.
+// kitt_tail=false: symmetric gamma halo; kitt_tail=true: phosphor-decay trailing comet tail.
+void ws2812_set_sweep_bar(ws2812_rgb_t color, uint32_t elapsed_ms,
+                          uint32_t period_ms, bool kitt_tail) {
+    if (!g_state.initialized || g_state.numLeds == 0U) { return; }
     g_state.mode = WS2812_MODE_PIXELS;
-    static uint8_t g_pos = 0;
-    static int8_t  g_dir = 1;
     const uint8_t n = g_state.numLeds;
-    if (n == 0) { return; }
-    // Edge guard — single-LED strips just show the color solid.
-    if (n == 1) {
+    if (n == 1U) {
         g_state.pixels[0] = color;
         ws2812_show();
         return;
     }
-    for (uint8_t i = 0; i < n; ++i) { g_state.pixels[i] = kColorOff; }
-    g_state.pixels[g_pos] = color;
+    const uint32_t period = (period_ms >= 2U) ? period_ms : 1000U;
+    const uint32_t half = period / 2U;
+    const uint32_t phase = elapsed_ms % period;
+    const uint32_t leg = (phase < half) ? phase : (period - phase);
+    const int32_t max_pos = static_cast<int32_t>(n - 1U) * 256;
+    const int32_t head =
+        static_cast<int32_t>((leg * static_cast<uint32_t>(max_pos)) / half);
+
+    static uint8_t g_tail[kWs2812MaxLeds] = {};
+    if (elapsed_ms == 0U) {
+        for (uint8_t i = 0; i < n; ++i) { g_tail[i] = 0U; }
+    }
+    const uint32_t decay = sweep_decay_for_period(period);
+
+    for (uint8_t i = 0; i < n; ++i) {
+        const int32_t px = static_cast<int32_t>(i) * 256;
+        const int32_t dist = (head >= px) ? (head - px) : (px - head);
+        const uint32_t w = sweep_pixel_weight(dist, kitt_tail, decay, &g_tail[i]);
+        g_state.pixels[i] = {
+            static_cast<uint8_t>((static_cast<uint32_t>(color.r) * w) >> 8),
+            static_cast<uint8_t>((static_cast<uint32_t>(color.g) * w) >> 8),
+            static_cast<uint8_t>((static_cast<uint32_t>(color.b) * w) >> 8),
+        };
+    }
     ws2812_show();
-    // Advance + bounce at ends.
-    if (g_pos == 0)      { g_dir = 1; }
-    if (g_pos == n - 1U) { g_dir = -1; }
-    g_pos = static_cast<uint8_t>(
-        static_cast<int>(g_pos) + static_cast<int>(g_dir));
 }
 
 void ws2812_set_flash_bar(ws2812_rgb_t color, bool lit) {

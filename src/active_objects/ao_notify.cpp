@@ -18,7 +18,6 @@
 #include "core1/sensor_core1.h"            // g_gpsInitialized
 #include "fusion/eskf_runner.h"            // eskf_runner_is_initialized()
 #include "rocketchip/job.h"
-#include "active_objects/station_bar_mode.h"
 #include "pico/time.h"
 
 using namespace rc::notify;
@@ -37,9 +36,9 @@ enum : uint16_t {
 
 struct StationLinkEvt {
     QEvt super;
-    uint8_t mode;
-    int16_t rssi;
-    uint8_t apply;
+    uint8_t kind;
+    uint8_t grade;
+    uint8_t bar_level;
 };
 
 // Direct-post event from AO_RCOS carrying a typed CalIntent
@@ -287,9 +286,9 @@ static QState notify_running(NotifyAo * const me, QEvt const * const e) {
     case SIG_NOTIFY_STATION_LINK: {
         const auto* le = rc::evt_cast<StationLinkEvt>(e);
         me->state.station_active = true;
-        me->state.station_mode = le->mode;
-        me->state.station_rssi = le->rssi;
-        me->state.station_apply = (le->apply != 0U);
+        me->state.station_kind = le->kind;
+        me->state.station_grade = le->grade;
+        me->state.station_bar_level = le->bar_level;
         return Q_HANDLED();
     }
 
@@ -395,34 +394,24 @@ void AO_Notify_post_vehicle_found() {
     QACTIVE_POST(&g_notifyAo.super, &kEvt, nullptr);
 }
 
-static uint8_t station_rssi_step(int16_t rssi) {
-    if (rssi >= -60) { return 5U; }
-    if (rssi >= -70) { return 4U; }
-    if (rssi >= -80) { return 3U; }
-    if (rssi >= -95) { return 2U; }
-    return 1U;
-}
-
-void AO_Notify_post_station_link(uint8_t mode, int16_t rssi, bool apply) {
+void AO_Notify_post_station_link(uint8_t kind, uint8_t grade, uint8_t bar_level) {
     if (!g_notifyStarted) {
         return;
     }
-    const uint8_t step = apply ? 0U : station_rssi_step(rssi);
-    static uint8_t last_mode = 0xFFU;
-    static uint8_t last_step = 0xFFU;
-    static uint8_t last_apply = 0xFFU;
-    const uint8_t apply_u = apply ? 1U : 0U;
-    if (mode == last_mode && step == last_step && apply_u == last_apply) {
+    static uint8_t last_kind = 0xFFU;
+    static uint8_t last_grade = 0xFFU;
+    static uint8_t last_bar_level = 0xFFU;
+    if (kind == last_kind && grade == last_grade && bar_level == last_bar_level) {
         return;
     }
-    last_mode = mode;
-    last_step = step;
-    last_apply = apply_u;
+    last_kind = kind;
+    last_grade = grade;
+    last_bar_level = bar_level;
 
     static StationLinkEvt g_evt;
     g_evt.super = QEVT_INITIALIZER(SIG_NOTIFY_STATION_LINK);
-    g_evt.mode = mode;
-    g_evt.rssi = rssi;
-    g_evt.apply = apply_u;
+    g_evt.kind = kind;
+    g_evt.grade = grade;
+    g_evt.bar_level = bar_level;
     QACTIVE_POST(&g_notifyAo.super, &g_evt.super, nullptr);
 }

@@ -52,11 +52,11 @@ TEST(TemplateSafety, EvtCastAllPublicEventStructs) {
 
     rc::LedPatternEvt led{};
     led.pattern = 5U;
-    led.rssi = -65;
+    led.bar_level = 4U;
     const auto* p_led = rc::evt_cast<rc::LedPatternEvt>(&led.super);
     EXPECT_EQ(p_led, &led);
     EXPECT_EQ(p_led->pattern, 5U);
-    EXPECT_EQ(p_led->rssi, -65);
+    EXPECT_EQ(p_led->bar_level, 4U);
 
     rc::SensorDataEvt sd{};
     sd.eskf_epoch = 77U;

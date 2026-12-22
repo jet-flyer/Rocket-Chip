@@ -4,7 +4,7 @@
 // LED pattern codes posted to AO_LedEngine (mode + color).
 // 0 off; 1-8 cal; 9-11 RX; 12-18 beacon overlays (base + white);
 // 20-27 flight phase; 28-29 pre-arm fail / boot; 30-36 sensors; 41-46 faults;
-// 50-54 station chain (notify → LedEngine).
+// 50-57 station chain (notify → LedEngine).
 //============================================================================
 #ifndef ROCKETCHIP_LED_PATTERNS_H
 #define ROCKETCHIP_LED_PATTERNS_H
@@ -89,13 +89,16 @@ static constexpr uint8_t kFaultImuFail    = 44;  // Red fast blink (IMU fault)
 static constexpr uint8_t kFaultSafeMode   = 45;  // Blue + White alt 2Hz
 static constexpr uint8_t kFaultCore1Stall = 46;  // Magenta solid (Core 1 stalled)
 
-// Station chain. Radio posts the link; LedEngine draws it.
-// One pixel: sweep is solid, fill is that pixel.
-static constexpr uint8_t kStationNoSignal = 50;  // First pixel dim red
-static constexpr uint8_t kStationWaiting  = 51;  // Red sweep (had RF, now quiet)
-static constexpr uint8_t kStationRfHeard  = 52;  // All pixels flash green
-static constexpr uint8_t kStationLocked   = 53;  // RSSI fill
-static constexpr uint8_t kStationApply    = 54;  // Dim-yellow sweep (config apply)
+// Station/relay link chain (CCSDS 211.0-B-6 via starcom::adapters::LinkNotifyKind).
+// 1-LED core: status-first solid/standby-blink/breathe/flash. >1-LED: bar + smooth sweeps.
+static constexpr uint8_t kStationInactive       = 50;  // Blue 1 Hz 25%-duty blink / px 0 blue 1 Hz 25%-duty
+static constexpr uint8_t kStationHailing        = 51;  // Blue breathe 1 Hz / blue smooth sweep 0.5 Hz
+static constexpr uint8_t kStationCommChange     = 52;  // Amber breathe 1 Hz / amber smooth sweep 0.5 Hz
+static constexpr uint8_t kStationActiveUnsynced = 53;  // Green flash 2 Hz / all-N green flash 2 Hz
+static constexpr uint8_t kStationCoppResync     = 54;  // Amber flash 2 Hz / all-N amber flash 2 Hz
+static constexpr uint8_t kStationSyncedNominal  = 55;  // Green solid / uniform green bar
+static constexpr uint8_t kStationSyncedMarginal = 56;  // Amber solid / uniform amber bar
+static constexpr uint8_t kStationLinkLost       = 57;  // Red flash 2 Hz / red smooth sweep 2.0 Hz
 
 } // namespace led
 } // namespace rc

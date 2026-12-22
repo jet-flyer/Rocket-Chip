@@ -33,9 +33,9 @@ void AO_Notify_post_prearm_fail();
 void AO_Notify_post_vehicle_lost();
 void AO_Notify_post_vehicle_found();
 
-// Station/relay link picture. Radio reports the mode; LedEngine draws it.
-// mode is StationBarMode. apply is radio-config apply (yellow sweep).
-// Deduped on mode, apply, and the RSSI fill step.
-void AO_Notify_post_station_link(uint8_t mode, int16_t rssi, bool apply);
+// Station/relay link picture (CCSDS 211.0-B-6 via AO_RfManager or Relay AO_Radio).
+// kind is starcom::adapters::LinkNotifyKind; grade is SignalGrade;
+// bar_level is quantized 1..N (0 when unsynced). Deduped on (kind, grade, bar_level).
+void AO_Notify_post_station_link(uint8_t kind, uint8_t grade, uint8_t bar_level);
 
 #endif // ROCKETCHIP_AO_NOTIFY_H

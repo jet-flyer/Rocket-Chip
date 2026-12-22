@@ -24,6 +24,7 @@ ws2812_rgb_t g_base = kColorOff;
 ws2812_rgb_t g_alt = kColorOff;
 uint32_t g_modeStartMs = 0;
 uint32_t g_altHalfMs = rc::kRgbAlternateHalfMs;
+uint32_t g_breathePeriodMs = rc::kRgbBreathePeriodMs;
 
 constexpr rc::StatusLedKind kind() {
     return kStatusLedKind;
@@ -86,7 +87,8 @@ void rgb_apply_now() {
     const uint32_t now = to_ms_since_boot(get_absolute_time());
     const uint32_t elapsed = now - g_modeStartMs;
     const rc::Rgb8 out = rc::rgb_led_color(to_anim(g_mode), to_rgb8(g_base),
-                                          to_rgb8(g_alt), elapsed, g_altHalfMs);
+                                          to_rgb8(g_alt), elapsed, g_altHalfMs,
+                                          g_breathePeriodMs);
     rgb_write(out);
 }
 
@@ -100,6 +102,7 @@ bool status_led_init(void) {
     g_alt = kColorOff;
     g_modeStartMs = 0;
     g_altHalfMs = rc::kRgbAlternateHalfMs;
+    g_breathePeriodMs = rc::kRgbBreathePeriodMs;
 
     if constexpr (kind() == rc::StatusLedKind::kWs2812) {
         g_ready = ws2812_status_init(pio0, board::kNeoPixelPin,
@@ -154,6 +157,16 @@ void status_led_set_mode_alternate(ws2812_rgb_t a, ws2812_rgb_t b,
     }
 }
 
+void status_led_set_breathe_period(uint32_t periodMs) {
+    if (!g_ready || periodMs == 0U) {
+        return;
+    }
+    g_breathePeriodMs = periodMs;
+    if constexpr (kind() == rc::StatusLedKind::kWs2812) {
+        ws2812_set_breathe_period(periodMs);
+    }
+}
+
 void status_led_update(void) {
     if (!g_ready) {
         return;
@@ -165,31 +178,33 @@ void status_led_update(void) {
     }
 }
 
-void status_led_set_rssi_bar(int16_t rssi_dbm, bool searching) {
+void status_led_set_signal_bar(uint8_t lit_pixels, ws2812_rgb_t color) {
     if (!g_ready) {
         return;
     }
     if constexpr (kind() == rc::StatusLedKind::kWs2812) {
-        ws2812_set_rssi_bar(rssi_dbm, searching);
+        ws2812_set_signal_bar(lit_pixels, color);
     } else if constexpr (kind() == rc::StatusLedKind::kDiscreteRgb) {
-        if (searching || rssi_dbm == 0) {
+        if (lit_pixels == 0U) {
             status_led_set_mode(WS2812_MODE_OFF, kColorOff);
             return;
         }
-        // Locked: solid green. Brightness is not RSSI-graded on one LED.
-        (void)rssi_dbm;
-        status_led_set_mode(WS2812_MODE_SOLID, kColorGreen);
+        status_led_set_mode(WS2812_MODE_SOLID, color);
     }
 }
 
-void status_led_set_sweep_bar(ws2812_rgb_t color) {
+void status_led_set_sweep_bar(ws2812_rgb_t color, uint32_t elapsed_ms,
+                              uint32_t period_ms, bool kitt_tail) {
     if (!g_ready) {
         return;
     }
     if constexpr (kind() == rc::StatusLedKind::kWs2812) {
-        ws2812_set_sweep_bar(color);
+        ws2812_set_sweep_bar(color, elapsed_ms, period_ms, kitt_tail);
     } else if constexpr (kind() == rc::StatusLedKind::kDiscreteRgb) {
-        status_led_set_mode(WS2812_MODE_BLINK, color);
+        (void)elapsed_ms;
+        (void)period_ms;
+        (void)kitt_tail;
+        status_led_set_mode(WS2812_MODE_BREATHE, color);
     }
 }
 

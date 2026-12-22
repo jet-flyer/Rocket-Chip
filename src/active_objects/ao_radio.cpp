@@ -26,7 +26,7 @@
 #include "rocketchip/job.h"
 #include "drivers/spi_bus.h"
 #include "ao_notify.h"
-#include "station_bar_mode.h"
+#include "starcom_adapt/rf_signal_scale.h"
 #include "starcom/ccsds/pltu.h"
 #include <span>
 #include "diag/radio_rate_counters.h"
@@ -720,6 +720,10 @@ static void deliver_valid_rx_pltu(RadioAo* me, const uint8_t* buf, uint8_t len,
     evt.len = len;
     evt.rssi = s.last_rx_rssi;
     evt.snr = s.last_rx_snr;
+    evt.rx_sens_dbm = (s.active_modem == Sx1276Modem::kFsk)
+        ? rc::starcom_adapt::sx1276_fsk_sensitivity_dbm(s.fsk_rx_idx)
+        : rc::starcom_adapt::sx1276_lora_sensitivity_dbm(
+              s.runtime_config.bandwidth_khz, s.runtime_config.spreading_factor);
     evt.rx_asm_us = rx_asm_us;
     QActive_publish_(&evt.super, &me->super, me->super.prio);
 }
@@ -921,35 +925,28 @@ static void handle_link_quality(RadioAo* me) {
     }
 }
 
-static void handle_rssi_bar(RadioAo* me) {
-    // Vehicle chain is flight state. Station and relay report the link;
-    // AO_Notify resolves it and AO_LedEngine draws the chain.
-    if constexpr (job::kRole == job::DeviceRole::kVehicle) {
+static void handle_relay_link_bar(RadioAo* me) {
+    // Vehicle chain is flight state; Station CCSDS link notify lives in AO_RfManager.
+    // Relay runs repeatPltu without AO_Telemetry or AO_RfManager, so AO_Radio reports
+    // raw RF activity via the pure Relay helper.
+    if constexpr (job::kRole != job::DeviceRole::kRelay) {
         (void)me;
         return;
     }
     RadioAoState& s = me->state;
-    const StarcomLinkStatus sc = AO_Telemetry_get_starcom_link();
-    const bool copp_lock = sc.peer_plcw && (sc.mac_mode == 3U);
-    if constexpr (job::kRole == job::DeviceRole::kStation) {
-        const uint32_t gap = (sc.rx_ok_count > 0U)
-            ? (now_ms() - sc.last_rx_ms) : kStationBarHoldMs;
-        const StationBarMode mode =
-            station_bar_mode(copp_lock, sc.rx_ok_count, gap);
-        AO_Notify_post_station_link(static_cast<uint8_t>(mode),
-                                    sc.last_rx_rssi, false);
-    } else {
-        const uint32_t gap = now_ms() - s.last_rx_ms;
-        const StationBarMode mode =
-            station_bar_mode(copp_lock, s.rx_count, gap);
-        AO_Notify_post_station_link(static_cast<uint8_t>(mode),
-                                    s.last_rx_rssi, false);
-    }
+    const uint32_t gap = (s.rx_count > 0U) ? (now_ms() - s.last_rx_ms) : 0U;
+    const starcom::adapters::LinkNotifyKind kind =
+        rc::starcom_adapt::evaluate_relay_link_notify(
+            s.rx_count, gap, rc::starcom_adapt::kRelayLinkHoldDefaultMs);
+    AO_Notify_post_station_link(
+        static_cast<uint8_t>(kind),
+        static_cast<uint8_t>(starcom::adapters::SignalGrade::kNone),
+        0U);
 }
 
 static void radio_ao_housekeeping(RadioAo* me) {
     handle_link_quality(me);
-    handle_rssi_bar(me);
+    handle_relay_link_bar(me);
 #if defined(ROCKETCHIP_DEV_MODE)
     dio_bench_pending_tick(me->state.tx_active);
 #endif

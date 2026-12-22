@@ -22,6 +22,7 @@ namespace rc {
 // Included here so consumers of AO_RfManager see the enum type.
 } // namespace rc
 #include "safety/rf_link_health.h"
+#include "starcom/adapters/link_notify.h"
 namespace rc {
 
 // Human-readable label for dashboard/log use.
@@ -69,6 +70,9 @@ void AO_RfManager_start(uint8_t prio, uint32_t nav_period_ms_init);
 // Read-only snapshot. Pointer stable; contents change between ticks.
 // **Cooperative-dispatch-only invariant — see header doc.**
 const RfManagerState* AO_RfManager_get_state();
+
+// Latest CCSDS link notification state (Station role; cooperative QV read-only).
+const starcom::adapters::LinkNotifyState* AO_RfManager_get_link_notify();
 
 // Called when a radio apply (SET_RADIO_CONFIG or COMM_CHANGE) changes nav rate.
 void AO_RfManager_set_nav_period_ms(uint32_t nav_period_ms);

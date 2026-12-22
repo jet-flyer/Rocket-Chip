@@ -145,19 +145,22 @@ inline Rgb8 rgb_hsv_to_rgb(float h, float s, float v) {
     return rgb;
 }
 
-// alt_half_ms is the kAlternate half-period; 0 maps to kRgbAlternateHalfMs
-// (same remap as ws2812_set_mode_alternate).
+// alt_half_ms is the kAlternate half-period; 0 maps to kRgbAlternateHalfMs.
+// breathe_period_ms is the kBreathe full cycle; 0 maps to kRgbBreathePeriodMs.
 inline Rgb8 rgb_led_color(RgbAnimMode mode, Rgb8 base, Rgb8 alt,
                           uint32_t elapsed_ms,
-                          uint32_t alt_half_ms = kRgbAlternateHalfMs) {
+                          uint32_t alt_half_ms = kRgbAlternateHalfMs,
+                          uint32_t breathe_period_ms = kRgbBreathePeriodMs) {
     switch (mode) {
     case RgbAnimMode::kOff:
         return Rgb8{0, 0, 0};
     case RgbAnimMode::kSolid:
         return base;
     case RgbAnimMode::kBreathe: {
+        const uint32_t period =
+            (breathe_period_ms != 0U) ? breathe_period_ms : kRgbBreathePeriodMs;
         const float phase = static_cast<float>(elapsed_ms) /
-                            static_cast<float>(kRgbBreathePeriodMs);
+                            static_cast<float>(period);
         float scale = (sinf(phase * 2.0F * kRgbPi) + 1.0F) / 2.0F;
         scale = kRgbBreatheMinScale + scale * kRgbBreatheRange;
         return rgb8_scale(base, scale);

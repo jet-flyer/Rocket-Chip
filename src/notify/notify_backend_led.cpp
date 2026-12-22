@@ -7,7 +7,7 @@
 
 #include "notify_resolver.h"
 #include "rocketchip/led_patterns.h"
-#include "active_objects/station_bar_mode.h"
+#include "starcom/adapters/link_notify.h"
 
 #ifndef ROCKETCHIP_HOST_TEST
 #include "active_objects/ao_led_engine.h"
@@ -71,14 +71,19 @@ static uint8_t station_to_pattern(const NotifyState& s) {
     if (!s.station_active) {
         return 0;
     }
-    if (s.station_apply) {
-        return rc::led::kStationApply;
-    }
-    switch (static_cast<StationBarMode>(s.station_mode)) {
-        case StationBarMode::NoSignal: return rc::led::kStationNoSignal;
-        case StationBarMode::Waiting:  return rc::led::kStationWaiting;
-        case StationBarMode::RfHeard:  return rc::led::kStationRfHeard;
-        case StationBarMode::Locked:   return rc::led::kStationLocked;
+    using starcom::adapters::LinkNotifyKind;
+    using starcom::adapters::SignalGrade;
+    switch (static_cast<LinkNotifyKind>(s.station_kind)) {
+        case LinkNotifyKind::kInactive:       return rc::led::kStationInactive;
+        case LinkNotifyKind::kHailing:        return rc::led::kStationHailing;
+        case LinkNotifyKind::kCommChange:     return rc::led::kStationCommChange;
+        case LinkNotifyKind::kActiveUnsynced: return rc::led::kStationActiveUnsynced;
+        case LinkNotifyKind::kCoppResync:     return rc::led::kStationCoppResync;
+        case LinkNotifyKind::kActiveSynced:
+            return (static_cast<SignalGrade>(s.station_grade) == SignalGrade::kMarginal)
+                       ? rc::led::kStationSyncedMarginal
+                       : rc::led::kStationSyncedNominal;
+        case LinkNotifyKind::kLinkLost:       return rc::led::kStationLinkLost;
     }
     return 0;
 }
@@ -154,7 +159,7 @@ uint8_t resolve_led_pattern(const NotifyState& s) {
 void notify_backend_led_update(const NotifyState& state) {
     uint8_t pattern = resolve_led_pattern(state);
 #ifndef ROCKETCHIP_HOST_TEST
-    AO_LedEngine_post_pattern(pattern, state.station_rssi);
+    AO_LedEngine_post_pattern(pattern, state.station_bar_level);
 #else
     (void)pattern;
 #endif

@@ -19,6 +19,7 @@
 #include "rocketchip/sensor_seqlock.h"
 #include "drivers/ws2812_status.h"
 #include "drivers/status_led.h"
+#include "rocketchip/board.h"
 #include "rocketchip/job.h"
 #include "pico/time.h"
 // Seqlock is Core 1 vitality fallback only. Sensor-status LED lives in AO_Notify.
@@ -59,8 +60,8 @@ struct LedEngine {
     ws2812_rgb_t last_alt_color;   // MODE_ALTERNATE dedup
     uint32_t last_core1_count;  // Core1 vitality fallback
     uint8_t core1_stall_ticks;  // Consecutive ticks without core1 progress
-    int16_t notify_rssi;        // Station locked fill
-    int16_t station_drawn_rssi;
+    uint8_t notify_bar_level;   // Station synced fill level (1..N, 0 unsynced)
+    uint8_t station_drawn_bar_level;
     uint8_t station_drawn;      // Last station pattern, 0 = none
     uint32_t station_mark_ms;
     bool station_flash_on;
@@ -113,21 +114,102 @@ static void led_set_alternate_if_changed(LedEngine * const me,
     }
 }
 
-static constexpr uint32_t kStationSweepMs = 50U;
-static constexpr uint32_t kStationFlashHalfMs = 250U;
-static constexpr ws2812_rgb_t kStationApplyColor = {0x20, 0x18, 0x00};
+static constexpr uint32_t kStationSweepPeriodMs = 2000U;     // 0.5 Hz smooth working sweep
+static constexpr uint32_t kStationLossSweepPeriodMs = 500U;  // 2.0 Hz faster alert sweep for link loss
+static constexpr uint32_t kStationFlashHalfMs = 250U;        // 2 Hz (distinct from 5 Hz fault blink)
+static constexpr uint32_t kStationStandbyOnMs = 250U;  // 1 Hz, 25% duty (sunlight-readable standby)
+static constexpr uint32_t kStationStandbyOffMs = 750U;
+static constexpr uint32_t kStationBreathePeriodMs = 1000U;  // 1 Hz smooth pulse
+static constexpr uint32_t kDefaultBreathePeriodMs = 2000U;  // 0.5 Hz (kCalBaro)
 
 static bool led_is_station(uint8_t val) {
-    return val >= rc::led::kStationNoSignal && val <= rc::led::kStationApply;
+    return val >= rc::led::kStationInactive && val <= rc::led::kStationLinkLost;
 }
 
-// Chain animation for a station pattern. Cadence lives here so AO_Radio
-// only reports the link. 50 ms sweep matches the old 100 Hz / 5-tick step.
-// 250 ms flash half-period matches the old 25-tick green toggle.
+static bool led_station_step_standby_phase(LedEngine * const me, uint32_t now,
+                                           bool entered) {
+    if (entered) {
+        me->station_flash_on = true;
+        return true;
+    }
+    const uint32_t hold =
+        me->station_flash_on ? kStationStandbyOnMs : kStationStandbyOffMs;
+    if ((now - me->station_mark_ms) >= hold) {
+        me->station_mark_ms = now;
+        me->station_flash_on = !me->station_flash_on;
+        return true;
+    }
+    return false;
+}
+
+static void led_station_step_sweep(LedEngine * const me, uint32_t now,
+                                   uint32_t period_ms, ws2812_rgb_t color,
+                                   bool kitt_tail = false) {
+    status_led_set_sweep_bar(color, now - me->station_mark_ms, period_ms, kitt_tail);
+}
+
+static void led_station_step_flash(LedEngine * const me, uint32_t now,
+                                   bool entered, ws2812_rgb_t color) {
+    if (entered) {
+        status_led_set_flash_bar(color, true);
+    } else if ((now - me->station_mark_ms) >= kStationFlashHalfMs) {
+        me->station_mark_ms = now;
+        me->station_flash_on = !me->station_flash_on;
+        status_led_set_flash_bar(color, me->station_flash_on);
+    }
+}
+
+static void led_station_draw_bar(LedEngine * const me, bool entered,
+                                 ws2812_rgb_t color) {
+    const uint8_t lit = (me->notify_bar_level > 0U) ? me->notify_bar_level : 1U;
+    if (entered || me->station_drawn_bar_level != lit) {
+        me->station_drawn_bar_level = lit;
+        status_led_set_signal_bar(lit, color);
+    }
+}
+
+// Canonical 1-LED status-first core (single WS2812 or discrete RGB).
+static void led_render_station_single(LedEngine * const me, uint8_t val,
+                                      uint32_t now, bool entered) {
+    switch (val) {
+        case rc::led::kStationInactive:
+            if (led_station_step_standby_phase(me, now, entered)) {
+                led_set_if_changed(
+                    me,
+                    me->station_flash_on ? WS2812_MODE_SOLID : WS2812_MODE_OFF,
+                    me->station_flash_on ? kColorBlue : kColorOff);
+            }
+            break;
+        case rc::led::kStationHailing:
+            status_led_set_breathe_period(kStationBreathePeriodMs);
+            led_set_if_changed(me, WS2812_MODE_BREATHE, kColorBlue);
+            break;
+        case rc::led::kStationCommChange:
+            status_led_set_breathe_period(kStationBreathePeriodMs);
+            led_set_if_changed(me, WS2812_MODE_BREATHE, kColorAmber);
+            break;
+        case rc::led::kStationActiveUnsynced:
+            led_set_alternate_if_changed(me, kColorGreen, kColorOff);
+            break;
+        case rc::led::kStationCoppResync:
+            led_set_alternate_if_changed(me, kColorAmber, kColorOff);
+            break;
+        case rc::led::kStationSyncedNominal:
+            led_set_if_changed(me, WS2812_MODE_SOLID, kColorGreen);
+            break;
+        case rc::led::kStationSyncedMarginal:
+            led_set_if_changed(me, WS2812_MODE_SOLID, kColorAmber);
+            break;
+        case rc::led::kStationLinkLost:
+            led_set_alternate_if_changed(me, kColorRed, kColorOff);
+            break;
+        default:
+            break;
+    }
+}
+
+// Auxiliary >1-LED strip rendering (uniform bar + smooth sweeps + 2 Hz flashes).
 static void led_render_station(LedEngine * const me, uint8_t val) {
-    // Next uniform pattern must call status_led_set_mode again. The chain
-    // is in PIXELS until then, so a matching last_mode would skip it.
-    me->last_mode = WS2812_MODE_PIXELS;
     const uint32_t now = to_ms_since_boot(get_absolute_time());
     const bool entered = (me->station_drawn != val);
     if (entered) {
@@ -135,38 +217,41 @@ static void led_render_station(LedEngine * const me, uint8_t val) {
         me->station_mark_ms = now;
         me->station_flash_on = true;
     }
+    if constexpr (board::kNeoPixelCount <= 1U) {
+        led_render_station_single(me, val, now, entered);
+        return;
+    }
+    // Next uniform pattern must call status_led_set_mode again. The chain
+    // is in PIXELS until then, so a matching last_mode would skip it.
+    me->last_mode = WS2812_MODE_PIXELS;
     switch (val) {
-        case rc::led::kStationNoSignal:
-            if (entered) {
-                status_led_set_rssi_bar(0, true);
+        case rc::led::kStationInactive:
+            if (led_station_step_standby_phase(me, now, entered)) {
+                status_led_set_signal_bar(
+                    me->station_flash_on ? 1U : 0U,
+                    me->station_flash_on ? kColorBlue : kColorOff);
             }
             break;
-        case rc::led::kStationLocked:
-            if (entered || me->station_drawn_rssi != me->notify_rssi) {
-                me->station_drawn_rssi = me->notify_rssi;
-                status_led_set_rssi_bar(me->notify_rssi, false);
-            }
+        case rc::led::kStationHailing:
+            led_station_step_sweep(me, now, kStationSweepPeriodMs, kColorBlue);
             break;
-        case rc::led::kStationWaiting:
-            if (entered || (now - me->station_mark_ms) >= kStationSweepMs) {
-                me->station_mark_ms = now;
-                status_led_set_sweep_bar(kColorRed);
-            }
+        case rc::led::kStationCommChange:
+            led_station_step_sweep(me, now, kStationSweepPeriodMs, kColorAmber);
             break;
-        case rc::led::kStationApply:
-            if (entered || (now - me->station_mark_ms) >= kStationSweepMs) {
-                me->station_mark_ms = now;
-                status_led_set_sweep_bar(kStationApplyColor);
-            }
+        case rc::led::kStationActiveUnsynced:
+            led_station_step_flash(me, now, entered, kColorGreen);
             break;
-        case rc::led::kStationRfHeard:
-            if (entered) {
-                status_led_set_flash_bar(kColorGreen, true);
-            } else if ((now - me->station_mark_ms) >= kStationFlashHalfMs) {
-                me->station_mark_ms = now;
-                me->station_flash_on = !me->station_flash_on;
-                status_led_set_flash_bar(kColorGreen, me->station_flash_on);
-            }
+        case rc::led::kStationCoppResync:
+            led_station_step_flash(me, now, entered, kColorAmber);
+            break;
+        case rc::led::kStationSyncedNominal:
+            led_station_draw_bar(me, entered, kColorGreen);
+            break;
+        case rc::led::kStationSyncedMarginal:
+            led_station_draw_bar(me, entered, kColorAmber);
+            break;
+        case rc::led::kStationLinkLost:
+            led_station_step_sweep(me, now, kStationLossSweepPeriodMs, kColorRed);
             break;
         default:
             break;
@@ -245,6 +330,9 @@ static void led_apply_pattern(LedEngine * const me, uint8_t val) {
         if (entry.alternate) {
             led_set_alternate_if_changed(me, entry.color, entry.alt_color);
         } else {
+            if (entry.mode == WS2812_MODE_BREATHE) {
+                status_led_set_breathe_period(kDefaultBreathePeriodMs);
+            }
             led_set_if_changed(me, entry.mode, entry.color);
         }
         return;
@@ -323,6 +411,11 @@ static QState led_engine_initial(LedEngine * const me, QEvt const * const e) {
     me->last_alt_color = kColorOff;
     me->last_core1_count = 0;
     me->core1_stall_ticks = 0;
+    me->notify_bar_level = 0U;
+    me->station_drawn_bar_level = 0U;
+    me->station_drawn = 0U;
+    me->station_mark_ms = 0U;
+    me->station_flash_on = false;
 
     // Subscribe to LED events (IVP-116: only SIG_LED_PATTERN, from AO_Notify)
     QActive_subscribe(&me->super, rc::SIG_LED_PATTERN);
@@ -355,7 +448,7 @@ static QState led_engine_running(LedEngine * const me, QEvt const * const e) {
         const rc::LedPatternEvt* pe =
             rc::evt_cast<rc::LedPatternEvt>(e);
         me->layers[kLayerNotify] = pe->pattern;  // 0 clears the layer
-        me->notify_rssi = pe->rssi;
+        me->notify_bar_level = pe->bar_level;
         return Q_HANDLED();
     }
 
@@ -387,9 +480,9 @@ void AO_LedEngine_start(uint8_t prio) {
 }
 
 static uint8_t g_lastPostedPattern = 0;
-static int16_t g_lastPostedRssi = 0;
+static uint8_t g_lastPostedBarLevel = 0;
 
-void AO_LedEngine_post_pattern(uint8_t pattern, int16_t rssi) {
+void AO_LedEngine_post_pattern(uint8_t pattern, uint8_t bar_level) {
     // Guard: no-op if AO hasn't been started yet (init-time LED callbacks
     // fire before QF_run -- e.g., flight_director_init IDLE entry action).
     if (!g_ledEngineStarted) {
@@ -397,11 +490,11 @@ void AO_LedEngine_post_pattern(uint8_t pattern, int16_t rssi) {
     }
     // Deduplicate: don't post if pattern hasn't changed. Callers like
     // telemetry_radio_tick post every cycle -- without this, queue overflows.
-    if (pattern == g_lastPostedPattern && rssi == g_lastPostedRssi) {
+    if (pattern == g_lastPostedPattern && bar_level == g_lastPostedBarLevel) {
         return;
     }
     g_lastPostedPattern = pattern;
-    g_lastPostedRssi = rssi;
+    g_lastPostedBarLevel = bar_level;
 
     // Static event — QV does NOT copy posted events; the queue stores
     // the pointer. A stack-local event becomes a use-after-free once the
@@ -414,7 +507,7 @@ void AO_LedEngine_post_pattern(uint8_t pattern, int16_t rssi) {
     static rc::LedPatternEvt g_evt;
     g_evt.super = QEVT_INITIALIZER(rc::SIG_LED_PATTERN);
     g_evt.pattern = pattern;
-    g_evt.rssi = rssi;
+    g_evt.bar_level = bar_level;
     QACTIVE_POST(&g_ledEngine.super, &g_evt.super, nullptr);
 }
 

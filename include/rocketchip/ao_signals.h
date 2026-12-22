@@ -127,7 +127,7 @@ struct PhaseChangeEvt {
 struct LedPatternEvt {
     QEvt super;
     uint8_t pattern;    // led_patterns.h codes. Posted by AO_Notify via AO_LedEngine_post_pattern.
-    int16_t rssi;       // Station locked-fill only. 0 otherwise.
+    uint8_t bar_level;  // Station synced bar fill level (1..N on >1-LED strips, 0 otherwise).
 };
 
 // Sensor data notification (published by eskf_tick bridge)
@@ -153,6 +153,7 @@ struct RadioRxEvt {
     uint8_t len;
     int16_t rssi;        // dBm
     int8_t  snr;         // dB
+    int16_t rx_sens_dbm; // Per-packet RX sensitivity floor (dBm, SX1276 Table 8/10)
     uint64_t rx_asm_us;  // Correlated local ingress ASM bit-23 timestamp (0 = none)
 };
 

@@ -17,8 +17,10 @@
 #include "diag/radio_rate_counters.h"
 #include "safety/health_monitor.h"
 #include "active_objects/ao_radio.h"
+#include "active_objects/ao_rf_manager.h"
 #include "active_objects/ao_telemetry.h"
-#include "active_objects/station_bar_mode.h"
+#include "starcom/adapters/link_notify.h"
+#include "starcom_adapt/rf_signal_scale.h"
 #include "starcom_adapt/sc_air.h"
 #include "flight_director/flight_state.h"
 #include <string.h>
@@ -80,10 +82,23 @@ static const char* flight_phase_color(uint8_t state) {
     }
 }
 
-static const char* rssi_color(int16_t rssi) {
-    if (rssi > -80)  return kGreen;
-    if (rssi > -100) return kYellow;
-    return kRed;
+static const char* link_notify_color(const starcom::adapters::LinkNotifyState& ln) {
+    using starcom::adapters::LinkNotifyKind;
+    using starcom::adapters::SignalGrade;
+    switch (ln.kind) {
+    case LinkNotifyKind::kActiveSynced:
+        return (ln.grade == SignalGrade::kMarginal) ? kYellow : kGreen;
+    case LinkNotifyKind::kCommChange:
+    case LinkNotifyKind::kCoppResync:
+        return kYellow;
+    case LinkNotifyKind::kActiveUnsynced:
+    case LinkNotifyKind::kHailing:
+    case LinkNotifyKind::kInactive:
+        return kCyan;
+    case LinkNotifyKind::kLinkLost:
+        return kRed;
+    }
+    return kReset;
 }
 
 static const char* signal_age_color(uint32_t age_ms) {
@@ -92,12 +107,10 @@ static const char* signal_age_color(uint32_t age_ms) {
     return kRed;
 }
 
-// Build RSSI bar: [########  ] with 10 positions
-// Maps -120 to -40 dBm → 0 to 10
-static int rssi_bar(char* buf, int max, int16_t rssi) {
-    int level = (rssi + 120) / 8;  // -120→0, -40→10
-    if (level < 0) level = 0;
-    if (level > 10) level = 10;
+// Build 10-position margin bar [########  ] from normalized 0..100%.
+static int signal_pct_bar(char* buf, uint8_t signal_pct) {
+    const uint8_t clamped = (signal_pct > 100U) ? 100U : signal_pct;
+    const int level = static_cast<int>(clamped / 10U);
     int n = 0;
     buf[n++] = '[';
     for (int i = 0; i < 10; i++) {
@@ -105,7 +118,6 @@ static int rssi_bar(char* buf, int max, int16_t rssi) {
     }
     buf[n++] = ']';
     buf[n] = '\0';
-    (void)max;
     return n;
 }
 
@@ -203,24 +215,17 @@ static void populate_link_display(const RadioAoState* rs, uint8_t flight_state,
     d.phase     = rc::flight_phase_name(static_cast<rc::FlightPhase>(flight_state));
     d.phase_clr = flight_phase_color(flight_state);
     d.sig_clr   = signal_age_color(d.age_ms);
-    d.rssi_clr  = rssi_color(d.rssi);
-    const bool copp_lock = sc.peer_plcw && (sc.mac_mode == 3U);
-    const StationBarMode bar = station_bar_mode(
-        copp_lock, link_disp.rx_count_for_bar, d.age_ms);
-    if (bar == StationBarMode::Waiting) {
-        d.rssi_clr = kYellow;
-    } else if (bar == StationBarMode::RfHeard) {
-        d.rssi_clr = kCyan;
-    }
+    const starcom::adapters::LinkNotifyState* ln = rc::AO_RfManager_get_link_notify();
+    const starcom::adapters::LinkNotifyState link_state =
+        (ln != nullptr) ? *ln : starcom::adapters::LinkNotifyState{};
+    d.rssi_clr  = link_notify_color(link_state);
 
     d.met_s  = met_ms / 1000;
     d.met_ds = (met_ms % 1000) / 100;
     d.age_s  = d.age_ms / 1000;
     d.age_ds = (d.age_ms % 1000) / 100;
-    rssi_bar(d.bar, sizeof(d.bar), d.rssi);
-    d.rssi_pct = ((d.rssi + 120) * 100) / 80;
-    if (d.rssi_pct < 0) d.rssi_pct = 0;
-    if (d.rssi_pct > 100) d.rssi_pct = 100;
+    signal_pct_bar(d.bar, link_state.signal_pct);
+    d.rssi_pct = static_cast<int>(link_state.signal_pct);
 }
 
 // Decode telemetry + radio state into display-ready values
@@ -297,7 +302,8 @@ static void format_rf_link_row(char* out, size_t n, const char*& colour,
     const uint32_t now_ms = 0;
 #endif
     const bool rf_live = rc::dash::starcom_rf_live(
-        sc.rx_ok_count, sc.last_rx_ms, now_ms, kStationBarHoldMs);
+        sc.rx_ok_count, sc.last_rx_ms, now_ms,
+        rc::starcom_adapt::kRelayLinkHoldDefaultMs);
     const bool copp_lock = sc.peer_plcw && (sc.mac_mode == 3U) && rf_live;
     const uint32_t ok = g_radioRateCounters.rx_crc_ok_n;
     const uint32_t fail = g_radioRateCounters.rx_crc_fail_n;
@@ -566,7 +572,8 @@ static void format_starcom_row(char* out, int n, const char*& colour) {
     const uint32_t now_ms = 0U;
 #endif
     const bool rf_live = rc::dash::starcom_rf_live(
-        sc.rx_ok_count, sc.last_rx_ms, now_ms, kStationBarHoldMs);
+        sc.rx_ok_count, sc.last_rx_ms, now_ms,
+        rc::starcom_adapt::kRelayLinkHoldDefaultMs);
     if (sc.on && sc.peer_plcw && rf_live && (sc.mac_mode == 3U)) {
         colour = kGreen;
     } else if (sc.on) {

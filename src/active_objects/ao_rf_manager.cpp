@@ -16,11 +16,14 @@
 #include "ao_telemetry.h"            // AO_Telemetry_get_starcom_link
 #include "safety/rf_link_health.h"   // pure state-machine helpers (host-testable)
 #include "rocketchip/ao_signals.h"   // rc::RadioRxEvt, rc::SIG_RADIO_RX
+#include "rocketchip/board.h"        // board::kNeoPixelCount
 #include "rocketchip/job.h"          // job::kRole
 #include "rocketchip/rc_log.h"
-#include "ao_notify.h"               // IVP-T14 #10: vehicle-lost/found posts
+#include "ao_notify.h"               // IVP-T14 #10 + CCSDS station link notify
 #include "diag/radio_rate_counters.h"
+#include "starcom/ccsds/copp.h"      // FopPState
 #include "starcom/ccsds/mac.h"       // MacMode, MacState
+#include "starcom_adapt/rf_signal_scale.h"
 #include <string.h>
 
 #ifndef ROCKETCHIP_HOST_TEST
@@ -61,6 +64,10 @@ struct RfManager {
     uint16_t lq_window;           // uses low kLqWindowSize bits
     uint8_t  lq_window_count;     // valid bits in window (0..kLqWindowSize)
     uint32_t next_miss_due_ms;    // 0 = none; one miss per nav slot
+    starcom::adapters::LinkNotifyState link_notify;
+    uint8_t  link_bar_level;
+    bool     had_active_session;
+    bool     link_notify_inited;
 };
 
 static RfManager g_rf;
@@ -81,6 +88,9 @@ static void handle_tick(RfManager * const me);
 static void apply_mac_step(RfManager * const me, bool mac_data_active,
                            bool peer_plcw, RfMacLossReason loss_event,
                            uint8_t mac_state);
+static void update_station_link_notify(RfManager * const me,
+                                       const StarcomLinkStatus& sc,
+                                       bool loss_active);
 static void sync_from_telemetry(RfManager * const me);
 
 static_assert(kMacModeActive == static_cast<uint8_t>(starcom::ccsds::MacMode::active),
@@ -153,10 +163,84 @@ static void apply_mac_step(RfManager * const me, bool mac_data_active,
     }
 }
 
+static starcom::adapters::LinkNotifyInput build_station_link_input(
+    const RfManager * const me, const StarcomLinkStatus& sc, bool loss_active) {
+    starcom::adapters::LinkNotifyInput in{};
+    in.mac_mode = static_cast<starcom::ccsds::MacMode>(sc.mac_mode);
+    in.mac_state = static_cast<starcom::ccsds::MacState>(sc.mac_state);
+    in.fop_state = sc.fop_resync ? starcom::ccsds::FopPState::s2_resync
+                                 : starcom::ccsds::FopPState::s1_active;
+    in.plcw_heard = sc.peer_plcw;
+    in.comm_change_active = sc.comm_change_active;
+    in.loss_active = loss_active;
+    in.had_active_session = me->had_active_session;
+    in.link_degraded = (me->state.state == LinkState::kTrackDegraded);
+    if (sc.rx_ok_count > 0U) {
+        const int16_t eff_rssi = rc::starcom_adapt::lora_effective_rssi_dbm(
+            sc.last_rx_rssi, sc.last_rx_snr);
+        in.signal_pct = rc::starcom_adapt::rf_margin_to_signal_pct(
+            eff_rssi, sc.last_rx_sens_dbm);
+    } else {
+        in.signal_pct = 0U;
+    }
+    in.prev_margin_grade = me->link_notify.margin_grade;
+    return in;
+}
+
+static void update_station_link_notify(RfManager * const me,
+                                       const StarcomLinkStatus& sc,
+                                       bool loss_active) {
+    if constexpr (job::kRole != job::DeviceRole::kStation) {
+        (void)me;
+        (void)sc;
+        (void)loss_active;
+        return;
+    }
+    const auto mac_mode = static_cast<starcom::ccsds::MacMode>(sc.mac_mode);
+    const auto mac_state = static_cast<starcom::ccsds::MacState>(sc.mac_state);
+    if (starcom::adapters::macDataActive(mac_mode, mac_state) && !loss_active) {
+        me->had_active_session = true;
+    }
+    const starcom::adapters::LinkNotifyInput in =
+        build_station_link_input(me, sc, loss_active);
+    const starcom::adapters::LinkNotifyState prev = me->link_notify;
+    const starcom::adapters::LinkNotifyState next =
+        starcom::adapters::evaluateLinkNotify(in);
+
+    constexpr uint8_t kBarSteps =
+        (board::kNeoPixelCount > 1U) ? board::kNeoPixelCount : 1U;
+    const uint8_t bar_level =
+        (next.kind == starcom::adapters::LinkNotifyKind::kActiveSynced)
+            ? starcom::adapters::quantizeSignalLevel(
+                  next.signal_pct, kBarSteps, me->link_bar_level)
+            : 0U;
+
+    const bool changed = !me->link_notify_inited ||
+                         (next.kind != prev.kind) ||
+                         (next.grade != prev.grade);
+    me->link_notify = next;
+    me->link_bar_level = bar_level;
+    me->link_notify_inited = true;
+
+    if (changed) {
+        rc::rc_log("[NOTIFY] link %s -> %s (grade=%s sig=%u%% mac=%u/s%u)\n",
+                   starcom::adapters::linkNotifyKindName(prev.kind),
+                   starcom::adapters::linkNotifyKindName(next.kind),
+                   starcom::adapters::signalGradeName(next.grade),
+                   static_cast<unsigned>(next.signal_pct),
+                   static_cast<unsigned>(sc.mac_mode),
+                   static_cast<unsigned>(sc.mac_state));
+    }
+    AO_Notify_post_station_link(static_cast<uint8_t>(next.kind),
+                                static_cast<uint8_t>(next.grade),
+                                bar_level);
+}
+
 static void sync_from_telemetry(RfManager * const me) {
     const StarcomLinkStatus sc = AO_Telemetry_get_starcom_link();
     apply_mac_step(me, rf_mac_data_active(sc.mac_mode, sc.mac_state),
                    sc.peer_plcw, RfMacLossReason::kNone, sc.mac_state);
+    update_station_link_notify(me, sc, false);
 }
 
 // ============================================================================
@@ -279,6 +363,10 @@ void AO_RfManager_start(uint8_t prio, uint32_t nav_period_ms_init) {
     g_rf.lq_window = 0;
     g_rf.lq_window_count = 0;
     g_rf.next_miss_due_ms = 0;
+    g_rf.link_notify = {};
+    g_rf.link_bar_level = 0U;
+    g_rf.had_active_session = false;
+    g_rf.link_notify_inited = false;
 
     QActive_ctor(&g_rf.super, Q_STATE_CAST(&rf_initial));
     QTimeEvt_ctorX(&g_rf.tick_timer, &g_rf.super, SIG_RFMGR_TICK, 0U);
@@ -298,6 +386,10 @@ const RfManagerState* AO_RfManager_get_state() {
     return &g_rf.state;
 }
 
+const starcom::adapters::LinkNotifyState* AO_RfManager_get_link_notify() {
+    return &g_rf.link_notify;
+}
+
 void AO_RfManager_set_nav_period_ms(uint32_t nav_period_ms) {
     if (nav_period_ms == 0) { nav_period_ms = 200U; }
     if (nav_period_ms > 5000U) { nav_period_ms = 5000U; }  // sanity cap
@@ -309,6 +401,10 @@ void AO_RfManager_set_nav_period_ms(uint32_t nav_period_ms) {
     g_rf.lq_window = 0;
     g_rf.lq_window_count = 0;
     g_rf.next_miss_due_ms = 0;
+    g_rf.link_notify = {};
+    g_rf.link_bar_level = 0U;
+    g_rf.had_active_session = false;
+    g_rf.link_notify_inited = false;
     g_rf.state.consec_missed_rx = 0;
     // New nav period. Do not mix the old pad RX span with the new one.
 #ifndef ROCKETCHIP_HOST_TEST
@@ -333,12 +429,18 @@ const char* link_state_name(LinkState s) {
 void AO_RfManager_on_mac_link_loss(RfMacLossReason reason) {
     const StarcomLinkStatus sc = AO_Telemetry_get_starcom_link();
     apply_mac_step(&g_rf, false, sc.peer_plcw, reason, sc.mac_state);
+    update_station_link_notify(&g_rf, sc, true);
 }
 
 void AO_RfManager_sync_mac_link(uint8_t mac_mode, uint8_t mac_state,
                                 bool peer_plcw) {
     apply_mac_step(&g_rf, rf_mac_data_active(mac_mode, mac_state), peer_plcw,
                    RfMacLossReason::kNone, mac_state);
+    StarcomLinkStatus sc = AO_Telemetry_get_starcom_link();
+    sc.mac_mode = mac_mode;
+    sc.mac_state = mac_state;
+    sc.peer_plcw = peer_plcw;
+    update_station_link_notify(&g_rf, sc, false);
 }
 
 } // namespace rc

@@ -17,7 +17,7 @@
 #include "rocketchip/notify_intents.h"
 #include "rocketchip/led_patterns.h"
 #include "notify_resolver.h"
-#include "active_objects/station_bar_mode.h"
+#include "starcom/adapters/link_notify.h"
 
 using namespace rc::notify;
 
@@ -100,23 +100,48 @@ TEST(NotifyResolver, FlightBeatsRadio) {
 TEST(NotifyResolver, StationLinkBeatsPhase) {
     NotifyState s{};
     s.station_active = true;
-    s.station_mode = static_cast<uint8_t>(StationBarMode::Locked);
+    s.station_kind = static_cast<uint8_t>(starcom::adapters::LinkNotifyKind::kActiveSynced);
+    s.station_grade = static_cast<uint8_t>(starcom::adapters::SignalGrade::kNominal);
     s.phase = PhaseIntent::kArmed;
-    EXPECT_EQ(resolve_led_pattern(s), rc::led::kStationLocked);
+    EXPECT_EQ(resolve_led_pattern(s), rc::led::kStationSyncedNominal);
 }
 
-TEST(NotifyResolver, StationApplyBeatsLockedMode) {
+TEST(NotifyResolver, StationAllSevenKindsMapCorrectly) {
+    using starcom::adapters::LinkNotifyKind;
+    using starcom::adapters::SignalGrade;
     NotifyState s{};
     s.station_active = true;
-    s.station_apply = true;
-    s.station_mode = static_cast<uint8_t>(StationBarMode::Locked);
-    EXPECT_EQ(resolve_led_pattern(s), rc::led::kStationApply);
+
+    s.station_kind = static_cast<uint8_t>(LinkNotifyKind::kInactive);
+    EXPECT_EQ(resolve_led_pattern(s), rc::led::kStationInactive);
+
+    s.station_kind = static_cast<uint8_t>(LinkNotifyKind::kHailing);
+    EXPECT_EQ(resolve_led_pattern(s), rc::led::kStationHailing);
+
+    s.station_kind = static_cast<uint8_t>(LinkNotifyKind::kCommChange);
+    EXPECT_EQ(resolve_led_pattern(s), rc::led::kStationCommChange);
+
+    s.station_kind = static_cast<uint8_t>(LinkNotifyKind::kActiveUnsynced);
+    EXPECT_EQ(resolve_led_pattern(s), rc::led::kStationActiveUnsynced);
+
+    s.station_kind = static_cast<uint8_t>(LinkNotifyKind::kCoppResync);
+    EXPECT_EQ(resolve_led_pattern(s), rc::led::kStationCoppResync);
+
+    s.station_kind = static_cast<uint8_t>(LinkNotifyKind::kActiveSynced);
+    s.station_grade = static_cast<uint8_t>(SignalGrade::kNominal);
+    EXPECT_EQ(resolve_led_pattern(s), rc::led::kStationSyncedNominal);
+
+    s.station_grade = static_cast<uint8_t>(SignalGrade::kMarginal);
+    EXPECT_EQ(resolve_led_pattern(s), rc::led::kStationSyncedMarginal);
+
+    s.station_kind = static_cast<uint8_t>(LinkNotifyKind::kLinkLost);
+    EXPECT_EQ(resolve_led_pattern(s), rc::led::kStationLinkLost);
 }
 
 TEST(NotifyResolver, FaultBeatsStationLink) {
     NotifyState s{};
     s.station_active = true;
-    s.station_mode = static_cast<uint8_t>(StationBarMode::RfHeard);
+    s.station_kind = static_cast<uint8_t>(starcom::adapters::LinkNotifyKind::kActiveUnsynced);
     s.fault = FaultIntent::kImuFail;
     EXPECT_EQ(resolve_led_pattern(s), rc::led::kFaultImuFail);
 }

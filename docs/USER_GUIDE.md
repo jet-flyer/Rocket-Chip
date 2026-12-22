@@ -93,17 +93,17 @@ Shown when no fault, calibration, or flight phase is active. Gaps are time since
 
 ### Station
 
-Station and relay images post the link into the same engine. A multi-pixel chain (Fruit Jam has five) uses the shapes below. A one-pixel chain runs the same calls: the sweep is solid, and the RSSI fill is that one pixel. A one-pixel vocabulary (strength as a color, loss of signal as a pulse) is later work.
+Station images evaluate CCSDS `211.0-B-6` MAC/COP-P link state and normalized RF signal margin (`0..100%` above active LoRa/FSK sensitivity) in `AO_RfManager` via `starcom::adapters::evaluateLinkNotify()`, then post to `AO_Notify` → `AO_LedEngine`. Relay images report raw RF activity from `AO_Radio`. Caution color is MIL-STD-1472 Aviation Amber (`{0x40, 0x18, 0x00}`).
 
-RF-on-band is raw LoRa RX (pad `Last:` / `Pkts:`). COP-P lock is pad `Air:` `COP-P lock`. A solid RSSI fill is lock with RF in the last 2 s.
-
-| LED Color | Pattern | Meaning |
-|-----------|---------|---------|
-| Green | All pixels flash (~2 Hz) | CRC-ok LoRa in the last 2 s, no COP-P lock |
-| Green → red | Solid fill | COP-P lock and RF in the last 2 s |
-| Red | One pixel walking the chain | Had RF, now loss of signal |
-| Dim red | First pixel only | Never heard RF this boot |
-| Yellow | One pixel walking the chain | Radio config apply in progress |
+| Link State | 1-LED Core (Status-First) | >1-LED Strip (Fruit Jam 5-LED) | Meaning |
+|------------|---------------------------|-------------------------------|---------|
+| Inactive | Blue blink (`1 Hz`, `250 ms` on / `750 ms` off) | Pixel 0 blue blink (`1 Hz`, `25%` duty) | Session idle / standby |
+| Hailing | Blue breathe (`1 Hz`) | Blue smooth sweep (`0.5 Hz`) | Searching / hailing (no peer yet) |
+| `COMM_CHANGE` | Amber breathe (`1 Hz`) | Amber smooth sweep (`0.5 Hz`) | Live radio parameter hop in progress |
+| Active, unsynced | Green flash (`2 Hz`) | All pixels green flash (`2 Hz`) | Active link; COP-P command sync pending |
+| COP-P resync | Amber flash (`2 Hz`) | All pixels amber flash (`2 Hz`) | COP-P sync lost (`s2_resync`) |
+| Active, synced | Solid Green (nominal) or solid Amber (marginal) | Solid 1–N bar (height = margin `%`, uniform Green nominal / Amber marginal) | COP-P synced; amber warns on low margin (`<35%` / `>=45%`) or degraded LQ |
+| Link lost | Red flash (`2 Hz`) | Red smooth sweep (`2.0 Hz`) | Had live session, now lost and re-hailing |
 
 ---
 

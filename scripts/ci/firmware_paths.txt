@@ -614,6 +614,7 @@ src/starcom_adapt/prox_gen/StatechartSignals.h
 src/starcom_adapt/prox_gen/prox_hooks.h
 src/starcom_adapt/prox_gen/prox_trace.c
 src/starcom_adapt/prox_gen/prox_trace.h
+src/starcom_adapt/rf_signal_scale.h
 src/starcom_adapt/sc_air.h
 
 # COP-P/USLP framing, FEC, Starcom adapters and the vendored expected<> header:
@@ -626,6 +627,7 @@ src/starcom_adapt/sc_air.h
 starcom/adapters/rp2350/phy.cpp
 starcom/adapters/rp2350/pio_port.cpp
 starcom/adapters/rp2350/radio_bus.cpp
+starcom/include/starcom/adapters/link_notify.h
 starcom/include/starcom/adapters/loopback.h
 starcom/include/starcom/adapters/phy.h
 starcom/include/starcom/adapters/pio_port.h
@@ -658,7 +660,6 @@ starcom/third_party/tl/expected.hpp
 # decode or compute the ARM indication (cause c of H3) are in Tier 2, including
 # status_led.*, notify_resolver.h, notify_intents.h and rgb_led_animate.h.
 include/rocketchip/prearm_fail_ticks.h
-src/active_objects/station_bar_mode.h
 # notify_backend_audio.cpp holds the ARMED/DISARMED tones ([[maybe_unused]]
 # today). Audio is not built yet: re-review this file when audio gets built.
 src/notify/notify_backend_audio.cpp

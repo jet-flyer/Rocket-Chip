@@ -21,6 +21,7 @@ add_executable(starcom_tests
   unit/test_coding.cpp
   unit/test_cs_stream.cpp
   unit/test_constants.cpp
+  unit/test_link_notify.cpp
 )
 
 target_include_directories(starcom_tests PRIVATE unit)

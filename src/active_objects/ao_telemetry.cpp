@@ -85,6 +85,7 @@ struct TelemAo {
     uint32_t            starcom_last_rx_ms;
     int16_t             starcom_last_rx_rssi;
     int8_t              starcom_last_rx_snr;
+    int16_t             starcom_last_rx_sens_dbm;
 };
 
 static TelemAo g_telemAo;
@@ -1048,6 +1049,7 @@ static void starcom_handle_rx(TelemAo* me, const rc::RadioRxEvt* rx_evt) {
         me->starcom_last_rx_ms = now_ms();
         me->starcom_last_rx_rssi = rx_evt->rssi;
         me->starcom_last_rx_snr = rx_evt->snr;
+        me->starcom_last_rx_sens_dbm = rx_evt->rx_sens_dbm;
     }
 #ifndef ROCKETCHIP_HOST_TEST
     starcom_take_modem_sample();  // carrier and lock evidence come before the frame
@@ -1335,6 +1337,9 @@ StarcomLinkStatus AO_Telemetry_get_starcom_link() {
     s.on           = true;
     s.peer_plcw    = g_pump.copp.fop.plcw_heard &&
                      (g_pump.copp.fop.state == starcom::ccsds::FopPState::s1_active);
+    s.fop_resync   = (g_pump.copp.fop.state == starcom::ccsds::FopPState::s2_resync);
+    s.comm_change_active =
+        g_pump.local_comm_change || g_commChangeArmed || g_pump.remote_apply_now;
     s.nav_sdu      = g_telemAo.starcom_nav_sdu;
     s.v_s          = g_pump.copp.fop.v_s;
     s.nn_r         = g_pump.copp.fop.nn_r;
@@ -1345,6 +1350,7 @@ StarcomLinkStatus AO_Telemetry_get_starcom_link() {
     s.last_rx_ms   = g_telemAo.starcom_last_rx_ms;
     s.last_rx_rssi = g_telemAo.starcom_last_rx_rssi;
     s.last_rx_snr  = g_telemAo.starcom_last_rx_snr;
+    s.last_rx_sens_dbm = g_telemAo.starcom_last_rx_sens_dbm;
     return s;
 }
 
@@ -1554,6 +1560,7 @@ void AO_Telemetry_start(uint8_t prio) {
     g_telemAo.telem_valid = false;
     memset(&g_telemAo.rx_snapshot, 0, sizeof(g_telemAo.rx_snapshot));
     g_telemAo.starcom_nav_sdu = false;
+    g_telemAo.starcom_last_rx_sens_dbm = -123;
     power_on_starcom_session();
 #ifndef ROCKETCHIP_HOST_TEST
     AO_Radio_set_controls(rc::starcom_adapt::pump_radio_controls(g_pump));

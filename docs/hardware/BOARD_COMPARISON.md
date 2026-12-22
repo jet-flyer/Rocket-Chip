@@ -66,10 +66,9 @@ constants in per-board headers.
 |-----|---------------------|-----------|
 | CS | GPIO 10 | GPIO 10 |
 | RST | GPIO 11 | GPIO 6 |
-| IRQ (DIO0) | GPIO 6 | GPIO 5 |
+| IRQ (DIO0 / G0) | GPIO 6 | GPIO 7 (D7 on 2x16 header) |
 
-**Note:** On Fruit Jam, GPIO 5 is shared with Button3. Radio IRQ and button
-cannot be used simultaneously — the button polling code must account for this.
+**Note:** RFM95W `G0` (`DIO0`) is wired to `D7` (GPIO 7), leaving all three Fruit Jam buttons (GPIO 0, 4, 5) free.
 
 ### NeoPixel / WS2812
 
@@ -95,7 +94,7 @@ range. This is a less-tested SDK path. Verify early in Stage G.3.
 |--------|---------------------|-----------|
 | Boot/UF2 | Reset + Boot (no GPIO) | GPIO 0 |
 | User 1 | N/A | GPIO 4 |
-| User 2 | N/A | GPIO 5 (shared with radio IRQ) |
+| User 2 | N/A | GPIO 5 (free; radio IRQ is on D7 / GPIO 7) |
 
 ---
 

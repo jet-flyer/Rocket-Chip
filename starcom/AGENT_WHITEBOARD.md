@@ -51,12 +51,6 @@ Moved from the root board 2026-10-21. The RC-side file list (MAVLink paths to so
 
 ---
 
-## CCSDS-driven LED and notification bridge (OPEN) (2026-12-16)
-
-Replace the Station LoRa-only RSSI LED bar logic (`src/active_objects/ao_radio.cpp` `handle_rssi_bar()` -> `AO_LedEngine`) with a CCSDS-driven link-state notification surface (MAC hailing/connecting, active session, COP-P sync/loss, and signal quality across both LoRa and FSK bearers). Keep Starcom core (`starcom/src/ccsds/`) strictly protocol-pure; place the CCSDS-to-notification mapping in a non-core Starcom layer (adapter/helper) so RocketChip's `AO_LedEngine` only renders hardware LEDs. Tied to `COP-P sync indication` above.
-
----
-
 ## APID-to-path assignment (LOOK) (2026-10-21)
 
 Moved from the root board 2026-10-21. When the network grows past one ground/vehicle pair (other nodes, repeaters), revisit how APIDs map to managed data paths. Project decision (133.0-B-2 2.1.3). Options: a separate ACK APID, or a written rule that APID 0x003 plus the Packet Type bit names the path (4.1.3.3.4.2, 4.1.3.3.2). Relays forward packets without owning the count (2.1).

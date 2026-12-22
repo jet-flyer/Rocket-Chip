@@ -526,6 +526,7 @@ int run_phy_tests();
 int run_coding_tests();
 int run_cs_stream_tests();
 int run_constant_tests();
+int run_link_notify_tests();
 
 int main()
 {
@@ -572,6 +573,7 @@ int main()
   g_fails += run_coding_tests();
   g_fails += run_cs_stream_tests();
   g_fails += run_constant_tests();
+  g_fails += run_link_notify_tests();
 
   if (g_fails != 0)
   {

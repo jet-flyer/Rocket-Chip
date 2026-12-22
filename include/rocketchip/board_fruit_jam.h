@@ -4,9 +4,9 @@
 // Onboard: RP2350B, 16 MB flash, 8 MB PSRAM, STEMMA QT I2C0, HSTX DVI,
 // SD slot, ESP32-C6, buttons, I2S DAC. ESP/SD/I2S/buttons are present
 // on the SKU but not wired as RocketChip APIs (not implemented).
-// Expansion: RFM95W on SPI1 adapter (GPIO 5 shared with Button3 — do
-// not use Button3 as GPIO input when radio is present). SPI1 also has
-// ESP32-C6 CS GPIO 46; keep CS arbitration if WiFi is ever revived.
+// Expansion: RFM95W on SPI1 adapter (G0/DIO0 on D7 = GPIO 7, leaving
+// Button 1/2/3 on GPIO 0/4/5 free). SPI1 also has ESP32-C6 CS GPIO 46;
+// keep CS arbitration if WiFi is ever revived.
 // UART GPS is not available (GPIO 0/1 are boot / USB Host).
 // Store: https://www.adafruit.com/product/6200
 // See docs/hardware/BOARD_COMPARISON.md.
@@ -29,7 +29,7 @@ inline constexpr uint8_t kI2cSclPin        = 21;
 // --- SPI (radio — shared with ESP32-C6 WiFi, different CS) ---
 // Live writer: AO_Radio (kRadioCsPin). ESP CS is GPIO 46 on the SKU
 // but not a RocketChip object — no mutex. Hold ESP CS high if that
-// coprocessor is powered. Button3 shares kRadioIrqPin.
+// coprocessor is powered.
 inline constexpr uint8_t kSpiMisoPin       = 28;
 inline constexpr uint8_t kSpiSckPin        = 30;
 inline constexpr uint8_t kSpiMosiPin       = 31;
@@ -39,8 +39,8 @@ inline constexpr uint8_t kEsp32CsPin       = 46;
 // --- Radio (expansion adapter; not onboard LoRa) ---
 inline constexpr uint8_t kRadioCsPin       = 10;
 inline constexpr uint8_t kRadioRstPin      = 6;
-inline constexpr uint8_t kRadioIrqPin      = 5;   // Shared with Button3
-inline constexpr bool    kRadioTrustDio0   = false;  // DIO0 not trusted on this pack
+inline constexpr uint8_t kRadioIrqPin      = 7;   // D7 on 2x16 header (G0/DIO0); frees Button3 (GPIO 5)
+inline constexpr bool    kRadioTrustDio0   = false;  // DIO0 polling kept for now; IRQ pin is D7
 
 // Fruit Jam JP3. FSK plan §7.1 and REV2 D5.
 // DIO1 (DCLK) is A1. DIO2 (DATA) is A2. DIO5 stays open.

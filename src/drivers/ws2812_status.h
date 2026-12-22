@@ -63,15 +63,15 @@ void ws2812_set_pixel_rgb(uint8_t index, uint8_t r, uint8_t g, uint8_t b);
 
 void ws2812_show(void);
 
-// Maps RSSI to 1–N lit pixels (N = strip length).
-// Thresholds in the .cpp: >= -60 all lit, then -70/-80/-95 steps.
-// Lit pixels mixed green/yellow/red by index, not a whole-bar color band.
-// no_signal: pixel 0 dim red, rest off. Not a pulse.
-void ws2812_set_rssi_bar(int16_t rssi, bool no_signal);
+// Lights `lit_pixels` (clamped to 0..numLeds) in uniform `color`, rest off.
+// Caller maps link margin and health grade into pixel count and color.
+void ws2812_set_signal_bar(uint8_t lit_pixels, ws2812_rgb_t color);
 
-// One step per call; caller sets cadence. Color is the caller's choice.
-// Position + direction persist in file-scope statics.
-void ws2812_set_sweep_bar(ws2812_rgb_t color);
+// Smooth KITT/Cylon sweep across the strip at 33 Hz tick cadence.
+// elapsed_ms is time since sweep entry; period_ms is one full round-trip.
+// kitt_tail=false: symmetric sub-pixel halo; kitt_tail=true: directional phosphor decay tail.
+void ws2812_set_sweep_bar(ws2812_rgb_t color, uint32_t elapsed_ms,
+                          uint32_t period_ms, bool kitt_tail = false);
 
 // All pixels on `color` when lit, all off when not. Caller toggles.
 void ws2812_set_flash_bar(ws2812_rgb_t color, bool lit);
@@ -118,6 +118,7 @@ constexpr ws2812_rgb_t kColorRed     = {0x40, 0x00, 0x00};
 constexpr ws2812_rgb_t kColorGreen   = {0x00, 0x40, 0x00};
 constexpr ws2812_rgb_t kColorBlue    = {0x00, 0x00, 0x40};
 constexpr ws2812_rgb_t kColorYellow  = {0x40, 0x40, 0x00};
+constexpr ws2812_rgb_t kColorAmber   = {0x40, 0x18, 0x00};  // MIL-STD-1472 aviation caution amber
 constexpr ws2812_rgb_t kColorCyan    = {0x00, 0x40, 0x40};
 constexpr ws2812_rgb_t kColorMagenta = {0x40, 0x00, 0x40};
 constexpr ws2812_rgb_t kColorOrange  = {0x40, 0x20, 0x00};

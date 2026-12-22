@@ -157,15 +157,15 @@ target_include_directories(test_rc_sdu_codecs PRIVATE
 )
 gtest_discover_tests(test_rc_sdu_codecs)
 
-add_executable(test_station_bar_mode
-    test_station_bar_mode.cpp
+add_executable(test_link_notify_bridge
+    test_link_notify_bridge.cpp
 )
-target_link_libraries(test_station_bar_mode PRIVATE GTest::gtest_main)
-target_include_directories(test_station_bar_mode PRIVATE
+target_link_libraries(test_link_notify_bridge PRIVATE Starcom::starcom GTest::gtest_main)
+target_include_directories(test_link_notify_bridge PRIVATE
     ${CMAKE_SOURCE_DIR}/include
     ${CMAKE_SOURCE_DIR}/src
 )
-gtest_discover_tests(test_station_bar_mode)
+gtest_discover_tests(test_link_notify_bridge)
 
 add_executable(test_rc_os_dashboard_format
     test_rc_os_dashboard_format.cpp
@@ -448,7 +448,7 @@ add_executable(test_notify
     test_notify.cpp
     ${CMAKE_SOURCE_DIR}/src/notify/notify_backend_led.cpp
 )
-target_link_libraries(test_notify PRIVATE GTest::gtest_main)
+target_link_libraries(test_notify PRIVATE Starcom::starcom GTest::gtest_main)
 target_include_directories(test_notify PRIVATE
     ${CMAKE_SOURCE_DIR}/src
     ${CMAKE_SOURCE_DIR}/src/notify
