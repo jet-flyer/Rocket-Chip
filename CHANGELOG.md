@@ -47,6 +47,16 @@ A note on reliability: brand and model are almost always in your context, but th
 
 <!-- ADD NEW ENTRIES BELOW THIS LINE - newest first, directly under this marker. -->
 
+### 2026-12-22-001 | Gemini (Antigravity) | feature, hardware, documentation
+
+**Work date: 2026-12-22 (America/Chicago).** Shipped the CCSDS-driven station LED and notification bridge (`c9383ed0`), corrected the Fruit Jam RFM95W `G0`/`DIO0` pin assignment, and cleaned and reorganized the active whiteboards before Phase 2 internal logging rework.
+
+- **CCSDS-driven station LED and notification bridge (`c9383ed0`):** Replaced LoRa-only station RSSI bar logic (`station_bar_mode.h`, `station_rssi_step()`, `ws2812_set_rssi_bar()`, `kStationNoSignal..kStationApply`) with non-core `starcom/include/starcom/adapters/link_notify.h` (7 `LinkNotifyKind` states, `SignalGrade`, configurable Schmitt-trigger `LinkNotifyThresholds` defaulting to `35%/45%`) and `src/starcom_adapt/rf_signal_scale.h` (SX1276 Rev. 4 split-path Band 1 HF Table 8 FSK / Table 10 LoRa sensitivity + §5.5.5 negative-SNR correction over a 40 dB window). Wired per-packet sensitivity through `AO_Radio` -> `AO_Telemetry` -> `AO_RfManager` (10 Hz + MAC/loss edges with `[NOTIFY] link` transition logs) -> `AO_Notify` -> `AO_LedEngine` and `src/cli/rc_os_dashboard.cpp`. Added `standards/HUMAN_FACTORS_REFERENCE.md` (MIL-STD-1472 informative reference, Aviation Amber `{0x40, 0x18, 0x00}`, 1-LED status-first core vocabulary vs. >1-LED smooth sweeps with `kitt_tail` option retained in `ws2812_status.cpp`), archived the plan to `docs/plans/historical/CCSDS_LED_NOTIFY_BRIDGE_PLAN_2026-12-21.md`, and recorded the review in `docs/reports/2026-12-21_ccsds-led-notify-bridge-plan-review.md`.
+- **Fruit Jam RFM95W `G0`/`DIO0` pin correction (`c9383ed0`):** Updated `kRadioIrqPin` from `5` to `7` (`D7`) in `include/rocketchip/board_fruit_jam.h` and `docs/hardware/BOARD_COMPARISON.md` to match the physical `#3072` breakout harness, freeing Fruit Jam Button 3 (`GPIO 5`).
+- **Whiteboard cleanup and `NOTIFY_CONTRACT.md` amendment (this commit):** Cleared 8 stale or completed items across `AGENT_WHITEBOARD.md` and `starcom/AGENT_WHITEBOARD.md`, reorganized `AGENT_WHITEBOARD.md` into topical sections, and appended the `2026-12-22` CCSDS station-link amendment to `docs/decisions/NOTIFY_CONTRACT.md`.
+
+Verified (`c9383ed0`): Starcom standalone `3/3 PASS` (`starcom.unit` with `--wrap=malloc`, `starcom.tidy_selftest`, `starcom.core_includes`), host `ctest 1,615/1,615 PASS`, `full_tree_clang_tidy.sh` clean, `check_function_size_lizard.py` (`0 fail / 0 review`), 4 RP2350 cross-compiles + `check_elf_paths` / `check_field_elf_symbols` / `check_elf_budget` clean, and two-board hardware bench `vehicle 4/4 PASS (flight-3c57d8ca)`, `station 4/4 PASS (flight-3c57d8ca)`, `radio-link 14/14 PASS` (`firmware tree bc87a6a1b421`, bench note `66e590d29ba5`), with live `[NOTIFY] link` transitions observed in `logs/radio_link_bench/2026-12-22_221421_stn.txt`.
+
 ### 2026-12-21-001 | Gemini (Antigravity) | feature, bugfix, tooling, hardware, documentation
 
 **Work date: 2026-12-21 (America/Chicago).** Cleared the prioritized post-FSK whiteboard queue (`4af91d19..a695d81f`) and queued the CCSDS-driven LED/notification bridge as next up before Phase 2 logging rework.

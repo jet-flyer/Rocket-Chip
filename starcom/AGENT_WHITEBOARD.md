@@ -159,7 +159,7 @@ the user asked on 2026-12-06 to go over each point where a CCSDS book says the c
 - Hail_Lifetime: "may be locally defined" as a duration or a repeat count (211.0-B-6 6.2.4.14.2).
 - How the service primitives are made available to the user: "not constrained" (211.2-B-3 B1).
 - APID-to-path assignment: see the APID row above (133.0-B-2 2.1.3).
-- COP-P timeout values and display behavior: see the COP-P sync row above.
+- COP-P timeout values (display behavior is now in `starcom/include/starcom/adapters/link_notify.h`).
 
 Search each book for words like "enterprise specific", "locally defined", "implementation", "mission", and "managed parameter" to find the rest. Do not change code or CONFORMANCE rows from this row alone.
 

@@ -386,3 +386,53 @@ sync issue (quantified 2026-04-16 at 6.7% first-try ACK rate, IVP-132a.5).
 This is tracked as a dedicated future stage — the Stage L code path is
 architecturally sound and verified via GDB `set var beacon_manual=true`
 showing the resolver + LED driver chain works correctly.
+
+---
+
+## CCSDS Station Link Bridge Amendment (2026-12-22)
+
+*Added after the CCSDS-driven station LED and notification bridge (`c9383ed0`).
+Historical Stage 14 and Stage L sections above remain unedited per the
+Trigger-Driven Doc Edits convention.*
+
+### Producer and Adapter Architecture
+
+`AO_RfManager` now owns station link notification evaluation (10 Hz tick plus
+MAC and loss-edge triggers) and posts `SIG_NOTIFY_STATION_LINK` to `AO_Notify`
+via `AO_Notify_post_station_link()`, emitting `[NOTIFY] link` state-change logs.
+`AO_Radio` retains only the Relay raw-RF fallback path. The LoRa-only
+`station_bar_mode.h`, `station_rssi_step()`, `ws2812_set_rssi_bar()`,
+`status_led_set_rssi_bar()`, and `kStationNoSignal..kStationApply` patterns are
+retired.
+
+- **Non-core CCSDS adapter (`starcom/include/starcom/adapters/link_notify.h`):**
+  Pure `evaluateLinkNotify()` maps CCSDS `211.0-B-6` MAC/FOP-P state plus a
+  normalized `0..100%` RF margin to 7 `LinkNotifyKind` states (`kInactive`,
+  `kHailing`, `kActiveUnsynced`, `kActiveSynced`, `kCoppResync`, `kCommChange`,
+  `kLinkLost`) and `SignalGrade` (`kNominal` / `kMarginal`) using configurable
+  Schmitt-trigger hysteresis (`LinkNotifyThresholds`, default `35%` enter
+  marginal / `45%` recover nominal).
+- **Hardware-decoupled RF margin (`src/starcom_adapt/rf_signal_scale.h`):**
+  Computes per-packet margin above SX1276 Rev. 4 split-path Band 1 HF
+  sensitivity (Table 8 FSK, Table 10 LoRa, §5.5.5 negative-SNR correction) over
+  a 40 dB full-scale window, keeping `AO_Notify` and `AO_LedEngine` free of
+  raw dBm thresholds.
+
+### Station LED Core and Auxiliary Vocabulary
+
+Aligned with `standards/HUMAN_FACTORS_REFERENCE.md` (MIL-STD-1472 informative
+reference; caution uses Aviation Amber `kColorAmber = {0x40, 0x18, 0x00}`):
+
+| `LinkNotifyKind` | 1-LED Core (Status-First) | >1-LED Auxiliary (e.g., Fruit Jam 5-LED) |
+|---|---|---|
+| `kInactive` | 1 Hz 25%-duty blue blink (`250 ms` on / `750 ms` off) | Pixel 0 1 Hz 25%-duty blue blink |
+| `kHailing` | 1 Hz smooth blue breathe (`1000 ms`) | `0.5 Hz` (`2000 ms`) smooth blue sweep (`kitt_tail` optional) |
+| `kCommChange` | 1 Hz smooth amber breathe (`1000 ms`) | `0.5 Hz` (`2000 ms`) smooth amber sweep (`kitt_tail` optional) |
+| `kActiveUnsynced` | 2 Hz green flash | All-pixel 2 Hz green flash |
+| `kCoppResync` | 2 Hz amber flash | All-pixel 2 Hz amber flash |
+| `kLinkLost` | 2 Hz red flash | `2.0 Hz` (`500 ms`) smooth red sweep |
+| `kActiveSynced` | Solid green (`kNominal`) / solid amber (`kMarginal`) | 1–N uniform green / amber bar (`quantizeSignalLevel()`) |
+
+Plan record: `docs/plans/historical/CCSDS_LED_NOTIFY_BRIDGE_PLAN_2026-12-21.md`.
+Review record: `docs/reports/2026-12-21_ccsds-led-notify-bridge-plan-review.md`.
+Operator table: `docs/USER_GUIDE.md`.
