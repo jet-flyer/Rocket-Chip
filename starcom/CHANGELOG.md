@@ -6,6 +6,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/) + SemVer. See [`VERSIONI
 
 ## Unreleased
 
+### 2026-12-22-001 | Gemini (Antigravity) | behavior, API, wire, docs
+
+**Work dates: 2026-12-14 through 2026-12-22 (America/Chicago).** Catch-up entry covering Starcom library changes from the pre-FSK backlog sweep, the FSK continuous-bitstream & Proximity-1 PICS overhaul, the COP-P `SE4` fix, and the non-core CCSDS link notification adapter (`2900fafa..c9383ed0`). See root `CHANGELOG.md` entries `2026-12-14-002`, `2026-12-17-001`, `2026-12-17-002`, `2026-12-19-001`, and `2026-12-22-001` for Rocket-Chip integration and hardware bench records.
+
+- **Pre-FSK PICS fixes & build gates (`2900fafa`, `a88db8f1`, `2f8a51d4`, `eb4a4611`):** Fixed FOP-P `S2 SE2` and added `SE5`–`SE8` requests (`R-51`, `R-53`); fixed full-duplex `E14` `COMM_CHANGE` and `E21`/`E24` RNMD MAC queue handling (`R-49`); added Starcom GNU CMake presets with fail-closed `--wrap=malloc` zero-heap guard and Holzmann K&R `lizard` size compliance.
+- **211.2-B-3 continuous-stream C&S, FEC decoders, & B1.2.6 rates (`774666ad`, `24232250`, `e98fc367`, `6b39fcbb`, `bd023a04`, `0a729a26`):** Added `CsTxStream`/`CsRxSync` continuous-stream synchronization, `K=7, r=1/2` convolutional coding and SRAM-batched 4-way/16-pair SIMD Viterbi decoding, zero-heap `LDPC(2048,1024)` + 64-bit CSM decoding, `211.0-B-6 §B1.2.6` rate codes, and `DLL-167` dynamic `Maximum_Frame_Length`.
+- **Track P1/P2 Proximity-1 PICS & Navigator closeout (`e87cbddc`, `dfadc678`, `2daebbb0`, `47011a8a`):** Implemented `211.0-B-6 §5` timing core, Type 2 SPDU, I/O notices, RX queues, source SCID/PCID frame validation, and multi-SPDU P-frame tests; published Master PICS (`starcom/docs/PICS.md`), `starcom/docs/CCSDS_FLOWCHART.md`, and refreshed `starcom/docs/CONFORMANCE.md` (`182/196` `211.0-B-6`, `11/11` `211.2-B-3`) and Navigator evidence.
+- **COP-P sync & link-notify adapter (`b9c3c5ea`, `c9383ed0`):** Cleared `plcw_heard` on `SE4` (`SYNCH_TIMER` expiry) in `starcom/src/ccsds/copp.cpp`, and added non-core `starcom/include/starcom/adapters/link_notify.h` (`LinkNotifyKind`, `SignalGrade`, configurable `LinkNotifyThresholds`, `evaluateLinkNotify()`, `quantizeSignalLevel()`) with unit tests (`starcom/tests/unit/test_link_notify.cpp`, Starcom standalone `3/3 PASS`).
+
+No version bump. No tag.
+
 ### 2026-12-13-001 | Gemini (Antigravity) | behavior, API, docs
 
 **Work dates: 2026-12-12 to 2026-12-13 (America/Chicago).** Completed Pre-FSK Item 4 Phase A Starcom core sublayers and conformance updates across `9be635cd`, `72411d3d`, `63d19714`, and `bde78698`. Split `cop1` into `fop1`/`farm1`, added bounded `SpacePacketEndpoint<MaxPaths>` (`space_packet_service.{h,cpp}`, integrated by Rocket-Chip `prox_link_session.cpp`, closing `T1-F`), extracted Proximity-1 `spdu.{h,cpp}` and `frame_sublayer.{h,cpp}` (`T1-H`), fixed monotonic Expedited FSN (`VE(S)` across U-frames, PLCWs, and MAC P-frames; `R-52` / `DLL-12` / `X101`), replaced the fixed 64 B RX drop queue with direct-delivery `CoppRxSink` (`R-47` / `DLL-140` / `X98`), enforced `CoppMib::max_packet_size` (`DLL-168` / `X56`), and refreshed `starcom/docs/CONFORMANCE.md` (`Supported 134, Not supported 6, Gap 56; Mandatory not Supported 53`), `GLOSSARY.md`, and `USER_GUIDE.md`. See root `CHANGELOG.md` `2026-12-13-001` for Rocket-Chip integration and bench verification.

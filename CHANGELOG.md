@@ -47,6 +47,16 @@ A note on reliability: brand and model are almost always in your context, but th
 
 <!-- ADD NEW ENTRIES BELOW THIS LINE - newest first, directly under this marker. -->
 
+### 2026-12-22-002 | Gemini (Antigravity) | feature, bugfix, hardware, tooling, documentation
+
+**Work dates: 2026-12-15 to 2026-12-16 (backfill) and 2026-12-22 (Starcom changelog catch-up).** Backfills the previously unlogged `2026-12-15`–`2026-12-16` FSK Stage 0/0.5 and hardware-prep commits (`7e6aedd7..7cece320`) that sat between `2026-12-15-002` and `2026-12-17-001`, and catches up `starcom/CHANGELOG.md` (`2026-12-22-001`) for all Starcom library changes since `2026-12-13-001` (`2900fafa..c9383ed0`).
+
+- **FSK Stage 0 plan promotion, bench audit, and baselines (`7e6aedd7`, `e87cbddc`, `7b5cc678`, `7c8ef76e`, `b9fc6fa2`, `97b9bd75`):** Promoted the FSK bitstream PICS overhaul plan with review briefings (`docs/reports/2026-12-16_fsk-bitstream-pics-plan-review{1,2}-briefing.md`) and `starcom/docs/CCSDS_FLOWCHART.md`; remediated `D1–D7` in `radio_link_bench` (`docs/reports/2026-12-16_fsk-stage0-bench-tooling-audit.md`); hardened I2C recovery (full 9-clock SDA clear, START-before-STOP, boot probe retry); added `RegFei`, `LINK_EXT` counters, and LoRa `BW500` `SF8`–`SF9`; recorded Stage 0 `B3` FEI soak and `3x300 s` LoRa baselines (`docs/reports/2026-12-16_fsk-stage0-b3-fei-soak.md`, `docs/reports/2026-12-16_fsk-stage0-lora-baseline.md`); and added anti-false-count probation tracker guards to `AGENT_WHITEBOARD.md`.
+- **Hardware TX kill, logic-analyzer tooling, Stage 0.5C physics spike, and `R-75` A/B (`8949b0cc`, `cc16bac1`, `d6a59e4f`, `77809d45`, `e35de51d`, `7cece320`):** Landed CPU-independent `PIO2 SM3` RF TX kill (`pio/rf_tx_kill.pio`, `src/safety/rf_tx_kill.{h,cpp}`) and pinned WS2812 to `pio0` with explicit `gpiobase=16` for GPIO 32+ on RP2350B (`docs/hardware/PIO_BUDGET.md`); added Teensy 4 + PulseView/sigrok `tools/logic_analyzer/` scripts (`extract_fsk_bits.py`, `test_usb_cable.py`); completed the temporary Stage 0.5C DMA/PIO1 continuous-FSK physics spike (`docs/reports/2026-12-16_fsk-stage05-physics-spike.md`, later removed in Stage 2c `20b09dcd`); clarified AO Commandment IV; and reopened `R-75` on the 2026-12-16 recurrence with `97b9bd75`/`e35de51d` A/B notes in `docs/PROBLEM_REPORTS.md`.
+- **Starcom library changelog catch-up (this commit):** Added `2026-12-22-001` to `starcom/CHANGELOG.md` summarizing Starcom core, FEC, PICS, COP-P `SE4`, and `link_notify.h` adapter updates across `2900fafa..c9383ed0`.
+
+Verified: All backfilled firmware commits already passed pre-commit and two-board push-gate benches at their original pushes (details in the cited Stage 0/0.5 reports and `2026-12-17-001`/`002`); this commit is docs-only (`CHANGELOG.md` and `starcom/CHANGELOG.md`), verified by host `ctest`.
+
 ### 2026-12-22-001 | Gemini (Antigravity) | feature, hardware, documentation
 
 **Work date: 2026-12-22 (America/Chicago).** Shipped the CCSDS-driven station LED and notification bridge (`c9383ed0`), corrected the Fruit Jam RFM95W `G0`/`DIO0` pin assignment, and cleaned and reorganized the active whiteboards before Phase 2 internal logging rework.
