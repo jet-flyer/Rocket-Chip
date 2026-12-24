@@ -58,6 +58,48 @@ class CheckElfBudgetTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             budget.parse_size_output("   text\t   data\t    bss\t    dec\t    hex\tfilename\n")
 
+    def test_parse_flash_binary_end_extracts_symbol(self) -> None:
+        nm_out = (
+            "10000000 T __flash_binary_start\n"
+            "100566e4 A __flash_binary_end\n"
+        )
+        self.assertEqual(budget.parse_flash_binary_end(nm_out), 0x100566E4)
+
+    def test_parse_flash_binary_end_missing_raises(self) -> None:
+        with self.assertRaises(ValueError):
+            budget.parse_flash_binary_end("10000000 T __flash_binary_start\n")
+
+    def test_flash_binary_end_under_log_start_passes(self) -> None:
+        rows = [
+            budget.ElfSize(
+                "ok.elf",
+                text=300000,
+                data=0,
+                bss=200000,
+                flash_binary_end=0x100566E4,
+            )
+        ]
+        ok, lines = budget.evaluate_sizes(rows)
+        self.assertTrue(ok)
+        self.assertTrue(lines[0].startswith("[OK]"))
+        self.assertIn("End=0x100566e4", lines[0])
+
+    def test_flash_binary_end_at_or_past_log_start_fails(self) -> None:
+        for addr in (0x10080000, 0x10080004):
+            rows = [
+                budget.ElfSize(
+                    "overlap.elf",
+                    text=400000,
+                    data=0,
+                    bss=200000,
+                    flash_binary_end=addr,
+                )
+            ]
+            ok, lines = budget.evaluate_sizes(rows)
+            self.assertFalse(ok)
+            self.assertTrue(lines[0].startswith("[FAIL]"))
+            self.assertIn("OVERLAPS kFlashLogStart", lines[0])
+
 
 if __name__ == "__main__":
     unittest.main()

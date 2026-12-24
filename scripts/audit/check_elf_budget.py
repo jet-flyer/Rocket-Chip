@@ -16,6 +16,9 @@ from typing import List, Optional, Sequence, Tuple
 
 RP2350_SRAM_BYTES = 520 * 1024
 RP2350_FLASH_WINDOW_BYTES = 4 * 1024 * 1024
+RP2350_XIP_BASE = 0x10000000
+# Must match kFlashFirmwareReserve / kFlashLogStart in include/rocketchip/flash_layout.h.
+DEFAULT_FLASH_LOG_START_OFFSET = 512 * 1024
 DEFAULT_WARN_SRAM_PCT = 75.0
 DEFAULT_MAX_SRAM_PCT = 85.0
 DEFAULT_MAX_FLASH_BYTES = 2 * 1024 * 1024
@@ -27,6 +30,7 @@ class ElfSize:
     text: int
     data: int
     bss: int
+    flash_binary_end: Optional[int] = None
 
     @property
     def flash_bytes(self) -> int:
@@ -43,6 +47,12 @@ class ElfSize:
     @property
     def flash_pct(self) -> float:
         return (self.flash_bytes * 100.0) / RP2350_FLASH_WINDOW_BYTES
+
+    @property
+    def flash_binary_end_offset(self) -> Optional[int]:
+        if self.flash_binary_end is None:
+            return None
+        return self.flash_binary_end - RP2350_XIP_BASE
 
 
 def resolve_binutil(tool: str) -> str:
@@ -84,27 +94,77 @@ def parse_size_output(text: str) -> List[ElfSize]:
     return rows
 
 
+def parse_flash_binary_end(nm_output: str) -> int:
+    """Extract the __flash_binary_end address from arm-none-eabi-nm output."""
+    for raw in nm_output.splitlines():
+        parts = raw.strip().split()
+        if len(parts) >= 3 and parts[2] == "__flash_binary_end":
+            try:
+                return int(parts[0], 16)
+            except ValueError as exc:
+                raise ValueError(
+                    f"Malformed __flash_binary_end address in line: {raw!r}"
+                ) from exc
+    raise ValueError("Symbol '__flash_binary_end' not found in nm output.")
+
+
+def run_nm_flash_end(nm_bin: str, elf: Path) -> int:
+    """Run arm-none-eabi-nm on one ELF and return __flash_binary_end."""
+    if not elf.is_file():
+        raise FileNotFoundError(f"ELF not found: {elf}")
+    proc = subprocess.run(
+        [nm_bin, str(elf)],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    if proc.returncode != 0:
+        err = proc.stderr.strip() or proc.stdout.strip()
+        raise RuntimeError(f"arm-none-eabi-nm failed on {elf}: {err}")
+    return parse_flash_binary_end(proc.stdout)
+
+
 def evaluate_sizes(
     rows: Sequence[ElfSize],
     warn_sram_pct: float = DEFAULT_WARN_SRAM_PCT,
     max_sram_pct: float = DEFAULT_MAX_SRAM_PCT,
     max_flash_bytes: int = DEFAULT_MAX_FLASH_BYTES,
+    flash_log_start_offset: int = DEFAULT_FLASH_LOG_START_OFFSET,
 ) -> Tuple[bool, List[str]]:
     """Evaluate parsed ELF sizes against budgets. Returns (ok, lines)."""
     lines: List[str] = []
     ok = True
     for row in rows:
         tag = "OK"
-        if row.sram_pct > max_sram_pct or row.flash_bytes > max_flash_bytes:
+        end_off = row.flash_binary_end_offset
+        log_overlap = end_off is not None and (
+            end_off < 0 or end_off >= flash_log_start_offset
+        )
+        if (
+            row.sram_pct > max_sram_pct
+            or row.flash_bytes > max_flash_bytes
+            or log_overlap
+        ):
             tag = "FAIL"
             ok = False
         elif row.sram_pct > warn_sram_pct:
             tag = "WARN"
+        end_note = ""
+        if end_off is not None:
+            end_note = (
+                f"  End=0x{row.flash_binary_end:08x} "
+                f"({end_off / 1024.0:.1f} KiB / "
+                f"{flash_log_start_offset / 1024.0:.0f} KiB log-start)"
+            )
+            if log_overlap:
+                end_note += " [OVERLAPS kFlashLogStart!]"
         lines.append(
             f"[{tag}] {row.filename}: "
             f"Flash={row.flash_bytes / 1024.0:.1f} KiB ({row.flash_pct:.1f}% of 4 MiB)  "
             f"SRAM={row.sram_bytes / 1024.0:.1f} KiB ({row.sram_pct:.1f}% of 520 KiB; "
-            f"text={row.text} data={row.data} bss={row.bss})"
+            f"text={row.text} data={row.data} bss={row.bss}){end_note}"
         )
     return ok, lines
 
@@ -142,12 +202,33 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument(
         "--max-flash-bytes", type=int, default=DEFAULT_MAX_FLASH_BYTES
     )
+    parser.add_argument(
+        "--flash-log-start-offset",
+        type=int,
+        default=DEFAULT_FLASH_LOG_START_OFFSET,
+        help="Fail if __flash_binary_end reaches or exceeds XIP_BASE + offset.",
+    )
     args = parser.parse_args(argv)
 
     try:
         size_bin = resolve_binutil("arm-none-eabi-size")
+        nm_bin = resolve_binutil("arm-none-eabi-nm")
         raw = run_size(size_bin, args.elfs)
-        rows = parse_size_output(raw)
+        parsed = parse_size_output(raw)
+        if len(parsed) != len(args.elfs):
+            raise ValueError(
+                f"Expected {len(args.elfs)} size rows, got {len(parsed)}"
+            )
+        rows = [
+            ElfSize(
+                filename=row.filename,
+                text=row.text,
+                data=row.data,
+                bss=row.bss,
+                flash_binary_end=run_nm_flash_end(nm_bin, elf),
+            )
+            for row, elf in zip(parsed, args.elfs)
+        ]
     except (FileNotFoundError, RuntimeError, ValueError) as exc:
         print(f"check_elf_budget: ERROR: {exc}", file=sys.stderr)
         return 1
@@ -157,6 +238,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         warn_sram_pct=args.warn_sram_pct,
         max_sram_pct=args.max_sram_pct,
         max_flash_bytes=args.max_flash_bytes,
+        flash_log_start_offset=args.flash_log_start_offset,
     )
     for line in lines:
         print(line)

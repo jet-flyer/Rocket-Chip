@@ -80,7 +80,9 @@ void cmd_flush_log() {
 
     const bool is_psram = (g_psramSize > 0 && g_psramSelfTestPassed &&
                            g_psramFlashSafePassed);
-    const uint8_t rate = is_psram ? 50U : 25U;
+    // 50 Hz logger tick / boxcar ratio (4 -> 12.5 Hz, 8 -> 6.25 Hz);
+    // legacy uint8_t FlightLogHeader field truncates to 12/6 until Format 3.
+    const uint8_t rate = is_psram ? 12U : 6U;
 
     rc::rc_log("Flushing %lu frames to flash...\n", (unsigned long)stored);
 

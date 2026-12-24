@@ -34,10 +34,13 @@ Short index of live parallel work that `git worktree list` alone may not explain
 | Owner | Branch / Worktree | Scope / PRs | Status | Updated |
 |---|---|---|---|---|
 
-## Next Up (2026-12-23 handoff)
+## Next Up (2026-12-24 active)
 
-1. **Phase 2 internal logging rework** (`docs/plans/deferred/TINY2350_AND_LOGGING_PLAN_2026-11-21.md`).
-2. **Retire stand-in pyro subsystem & default to passive Estes profile** (dedicated session; row below).
+1. **Phase 2 internal logging rework (IN PROGRESS)** — [`docs/plans/active/LOGGING_REWORK_PLAN_2026-12-24.md`](docs/plans/active/LOGGING_REWORK_PLAN_2026-12-24.md) (clean-slate CCSDS `133.0-B-2` / `301.0-B-4` / `876.0-B-1` EDS -> `660.0-B-2` XTCE logging, STARS HSM, SD-ready `LogStore`, ICM-20948 FIFO + Stage 2A temporal guardrails, and `starcom::cfdp` Class 1 + Closure USB offload).
+2. **Immediate post-logging queue (pick order after logging closes):**
+   - **CFDP Class 2 (`727.0-B-5 §4.6.4` NAK/ACK) over RF (Proximity-1)** (row below & `starcom/AGENT_WHITEBOARD.md`).
+   - **RP2350 Partitioning Stage 2B + Asymmetric Safety-Core vs. I/O-Core split** (HIGH PRIORITY row below).
+   - **Retire stand-in pyro subsystem & default to passive Estes profile** (dedicated session; row below).
 
 **Exact state at handoff (`2026-12-23`):** Both boards flashed and verified on `0.20.0-dev` / `Starcom 0.3.0` (`609eb811` + `73b06aa3` + wrap; `fwtree af6b7defca04`, `vehicle 4/4 PASS (flight-7a6b18f5)`, `station 4/4 PASS (flight-7a6b18f5)`, `radio-link 14/14 PASS`; bench key `9d182dd81abd`): Feather `COM5` (`02FBDDB8E1CA1281`), Fruit Jam `COM7` (`BEC71B8EDC6AEBD1`, RFM95W `G0`/`DIO0` on `D7` / GPIO 7). Host `ctest 1,587/1,587 PASS`, Starcom `3/3 PASS`, `find_dead_code.py` zero findings. OpenOCD is not running. Pre-existing untracked `starcom/build-ninja-mingw-windows/` left untouched.
 
@@ -355,6 +358,10 @@ Wanted skills - not written yet.
 - STARS was rejected as a commercial autocoder, but it is open source (Apache-2.0, docs/flight_director/TOOLCHAIN_EVALUATION.md). Re-check every other tool or standard that the docs rejected as paid, commercial or paywalled; confirm the licence and price from the source before the decision stands (Nathan, 2026-10-11).
 
 ## Later — Radio, Protocols, GCS, UX & Research
+
+### CFDP Class 2 (`727.0-B-5 §4.6.4` NAK/ACK) over RF (Proximity-1) (NEXT AFTER LOGGING) (Nathan, 2026-12-24)
+
+Immediate follow-up to Phase 6 of `docs/plans/active/LOGGING_REWORK_PLAN_2026-12-24.md` (which ships `starcom::cfdp` Class 1 + Transaction Closure over USB and the `O(1)` virtual-file `LogStore::read_session(id, byte_offset, span)` seam). Layer `727.0-B-5 §4.6.4` Acknowledged Mode procedures (NAK segment retransmissions, EOF/Finished ACKs, inactivity timers) onto `starcom::cfdp` and bind over Proximity-1 FSK/LoRa for wireless post-flight log retrieval, updating `starcom/docs/CFDP_PICS.md` / `PICS.md` / `CONFORMANCE.md` / `SHALL_MATRIX.md` with Class 2 Annex A rows. Starcom pointer: `starcom/AGENT_WHITEBOARD.md`, "CFDP post-mission offload".
 
 ### EDS (876.0-B-1) -> XTCE planning inputs (Nathan, 2026-11-27)
 

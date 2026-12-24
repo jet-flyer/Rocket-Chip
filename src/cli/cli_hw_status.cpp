@@ -249,11 +249,12 @@ static void print_logging_status() {
     if (AO_Logger_is_initialized()) {
         bool is_psram = (g_psramSize > 0 && g_psramSelfTestPassed &&
                          g_psramFlashSafePassed);
-        uint32_t rate = is_psram ? 50U : 25U;
+        // 50 Hz logger tick / boxcar ratio (4 PSRAM -> 12.5 Hz, 8 SRAM -> 6.25 Hz).
+        const char* rate_str = is_psram ? "12.5Hz" : "6.25Hz";
         const rc::RingBuffer* ring = AO_Logger_get_ring();
-        rc::rc_log("[PASS] Logging: %s ring, %luHz, %lu frames capacity, %lu stored\n",
+        rc::rc_log("[PASS] Logging: %s ring, %s, %lu frames capacity, %lu stored\n",
                is_psram ? "PSRAM" : "SRAM",
-               (unsigned long)rate,
+               rate_str,
                (unsigned long)rc::ring_capacity_frames(ring),
                (unsigned long)rc::ring_stored_count(ring));
     } else {
