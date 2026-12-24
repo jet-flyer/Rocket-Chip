@@ -213,7 +213,6 @@ rocketchip/
 │   │   ├── cli_engine.h                 # Data-driven menu dispatch engine
 │   │   ├── cli_menus.h                  # Role/mode menu definitions
 │   │   ├── cli_catalog.h                # Action ID catalog
-│   │   ├── cli_keymap.h                 # Key-to-action binding helpers
 │   │   ├── rc_os_dashboard.cpp/.h       # Ground station ANSI telemetry dashboard
 │   │   ├── rc_os_dashboard_format.h     # Station dashboard pure formatting helpers
 │   │   └── rc_os_debug.cpp/.h           # Dev-only debug/inject CLI actions
@@ -232,7 +231,6 @@ rocketchip/
 │   │
 │   ├── telemetry/                 # Telemetry & command dispatch (Stage 7 + 12A + Item 4 Step 4.3)
 │   │   ├── mavlink_encoder.cpp          # USB MAVLink v2 packers (header in include/rocketchip)
-│   │   ├── mavlink_rx.cpp               # USB MAVLink command ACK factory (header in include/rocketchip)
 │   │   ├── starcom_log_printer.cpp/.h   # Starcom session & telemetry log formatters (SC trace default OFF)
 │   │   └── vehicle_cmd_dispatch.cpp/.h  # Vehicle-side CmdTc (0x003) validation & CommandAck (0x006) builder
 │   │

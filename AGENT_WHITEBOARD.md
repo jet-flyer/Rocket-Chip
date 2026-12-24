@@ -39,7 +39,7 @@ Short index of live parallel work that `git worktree list` alone may not explain
 1. **Phase 2 internal logging rework** (`docs/plans/deferred/TINY2350_AND_LOGGING_PLAN_2026-11-21.md`).
 2. **Retire stand-in pyro subsystem & default to passive Estes profile** (dedicated session; row below).
 
-**Exact state at handoff (`2026-12-22`):** Both boards flashed and verified on the CCSDS LED & notification bridge (`c9383ed0`, `fwtree bc87a6a1b421`; `vehicle 4/4`, `station 4/4`, `radio-link 14/14 PASS`; bench note `66e590d29ba5`): Feather `COM5` (`02FBDDB8E1CA1281`), Fruit Jam `COM7` (`BEC71B8EDC6AEBD1`, RFM95W `G0`/`DIO0` confirmed on `D7` / GPIO 7, freeing Button 3 / GPIO 5). OpenOCD is not running. Pre-existing untracked `starcom/build-ninja-mingw-windows/` left untouched.
+**Exact state at handoff (`2026-12-23`):** Both boards flashed and verified on `0.20.0-dev` / `Starcom 0.3.0` (`609eb811` + `73b06aa3` + wrap; `fwtree af6b7defca04`, `vehicle 4/4 PASS (flight-7a6b18f5)`, `station 4/4 PASS (flight-7a6b18f5)`, `radio-link 14/14 PASS`; bench key `9d182dd81abd`): Feather `COM5` (`02FBDDB8E1CA1281`), Fruit Jam `COM7` (`BEC71B8EDC6AEBD1`, RFM95W `G0`/`DIO0` on `D7` / GPIO 7). Host `ctest 1,587/1,587 PASS`, Starcom `3/3 PASS`, `find_dead_code.py` zero findings. OpenOCD is not running. Pre-existing untracked `starcom/build-ninja-mingw-windows/` left untouched.
 
 ## Open — Hardware, Bench & Field
 

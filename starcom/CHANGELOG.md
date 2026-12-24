@@ -6,6 +6,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/) + SemVer. See [`VERSIONI
 
 ## Unreleased
 
+### 2026-12-23-001 | Gemini (Antigravity) | build, versioning, docs
+
+**Work date: 2026-12-23 (America/Chicago).** Bumped `STARCOM_VERSION` from `0.2.25` to `0.3.0` (`609eb811`, updating `starcom/VERSIONING.md` for post-IVP-25 minor capability milestones), added `-ffunction-sections -fdata-sections` under GCC/Clang in `starcom/cmake/CompilerWarnings.cmake` (`73b06aa3`) so downstream consumers linking with `--gc-sections` drop unused Starcom functions without removing library APIs, and closed `Dead code vs unused Starcom features` on `starcom/AGENT_WHITEBOARD.md` (retaining `cop1`/`clcw`, `ldpc`, `uslp`, and `adapters/rp2350` as library modules). See root `CHANGELOG.md` `2026-12-23-001` and `docs/plans/historical/STANDIN_AND_STARCOM_TRIM_PLAN_2026-12-23.md`.
+
+Version bumped to `0.3.0`. No tag yet.
+
+Verified: Starcom standalone `3/3 PASS` (`starcom.unit`, `starcom.tidy_selftest`, `starcom.core_includes`).
+
 ### 2026-12-22-001 | Gemini (Antigravity) | behavior, API, wire, docs
 
 **Work dates: 2026-12-14 through 2026-12-22 (America/Chicago).** Catch-up entry covering Starcom library changes from the pre-FSK backlog sweep, the FSK continuous-bitstream & Proximity-1 PICS overhaul, the COP-P `SE4` fix, and the non-core CCSDS link notification adapter (`2900fafa..c9383ed0`). See root `CHANGELOG.md` entries `2026-12-14-002`, `2026-12-17-001`, `2026-12-17-002`, `2026-12-19-001`, and `2026-12-22-001` for Rocket-Chip integration and hardware bench records.
