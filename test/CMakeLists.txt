@@ -289,10 +289,6 @@ target_link_libraries(test_cmd_latch PRIVATE rc_telemetry Starcom::starcom GTest
 gtest_discover_tests(test_cmd_latch)
 
 # IVP-62b: MAVLink RX parser
-add_executable(test_mavlink_rx test_mavlink_rx.cpp)
-target_link_libraries(test_mavlink_rx PRIVATE rc_telemetry GTest::gtest_main)
-gtest_discover_tests(test_mavlink_rx)
-
 # Launch abort — flight_director safety posture flag (2026-04-22)
 add_executable(test_flight_director_launch_abort test_flight_director_launch_abort.cpp)
 target_link_libraries(test_flight_director_launch_abort PRIVATE rc_flight_director GTest::gtest_main)

@@ -40,10 +40,8 @@ static inline uint32_t time_us_32() { return 0; }
 // Constants (moved from main.cpp)
 // ============================================================================
 
-// ESKF propagation rate (Hz) — derived from IMU rate / divider
-static constexpr uint32_t kEskfRateHzLocal = 200;
-
-// ESKF propagation — every 5th IMU sample = 200Hz
+// ESKF propagation — every 5th IMU sample (nominal 1000 Hz / 5 = 200 Hz
+// target; actual measured rate ~116 Hz on RP2350 per R-33).
 static constexpr uint32_t kEskfImuDivider = 5;
 
 // Rad/deg conversion for CLI display and geodetic conversion
@@ -69,7 +67,8 @@ static const rc::MissionProfile* g_profile = nullptr;
 // ESKF Module State (moved from main.cpp)
 // ============================================================================
 
-// ESKF error-state Kalman filter (Core 0 at 200Hz).
+// ESKF error-state Kalman filter (Core 0, nominal 1000 Hz / 5 divider;
+// measured ~116 Hz per R-33).
 // Core 0 readers only. Core 1 uses eskf_runner_probably_flying().
 // ESKF ~970 bytes — file-scope, not stack (LL 1).
 rc::ESKF g_eskf;
@@ -109,7 +108,7 @@ static uint32_t g_eskfBufferCount = 0;
 
 // Always profile (Approach A).
 // Benchmark counters always accumulate; ~30 cycles per predict is
-// negligible at 200 Hz. Pattern matches ArduPilot/PX4 — flight ops
+// negligible at nominal 1000 Hz / 5 ESKF rate. Pattern matches ArduPilot/PX4 — flight ops
 // debugging needs these timings in production.
 static uint32_t g_eskfBenchMin = UINT32_MAX;
 static uint32_t g_eskfBenchMax = 0;
@@ -461,7 +460,7 @@ static void eskf_tick_zupt(const shared_sensor_data_t& snap) {
 }
 
 // Mahony AHRS cross-check — independent attitude estimator.
-// Runs at same 200Hz tick as ESKF. Uses its own dt tracking so it
+// Runs on same divider tick as ESKF. Uses its own dt tracking so it
 // remains independent of the ESKF timestamp variable.
 static void eskf_tick_mahony(const shared_sensor_data_t& snap) {
     rc::Vec3 accel = sensor_to_ned_accel(snap);
@@ -621,7 +620,8 @@ void eskf_runner_tick() {
         return;
     }
 
-    // Run every kEskfImuDivider-th new IMU sample (200Hz at 1kHz IMU rate)
+    // Run every kEskfImuDivider-th new IMU sample (nominal 1000 Hz / 5 divider;
+    // measured ~116 Hz per R-33).
     uint32_t new_samples = snap.imu_read_count - g_lastEskfImuCount;
     if (new_samples < kEskfImuDivider) {
         return;

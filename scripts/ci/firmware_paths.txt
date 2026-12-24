@@ -571,18 +571,12 @@ src/logging/pcm_frame.cpp
 src/logging/ring_buffer.cpp
 src/logging/ring_buffer.h
 
-# Telemetry state, mission clock, USB MAVLink stand-in: they carry or display
-# information and do not command. mavlink_rx.*: ARM, DISARM and abort do not
-# reach it. mavlink_rx_feed_byte (mavlink_rx.cpp:293) has no caller in src/ (only
-# test/test_mavlink_rx.cpp); ao_telemetry.cpp:18 includes the header and :1324
-# calls mavlink_rx_init only; gcs_mavlink.cpp:108-113 and :250-253 read only the
-# parameter table. Re-check this if a caller of mavlink_rx_feed_byte is added.
-include/rocketchip/mavlink_rx.h
+# Telemetry state and mission clock: they carry or display information and do
+# not command. (Dead mavlink_rx.{h,cpp} retired 2026-12-23.)
 include/rocketchip/radio_config_airtime.h
 include/rocketchip/telemetry_state.h
 include/rocketchip/time_sync.h
 include/rocketchip/vehicle_met.h
-src/telemetry/mavlink_rx.cpp
 src/telemetry/starcom_log_printer.cpp
 src/telemetry/starcom_log_printer.h
 

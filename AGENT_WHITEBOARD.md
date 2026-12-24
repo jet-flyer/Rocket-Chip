@@ -37,7 +37,7 @@ Short index of live parallel work that `git worktree list` alone may not explain
 ## Next Up (2026-12-22 handoff)
 
 1. **Phase 2 internal logging rework** (`docs/plans/deferred/TINY2350_AND_LOGGING_PLAN_2026-11-21.md`).
-2. **Deferred deep-dives (when scheduled):** Stand-in code audit dispositions (`docs/reports/2026-12-21_antigravity_standin-code-audit.md` §4: live `mavlink_rx.cpp` GCS params, `kPyroAvailable`/`HAS_PYRO`, `ROCKETCHIP_DEV_MODE` WIP gating House Rule) and Starcom `Dead code vs unused Starcom features` (`starcom/AGENT_WHITEBOARD.md`).
+2. **Deferred deep-dives (when scheduled):** Starcom `Dead code vs unused Starcom features` (`starcom/AGENT_WHITEBOARD.md`, Section 2 of `docs/plans/active/STANDIN_AND_STARCOM_TRIM_PLAN_2026-12-23.md`). Stand-in flight code audit & `ROCKETCHIP_DEV_MODE` WIP House Rule closed `2026-12-23` (Section 1).
 
 **Exact state at handoff (`2026-12-22`):** Both boards flashed and verified on the CCSDS LED & notification bridge (`c9383ed0`, `fwtree bc87a6a1b421`; `vehicle 4/4`, `station 4/4`, `radio-link 14/14 PASS`; bench note `66e590d29ba5`): Feather `COM5` (`02FBDDB8E1CA1281`), Fruit Jam `COM7` (`BEC71B8EDC6AEBD1`, RFM95W `G0`/`DIO0` confirmed on `D7` / GPIO 7, freeing Button 3 / GPIO 5). OpenOCD is not running. Pre-existing untracked `starcom/build-ninja-mingw-windows/` left untouched.
 
@@ -157,17 +157,13 @@ Does not reopen sitting 11. Does not strip on `main` until that sitting.
 
 **Concerns:** Probe residual power (E2) if the board looks dead after SWD.
 
-### Audit stand-in code that became live code (Nathan, 2026-12-01)
+### Retire stand-in pyro subsystem & default to passive Estes profile (Nathan, 2026-12-01 / 2026-12-23)
 
-Inventory complete (`2026-12-21`): [`docs/reports/2026-12-21_antigravity_standin-code-audit.md`](docs/reports/2026-12-21_antigravity_standin-code-audit.md). Key live finding: `src/telemetry/mavlink_rx.cpp` `g_paramTable[]` (`RC_FW_VER=0.2`, `RC_ESKF_RATE=200`, `RC_RADIO_PWR=20`) **is actively served to GCS** by `src/station/gcs_mavlink.cpp:108,113,258,261`. Only Nathan's disposition decisions (§4 of the report) remain.
+Stand-in pyro logic (`kPyroAvailable`, `HAS_PYRO`, Flight Director pyro actions/events, `pio_backup_timer.*` / `pio/backup_timer.pio`, and `pyro_edge_logger.*`) was originally added as a placeholder for future HPR flights, while the actual default vehicle is a passive Estes-style rocket with no pyro hardware. Under decision A1 ("treat safety code as written", `standards/SAFETY_CRITICAL_FILES_EVAL.md` F1), keeping live/linked stand-in pyro code imposes Catastrophic H1/H2/H3 rigor without real hardware.
 
-### Note to finalize: lock unvetted / WIP features behind ROCKETCHIP_DEV_MODE (Nathan, 2026-12-05)
+**Interim mitigation landed (`2026-12-23`):** `board_feather_rp2350.h` gates `kPyroAvailable = false` on `DEV_MODE=OFF` field builds (`true` only in `DEV_MODE=ON` so `scripts/bench_sim.py` stays green).
 
-Concrete House Rule wording drafted (`2026-12-21`) in [`docs/reports/2026-12-21_antigravity_standin-code-audit.md`](docs/reports/2026-12-21_antigravity_standin-code-audit.md) §3 (aligned with the `R-39` `ROCKETCHIP_ENABLE_PIO_BACKUP_TIMER` pattern and `scripts/audit/check_field_elf_symbols.py`). Ready for Nathan's approval into `standards/CODING_STANDARDS.md` House Rules.
-
-### Re-evaluate the PIO backup timer as a whole (Nathan, 2026-12-01)
-
-The PIO backup deploy timer (IVP-89, `e1f04386`) was a semi-redundancy evaluation that went into the vehicle image on by default. Nathan has not tested it, and the ARM timing is not right. Decide whether to keep it, what starts the count, and its default state. Findings: `standards/SAFETY_CRITICAL_FILES_EVAL.md`, 2026-12-01 entry, F1.
+**Dedicated-session scope:** Remove stand-in pyro channels/actions (58 files across `flight_director`, `ao_flight_director`, `action_executor`, `go_nogo_checks`, `profiles/*.cfg`, `config_wizard`, `scripts/bench_sim.py`), retire `pio_backup_timer.{h,cpp}` + `pio/backup_timer.pio` (IVP-89 / F1) and `src/safety/pyro_edge_logger.{h,cpp}` (marked `WIP — not a flight product` yet unconditionally compiled into both `DEV_MODE=ON` and `OFF` ELFs), switch the default vehicle profile to passive Estes, and re-scope `standards/SAFETY_CRITICAL_FILES.md` H1/H2/H3 accordingly.
 
 ### Evaluate the IMU FIFO for the logging refactor (LATER, Phase 2) (Nathan, 2026-11-23)
 

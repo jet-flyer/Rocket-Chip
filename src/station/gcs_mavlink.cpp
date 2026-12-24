@@ -3,7 +3,7 @@
 // Station USB GCS MAVLink stream. Packers live in MavlinkEncoder.
 
 #include "station/gcs_mavlink.h"
-#include "rocketchip/mavlink_rx.h"
+#include "rocketchip/version.h"
 
 #include <math.h>
 #include <string.h>
@@ -31,6 +31,29 @@ static constexpr float kHomeWalkMps = 0.7F;
 static constexpr uint32_t kHomeWalkHoldMs = 3000U;
 static constexpr uint32_t kHomeMovingPeriodMs = 1000U;
 static constexpr float kMetersPerDegE7 = 0.011132F;  // 111320 m/deg / 1e7
+
+// Read-only identity parameters served to QGC/Mission Planner during connect.
+// Strictly compile-time truths only — live telemetry/config params wait for
+// the dedicated GCS refresh pass.
+struct GcsParam {
+    const char* name;
+    float value;
+};
+
+static constexpr GcsParam kGcsParams[] = {
+    {"RC_FW_MAJOR",  static_cast<float>(kVersionMajor)},
+    {"RC_FW_MINOR",  static_cast<float>(kVersionMinor)},
+    {"RC_FW_PATCH",  static_cast<float>(kVersionPatch)},
+    {"RC_BOARD_ID",  2350.0F},
+    {"RC_TELEM_PRI", 0.0F},  // 0 = CCSDS primary
+};
+
+static constexpr uint16_t kGcsParamCount =
+    static_cast<uint16_t>(sizeof(kGcsParams) / sizeof(kGcsParams[0]));
+
+uint16_t gcs_mavlink_param_count() {
+    return kGcsParamCount;
+}
 
 static void sink_write(GcsMavlinkSink sink, const uint8_t* data, uint16_t len) {
     if ((sink.write == nullptr) || (len == 0U)) {
@@ -105,12 +128,12 @@ static bool emit_one_param(GcsMavlink* s, GcsMavlinkSink sink) {
     if (s->param_send_idx < 0) {
         return false;
     }
-    const uint16_t count = mavlink_rx_param_count();
+    const uint16_t count = kGcsParamCount;
     if (s->param_send_idx >= static_cast<int16_t>(count)) {
         s->param_send_idx = -1;
         return false;
     }
-    const MavParam& p = mavlink_rx_param_table()[s->param_send_idx];
+    const GcsParam& p = kGcsParams[s->param_send_idx];
     mavlink_message_t msg;
     memset(&msg, 0, sizeof(msg));
     mavlink_msg_param_value_pack_chan(
@@ -180,13 +203,16 @@ bool gcs_mavlink_emit_command_ack(GcsMavlink* s, uint16_t command,
 static bool emit_autopilot_version(GcsMavlink* s, GcsMavlinkSink sink) {
     const uint8_t zeros8[8] = {};
     const uint8_t zeros18[18] = {};
+    const uint32_t fw_ver = (static_cast<uint32_t>(kVersionMajor) << 24U) |
+                            (static_cast<uint32_t>(kVersionMinor) << 16U) |
+                            (static_cast<uint32_t>(kVersionPatch) << 8U);
     mavlink_message_t msg;
     memset(&msg, 0, sizeof(msg));
     mavlink_msg_autopilot_version_pack_chan(
         s->encoder.system_id, s->encoder.component_id, kMavUsbTxChan, &msg,
         MAV_PROTOCOL_CAPABILITY_PARAM_FLOAT |
             MAV_PROTOCOL_CAPABILITY_MAVLINK2,
-        (0U << 24) | (16U << 16) | (3U << 8),
+        fw_ver,
         0, 0, 2350,
         zeros8, zeros8, zeros8,
         0, 0, 0, zeros18);
@@ -255,12 +281,11 @@ static bool handle_param_request_read(GcsMavlink* s,
                                       GcsMavlinkSink sink) {
     mavlink_param_request_read_t req{};
     mavlink_msg_param_request_read_decode(msg, &req);
-    const uint16_t npar = mavlink_rx_param_count();
+    const uint16_t npar = kGcsParamCount;
     int16_t idx = req.param_index;
     if (idx < 0) {
-        const MavParam* table = mavlink_rx_param_table();
         for (uint16_t i = 0; i < npar; ++i) {
-            if (strncmp(table[i].name, req.param_id, 16) == 0) {
+            if (strncmp(kGcsParams[i].name, req.param_id, 16) == 0) {
                 idx = static_cast<int16_t>(i);
                 break;
             }

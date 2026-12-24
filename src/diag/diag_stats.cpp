@@ -252,8 +252,9 @@ static void dump_sensors() {
     rc::rc_log("[Sensors]\n");
     shared_sensor_data_t snap;
     seqlock_read(&g_sensorSeqlock, &snap);
-    rc::rc_log("  IMU temp=%.2fC baro temp=%.2fC\n",
-           (double)snap.imu_temperature_c,
+    // IMU die temp is not yet read by sensor_core1.cpp (zero writers to
+    // snap.imu_temperature_c); print "---" instead of misleading "0.00C".
+    rc::rc_log("  IMU temp=--- baro temp=%.2fC\n",
            (double)snap.baro_temperature_c);
     rc::rc_log("  IMU reads=%lu errs=%lu  baro reads=%lu errs=%lu  gps reads=%lu errs=%lu\n",
            (unsigned long)snap.imu_read_count,

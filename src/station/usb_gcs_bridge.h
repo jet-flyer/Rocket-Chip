@@ -9,8 +9,6 @@
 
 #include <cstdint>
 
-#include "rocketchip/mavlink_encoder.h"
-#include "rocketchip/mavlink_rx.h"
 #include "rocketchip/telemetry_state.h"
 #include "station/gcs_mavlink.h"
 
@@ -24,9 +22,7 @@ enum class GcsState : uint8_t {
 };
 
 struct UsbGcsBridge {
-    MavlinkEncoder mav_encoder = {};
     GcsMavlink     gcs = {};
-    MavlinkRxState mavlink_rx = {};
     GcsState       gcs_state = GcsState::kWaitingForGcs;
     uint32_t       last_gcs_heartbeat_ms = 0;
     uint8_t        gcs_heartbeat_count = 0;

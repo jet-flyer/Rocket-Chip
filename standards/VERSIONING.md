@@ -27,16 +27,15 @@ frozen audit that first centralized literals. This procedure supersedes it.
 
 | Layer | What it is | Who edits it | When it changes |
 |---|---|---|---|
-| **Product version** | Human-facing `MAJOR.MINOR.PATCH[-EXTRA]` | Humans, in repo-root `RC_VERSION` only | IVP numbered stage/sub-stage close, or a tagged cut |
+| **Product version** | Human-facing `MAJOR.MINOR.PATCH[-EXTRA]` | Humans, in repo-root `RC_VERSION` only | Major milestone/plan close, or a tagged cut |
 | **Build identity** | `git describe --abbrev=12 --always --dirty` plus short hash | Nobody. CMake captures it | Every configure/build whose git HEAD or index moved |
 
 The human tuple is the IVP stage, not a leftover advertising string.
 
 - `MAJOR` stays 0 until a first-flight / first tagged operational cut (`1.0.0`).
-- `MINOR` = last completed numbered Stage in `docs/IVP.md` (as of 2026-08-26: Stage 16).
-- `PATCH` = last closed numbered sub-stage of that Stage (`16A`=1, `16B`=2, `16C`=3). Product line as of 2026-08-26: **`0.16.3-dev`**.
-- Letter stages (L, T) and remediates (L2-P5) do not tick the tuple.
-- Do not tick `MINOR` to 17 until a Stage 17 IVP actually closes. A board-only health check is not that.
+- `MINOR` originally tracked the last completed numbered Stage in `docs/IVP.md` (which retired at Stage 16 / `0.16.3-dev` in Aug 2026). From `2026-12-23` onward, `MINOR` advances on major architecture milestones or closed multi-stage plans (e.g., Starcom Prox-1 integration, STARS statecharts, FSK continuous-bitstream + FEC overhaul, RP2350 MPU guardrails → **`0.20.0-dev`**).
+- `PATCH` ticks on compatible maintenance/bugfix cuts within a minor milestone (reset to `0` when `MINOR` bumps).
+- Ordinary commits and small remediations do not tick the tuple; git identity (`kGitHash` / `kBuildIdentity`) differentiates builds.
 
 `EXTRAVERSION = dev` until a tagged cut. Filename is `RC_VERSION`, never `VERSION`: a repo-root `VERSION` file is the C++20 header `<version>` on Windows (case-insensitive).
 
@@ -51,7 +50,7 @@ Each configuration item has its own product line. Do not hang RCOS or Starcom as
 
 | CI | Human epoch | File | In the banner (SWE-084) |
 |---|---|---|---|
-| **Rocket-Chip flight firmware** | IVP numbered Stage.sub-stage (as of 2026-08-26: `0.16.3-dev`) | repo-root `RC_VERSION` | always, plus git identity |
+| **Rocket-Chip flight firmware** | Pre-flight `0.MINOR.PATCH[-dev]` (as of 2026-12-23: `0.20.0-dev`) | repo-root `RC_VERSION` | always, plus git identity |
 | **RCOS** | Own epoch, **not** Stage 16. Source still open (not `docs/IVP.md`). | to be named when the epoch is picked; never a second literal on `RC_VERSION` | not until that file exists (no fake `0.5.0`) |
 | **Starcom library** | Own epoch. Not an IVP stage. | `starcom/` VERSIONING stub (library SSOT) | always linked; banner identity is `starcom-v*` from `STARCOM_VERSION`, not a second RC tuple |
 
@@ -61,12 +60,12 @@ The old `kRcOsVersion = "0.5.0"` failed because it was a second RC tuple that ne
 
 ## What humans may edit
 
-**Firmware CI:** `RC_VERSION` only, when an IVP numbered stage/sub-stage closes or at a tagged cut. RCOS and Starcom are not this file. Zephyr-shaped:
+**Firmware CI:** `RC_VERSION` only, when a major milestone/plan closes or at a tagged cut. RCOS and Starcom are not this file. Zephyr-shaped:
 
 ```
 VERSION_MAJOR = 0
-VERSION_MINOR = 16
-PATCHLEVEL = 3
+VERSION_MINOR = 20
+PATCHLEVEL = 0
 VERSION_TWEAK = 0
 EXTRAVERSION = dev
 ```

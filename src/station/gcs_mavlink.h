@@ -58,6 +58,9 @@ void gcs_mavlink_init(GcsMavlink* s);
 
 void gcs_mavlink_request_params(GcsMavlink* s);
 
+// Number of read-only identity parameters served to GCS on PARAM_REQUEST_LIST.
+uint16_t gcs_mavlink_param_count();
+
 // MISSION_COUNT count=0. QGC times out ~20s without this.
 bool gcs_mavlink_emit_empty_mission(GcsMavlink* s, uint8_t mission_type,
                                     GcsMavlinkSink sink);

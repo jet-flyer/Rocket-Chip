@@ -16,9 +16,9 @@ Same shape as the 2026-08-26 Rocket-Chip close (Zephyr `VERSION` + generated hea
 | **Build identity** | `git describe --abbrev=12 --always --dirty` plus short hash | Nobody. CMake captures it | Every configure whose git HEAD or index moved |
 
 - `MAJOR` stays 0 until an extract / operational `1.0.0`.
-- `MINOR` = **2** for this incubation line (owner pick, IVP 25). Not the IVP number.
-- `PATCH` = last **completed** Starcom IVP increment (`docs/IVP.md`). Increment 0+1 counts as 1. First tagged cut is increment 25 → **`0.2.25`**.
-- `EXTRAVERSION` empty on an annotated tag; `dev` on untagged work after that.
+- `MINOR` = **2** covered the initial IVP 0–25 incubation line (first tagged cut **`0.2.25`**). Post-IVP-25 major library capability additions (e.g., 211.2-B-3 continuous-stream C&S, Viterbi/LDPC decoders, Track P1/P2 211.0-B-6 PICS `182/196`, `link_notify.h` → **`0.3.0`** on `2026-12-23`) advance `MINOR` and reset `PATCH` to `0` under SemVer.
+- `PATCH` = compatible fixes within a minor line (historically the completed IVP increment on `0.2.N`).
+- `EXTRAVERSION` empty on clean version lines/tags (verified by `tests/unit/test_version.cpp`).
 
 The old IVP phrase “first `0.1.0`” and the pre-tag `0.N.0-dev` (MINOR = increment) are **not** a second product line. The first tag is `starcom-v0.2.25`.
 
@@ -42,8 +42,8 @@ Adapters (`starcom::adapters`) are first-party ports, still under SemVer for thi
 
 ```
 VERSION_MAJOR = 0
-VERSION_MINOR = 2
-PATCHLEVEL = 25
+VERSION_MINOR = 3
+PATCHLEVEL = 0
 VERSION_TWEAK = 0
 EXTRAVERSION =
 ```

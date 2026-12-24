@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-21
 **Author:** Antigravity
-**Status:** Audit complete; owner approval pending for dispositions and rule finalization
+**Status:** Closed (`2026-12-23`, Section 1 of `docs/plans/active/STANDIN_AND_STARCOM_TRIM_PLAN_2026-12-23.md`)
 **Sources:** `standards/SAFETY_CRITICAL_FILES_EVAL.md` (2026-12-01 entry, `F5`), `AGENT_WHITEBOARD.md` (`Audit stand-in code that became live code`, `Note to finalize: lock unvetted / WIP features behind ROCKETCHIP_DEV_MODE`), `CMakeLists.txt`, `scripts/audit/check_field_elf_symbols.py`
 
 ---
@@ -64,10 +64,11 @@ Proposed for owner approval into `standards/CODING_STANDARDS.md` under `### Hous
 
 ---
 
-## 4. Owner-decision checklist (for Nathan)
+## 4. Owner-decision checklist & final dispositions (`2026-12-23`)
 
-1. **`mavlink_rx.cpp` live GCS parameter table:** Fix `RC_FW_VER`, `RC_ESKF_RATE`, `RC_RADIO_PWR` (and `gcs_mavlink.cpp:189` `emit_autopilot_version()`) to read live values, or drop unbacked params?
-2. **`kPyroAvailable = true` / `HAS_PYRO 1`:** Keep on `board_feather_rp2350.h` / `rocket.cfg`, or split into explicit pyro-fitted config/flag?
-3. **`fault_emit_visible_signal()` (`fault_protection.cpp:39-43`):** Schedule a raw-GPIO fault LED blink task (and review early-boot/station fault dispatch)?
-4. **`fsk_stub_bearer_timing()` (`bearer_timing.h:221-241`):** Move to `test/` or keep in `src/starcom_adapt/`?
-5. **WIP gating House Rule (§3 above):** Approve wording as-is (or amend) for `standards/CODING_STANDARDS.md` (requires explicit permission naming that file)?
+1. **`mavlink_rx.cpp` live GCS parameter table & dead parser:** **Closed.** Focused sweep (`2026-12-23`) found all 15 `g_paramTable[]` rows were static fakes (`RC_ESKF_OK=1.0`, `RC_RADIO_PWR=20`, `RC_RADIO_RATE=2`, `RC_FW_VER=0.2`, etc.) and ~260/318 lines (`mavlink_rx_feed_byte()` + `handle_*` including a second hardcoded `v0.2`) were dead in firmware. Retired `include/rocketchip/mavlink_rx.h`, `src/telemetry/mavlink_rx.cpp`, `test/test_mavlink_rx.cpp`, and dead `UsbGcsBridge` fields; replaced with a 5-row truthful compile-time identity table (`RC_FW_MAJOR`/`MINOR`/`PATCH` from `version.h`, `RC_BOARD_ID=2350`, `RC_TELEM_PRI=0`) in `src/station/gcs_mavlink.cpp`. Wired `emit_autopilot_version()` to `kVersionMajor`/`kVersionMinor`/`kVersionPatch` and bumped `RC_VERSION` → `0.20.0-dev` and `starcom/STARCOM_VERSION` → `0.3.0`. Dynamic GCS params parked for the GCS refresh pass.
+2. **`kPyroAvailable = true` / `HAS_PYRO 1`:** **Closed (interim gate + dedicated session).** Gated `board_feather_rp2350.h` `kPyroAvailable = false` on `DEV_MODE=OFF` field builds (`true` + `STAND-IN` tag only in `DEV_MODE=ON` for `bench_sim.py`). Full stand-in pyro removal (including `pio_backup_timer.*`, `pio/backup_timer.pio`, and newly spotted `src/safety/pyro_edge_logger.{h,cpp}` unconditionally linked despite `WIP — not a flight product`) + passive Estes default profile consolidated into one dedicated `AGENT_WHITEBOARD.md` row.
+3. **ESKF `200 Hz` labels & unwired `imu_temperature_c`:** **Closed.** Deleted unused `kEskfRateHzLocal = 200` (`eskf_runner.cpp:44`), updated nominal-divider comments (`eskf_runner.cpp`, `eskf_core.cpp`) to cite `R-33` (~116 Hz measured), and changed `diag_stats.cpp:255` to print `IMU temp=---` instead of misleading `0.00C` (zero writers to `snap.imu_temperature_c`).
+4. **`fault_emit_visible_signal()` (`fault_protection.cpp:39-43`):** **Deferred.** Stays on its expiring watch row (`2027-02-21`); `anomalous_boot.cpp` AON stub and `notify_backend_audio.cpp` stub stay documented on their hardware tracks; 33 `VALIDATE` constants remain tagged until flight tuning.
+5. **`fsk_stub_bearer_timing()` (`bearer_timing.h:221-241`):** **Queued in Section 2** (Stage 2.4, moving to `test/test_bearer_timing_t1a.cpp`).
+6. **WIP gating House Rule (§3 above):** **Approved & codified** (`2026-12-23`, with Graduation/retirement clause) in `standards/CODING_STANDARDS.md` under `### House Rules`.

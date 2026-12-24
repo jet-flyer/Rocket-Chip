@@ -4,7 +4,7 @@
 
 #include <gtest/gtest.h>
 #include "station/gcs_mavlink.h"
-#include "rocketchip/mavlink_rx.h"
+#include "rocketchip/version.h"
 
 #include <cstring>
 #include <vector>
@@ -276,6 +276,26 @@ TEST(GcsMavlink, AutopilotVersionOnCapabilitiesRequest) {
     ASSERT_TRUE(gcs_mavlink_handle_usb_frame(&s, &cmd, make_sink(&cap)));
     const auto frames = parse_all(cap.bytes, MAVLINK_COMM_2);
     EXPECT_GE(count_id(frames, MAVLINK_MSG_ID_AUTOPILOT_VERSION), 1U);
+
+    const uint32_t expected_fw = (static_cast<uint32_t>(kVersionMajor) << 24U) |
+                                 (static_cast<uint32_t>(kVersionMinor) << 16U) |
+                                 (static_cast<uint32_t>(kVersionPatch) << 8U);
+    bool decoded_ver = false;
+    mavlink_message_t msg{};
+    mavlink_status_t status{};
+    memset(&status, 0, sizeof(status));
+    for (uint8_t b : cap.bytes) {
+        if (mavlink_parse_char(MAVLINK_COMM_1, b, &msg, &status) == 0) {
+            continue;
+        }
+        if (msg.msgid == MAVLINK_MSG_ID_AUTOPILOT_VERSION) {
+            mavlink_autopilot_version_t ver{};
+            mavlink_msg_autopilot_version_decode(&msg, &ver);
+            EXPECT_EQ(ver.flight_sw_version, expected_fw);
+            decoded_ver = true;
+        }
+    }
+    EXPECT_TRUE(decoded_ver);
 }
 
 TEST(GcsMavlink, EmptyMissionCount) {
@@ -375,8 +395,11 @@ TEST(GcsMavlink, ParamListOnePerTick) {
     ASSERT_TRUE(gcs_mavlink_tick(&s, 0, make_sink(&hb)));
     gcs_mavlink_request_params(&s);
     EXPECT_EQ(s.param_send_idx, 0);
-    const uint16_t nparams = mavlink_rx_param_count();
+    const uint16_t nparams = gcs_mavlink_param_count();
     ASSERT_GT(nparams, 1U);
+    bool saw_fw_major = false;
+    bool saw_fw_minor = false;
+    bool saw_fw_patch = false;
     for (uint16_t i = 0; i < nparams; ++i) {
         Cap one;
         ASSERT_TRUE(gcs_mavlink_tick(&s, 10U + i, make_sink(&one))) << "i=" << i;
@@ -386,7 +409,32 @@ TEST(GcsMavlink, ParamListOnePerTick) {
         EXPECT_EQ(count_id(pf, MAVLINK_MSG_ID_PARAM_VALUE), 1U)
             << "i=" << i << " nframes=" << pf.size()
             << " nbytes=" << one.bytes.size();
+        mavlink_message_t msg{};
+        mavlink_status_t status{};
+        memset(&status, 0, sizeof(status));
+        for (uint8_t b : one.bytes) {
+            if (mavlink_parse_char(MAVLINK_COMM_1, b, &msg, &status) == 0) {
+                continue;
+            }
+            if (msg.msgid == MAVLINK_MSG_ID_PARAM_VALUE) {
+                mavlink_param_value_t pv{};
+                mavlink_msg_param_value_decode(&msg, &pv);
+                if (strncmp(pv.param_id, "RC_FW_MAJOR", 16) == 0) {
+                    EXPECT_FLOAT_EQ(pv.param_value, static_cast<float>(kVersionMajor));
+                    saw_fw_major = true;
+                } else if (strncmp(pv.param_id, "RC_FW_MINOR", 16) == 0) {
+                    EXPECT_FLOAT_EQ(pv.param_value, static_cast<float>(kVersionMinor));
+                    saw_fw_minor = true;
+                } else if (strncmp(pv.param_id, "RC_FW_PATCH", 16) == 0) {
+                    EXPECT_FLOAT_EQ(pv.param_value, static_cast<float>(kVersionPatch));
+                    saw_fw_patch = true;
+                }
+            }
+        }
     }
+    EXPECT_TRUE(saw_fw_major);
+    EXPECT_TRUE(saw_fw_minor);
+    EXPECT_TRUE(saw_fw_patch);
     EXPECT_EQ(s.param_send_idx, -1);
 }
 

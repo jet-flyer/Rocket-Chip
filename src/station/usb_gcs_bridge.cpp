@@ -114,10 +114,8 @@ void gcs_station_rx_drain(void (*on_rx_byte)(uint8_t byte)) {
 }  // namespace
 
 void usb_gcs_init(UsbGcsBridge& b) {
-    b.mav_encoder.init();
     b.gcs_state = GcsState::kWaitingForGcs;
     b.last_gcs_heartbeat_ms = 0;
-    mavlink_rx_init(&b.mavlink_rx, &b.mav_encoder);
     gcs_mavlink_init(&b.gcs);
     b.gcs_heartbeat_count = 0;
 }

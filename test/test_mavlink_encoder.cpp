@@ -346,9 +346,9 @@ TEST(MavlinkEncoderStandaloneTest, EncodeNavAndMaxPacketSize) {
 
 TEST(StarcomHostLink, VersionHeaderVisible) {
     EXPECT_EQ(starcom::kVersionMajor, 0);
-    EXPECT_EQ(starcom::kVersionMinor, 2);
-    EXPECT_EQ(starcom::kVersionPatch, 25);
-    EXPECT_STREQ(starcom::kVersionString, "0.2.25");
+    EXPECT_EQ(starcom::kVersionMinor, 3);
+    EXPECT_EQ(starcom::kVersionPatch, 0);
+    EXPECT_STREQ(starcom::kVersionString, "0.3.0");
 }
 
 TEST(StarcomHostLink, PltuV3HeaderOnlyRoundTrip) {

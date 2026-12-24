@@ -84,7 +84,14 @@ inline constexpr bool    kPsramAvailable       = true;   // 8 MB APS6404L
 inline constexpr bool    kDvmAvailable         = false;  // HSTX connector present; DVI/DVM not in this firmware
 inline constexpr bool    kSdCardAvailable      = false;  // no onboard SD
 inline constexpr bool    kI2cStemmaAvailable   = true;   // STEMMA QT on I2C1
-inline constexpr bool    kPyroAvailable        = true;   // bench channels on GPIO 12/13
+#ifdef ROCKETCHIP_DEV_MODE
+// STAND-IN (DEV_MODE only): GPIO 12/13 are HSTX back-connector pads, not pyro
+// hardware; kept true only on desk builds for bench_sim.py until the dedicated
+// pyro-removal / passive-default pass retires stand-in pyro.
+inline constexpr bool    kPyroAvailable        = true;
+#else
+inline constexpr bool    kPyroAvailable        = false;  // no pyro hardware fitted on bare Feather
+#endif
 inline constexpr bool    kRadioAvailable       = true;   // RFM95W FeatherWing / SPI expansion
 inline constexpr bool    kRgbLedAvailable      = false;  // status LED is WS2812
 inline constexpr uint8_t kLedRedPin            = 0;      // unused when kRgbLedAvailable is false

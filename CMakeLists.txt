@@ -170,7 +170,6 @@ if(BUILD_TESTS)
     # ------------------------------------------------------------------
     add_library(rc_telemetry STATIC
         src/telemetry/mavlink_encoder.cpp
-        src/telemetry/mavlink_rx.cpp
         src/telemetry/starcom_log_printer.cpp
         src/telemetry/vehicle_cmd_dispatch.cpp
         src/station/gcs_mavlink.cpp
@@ -552,7 +551,6 @@ else()
         src/drivers/sx1276_lora.cpp
         src/drivers/sx1276_fsk.cpp
         src/telemetry/mavlink_encoder.cpp
-        src/telemetry/mavlink_rx.cpp
         src/telemetry/starcom_log_printer.cpp
         src/telemetry/vehicle_cmd_dispatch.cpp
         src/station/gcs_mavlink.cpp
@@ -742,7 +740,6 @@ else()
         src/safety/station_fault_inject.cpp  # R-25-exec step 6: migrated from src/dev/, gated by test_mode
         src/safety/health_monitor.cpp
         src/telemetry/mavlink_encoder.cpp
-        src/telemetry/mavlink_rx.cpp
         src/telemetry/starcom_log_printer.cpp
         src/telemetry/vehicle_cmd_dispatch.cpp
         src/station/gcs_mavlink.cpp

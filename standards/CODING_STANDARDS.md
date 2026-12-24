@@ -269,6 +269,30 @@ distinct from adopted external standards and migrates cleanly into the planned
   configuration or physical inputs. Existing legacy sites in the tree are queued
   for a dedicated sweep in `AGENT_WHITEBOARD.md`.
 
+- **Unvetted or WIP features do not link into field images (Nathan, 2026-12-05):**
+  Any unfinished, unbench-verified, or experimental flight feature must be:
+  1. Default **OFF** in `CMakeLists.txt` and in `profiles/*.cfg` (using
+     `OptionalParam<T>` for optional numeric thresholds; no `0 = disabled`
+     sentinels).
+  2. Guarded behind an opt-in CMake flag that fails configure if enabled with
+     `ROCKETCHIP_DEV_MODE=OFF` (reference pattern:
+     `ROCKETCHIP_ENABLE_PIO_BACKUP_TIMER` in `CMakeLists.txt`).
+  3. Excluded from compilation (`target_sources`) or runtime initialization
+     when `ROCKETCHIP_DEV_MODE=OFF`.
+  4. Listed in `FORBIDDEN_FIELD_PATTERNS` inside
+     `scripts/audit/check_field_elf_symbols.py` so Gate 4 fails closed if a
+     WIP symbol leaks into either field ELF.
+  5. Tagged in source with `WIP` or `VALIDATE` and linked to its active
+     `AGENT_WHITEBOARD.md` or `docs/PROBLEM_REPORTS.md` entry.
+  *Exemptions:* Stand-in values needed only for host unit tests must stay
+  inside `#ifdef ROCKETCHIP_HOST_TEST` or `test/`. Any live stand-in constant
+  in a flight build requires explicit owner approval and a tracked removal
+  condition.
+  *Graduation / retirement:* A WIP feature leaves this gate only by (a) explicit
+  owner acceptance after hardware bench verification and removal of its `WIP`
+  tag and field-symbol block, or (b) full deprecation and deletion from the
+  tree.
+
 ### Prior Art Research
 
 **Before implementing any hardware interface, driver, or novel functionality:**

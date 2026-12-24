@@ -149,7 +149,7 @@ void ESKF::propagate_nominal(const Vec3& accel_meas, const Vec3& gyro_meas,
     accel_ned.z += kGravity;
 
     // Position: p += v * dt + 0.5 * a * dt^2  (simplified to first order: p += v * dt)
-    // Using first-order for simplicity — the dt^2 term is negligible at 200Hz
+    // Using first-order for simplicity — the dt^2 term is small at nominal ESKF rate (~116-200 Hz)
     p += v * dt;
 
     // Velocity: v += a_ned * dt
