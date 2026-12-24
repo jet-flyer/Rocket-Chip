@@ -135,45 +135,6 @@ static uint64_t now_us() {
 #endif
 }
 
-// Stage T (IVP-T1) — TX/RX timing diagnostics.
-// Off unless built with -DROCKETCHIP_STAGE_T_LOGGING=ON. Never in flight builds.
-#if defined(ROCKETCHIP_STAGE_T_LOGGING) && !defined(ROCKETCHIP_HOST_TEST)
-static uint32_t stage_t_now_us() { return time_us_32(); }
-static void stage_t_log_state(bool old_tx, bool new_tx) {
-    if (old_tx == new_tx) { return; }
-    rc::rc_log("[STAGE_T] state %s->%s t=%lu\n",
-               old_tx ? "TX" : "RX", new_tx ? "TX" : "RX",
-               static_cast<unsigned long>(stage_t_now_us()));
-}
-static void stage_t_log_rx(bool tx_active, int rssi, int snr,
-                           bool crc_ok, uint8_t len, uint16_t seq) {
-    rc::rc_log("[STAGE_T] rx state=%s rssi=%d snr=%d crc=%s len=%u seq=%u t=%lu\n",
-               tx_active ? "TX" : "RX", rssi, snr, crc_ok ? "ok" : "err",
-               static_cast<unsigned>(len), static_cast<unsigned>(seq),
-               static_cast<unsigned long>(stage_t_now_us()));
-}
-// T14 pre-Batch-B: TX-start + TxDone instrumentation for ACK-path timing.
-// Plan consensus #2: measure RxDone-to-TX-start jitter + ACK drain.
-static void stage_t_log_tx_start(uint8_t len) {
-    rc::rc_log("[STAGE_T] tx_start len=%u t=%lu\n",
-               static_cast<unsigned>(len),
-               static_cast<unsigned long>(stage_t_now_us()));
-}
-static void stage_t_log_tx_done(Sx1276TxPollResult result) {
-    const char* r = (result == Sx1276TxPollResult::kDone) ? "done"
-                  : (result == Sx1276TxPollResult::kTimeout) ? "timeout"
-                  : "busy";
-    rc::rc_log("[STAGE_T] tx_poll result=%s t=%lu\n",
-               r, static_cast<unsigned long>(stage_t_now_us()));
-}
-#else
-static inline void stage_t_log_state(bool, bool) {}
-static inline void stage_t_log_rx(bool, int, int, bool,
-                                  uint8_t, uint16_t) {}
-static inline void stage_t_log_tx_start(uint8_t) {}
-static inline void stage_t_log_tx_done(Sx1276TxPollResult) {}
-#endif
-
 static rc::RadioTxHold g_txHold;
 // Modem payload length of the TX that is on the air. 0 means none.
 static uint8_t g_onairLen = 0;
@@ -337,7 +298,6 @@ static bool radio_start_tx(RadioAoState& s, const uint8_t* buf, uint8_t len) {
     }
     s.tx_active = true;
     g_onairLen = len;
-    stage_t_log_tx_start(len);
     radio_rate_inc_tx_start();
     if constexpr (job::kRadioModeRx) {
         radio_rate_inc_station_tx();
@@ -470,9 +430,6 @@ static void handle_tx_poll(RadioAo* me) {
     const Sx1276TxPollResult result = (s.active_modem == Sx1276Modem::kFsk)
         ? rc::ao_radio_fsk_poll_tx(s.fsk, g_fskBridge)
         : sx1276_lora_send_poll(&s.radio);
-    if (result != Sx1276TxPollResult::kBusy) {
-        stage_t_log_tx_done(result);
-    }
     if (result == Sx1276TxPollResult::kDone) {
         handle_tx_done(me);
     } else if (result == Sx1276TxPollResult::kTimeout) {
@@ -707,7 +664,6 @@ static void note_fsk_rx_meta(RadioAoState& s) {
 static void deliver_valid_rx_pltu(RadioAo* me, const uint8_t* buf, uint8_t len,
                                   uint64_t rx_asm_us) {
     RadioAoState& s = me->state;
-    stage_t_log_rx(s.tx_active, s.last_rx_rssi, s.last_rx_snr, true, len, 0U);
     if constexpr (job::kRole == job::DeviceRole::kRelay) {
         handle_relay_forward(me, buf, len);
         return;
@@ -1092,7 +1048,6 @@ static void hsm_on_enter_tx_carrier(void* ctx) {
             (void)rc::ao_radio_fsk_start_carrier(s.fsk, g_fskBridge, 200000ULL);
         }
     }
-    stage_t_log_state(false, true);
 }
 
 static void hsm_on_exit_tx_carrier(void* ctx) {
@@ -1102,17 +1057,14 @@ static void hsm_on_exit_tx_carrier(void* ctx) {
         s.fsk.carrier_only_active) {
         (void)sx1276_fsk_stop_tx(&s.fsk, true);
     }
-    stage_t_log_state(true, false);
 }
 
 static void hsm_on_enter_tx_mod(void* ctx) {
     (void)ctx;
-    stage_t_log_state(false, true);
 }
 
 static void hsm_on_exit_tx_mod(void* ctx) {
     (void)ctx;
-    stage_t_log_state(true, false);
 }
 
 static void hsm_on_enter_retune(void* ctx) {

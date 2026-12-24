@@ -447,7 +447,6 @@ src/drivers/sx1276_fsk.h
 src/drivers/sx1276_fsk.cpp
 # radio_top_edge.h: radio top-edge types shared by sx1276_{lora,fsk}.h and prox_link_session.h / phy_signal_bridge.h.
 include/rocketchip/radio_top_edge.h
-include/rocketchip/radio_config_airtime.h
 src/starcom_adapt/bearer_timing.cpp
 src/starcom_adapt/bearer_timing.h
 src/starcom_adapt/phy_signal_bridge.cpp
@@ -573,7 +572,6 @@ src/logging/ring_buffer.h
 
 # Telemetry state and mission clock: they carry or display information and do
 # not command. (Dead mavlink_rx.{h,cpp} retired 2026-12-23.)
-include/rocketchip/radio_config_airtime.h
 include/rocketchip/telemetry_state.h
 include/rocketchip/time_sync.h
 include/rocketchip/vehicle_met.h

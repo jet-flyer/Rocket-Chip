@@ -21,7 +21,7 @@ Both vehicle (`Scid{1}`, responder, `connecting-L`) and station (`Scid{2}`, call
 
 ## 2. Half-Duplex Turn Sizing (Rocket-Chip Consumer Policy)
 
-`211.0-B-6` defines `Send_Duration`, `Receive_Duration`, and the `E39` pass token; Rocket-Chip sizes the session-static windows (`211.0-B-6 Annex C`, `210.0-G-2 [informative] §2.3.4.3`) once per session from the slowest legal preset in `kRadioConfigTable` (`rocketchip/radio_config_airtime.h`):
+`211.0-B-6` defines `Send_Duration`, `Receive_Duration`, and the `E39` pass token; Rocket-Chip sizes the session-static windows (`211.0-B-6 Annex C`, `210.0-G-2 [informative] §2.3.4.3`) once per session from the slowest legal preset in `kRadioConfigTable` (`src/starcom_adapt/bearer_timing.h`):
 
 - **Vehicle `Send_Duration`:** `N * nav_period_ms` (`N = 2` nav slots at default `5 Hz`, or configured mission rate).
 - **Station `Send_Duration`:** One worst-case PLTU time-on-air.

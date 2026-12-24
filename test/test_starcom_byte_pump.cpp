@@ -6,7 +6,7 @@
 
 #include "starcom_adapt/prox_link_session.h"
 #include "starcom_adapt/rc_sdu_codecs.h"
-#include "rocketchip/radio_config_airtime.h"
+#include "test_radio_config_airtime.h"
 #include "rocketchip/radio_config_table.h"
 #include "rocketchip/job.h"
 #include "rocketchip/host_build.h"

@@ -1048,64 +1048,6 @@ else()
     #   build_station_flight/  — station (-DROCKETCHIP_JOB_STATION=1)
     message(STATUS "Build: single flight binary (vehicle or station per role)")
 
-    # Dev tools — hierarchical gate. Off in production builds. See
-    # docs/BUILD_SYSTEM_AUDIT.md for the full model.
-    #
-    #   ROCKETCHIP_BUILD_DEV_TOOLS (parent)  — gate for dev-tool targets
-    #     └─ ROCKETCHIP_STAGE_ARCHIVE (child) — momentary stage-bounded diagnostics
-    #         └─ ROCKETCHIP_STAGE_T_LOGGING   (individual, opt-in per flag)
-    #         └─ ROCKETCHIP_STAGE_T2_CHEAT    (individual, opt-in per flag)
-    #         └─ ROCKETCHIP_STAGE_T3_MAVLINK  (individual, opt-in per flag)
-    #
-    # Parent + archive child on: stage-bounded options become *visible* but
-    # still default OFF — you must name the specific flag to light it up.
-    # Nested structure prevents accidental activation of archived stage flags
-    # during normal dev work.
-    option(ROCKETCHIP_BUILD_DEV_TOOLS "Parent gate — exposes dev-tool targets and the stage archive" OFF)
-    if(ROCKETCHIP_BUILD_DEV_TOOLS)
-        message(STATUS "Dev tools: ENABLED (regular dev targets available)")
-
-        # Child gate — stage-bounded archive. Unlock the specific individual
-        # stage flags below. Off even with DEV_TOOLS=ON, by design.
-        option(ROCKETCHIP_STAGE_ARCHIVE "Child gate — expose archived stage-bounded diagnostic flags" OFF)
-        if(ROCKETCHIP_STAGE_ARCHIVE)
-            message(STATUS "Stage archive: UNLOCKED (individual stage flags available, still opt-in per flag)")
-
-            # Stage T — radio TX/RX timing diagnostics (IVP-T1)
-            # Emits [STAGE_T] state-transition and per-RX metadata lines on vehicle.
-            # Usage: cmake -DROCKETCHIP_BUILD_DEV_TOOLS=ON -DROCKETCHIP_STAGE_ARCHIVE=ON -DROCKETCHIP_STAGE_T_LOGGING=ON ..
-            option(ROCKETCHIP_STAGE_T_LOGGING "Enable Stage T radio TX/RX diagnostics" OFF)
-            if(ROCKETCHIP_STAGE_T_LOGGING)
-                target_compile_definitions(rocketchip PRIVATE ROCKETCHIP_STAGE_T_LOGGING=1)
-                message(STATUS "Stage T diagnostics: ENABLED")
-            endif()
-
-            # Stage T2 — cheat-mode sync ceiling (IVP-T2)
-            # Queues X presses on station and fires on next vehicle RX — measures the
-            # upper bound on achievable success rate with perfect sync. Kept for
-            # possible replay during post-CCSDS command-layer work.
-            # Usage: add -DROCKETCHIP_STAGE_T2_CHEAT=ON -DROCKETCHIP_JOB_STATION=1 (alongside parent+archive).
-            option(ROCKETCHIP_STAGE_T2_CHEAT "Enable Stage T2 station cheat-mode sync" OFF)
-            if(ROCKETCHIP_STAGE_T2_CHEAT)
-                target_compile_definitions(rocketchip PRIVATE ROCKETCHIP_STAGE_T2_CHEAT=1)
-                message(STATUS "Stage T2 cheat-mode: ENABLED")
-            endif()
-
-            # Stage T3 — CCSDS vs MAVLink protocol A/B (IVP-T3)
-            # When ON, kDefaultRocketRadioConfig.protocol = kMavlink instead of kCcsds.
-            # Must rebuild AND reflash BOTH vehicle and station with the same setting.
-            # Usage: add -DROCKETCHIP_STAGE_T3_MAVLINK=ON (alongside parent+archive).
-            option(ROCKETCHIP_STAGE_T3_MAVLINK "Use MAVLink framing over LoRa (T3 A/B)" OFF)
-            if(ROCKETCHIP_STAGE_T3_MAVLINK)
-                target_compile_definitions(rocketchip PRIVATE ROCKETCHIP_STAGE_T3_MAVLINK=1)
-                message(STATUS "Stage T3 protocol: MAVLink")
-            endif()
-
-            # Stage T6 is a RUNTIME sweep (SET_RADIO_CONFIG command), not a
-            # compile-flag. See docs/plans/STAGE_T_FIX_PLAN.md §IVP-T6.
-        endif()
-    endif()
-
     # Firmware identity is cmake/rc_version.cmake -> generated/rocketchip/version.h.
     # Do not add a second GIT_HASH compile-definition mechanism.
 

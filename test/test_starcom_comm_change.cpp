@@ -17,7 +17,7 @@
 #include "starcom/ccsds/pltu.h"
 #include "starcom/ccsds/v3.h"
 #include "rocketchip/radio_config_table.h"
-#include "rocketchip/radio_config_airtime.h"
+#include "test_radio_config_airtime.h"
 
 #include <array>
 #include <cstddef>

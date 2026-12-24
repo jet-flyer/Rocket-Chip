@@ -14,6 +14,28 @@ namespace {
 namespace sa = rc::starcom_adapt;
 namespace sc = starcom::ccsds;
 
+// T1-A FSK stub bearer timing profile (50 kbps GFSK placeholder for bearer-independence proof).
+constexpr sa::BearerTimingProfile fsk_stub_bearer_timing() noexcept {
+  sa::BearerTimingProfile p{};
+  p.carrier_only_ms = 10U;
+  p.acquisition_idle_ms = 40U;
+  p.tail_idle_ms = 10U;
+  // 50 kbps GFSK (~0.16 ms/byte + preamble/sync): 69 B nav ~12 ms, 14 B report ~3 ms, 15 B token ~3 ms.
+  p.hail_nav_air_ms = 12U;
+  p.worst_nav_air_ms = 12U;
+  p.worst_report_air_ms = 3U;
+  p.worst_token_air_ms = 3U;
+  p.nav_interval_ms = 100U;  // 10 Hz nav
+  p.hail_wait_ms = p.nav_interval_ms +
+                   (2U * (p.carrier_only_ms + p.acquisition_idle_ms + p.worst_nav_air_ms)) +
+                   sa::kPeerDeafWindowMs + sa::kHailWaitSlackMs;
+  p.hail_lifetime_ms = sa::kHailLifetimeMs;
+  p.los_timeout_ms = sa::kLosTimeoutMs;
+  p.comm_change_lifetime = sa::kCommChangeLifetime;
+  p.air_mtu_bytes = 255U;
+  return p;
+}
+
 TEST(BearerTimingT1A, LoraProfileMatchesBaselineConstants) {
   constexpr auto prof = sa::lora_bearer_timing();
   constexpr auto win = sa::compute_mac_windows(prof);
@@ -44,7 +66,7 @@ TEST(BearerTimingT1A, LoraProfileMatchesBaselineConstants) {
 TEST(BearerTimingT1A, FskStubProfileDerivesTighterIndependentWindows) {
   constexpr auto lora_prof = sa::lora_bearer_timing();
   constexpr auto lora_win = sa::compute_mac_windows(lora_prof);
-  constexpr auto fsk_prof = sa::fsk_stub_bearer_timing();
+  constexpr auto fsk_prof = fsk_stub_bearer_timing();
   constexpr auto fsk_win = sa::compute_mac_windows(fsk_prof);
 
   // FSK airtimes are much shorter than LoRa -> shorter hail wait, shorter cycle,

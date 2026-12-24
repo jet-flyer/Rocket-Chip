@@ -1,7 +1,7 @@
 # Stand-In Flight Code & Starcom Dead-Code Trim Plan
 
 **Date:** 2026-12-23
-**Status:** Active (in progress)
+**Status:** Complete (`2026-12-23`, archived to `docs/plans/historical/`)
 **Scope:** Trim and close out the two deferred audit workstreams (`AGENT_WHITEBOARD.md` Stand-in code audit + `ROCKETCHIP_DEV_MODE` WIP rule, and `starcom/AGENT_WHITEBOARD.md` Dead code vs unused Starcom features) based on the 2026-12-23 focused sweep.
 **Guiding rule:** Simple, low-risk trims and honesty fixes only. Anything larger is parked in §3 for a dedicated session. Owner makes each disposition call at the checkpoint for that stage.
 
@@ -41,7 +41,7 @@ Closes root `AGENT_WHITEBOARD.md` rows:
 
 ---
 
-## Section 2: Starcom & Adapter Dead-Code Trim
+## Section 2: Starcom & Adapter Dead-Code Trim *(COMPLETE 2026-12-23)*
 
 Closes `starcom/AGENT_WHITEBOARD.md` row:
 - `Dead code vs unused Starcom features (OPEN) (2026-10-04)`
@@ -65,10 +65,14 @@ Closes `starcom/AGENT_WHITEBOARD.md` row:
 - Confirm & retire/relocate superseded `src/cli/cli_keymap.h` (check `test/test_cli_keymap.cpp`) and move test-only legacy `include/rocketchip/radio_config_airtime.h` into `test/`.
 - Update `scripts/audit/find_dead_code.py` to also parse conditional `target_sources(rocketchip ...)` blocks so `fsk_fec_bench.cpp`, `station_dio_bench.cpp`, and `pio_backup_timer.cpp` stop flagging as false-positive Class 1 orphans.
 
-### Stage 2.6 — Section 2 close-out & verification
-- Capture before/after Flash & RAM deltas across all 4 firmware ELFs (`check_elf_budget.py`).
-- Run Starcom unit tests, RC host `ctest`, and `scripts/audit/find_dead_code.py`.
-- Erase `Dead code vs unused Starcom features` from `starcom/AGENT_WHITEBOARD.md`.
+### Stage 2.6 — Section 2 close-out & verification *(COMPLETE 2026-12-23)*
+- **Flash savings from Starcom `-ffunction-sections -fdata-sections` + trims (`check_elf_budget.py`):**
+  - `build_flight`: `370,972 B` → `360,160 B` (**`-10,812 B` / `-10.6 KiB`**)
+  - `build_station_flight`: `387,172 B` → `378,548 B` (**`-8,624 B` / `-8.4 KiB`**)
+  - `build_flight_field`: `343,016 B` → `336,576 B` (**`-6,440 B` / `-6.3 KiB`**)
+  - `build_station_flight_field`: `348,128 B` → `341,688 B` (**`-6,440 B` / `-6.3 KiB`**)
+- Verified: Starcom standalone `3/3 PASS`, RC host `ctest -LE audit-cycle` `1,587/1,587 PASS`, 4× RP2350 cross-compiles PASS, `check_field_elf_symbols.py` PASS, `find_dead_code.py` `No findings` (`117/117/117`), `huntPltu`/`enqueuePltu`/`dequeuePltu`/`coppInitUslp`/`first_catalog_idx_in_directives` stripped from ELF.
+- Erased `Dead code vs unused Starcom features` from `starcom/AGENT_WHITEBOARD.md`.
 - Hardware bench on both boards at push (`pre_push_gate.py`).
 
 ---

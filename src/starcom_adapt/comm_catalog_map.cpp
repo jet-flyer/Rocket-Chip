@@ -154,21 +154,6 @@ bool catalog_idx_fits_nav_rate(std::uint8_t idx) noexcept {
                                       rc::kRadioConfigNavPltuBytes);
 }
 
-std::uint8_t first_catalog_idx_in_directives(
-    starcom::ccsds::SpduDirectives const& fd) noexcept {
-  for (std::size_t i = 0; i < fd.n; ++i) {
-    const auto chunk = fd.d[i];
-    if (starcom::ccsds::spduDirectiveType(chunk) ==
-        starcom::ccsds::kSetPlExtDirectiveType) {
-      const auto pl = starcom::ccsds::decodeSetPlExt(chunk);
-      if (pl && !pl_ext_is_fsk(*pl)) {
-        return catalog_idx_from_pl_ext(*pl);
-      }
-    }
-  }
-  return kNoCatalogIdx;
-}
-
 bool pl_ext_is_fsk(starcom::ccsds::MacPlExt const& pl) noexcept {
   return (pl.carrier_mod & kPlExtModemMask) == kPlExtModemFsk;
 }

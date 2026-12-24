@@ -218,28 +218,6 @@ constexpr BearerTimingProfile lora_bearer_timing() noexcept {
   return p;
 }
 
-// T1-A FSK stub bearer timing profile (50 kbps GFSK placeholder for bearer-independence proof).
-constexpr BearerTimingProfile fsk_stub_bearer_timing() noexcept {
-  BearerTimingProfile p{};
-  p.carrier_only_ms = 10U;
-  p.acquisition_idle_ms = 40U;
-  p.tail_idle_ms = 10U;
-  // 50 kbps GFSK (~0.16 ms/byte + preamble/sync): 69 B nav ~12 ms, 14 B report ~3 ms, 15 B token ~3 ms.
-  p.hail_nav_air_ms = 12U;
-  p.worst_nav_air_ms = 12U;
-  p.worst_report_air_ms = 3U;
-  p.worst_token_air_ms = 3U;
-  p.nav_interval_ms = 100U;  // 10 Hz nav
-  p.hail_wait_ms = p.nav_interval_ms +
-                   (2U * (p.carrier_only_ms + p.acquisition_idle_ms + p.worst_nav_air_ms)) +
-                   kPeerDeafWindowMs + kHailWaitSlackMs;
-  p.hail_lifetime_ms = kHailLifetimeMs;
-  p.los_timeout_ms = kLosTimeoutMs;
-  p.comm_change_lifetime = kCommChangeLifetime;
-  p.air_mtu_bytes = 255U;
-  return p;
-}
-
 constexpr starcom::ccsds::Tick fsk_preset_airtime_ms(
     rc::FskCatalogEntry const& e, std::uint16_t octets) noexcept {
   const std::uint32_t us = rc::fsk_pltu_airtime_us(e, octets);

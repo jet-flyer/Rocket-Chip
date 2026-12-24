@@ -18,7 +18,7 @@
 #include "starcom_adapt/rc_sdu_codecs.h"
 #include "starcom/ccsds/mac.h"
 #include "rocketchip/radio_config_table.h"
-#include "rocketchip/radio_config_airtime.h"
+#include "test_radio_config_airtime.h"
 
 #include <array>
 #include <cstddef>

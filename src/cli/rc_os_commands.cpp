@@ -15,34 +15,6 @@
 // MAVLink command IDs (common.h values; avoid pulling mavlink.h here).
 static constexpr uint16_t kMavCmdBeacon = 31010;          // MAV_CMD_USER_1
 
-// Optional station cheat: queue a command, fire on next vehicle nav RX
-// (vehicle then entering kRxWindow). -DROCKETCHIP_STAGE_T2_CHEAT=ON.
-#ifdef ROCKETCHIP_STAGE_T2_CHEAT
-static volatile bool g_t2_pending = false;
-static volatile uint16_t g_t2_cmd = 0;
-static volatile float g_t2_p1 = 0.0f;
-
-void stage_t2_queue_command(uint16_t cmd, float p1) {
-    g_t2_cmd = cmd;
-    g_t2_p1 = p1;
-    g_t2_pending = true;
-    rc::rc_log("[STAGE_T2] queued cmd=%u pending fire on next vehicle RX\n", cmd);
-}
-
-// Called from handle_rx_packet when a CCSDS nav packet decodes successfully.
-// Fires any pending command immediately — we know the vehicle just completed
-// TX and is entering kRxWindow within a few ms.
-void stage_t2_fire_pending_if_any() {
-    if (g_t2_pending) {
-        g_t2_pending = false;
-        uint16_t cmd = g_t2_cmd;
-        float p1 = g_t2_p1;
-        AO_Telemetry_send_tracked_command(cmd, p1);
-        rc::rc_log("[STAGE_T2] fired cmd=%u on vehicle RX\n", cmd);
-    }
-}
-#endif  // ROCKETCHIP_STAGE_T2_CHEAT
-
 #if defined(ROCKETCHIP_RADIO_OFF)
 // Same line on the USB connect banner (cli_print_boot_summary),
 // debug `b` (cli_print_hw_status), radio status `t`, and station status.

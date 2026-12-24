@@ -282,6 +282,14 @@ them, leave them alone and add a comment-explanation if missing.
 Append-only record of what this audit has surfaced and fixed. New
 entries at top.
 
+### 2026-12-23 — Retire Stage T archive and empty `ROCKETCHIP_BUILD_DEV_TOOLS` gate
+
+- **Removed:** `ROCKETCHIP_BUILD_DEV_TOOLS`, `ROCKETCHIP_STAGE_ARCHIVE`,
+  `ROCKETCHIP_STAGE_T_LOGGING` (+ archived `#if` block in `ao_radio.cpp`),
+  `ROCKETCHIP_STAGE_T2_CHEAT` (+ uncalled `#ifdef` block in `rc_os_commands.cpp`),
+  and `ROCKETCHIP_STAGE_T3_MAVLINK` (0 source readers). All dev/WIP build gating
+  now follows the `ROCKETCHIP_DEV_MODE` House Rule in `standards/CODING_STANDARDS.md`.
+
 ### 2026-04-30 — One-time scaffolding cleanup
 
 - **Removed:** `mat_benchmark` target + `src/tools/mat_benchmark.cpp` —

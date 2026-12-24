@@ -34,10 +34,10 @@ Short index of live parallel work that `git worktree list` alone may not explain
 | Owner | Branch / Worktree | Scope / PRs | Status | Updated |
 |---|---|---|---|---|
 
-## Next Up (2026-12-22 handoff)
+## Next Up (2026-12-23 handoff)
 
 1. **Phase 2 internal logging rework** (`docs/plans/deferred/TINY2350_AND_LOGGING_PLAN_2026-11-21.md`).
-2. **Deferred deep-dives (when scheduled):** Starcom `Dead code vs unused Starcom features` (`starcom/AGENT_WHITEBOARD.md`, Section 2 of `docs/plans/active/STANDIN_AND_STARCOM_TRIM_PLAN_2026-12-23.md`). Stand-in flight code audit & `ROCKETCHIP_DEV_MODE` WIP House Rule closed `2026-12-23` (Section 1).
+2. **Retire stand-in pyro subsystem & default to passive Estes profile** (dedicated session; row below).
 
 **Exact state at handoff (`2026-12-22`):** Both boards flashed and verified on the CCSDS LED & notification bridge (`c9383ed0`, `fwtree bc87a6a1b421`; `vehicle 4/4`, `station 4/4`, `radio-link 14/14 PASS`; bench note `66e590d29ba5`): Feather `COM5` (`02FBDDB8E1CA1281`), Fruit Jam `COM7` (`BEC71B8EDC6AEBD1`, RFM95W `G0`/`DIO0` confirmed on `D7` / GPIO 7, freeing Button 3 / GPIO 5). OpenOCD is not running. Pre-existing untracked `starcom/build-ninja-mingw-windows/` left untouched.
 

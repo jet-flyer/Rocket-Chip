@@ -113,25 +113,6 @@ Owner split: Researcher FPGA / Blue Book / sim-before-bitstream. Hamilton decode
 
 ---
 
-## Dead code vs unused Starcom features (OPEN) (2026-10-04)
-
-Source: the LoRa/CCSDS stack audit of origin/main 53bfaedd (2026-10-04). Nathan wants these items noted although they are not fixed. Nothing is removed yet. Every item below needs Nathan's decision.
-
-**A) Dead code on the RC side (no caller, no plan)**
-
-- **F3: `ROCKETCHIP_STAGE_T3_MAVLINK`.** Where: `CMakeLists.txt:1100-1103`. Option still exists in CMake (off by default); confirm removal with the RC-side Space Packet / MAVLink cleanup. Disposition: needs Nathan's decision.
-
-**B) Starcom features RC does not use (yet)**
-
-- **cop1, clcw.** The firmware does not link `cop1` or `clcw` (`conv` and `ldpc` are now live in continuous FSK). Disposition: needs Nathan's decision.
-- **USLP (F11).** Where: `uslp.cpp`, `crc32.cpp:29-45`. No code calls `coppInitUslp`, so `e.uslp` stays false. The firmware links `uslp.cpp.obj` (2,070 B text), `crc16Fecf` (78 B), `coppEncodeUslp` (226 B), `coppReceiveUslp` (186 B), `coppInitUslp` (64 B), and `uslpFrameLen` (140 B). Cost: about 2.6 to 2.8 KB of flash (measured or derived). Disposition: needs Nathan's decision.
-- **`starcom/adapters/rp2350` radio abstraction and PIO bit pipe (F12).** Where: `radio_bus.cpp`, `pio_port.cpp`, `phy.cpp`, `radio_port.hpp` in `starcom/adapters/rp2350`. Second radio abstraction; firmware links only `Starcom::starcom`. Cost: 0 B of flash today. Disposition: needs Nathan's decision.
-- **`huntPltu`.** Where: `pltu.cpp:196`. Not called by RC firmware today. Disposition: needs Nathan's decision.
-
-Nothing is removed yet.
-
----
-
 ## Cite the book section for each function (OPEN) (2026-10-04)
 
 Nathan wants each function to show which book section it comes from. Nathan says almost all Starcom functions come from the CCSDS books.

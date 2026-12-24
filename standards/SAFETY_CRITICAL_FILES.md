@@ -434,7 +434,6 @@ TX hard timeout, token-pass failure limit, and the forced-ACQ lost-link action. 
 | `src/drivers/sx1276_fsk.h` | Clean-slate SX1276 Continuous FSK/GFSK & `OOK` (`S51`) modem interface | H5, H7 | safety-critical | 2 | `src/drivers/sx1276_fsk.h` `sx1276_fsk_validate_config` |
 | `src/drivers/sx1276_fsk.cpp` | Continuous FSK TX/RX stream, `DS Table 7` guard & `§3.6(1)` Part 15 power lock | H5, H7 | safety-critical | 2 | `src/drivers/sx1276_fsk.cpp` `sx1276_fsk_start_tx_stream` |
 | `include/rocketchip/radio_top_edge.h` | Companion header of `sx1276_{lora,fsk}.h`, `phy_signal_bridge.h`, and `prox_link_session.h`: the radio top-edge types (MODE, TRANSMIT, MODULATION, carrier and lock signals) | H5, H7 | safety-critical | 2 | included by `src/drivers/sx1276_lora.h` and `src/starcom_adapt/phy_signal_bridge.h` |
-| `include/rocketchip/radio_config_airtime.h` | Inline LoRa preset airtime query used by MAC timing windows | H5, H7 | safety-critical | 2 | `include/rocketchip/radio_config_airtime.h` `radio_preset_airtime_us` |
 | `src/starcom_adapt/bearer_timing.cpp` | Builds `MacMib` timers (`Maximum_Failed_Token_Passes`, `Drop_Carrier_Duration`, `Reconnect_Wait_Duration`, `Carrier_Loss_Timer_Duration`) from `BearerTimingProfile` | H7 | safety-critical | 2 | `bearer_timing.cpp` `build_prox_mib`, `flight_mac_mib` |
 | `src/starcom_adapt/bearer_timing.h` | `BearerTimingProfile` (`lora_bearer_timing`, `fsk_stub_bearer_timing`), `compute_mac_windows`, `derive_max_failed_token_passes` | H7 | safety-critical | 2 | `bearer_timing.h` |
 | `src/starcom_adapt/phy_signal_bridge.cpp` | `211.1-B-4 §3.2` `CARRIER_ACQUIRED` / `SYMBOL_INLOCK_STATUS` bridge and `Controls` translation driving MAC carrier-loss timeouts | H7 | safety-critical | 2 | `phy_signal_bridge.cpp` `phy_bridge_tick`, `phy_bridge_follow_transmit` |
@@ -515,7 +514,7 @@ Resolved in Post-Item-4 Safety PR 2 (`c8d60583`):
 |---|---|---|---|---|---|
 | `src/cli/cli_menus.h` | vehicle and station CLI menu tables (defines live `MenuId::kFlight`; `MenuId::kDebug` gated behind `ROCKETCHIP_DEV_MODE`) | H3, H5, H7 | safety-critical | 1 | `src/cli/cli_menus.h` (`kFlight` lines 53–69; `kDebug` `#if ROCKETCHIP_DEV_MODE` lines 71–96) |
 
-`src/cli/rc_os_debug.cpp` (ESKF live readout only) is out. `src/cli/cli_keymap.h` is not the live table (only `test/test_cli_keymap.cpp` includes it).
+`src/cli/rc_os_debug.cpp` (ESKF live readout only) is out. (`src/cli/cli_keymap.h` retired `2026-12-23`.)
 
 ## Proof-producing scripts (process and assurance only)
 
@@ -550,7 +549,7 @@ Resolved in Post-Item-4 Safety PR 2 (`c8d60583`):
 | Build identity and version stamping (`rc_version.cmake`, `RC_VERSION`, the `*.h.in` version files, `STARCOM_VERSION`, `starcom_version.cmake`) | No flight function. The build ID and bench key hash them through `[elf]`. | |
 | `src/diag/*` except `tick_skip` and `qf_tick` | Read-only counters and bench probes. | |
 | `src/logging/*` payload and tooling, `pcm_frame.h`, `psram_check_policy.h` | Mission-critical, cannot fire a pyro or stall the tick. `flash_scratch` is a test affordance compiled out by default. | `psram_check_policy.h` decides whether the PSRAM check counts toward Go/No-Go; review |
-| `telemetry_state.h`, `time_sync.h`, `vehicle_met.h`, `radio_config_airtime.h` | Carry or display information on the downlink or the display; none of them arms, deploys or aborts. | `telemetry_encoder.*` moved to Tier 2 and `rfm95w_airtime.cpp` to Tier 6 (2026-12-02) |
+| `telemetry_state.h`, `time_sync.h`, `vehicle_met.h` | Carry or display information on the downlink or the display; none of them arms, deploys or aborts. | `telemetry_encoder.*` moved to Tier 2 and `rfm95w_airtime.cpp` to Tier 6 (2026-12-02) |
 | `starcom_adapt` Prox-1 files, `nav_sdu.*`, `starcom_diag_events.*`, `sc_air.h` | Link state and `[SC]` diagnostic event ring; bookkeeping that does not command. | |
 | Starcom COP-P/USLP framing, FEC, adapters, `expected.hpp` | Framing and coding that do not command. `uslp.cpp` is compiled into the uplink path (`copp.cpp:597–599`) but off while firmware never calls `coppInitUslp`; `space_packet_service.*` is included by no firmware file. | `uslp.cpp` joins Tier 2 if enabled (that needs an edit to `byte_pump.cpp:585`, Tier 2) |
 | Display helpers (`notify_backend_audio.cpp`, `prearm_fail_ticks.h`, `starcom/include/starcom/adapters/link_notify.h`, `src/starcom_adapt/rf_signal_scale.h`) | They animate, scale signal margin, or name patterns for the ARM-display files in Tier 2 (`status_led.*`, `notify_resolver.h`, `notify_intents.h` and `rgb_led_animate.h` moved to Tier 2 on 2026-12-02). | Review: re-review `notify_backend_audio.cpp` when audio gets built (its ARMED tones are `[[maybe_unused]]` today) |

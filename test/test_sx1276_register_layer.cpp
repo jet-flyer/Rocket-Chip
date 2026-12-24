@@ -11,7 +11,7 @@
 
 #include "drivers/spi_bus.h"
 #include "drivers/sx1276_lora.h"
-#include "rocketchip/radio_config_airtime.h"
+#include "test_radio_config_airtime.h"
 #include "rocketchip/radio_config_table.h"
 #include "rocketchip/rc_log.h"
 

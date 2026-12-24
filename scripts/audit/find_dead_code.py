@@ -62,42 +62,65 @@ PROTECTED_DOCS = [
 def _parse_paren_block(lines: list[str], start_idx: int) -> list[str]:
     """Walk forward from start_idx until paren-balanced close, return cpp paths.
 
-    start_idx is the line containing the opening `(`. Returns `src/...cpp` lines
-    found inside (after stripping whitespace and `#` comments), in order.
+    start_idx is the line containing the opening `(`. Returns `src/...cpp` tokens
+    found inside (after stripping `#` comments), supporting both single-line
+    `target_sources(rocketchip PRIVATE src/foo.cpp)` and multi-line blocks.
     """
     depth = 0
     out = []
     for i in range(start_idx, len(lines)):
         line = lines[i]
-        for ch in line:
+        code = line.split("#", 1)[0]
+        for ch in code:
             if ch == "(":
                 depth += 1
             elif ch == ")":
                 depth -= 1
-        if depth == 0 and i > start_idx:
+        for tok in re.findall(r"src/[A-Za-z0-9_./-]+\.cpp", code):
+            out.append(tok)
+        if depth == 0:
             return out
-        stripped = line.split("#", 1)[0].strip()
-        if stripped.startswith("src/") and stripped.endswith(".cpp"):
-            out.append(stripped)
     return out
 
 
-def parse_add_executable_sources(cmake_path: Path) -> list[str]:
-    """Find `add_executable(rocketchip ...)` and extract its src/*.cpp entries."""
+def parse_add_executable_sources(cmake_path: Path) -> tuple[list[str], set[str]]:
+    """Extract rocketchip src/*.cpp entries from add_executable + target_sources.
+
+    Returns (all_sources, conditional_sources) where conditional_sources came
+    from `target_sources(rocketchip ...)` blocks (may be omitted depending on
+    CMake flags such as ROCKETCHIP_DEV_MODE or WIP gates).
+    """
     lines = cmake_path.read_text(encoding="utf-8").splitlines()
+    found_exec = False
+    out: list[str] = []
+    conditional: set[str] = set()
     for i, line in enumerate(lines):
         if re.match(r"\s*add_executable\s*\(\s*rocketchip\b", line):
-            return _parse_paren_block(lines, i)
-    raise RuntimeError("Could not find add_executable(rocketchip ...) block")
+            found_exec = True
+            out.extend(_parse_paren_block(lines, i))
+        elif re.match(r"\s*target_sources\s*\(\s*rocketchip\b", line):
+            extra = _parse_paren_block(lines, i)
+            out.extend(extra)
+            conditional.update(extra)
+    if not found_exec:
+        raise RuntimeError("Could not find add_executable(rocketchip ...) block")
+    return out, conditional
 
 
 def parse_rocketchip_sources(cmake_path: Path) -> list[str]:
-    """Find `set(ROCKETCHIP_SOURCES ...)` and extract its src/*.cpp entries."""
+    """Extract src/*.cpp entries from set(ROCKETCHIP_SOURCES ...) + list(APPEND ...)."""
     lines = cmake_path.read_text(encoding="utf-8").splitlines()
+    found_set = False
+    out: list[str] = []
     for i, line in enumerate(lines):
         if re.match(r"\s*set\s*\(\s*ROCKETCHIP_SOURCES\b", line):
-            return _parse_paren_block(lines, i)
-    raise RuntimeError("Could not find set(ROCKETCHIP_SOURCES ...) block")
+            found_set = True
+            out.extend(_parse_paren_block(lines, i))
+        elif re.match(r"\s*list\s*\(\s*APPEND\s+ROCKETCHIP_SOURCES\b", line):
+            out.extend(_parse_paren_block(lines, i))
+    if not found_set:
+        raise RuntimeError("Could not find set(ROCKETCHIP_SOURCES ...) block")
+    return out
 
 
 def glob_src_cpps(src_root: Path) -> list[str]:
@@ -296,7 +319,7 @@ def main() -> int:
         return 2
 
     try:
-        add_executable_sources = parse_add_executable_sources(args.cmake)
+        add_executable_sources, conditional_sources = parse_add_executable_sources(args.cmake)
         rocketchip_sources = parse_rocketchip_sources(args.cmake)
     except RuntimeError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
@@ -323,10 +346,11 @@ def main() -> int:
     for src_rel in add_executable_sources:
         obj = obj_path_for_source(args.build_dir, src_rel)
         if not obj.exists():
-            print(
-                f"WARNING: object file missing for {src_rel} (build incomplete?)",
-                file=sys.stderr,
-            )
+            if src_rel not in conditional_sources:
+                print(
+                    f"WARNING: object file missing for {src_rel} (build incomplete?)",
+                    file=sys.stderr,
+                )
             continue
         try:
             n = count_external_symbols(args.nm, obj)

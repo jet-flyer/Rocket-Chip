@@ -8,7 +8,8 @@ function(starcom_set_core_flags tgt)
   else()
     target_compile_options(${tgt} PRIVATE
       -Wall -Wextra -Wpedantic -Werror
-      -fno-exceptions -fno-rtti)
+      -fno-exceptions -fno-rtti
+      -ffunction-sections -fdata-sections)
     # Pico Core 0 stack is 4 KiB (RC PICO_STACK_SIZE=0x1000). A 2048-byte
     # automatic kTransferFrameMax in coppBytesToSend USB-reset-looped the
     # ON image. GCC -Wstack-usage catches the next one at compile.

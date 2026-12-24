@@ -37,10 +37,6 @@ starcom::ccsds::MacCommValue comm_value_for_catalog_idx(
 // True when LoRa catalog idx is in-range and its nav rate fits the airtime budget.
 bool catalog_idx_fits_nav_rate(std::uint8_t idx) noexcept;
 
-// Return the LoRa catalog idx of the first SET PL EXTENSIONS directive in fd, or kNoCatalogIdx.
-std::uint8_t first_catalog_idx_in_directives(
-    starcom::ccsds::SpduDirectives const& fd) noexcept;
-
 // OD-3 / §B1.2.6 FSK catalog mapping & asymmetric rate-pair helpers.
 bool pl_ext_is_fsk(starcom::ccsds::MacPlExt const& pl) noexcept;
 bool fsk_catalog_idx_valid(std::uint8_t idx) noexcept;
