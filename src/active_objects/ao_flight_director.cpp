@@ -11,7 +11,7 @@
 #include "rocketchip/ao_signals.h"
 #include "rocketchip/sensor_seqlock.h"
 #include "rocketchip/fused_state.h"
-#include "rocketchip/pcm_frame.h"       // LogEventId
+#include "logging/log_ccsds_codecs_gen.h"  // rc::log_ccsds::LogEventId
 #include "flight_director/action_executor.h"  // kLedPhaseBeacon
 #include "flight_director/flight_director.h"
 #include "flight_director/command_handler.h"
@@ -197,13 +197,13 @@ void fd_effect_log_pyro(PyroChannel ch) {
            ch == PyroChannel::kDrogue ? "DROGUE" : "MAIN");
     if (ch == PyroChannel::kDrogue) {
         g_fdAo.director.state.drogue_fired = true;
-        AO_Logger_log_event(LogEventId::kPyroFiredDrogue, 0, 0, 0, 0);
+        AO_Logger_log_event(rc::log_ccsds::LogEventId::kPyroFiredDrogue, 0, 0, 0, 0);
 #if defined(ROCKETCHIP_PIO_BACKUP_TIMER_ENABLED)
         pio_backup_timer_cancel(BackupTimerId::kDrogue);
 #endif
     } else {
         g_fdAo.director.state.main_fired = true;
-        AO_Logger_log_event(LogEventId::kPyroFiredMain, 0, 0, 0, 0);
+        AO_Logger_log_event(rc::log_ccsds::LogEventId::kPyroFiredMain, 0, 0, 0, 0);
 #if defined(ROCKETCHIP_PIO_BACKUP_TIMER_ENABLED)
         pio_backup_timer_cancel(BackupTimerId::kMain);
 #endif
@@ -313,8 +313,8 @@ bool AO_FlightDirector_process_command(int cmd) {
 #endif
             eskf_runner_end_mahony_startup();
         } else if (result.signal == rc::SIG_ABORT) {
-            AO_Logger_log_event(rc::LogEventId::kAbortTriggered,
-                             static_cast<uint8_t>(phase), 0, 0, 0);
+            AO_Logger_log_event(rc::log_ccsds::LogEventId::kAbortTriggered,
+                                static_cast<uint8_t>(phase), 0, 0, 0);
         }
 #if defined(ROCKETCHIP_PIO_BACKUP_TIMER_ENABLED)
         else if (result.signal == rc::SIG_DISARM ||

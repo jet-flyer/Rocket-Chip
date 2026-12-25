@@ -744,6 +744,14 @@ target_include_directories(test_raw_sample_ring PRIVATE
     ${CMAKE_SOURCE_DIR}/include)
 gtest_discover_tests(test_raw_sample_ring)
 
+# Logging Rework Phase 4: watchdog scratch recovery & top-down NOR erase
+add_executable(test_log_recovery_scratch test_log_recovery_scratch.cpp)
+target_link_libraries(test_log_recovery_scratch PRIVATE GTest::gtest_main)
+target_include_directories(test_log_recovery_scratch PRIVATE
+    ${CMAKE_SOURCE_DIR}/src
+    ${CMAKE_SOURCE_DIR}/include)
+gtest_discover_tests(test_log_recovery_scratch)
+
 # Non-blocking PA1010D GPS init state machine (against i2c_master link seam)
 add_executable(test_gps_pa1010d_init_service
     test_gps_pa1010d_init_service.cpp

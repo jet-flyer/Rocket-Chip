@@ -102,6 +102,7 @@ enum class ActionId : uint8_t {
     kDebugBriefFade,
     kDebugTimeDist,
     kDebugFecBench,
+    kDebugLogToggle,
 #endif
 };
 

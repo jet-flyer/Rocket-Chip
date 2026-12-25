@@ -10,6 +10,7 @@
 #include "cli/rc_os_dashboard.h"
 #include "active_objects/ao_rcos.h"
 #include "active_objects/ao_radio.h"
+#include "active_objects/ao_logger.h"
 #include "ao_flight_director.h"
 #include "rocketchip/ao_signals.h"
 #include "ao_notify.h"
@@ -522,6 +523,14 @@ void run_action(ActionId act) {
             break;
         case ActionId::kDebugFecBench:
             rc_os_start_fec_bench();
+            break;
+        case ActionId::kDebugLogToggle:
+            if constexpr (!job::kRadioModeRx) {
+                if (!inject_allowed()) {
+                    break;
+                }
+                AO_Logger_dev_toggle_manual();
+            }
             break;
 #else
         case ActionId::kDebugSensors:

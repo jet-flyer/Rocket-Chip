@@ -29,7 +29,7 @@ inline constexpr Item kVehicleItems[] = {
     {MenuId::kMain, 't', true,  "radio status",   MenuId::kNone,     ActionId::kRadioStatus},
     {MenuId::kMain, 'g', true,  "list flights",   MenuId::kNone,     ActionId::kListFlights},
     {MenuId::kMain, 'd', true,  "download",       MenuId::kNone,     ActionId::kDownloadFlight},
-    {MenuId::kMain, 'l', true,  "flush log",      MenuId::kNone,     ActionId::kFlushLog},
+    {MenuId::kMain, 'l', true,  "log status",     MenuId::kNone,     ActionId::kFlushLog},
     {MenuId::kMain, 'x', false, "erase flights",  MenuId::kNone,     ActionId::kEraseFlights},
 #if defined(ROCKETCHIP_DEV_MODE)
     {MenuId::kMain, 'v', true,  "DEV MODE",       MenuId::kNone,     ActionId::kDevModeToggle},
@@ -91,6 +91,8 @@ inline constexpr Item kVehicleItems[] = {
      ActionId::kForceTxTimeout, Gate::kDevRuntime},
     {MenuId::kDebug, 'g', true,  "brief fade 1.2s",    MenuId::kNone,
      ActionId::kDebugBriefFade, Gate::kDevRuntime},
+    {MenuId::kDebug, 'l', true,  "log start/stop",     MenuId::kNone,
+     ActionId::kDebugLogToggle, Gate::kDevRuntime},
     {MenuId::kDebug, 't', true,  "SC trace",           MenuId::kNone,
      ActionId::kDebugScTrace},
     {MenuId::kDebug, 'c', true,  "time dist/corr",     MenuId::kNone,

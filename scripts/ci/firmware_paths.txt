@@ -423,6 +423,9 @@ src/logging/crc32.h
 src/logging/crc16_ccitt.h
 src/logging/flash_gate.cpp
 src/logging/flash_gate.h
+src/logging/sensor_page_store.h
+src/logging/target_nor_backend.h
+src/logging/log_recovery_scratch.h
 src/safety/crash_record.cpp
 src/safety/crash_record.h
 
@@ -572,6 +575,8 @@ src/logging/flight_table.h
 src/logging/launch_trigger.h
 src/logging/log_decimator.cpp
 src/logging/log_decimator.h
+src/logging/log_page_download.cpp
+src/logging/log_page_download.h
 src/logging/log_region.h
 src/logging/log_store.h
 src/logging/log_ccsds_codecs.cpp

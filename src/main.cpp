@@ -500,6 +500,12 @@ extern "C" void qv_idle_bridge(void) {
 
     eskf_runner_tick();
 
+    // Vehicle: service at most ONE pending 256 B SPG1 flash page program OR
+    // ONE Idle-only 4 KB sector erase per QV idle turn (AO Commandment IV).
+    if constexpr (job::kRole == job::DeviceRole::kVehicle) {
+        AO_Logger_service_flash_step();
+    }
+
     // Station: command ACK retry + GPS/MCU-temp poll.
     if constexpr (job::kRadioModeRx) {
         AO_Telemetry_cmd_retry_tick(to_ms_since_boot(get_absolute_time()));
@@ -560,10 +566,8 @@ static void start_active_objects() {
     }
     AO_Notify_start(5U);             // 33Hz — intent hub, every role
     if constexpr (job::kRole == job::DeviceRole::kVehicle) {
-        // PSRAM ring only if addressing self-test AND flash-safe (QMI
-        // restore across erase) both passed. Else SRAM fallback.
-        AO_Logger_start(4U, g_psramSize,
-                        g_psramSelfTestPassed && g_psramFlashSafePassed);
+        // Format 3 CCSDS flight logger (zero PSRAM dependency).
+        AO_Logger_start(4U);
     }
     if constexpr (job::kRole != job::DeviceRole::kRelay) {
         AO_Telemetry_start(3U);      // 100Hz MAC poll (Vehicle + Station, not Relay)

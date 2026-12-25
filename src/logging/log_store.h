@@ -193,8 +193,13 @@ public:
         return (cursor_.endPage < total) ? (total - cursor_.endPage) : 0U;
     }
     uint32_t total_pages() const noexcept { return backend_.total_pages(); }
+    uint32_t pages_per_sector() const noexcept { return backend_.pages_per_sector(); }
     uint32_t total_sectors() const noexcept {
         return backend_.total_pages() / backend_.pages_per_sector();
+    }
+    uint32_t used_sectors() const noexcept {
+        const uint32_t pps = backend_.pages_per_sector();
+        return (cursor_.endPage + pps - 1U) / pps;
     }
     uint16_t last_session_id() const noexcept { return cursor_.lastSession; }
     uint16_t next_session_id() const noexcept {
@@ -232,6 +237,22 @@ public:
         return true;
     }
 
+    // Erase one sector at `sector_idx` (supports top-down non-blocking erase).
+    // Caller calls mark_erased() after sector 0 completes, or scan() on abort.
+    bool erase_single_sector(uint32_t sector_idx) noexcept {
+        if (sector_idx >= total_sectors()) {
+            return false;
+        }
+        return backend_.erase_sector(sector_idx);
+    }
+
+    void mark_erased() noexcept {
+        sessions_.fill(SessionSpan{});
+        session_count_ = 0U;
+        torn_pages_ = 0U;
+        cursor_ = {0U, 0U};
+    }
+
     // Step-by-step non-blocking sector erase (called once per QV idle turn in Idle).
     // Returns true while sectors remain, false when erase completes or fails.
     bool erase_sector_step(uint32_t sector_idx) noexcept {
@@ -240,10 +261,7 @@ public:
         }
         const bool ok = backend_.erase_sector(sector_idx);
         if (ok && (sector_idx + 1U == total_sectors())) {
-            sessions_.fill(SessionSpan{});
-            session_count_ = 0U;
-            torn_pages_ = 0U;
-            cursor_ = {0U, 0U};
+            mark_erased();
         }
         return ok;
     }

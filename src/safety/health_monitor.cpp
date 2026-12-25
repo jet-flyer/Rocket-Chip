@@ -17,10 +17,9 @@
 #include "core1/sensor_core1.h"           // g_imuInitialized, g_baroInitialized, etc.
 #include "fusion/eskf_runner.h"           // eskf_runner_get_eskf(), eskf_runner_is_initialized()
 #include "fusion/confidence_gate.h"       // eskf_runner_get_confidence()
-#include "active_objects/ao_logger.h"     // AO_Logger_get_flight_table()
+#include "active_objects/ao_logger.h"     // AO_Logger_has_storage_space()
 #include "active_objects/ao_rf_manager.h" // AO_RfManager_get_state (T14 pre-arm)
 #include "active_objects/ao_radio.h"      // AO_Radio_get_state()
-#include "logging/flight_table.h"         // flight_table_count, kMaxFlightEntries
 #include "calibration/calibration_manager.h"
 #include "calibration/calibration_data.h" // CAL_STATUS_MAG
 #include "flight_director/flight_director.h"  // flight_director_launch_abort()
@@ -398,8 +397,7 @@ static uint8_t evaluate_secondary() {
     // expected keeps secondary byte meaningful for notify/preflight
     // consumers without widening the bit layout.
     if constexpr (job::kRoleRunsLogger) {
-        const FlightTableState* ft = AO_Logger_get_flight_table();
-        if (ft->loaded && (flight_table_count(ft) < kMaxFlightEntries)) {
+        if (AO_Logger_has_storage_space()) {
             secondary |= kHealthFlashOk;
         }
     } else {

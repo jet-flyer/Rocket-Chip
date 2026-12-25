@@ -76,6 +76,17 @@ void logger_hsm_seed_state(LoggerHsmHandle* h, LoggerHsmState leaf);
 LoggerHsmState logger_hsm_dispatch(LoggerHsmHandle* h, LoggerHsmEvent ev);
 LoggerHsmState logger_hsm_state(const LoggerHsmHandle* h);
 
+static inline const char* logger_hsm_state_name(LoggerHsmState s) {
+    switch (s) {
+    case LOGGER_HSM_IDLE:    return "IDLE";
+    case LOGGER_HSM_ARMED:   return "ARMED";
+    case LOGGER_HSM_LOGGING: return "LOGGING";
+    case LOGGER_HSM_STOPPED: return "STOPPED";
+    case LOGGER_HSM_FULL:    return "FULL";
+    default:                 return "?";
+    }
+}
+
 #ifdef __cplusplus
 }
 #endif

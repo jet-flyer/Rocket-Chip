@@ -202,7 +202,7 @@ TEST(CliEngine, VehicleDebugHasI2cKeysNoStationCalOrFlight) {
 
 #if defined(ROCKETCHIP_DEV_MODE)
 TEST(CliEngine, DebugOForcesOneTxTimeout) {
-    EXPECT_EQ(kVehicleItemCount, 70u);
+    EXPECT_EQ(kVehicleItemCount, 71u);
     Engine e{};
     init(e);
     on_key(e, kVehicleItems, kVehicleItemCount, 'q');
@@ -214,6 +214,11 @@ TEST(CliEngine, DebugOForcesOneTxTimeout) {
     const auto r = on_key(e, kVehicleItems, kVehicleItemCount, 'o');
     EXPECT_EQ(r.ev, Event::kAction);
     EXPECT_EQ(r.act, ActionId::kForceTxTimeout);
+
+    const Item* log_it = find(kVehicleItems, kVehicleItemCount, MenuId::kDebug, 'l');
+    ASSERT_NE(log_it, nullptr);
+    EXPECT_EQ(log_it->act, ActionId::kDebugLogToggle);
+    EXPECT_EQ(log_it->gate, Gate::kDevRuntime);
 }
 #else
 TEST(CliEngine, FieldDebugHasNoForceTxTimeout) {

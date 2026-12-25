@@ -8,8 +8,6 @@
 #if defined(ROCKETCHIP_FLASH_STALL_SCRATCH)
 
 #include "logging/flash_gate.h"
-#include "logging/flash_flush.h"  // flush/erase job busy check
-#include "logging/flight_table.h"
 #include "rocketchip/flash_layout.h"
 #include "rocketchip/shared_state.h"  // core1_i2c_pause/resume (R-17)
 #include "drivers/i2c_master.h"
@@ -104,24 +102,11 @@ bool running() {
            (g_scratch.state == ScratchState::kProgramming);
 }
 
-// True if a flight-table entry, or the next free sector, is in the area.
-bool table_overlaps_area(const FlightTableState* ft) {
-    if (ft->table.next_free_sector > kScratchFirstSector) {
-        return true;
-    }
-    uint32_t n = ft->table.entry_count;
-    if (n > kMaxFlightEntries) {
-        n = kMaxFlightEntries;
-    }
-    bool overlap = false;
-    for (uint32_t i = 0; i < n; ++i) {
-        const FlightLogEntry& e = ft->table.entries[i];
-        const uint32_t end = e.start_sector + e.sector_count;
-        if ((e.start_sector < kScratchEndSector) && (end > kScratchFirstSector)) {
-            overlap = true;
-        }
-    }
-    return overlap;
+// True if logged pages reach into the scratch area (kFlashScratchStart >= kFlashLogEnd
+// is static_asserted above, so only check AO_Logger state/erase contention).
+bool store_busy_for_scratch() {
+    return !AO_Logger_is_initialized() || AO_Logger_erase_active() ||
+           (AO_Logger_state() != LOGGER_HSM_IDLE);
 }
 
 void stop(const char* why) {
@@ -171,17 +156,8 @@ void flash_scratch_toggle() {
         rc::rc_log("[SCRATCH] refused: not ground state\n");
         return;
     }
-    if (flush_job_active() || erase_job_active()) {
-        rc::rc_log("[SCRATCH] refused: flush or erase job in progress\n");
-        return;
-    }
-    const FlightTableState* ft = AO_Logger_get_flight_table();
-    if ((ft == nullptr) || !ft->loaded) {
-        rc::rc_log("[SCRATCH] refused: flight table not loaded\n");
-        return;
-    }
-    if (table_overlaps_area(ft)) {
-        rc::rc_log("[SCRATCH] refused: flight log data in scratch area\n");
+    if (store_busy_for_scratch()) {
+        rc::rc_log("[SCRATCH] refused: logger not IDLE or erase in progress\n");
         return;
     }
     for (uint32_t i = 0; i < FLASH_PAGE_SIZE; ++i) {

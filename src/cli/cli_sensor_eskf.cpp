@@ -17,8 +17,7 @@
 #include "fusion/eskf_runner.h"
 #include "fusion/mahony_ahrs.h"
 #include "fusion/wmm_tables.h"
-#include "logging/flight_table.h"
-#include "logging/ring_buffer.h"
+#include "logging/logger_hsm/logger_hsm_run.h"
 #include "math/quat.h"
 #include "rocketchip/rc_log.h"
 #include "rocketchip/sensor_seqlock.h"
@@ -261,18 +260,21 @@ static void print_sensor_counts(const shared_sensor_data_t& snap) {
            (unsigned long)snap.baro_error_count,
            (unsigned long)snap.gps_error_count);
     if (AO_Logger_is_initialized()) {
-        const rc::RingBuffer* ring = AO_Logger_get_ring();
-        rc::rc_log("  Log: %lu frames stored, %lu capacity\n",
-               (unsigned long)rc::ring_stored_count(ring),
-               (unsigned long)rc::ring_capacity_frames(ring));
-    }
-    {
-        const rc::FlightTableState* ft = AO_Logger_get_flight_table();
-        if (ft->loaded) {
-            rc::rc_log("  Flash: %lu flights, %.1f%% used\n",
-                   (unsigned long)rc::flight_table_count(ft),
-                   static_cast<double>(rc::flight_table_used_pct(ft)));
-        }
+        const rc::logging::FlightLoggerTelemetry lt = AO_Logger_get_telemetry();
+        const rc::log_store::LogStoreStats st = AO_Logger_get_store_stats();
+        const float pct = (st.total_pages > 0U)
+            ? (100.0F * static_cast<float>(st.used_pages) / static_cast<float>(st.total_pages))
+            : 0.0F;
+        rc::rc_log("  Log: %s sid=%u written=%lu pending=%lu drops=%lu\n",
+                   logger_hsm_state_name(lt.state),
+                   static_cast<unsigned>(lt.active_session_id),
+                   static_cast<unsigned long>(lt.pages_written),
+                   static_cast<unsigned long>(lt.pending_pages),
+                   static_cast<unsigned long>(lt.dropped_packets + lt.dropped_pages));
+        rc::rc_log("  Flash: %u flights, %.1f%% used (%lu pages free)\n",
+                   static_cast<unsigned>(st.session_count),
+                   static_cast<double>(pct),
+                   static_cast<unsigned long>(st.free_pages));
     }
 }
 

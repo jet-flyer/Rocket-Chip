@@ -21,10 +21,8 @@
 #include "flight_director/mission_profile.h"
 #include "flight_director/mission_profile_data.h"
 #include "fusion/eskf_runner.h"
-#include "logging/flight_log_layout.h"
-#include "logging/flight_table.h"
+#include "logging/logger_hsm/logger_hsm_run.h"
 #include "logging/psram_init.h"
-#include "logging/ring_buffer.h"
 #include "rocketchip/board.h"
 #include "rocketchip/board_expected_hw_gen.h"
 #include "rocketchip/i2c_strap.h"
@@ -247,35 +245,31 @@ static void print_psram_status() {
 
 static void print_logging_status() {
     if (AO_Logger_is_initialized()) {
-        bool is_psram = (g_psramSize > 0 && g_psramSelfTestPassed &&
-                         g_psramFlashSafePassed);
-        // 50 Hz logger tick / boxcar ratio (4 PSRAM -> 12.5 Hz, 8 SRAM -> 6.25 Hz).
-        const char* rate_str = is_psram ? "12.5Hz" : "6.25Hz";
-        const rc::RingBuffer* ring = AO_Logger_get_ring();
-        rc::rc_log("[PASS] Logging: %s ring, %s, %lu frames capacity, %lu stored\n",
-               is_psram ? "PSRAM" : "SRAM",
-               rate_str,
-               (unsigned long)rc::ring_capacity_frames(ring),
-               (unsigned long)rc::ring_stored_count(ring));
+        const rc::logging::FlightLoggerTelemetry t = AO_Logger_get_telemetry();
+        rc::rc_log("[PASS] Logging: Format 3 CCSDS, state=%s, sid=%u, written=%lu, drops=%lu\n",
+                   logger_hsm_state_name(t.state),
+                   static_cast<unsigned>(t.active_session_id),
+                   static_cast<unsigned long>(t.pages_written),
+                   static_cast<unsigned long>(t.dropped_packets + t.dropped_pages));
     } else {
         rc::rc_log("[----] Logging: not initialized\n");
     }
 }
 
 static void print_flash_status() {
-    const rc::FlightTableState* ft = AO_Logger_get_flight_table();
-    if (ft->loaded) {
-        uint32_t n_flights = rc::flight_table_count(ft);
-        float used_pct = rc::flight_table_used_pct(ft);
-        uint32_t free_sectors = rc::flight_table_capacity_sectors() -
-                               rc::flight_table_used_sectors(ft);
-        uint32_t free_mb = (free_sectors * rc::kFlashSectorSize) / (1024U * 1024U);
-        rc::rc_log("[PASS] Flash: %.1f%% used (%lu flights, %luMB free)\n",
-               static_cast<double>(used_pct),
-               (unsigned long)n_flights,
-               (unsigned long)free_mb);
+    if (AO_Logger_is_initialized()) {
+        const rc::log_store::LogStoreStats s = AO_Logger_get_store_stats();
+        const float used_pct = (s.total_pages > 0U)
+            ? (100.0F * static_cast<float>(s.used_pages) / static_cast<float>(s.total_pages))
+            : 0.0F;
+        const uint32_t free_kb = (s.free_pages * rc::log_store::kPageBytes) / 1024U;
+        rc::rc_log("[PASS] Flash: %.1f%% used (%u sessions, %lu KB free, %lu torn)\n",
+                   static_cast<double>(used_pct),
+                   static_cast<unsigned>(s.session_count),
+                   static_cast<unsigned long>(free_kb),
+                   static_cast<unsigned long>(s.torn_pages));
     } else {
-        rc::rc_log("[INFO] Flash: flight table empty (fresh)\n");
+        rc::rc_log("[----] Flash: logger inactive on this role\n");
     }
 }
 
@@ -546,13 +540,14 @@ void cli_print_boot_summary() {
     }
 
     // Flash summary
-    rc::FlightTableState* ft = AO_Logger_get_flight_table_mut();
-    if (ft != nullptr && ft->loaded) {
-        uint32_t count = rc::flight_table_count(ft);
-        uint32_t used_sectors = ft->table.next_free_sector - rc::kFlightLogStart / rc::kFlashSectorSize;
-        uint32_t pct = (used_sectors * 100) / rc::kFlightLogSectors;
-        rc::rc_log("Flash: %lu flights, %lu%% used\n",
-               (unsigned long)count, (unsigned long)pct);
+    if (AO_Logger_is_initialized()) {
+        const rc::log_store::LogStoreStats s = AO_Logger_get_store_stats();
+        const uint32_t pct = (s.total_pages > 0U)
+            ? ((s.used_pages * 100U) / s.total_pages)
+            : 0U;
+        rc::rc_log("Flash: %u flights, %lu%% used\n",
+                   static_cast<unsigned>(s.session_count),
+                   static_cast<unsigned long>(pct));
     }
 }
 

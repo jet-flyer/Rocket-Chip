@@ -581,6 +581,7 @@ else()
         src/logging/log_ccsds_codecs_gen.cpp  # Logging rework Phase 1: SEDS-generated Format 3 codecs
         src/logging/log_ccsds_codecs.cpp      # Logging rework Phase 1: Format 3 Space Packet wrappers
         src/logging/flight_logger.cpp         # Logging rework Phase 2: STARS-driven Format 3 FlightLogger
+        src/logging/log_page_download.cpp     # Logging rework Phase 4: Format 3 LOGDUMP USB download
 
         # -------------------------------------------------------------------------
         # Stage 7: Radio & Telemetry (IVP-57, IVP-58, IVP-59)

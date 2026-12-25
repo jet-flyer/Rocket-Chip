@@ -1,10 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2025-2026 Rocket Chip Project
 //============================================================================
-// AO_Logger — Flight Data Logger Active Object
+// AO_Logger — Format 3 CCSDS Flight Data Logger Active Object
 //
-// Owns ring, decimator, flight table, FusedState builder, and event log.
-// 50 Hz tick pushes one FusedState into the boxcar (ratio 4 PSRAM / 8 SRAM).
+// Owns rc::logging::FlightLogger (STARS HSM), NorFlashLogStore (vtable-free),
+// and Stage 2A Core0WcetTracker. Zero PSRAM dependency, zero heap.
+//
+// Architectural invariants:
+//   - Zero flash_safe_execute() calls inside AO_Logger handlers (AO
+//     Commandment IV). All NOR flash page programs (<= 1 x 256 B) and
+//     Idle-only sector erases (<= 1 x 4 KB) run from qv_idle_bridge() via
+//     AO_Logger_service_flash_step().
+//   - AO_Telemetry_set_telem_snapshot() is completely decoupled from log
+//     state and decimation.
 //============================================================================
 #ifndef ROCKETCHIP_AO_LOGGER_H
 #define ROCKETCHIP_AO_LOGGER_H
@@ -13,57 +21,65 @@ extern "C" {
 #include "qp_port.h"
 }
 
-#include <stdint.h>
-#include "rocketchip/pcm_frame.h"    // rc::LogEventId
+#include <cstddef>
+#include <cstdint>
 
-// Forward declarations
+#include "diag/core0_wcet.h"
+#include "logging/flight_logger.h"
+#include "logging/log_ccsds_codecs_gen.h"
+#include "logging/log_store.h"
+
 namespace rc {
-struct RingBuffer;
-struct FlightTableState;
 struct FusedState;
 }
 struct shared_sensor_data_t;
 
 extern QActive * const AO_Logger;
 
-// After PSRAM init and flash-safe test. Body calls flight_table_load().
-// psram_ok: self-test AND flash-safe (else SRAM ring).
-void AO_Logger_start(uint8_t prio, size_t psram_size, bool psram_ok);
+// Start AO_Logger on vehicle role. Scans NOR flash, checks watchdog scratch
+// for mid-flight reset recovery, and starts the 50 Hz logging/telemetry tick.
+void AO_Logger_start(uint8_t prio);
 
-// Read-only access to the ring buffer (Council A6).
-// Used by CLI commands (cmd_flush_log, print_logging_status).
-const rc::RingBuffer* AO_Logger_get_ring();
+// Called from qv_idle_bridge() on vehicle role (AO Commandment IV).
+// Executes at most ONE 256 B NOR page program OR ONE 4 KB Idle-only sector
+// erase per QV idle turn.
+void AO_Logger_service_flash_step();
 
-// Mutable access to the ring buffer — needed by CLI flush command
-// (flush_job_step clears it with ring_reset).
-rc::RingBuffer* AO_Logger_get_ring_mut();
-
-// Read-only access to the flight table (Council A6).
-// Used by CLI commands and AO_FlightDirector Go/No-Go checks.
-const rc::FlightTableState* AO_Logger_get_flight_table();
-
-// Mutable access to the flight table — needed by CLI flush/erase commands
-// that write to flash.
-rc::FlightTableState* AO_Logger_get_flight_table_mut();
-
-// Whether the logging ring buffer has been initialized.
+// Read-only status and storage queries (safe on all roles).
 bool AO_Logger_is_initialized();
+bool AO_Logger_has_storage_space();
+LoggerHsmState AO_Logger_state();
+rc::logging::FlightLoggerTelemetry AO_Logger_get_telemetry();
+rc::log_store::LogStoreStats AO_Logger_get_store_stats();
+const rc::diag::Core0WcetTracker* AO_Logger_get_wcet();
 
-// Stop (true) or start (false) frame and event pushes to the ring. The CLI
-// 'l' flush sets it while it copies the ring to flash. Telemetry snapshots
-// continue.
-void AO_Logger_set_ring_hold(bool hold);
+// Session table & O(1) random-access reader (shared by CLI LOGDUMP & CFDP).
+uint16_t AO_Logger_list_sessions(rc::log_store::SessionSpan* out,
+                                 size_t max_out);
+bool AO_Logger_find_session(uint16_t session_id,
+                            rc::log_store::SessionSpan* out);
+size_t AO_Logger_read_session(uint16_t session_id, uint32_t byte_offset,
+                              uint8_t* out, size_t max_len);
 
-// PCM event primitive. SIG_PHASE_CHANGE / SIG_PYRO_FIRED handlers call this.
-// No de-dup: a direct call plus the matching signal writes two frames.
-void AO_Logger_log_event(rc::LogEventId id,
-                         uint8_t d0 = 0, uint8_t d1 = 0,
-                         uint8_t d2 = 0, uint8_t d3 = 0);
+// Strictly Idle-only non-blocking top-down erase control.
+bool AO_Logger_request_erase();
+bool AO_Logger_erase_active();
+void AO_Logger_erase_progress(uint32_t* done_sectors, uint32_t* total_sectors);
+
+// Discrete flight event logger (APID 0x015 LogEventTm).
+void AO_Logger_log_event(rc::log_ccsds::LogEventId id,
+                         uint8_t d0 = 0U, uint8_t d1 = 0U,
+                         uint8_t d2 = 0U, uint8_t d3 = 0U,
+                         bool flush_urgent = true);
 
 // Build FusedState from ESKF + sensor snapshot.
-// Shared utility: used by AO_Logger (logging_tick) and AO_FlightDirector
-// (guard evaluation). Declared here so both can call it.
+// Shared utility used by AO_Logger (50 Hz) and AO_FlightDirector (100 Hz).
 void AO_Logger_populate_fused_state(rc::FusedState& fused,
                                     const shared_sensor_data_t& snap);
 
-#endif // ROCKETCHIP_AO_LOGGER_H
+#if defined(ROCKETCHIP_DEV_MODE)
+// DEV_MODE manual start/stop toggle for desk/shake bench captures.
+void AO_Logger_dev_toggle_manual();
+#endif
+
+#endif  // ROCKETCHIP_AO_LOGGER_H

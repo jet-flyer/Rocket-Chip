@@ -543,9 +543,9 @@ static void eskf_tick_phase_and_confidence() {
 #ifndef ROCKETCHIP_HOST_TEST
     if (AO_Logger_is_initialized()) {
         if (was_confident && !g_confidence.confident) {
-            AO_Logger_log_event(rc::LogEventId::kConfidenceLost);
+            AO_Logger_log_event(rc::log_ccsds::LogEventId::kConfidenceLost);
         } else if (!was_confident && g_confidence.confident) {
-            AO_Logger_log_event(rc::LogEventId::kConfidenceRecovered);
+            AO_Logger_log_event(rc::log_ccsds::LogEventId::kConfidenceRecovered);
         }
     }
 #endif

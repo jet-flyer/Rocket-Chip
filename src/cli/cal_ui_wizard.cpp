@@ -10,15 +10,14 @@
 #include "cli/cli_flight_log.h"
 #include "cli/rc_os.h"
 
+#include "active_objects/ao_flight_director.h"
 #include "active_objects/ao_logger.h"
 #include "active_objects/ao_notify.h"
 #include "calibration/cal_hooks.h"
 #include "calibration/calibration_manager.h"
 #include "drivers/i2c_master.h"
-#include "logging/flash_flush.h"
 #include "logging/flash_job_plan.h"
-#include "logging/flight_download.h"
-#include "logging/flight_table.h"
+#include "logging/log_page_download.h"
 #include "rocketchip/led_patterns.h"
 #include "rocketchip/rc_log.h"
 #include "rocketchip/shared_state.h"
@@ -147,6 +146,12 @@ static void cal_neo(uint8_t mode) {
 // ============================================================================
 
 static void cal_save_to_flash() {
+    if (!AO_FlightDirector_is_ground_state() ||
+        (AO_Logger_state() != LOGGER_HSM_IDLE) ||
+        AO_Logger_erase_active()) {
+        rc::rc_log("Cal save refused: requires ground state & IDLE logger.\n");
+        return;
+    }
     rc::rc_log("Saving to flash...");
     // R-17 (2026-05-07 audit): pause Core 1's I2C reads BEFORE flash op.
     // Without this, multicore_lockout halts Core 1's CPU but in-flight
@@ -849,7 +854,7 @@ static void cal_ui_handle_erase_flights(bool ao_queue_nonempty) {
 // One bounded USB step each tick (logging/flight_download.h). No flash
 // operations, so no queue guard.
 static void cal_ui_handle_download() {
-    if (rc::download_job_step()) {
+    if (rc::logging::page_download_step()) {
         s_ui.cal_ui_state = CalUiState::kIdle;
     }
 }
@@ -1036,22 +1041,28 @@ bool cal_ui_wizard_owns_keys() {
 }
 
 void cal_ui_start_erase_flights() {
-    if (cal_ui_wizard_active() || rc::flush_job_active() || rc::erase_job_active()) {
+    if (cal_ui_wizard_active() || AO_Logger_erase_active() ||
+        rc::logging::page_download_active()) {
         rc::rc_log("Busy. Try again.\n");
         return;
     }
-    rc::FlightTableState* ft = AO_Logger_get_flight_table_mut();
-    if (!ft->loaded) {
-        rc::rc_log("Flight table not loaded.\n");
+    if (!AO_Logger_is_initialized()) {
+        rc::rc_log("Logging not initialized.\n");
         return;
     }
-    uint32_t count = rc::flight_table_count(ft);
-    if (count == 0) {
+    if (!AO_FlightDirector_is_ground_state() ||
+        (AO_Logger_state() != LOGGER_HSM_IDLE)) {
+        rc::rc_log("Erase refused: requires IDLE logger & ground state.\n");
+        return;
+    }
+    const rc::log_store::LogStoreStats s = AO_Logger_get_store_stats();
+    if (s.used_pages == 0U) {
         rc::rc_log("No flights to erase.\n");
         return;
     }
-    rc::rc_log("Erase ALL %lu flights? Type 'YES' + ENTER to confirm: ",
-           (unsigned long)count);
+    rc::rc_log("Erase ALL %u session(s) (%lu pages)? Type 'YES' + ENTER to confirm: ",
+               static_cast<unsigned>(s.session_count),
+               static_cast<unsigned long>(s.used_pages));
     memset(s_ui.confirm_buf, 0, sizeof(s_ui.confirm_buf));
     s_ui.confirm_idx = 0;
     s_ui.confirm_timeout_ticks = 0;
@@ -1063,21 +1074,21 @@ void cal_ui_start_flush_log() {
 }
 
 void cal_ui_start_download_flight() {
-    if (cal_ui_wizard_active()) {
+    if (cal_ui_wizard_active() || AO_Logger_erase_active() ||
+        rc::logging::page_download_active()) {
         rc::rc_log("Busy. Try again.\n");
         return;
     }
-    const rc::FlightTableState* ft = AO_Logger_get_flight_table();
-    if (!ft->loaded) {
-        rc::rc_log("Flight table not loaded.\n");
+    if (!AO_Logger_is_initialized()) {
+        rc::rc_log("Logging not initialized.\n");
         return;
     }
-    uint32_t count = rc::flight_table_count(ft);
-    if (count == 0) {
+    const rc::log_store::LogStoreStats s = AO_Logger_get_store_stats();
+    if (s.session_count == 0U) {
         rc::rc_log("No flights stored.\n");
         return;
     }
-    rc::rc_log("Flight # (1-%lu): ", (unsigned long)count);
+    rc::rc_log("Flight # (1-%u): ", static_cast<unsigned>(s.session_count));
     memset(s_ui.confirm_buf, 0, sizeof(s_ui.confirm_buf));
     s_ui.confirm_idx = 0;
     s_ui.confirm_timeout_ticks = 0;
