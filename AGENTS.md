@@ -15,6 +15,7 @@
 ## Protected Files & Permission Rules
 
 @docs/agents/PROTECTED_FILES.md
+@docs/agents/IRREVERSIBLE_ACTIONS.md
 
 ---
 

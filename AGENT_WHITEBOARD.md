@@ -34,16 +34,15 @@ Short index of live parallel work that `git worktree list` alone may not explain
 | Owner | Branch / Worktree | Scope / PRs | Status | Updated |
 |---|---|---|---|---|
 
-## Next Up (2026-12-24 active)
+## Next Up (2026-12-25 active)
 
-1. **Phase 2 internal logging rework — Phase 7 live hardware bench remaining** — [`docs/plans/active/LOGGING_REWORK_PLAN_2026-12-24.md`](docs/plans/active/LOGGING_REWORK_PLAN_2026-12-24.md). Phases 0–6 (SEDS `876.0-B-1` → XTCE `660.0-B-2` codecs, STARS `FlightLogger` HSM, SPIN 5/5 LTL, ICM-20948 225 Hz HW FIFO + hardware-agnostic SPSC rings, clean `AO_Logger` + `qv_idle_bridge` NOR writer, legacy Stage 6 deletion reclaiming ~198 KiB SRAM, zero-heap `starcom::cfdp` `727.0-B-5` Class 1 + Closure + PICS, and stand-in [`src/logging/README.md`](src/logging/README.md)) are complete and verified on host + 5 RP2350 builds (`build_flight`, `build_flight_field`, `build_tiny`, `build_station_flight`, `build_station_flight_field`). Remaining to close plan: plug in Tiny 2350 + Feather (`COM5`) / Fruit Jam (`COM7`) for Phase 7 live silicon verification (FIFO/stall/WCET capture, shake decode, power-cut torn page, Stage 17 IVP-135b Tier 2 stimuli, 2-board push-gate bench), then retire `tools/scratch/tiny2350_bringup/` and archive the plan to `docs/plans/complete/`.
-2. **RocketChip "Under the Hood" architecture & CCSDS-to-code guide/wiki (TODO, 2026-12-24)** — Owner wants a broader, human-readable "under the hood" guide/wiki walking through each major subsystem of the codebase (logging, Starcom RF/Proximity-1/CFDP, Flight Director, ESKF/Core 1, CLI/telemetry), its intended function, and how it ties back to CCSDS standards & codegen. [`src/logging/README.md`](src/logging/README.md) is the stand-in logging section to fold into this larger guide once created.
-3. **Immediate post-logging queue (pick order after logging closes):**
+1. **RocketChip "Under the Hood" architecture & CCSDS-to-code guide/wiki (TODO, 2026-12-24)** — Owner wants a broader, human-readable "under the hood" guide/wiki walking through each major subsystem of the codebase (logging, Starcom RF/Proximity-1/CFDP, Flight Director, ESKF/Core 1, CLI/telemetry), its intended function, and how it ties back to CCSDS standards & codegen. [`src/logging/README.md`](src/logging/README.md) (now using Mermaid diagrams as the README conversion pilot) is the stand-in logging section to fold into this larger guide once created.
+2. **Immediate post-logging queue (pick order next):**
    - **CFDP Class 2 (`727.0-B-5 §4.6.4` NAK/ACK) over RF (Proximity-1)** (row below & `starcom/AGENT_WHITEBOARD.md`).
    - **RP2350 Partitioning Stage 2B + Asymmetric Safety-Core vs. I/O-Core split** (HIGH PRIORITY row below).
    - **Retire stand-in pyro subsystem & default to passive Estes profile** (dedicated session; row below).
 
-**Exact state at handoff (`2026-12-23`):** Both boards flashed and verified on `0.20.0-dev` / `Starcom 0.3.0` (`609eb811` + `73b06aa3` + wrap; `fwtree af6b7defca04`, `vehicle 4/4 PASS (flight-7a6b18f5)`, `station 4/4 PASS (flight-7a6b18f5)`, `radio-link 14/14 PASS`; bench key `9d182dd81abd`): Feather `COM5` (`02FBDDB8E1CA1281`), Fruit Jam `COM7` (`BEC71B8EDC6AEBD1`, RFM95W `G0`/`DIO0` on `D7` / GPIO 7). Host `ctest 1,587/1,587 PASS`, Starcom `3/3 PASS`, `find_dead_code.py` zero findings. OpenOCD is not running. Pre-existing untracked `starcom/build-ninja-mingw-windows/` left untouched.
+**Exact state at handoff (`2026-12-25`):** Phase 2 Flight Logging Rework (`docs/plans/complete/LOGGING_REWORK_PLAN_2026-12-24.md`) is complete and archived; `tools/scratch/tiny2350_bringup/` retired. All three RP2350 boards verified live on `0.20.0-dev` / `Starcom 0.3.0` (`3a44d332`, `fwtree 7b859b71db56`): Feather `COM5` (`02FBDDB8E1CA1281`, Vehicle `4/4 PASS`, live 1.44 MiB mid-flight reset recovery + 226.9 Hz XTCE 1.2 offload, left `0/30,608` IDLE/GO), Fruit Jam `COM7` (`BEC71B8EDC6AEBD1`, Station `4/4 PASS`, Radio-Link `14/14 PASS`, bench key `539702534604`), and Tiny 2350 `COM6` (`4747C69945B9AFB3`, 4 MB `W25Q32JV` no-PSRAM + Qw/ST IMU/baro, `Hardware: 9/9 OK`, `226.91 Hz` / `0` gaps / `858/858` XTCE 1.2, 4 test sessions left intact on flash). OpenOCD is not running. Pre-existing untracked `starcom/build-ninja-mingw-windows/` left untouched.
 
 ## Open — Hardware, Bench & Field
 
@@ -261,7 +260,7 @@ Review every script the project uses: everything under `scripts/` (including `sc
 
 **Remaining gate / worktree items:** `board_config.py` worktree fallback to primary `boards.local.json`, `pre_push_gate.py --target <branch>`, and `--bench --fresh` on an already-pushed tip are now implemented. (`--help`, detached-HEAD `--plan`, banner-verified flash checks, and naming the expected `.flashed.json` directory in the block message are also fixed.)
 
-**Full workflow efficiency sweep (planned, Nathan, 2026-12-21):** Measure and streamline end-to-end developer/agent workflow timing and overhead across `pre-commit`, cross-compiles, flashing, the setup-specific canary pause (~5 s), and `pre_push_gate.py`.
+**Full workflow & token efficiency sweep (planned, Nathan, 2026-12-21; expanded 2026-12-25):** Measure and streamline end-to-end developer/agent workflow timing, context/token overhead, and harness compliance across `pre-commit`, cross-compiles, flashing, the setup-specific canary pause (~5 s), `pre_push_gate.py`, and agent instruction loading (bundle with the `Session-checklist skill` and `.agents/rules/` + `.agents/skills/` progressive-disclosure migration below so Antigravity and other harnesses that do not expand `@file` includes reliably enforce rules at lower per-turn token cost).
 
 ### Test our other scripts the way scf_graph.py was validated (LATER) (Nathan, 2026-12-02)
 
@@ -351,7 +350,8 @@ Some agent tools write their output to `C:\Users\pow-w\agent-tools`. This folder
 
 Wanted skills - not written yet.
 
-- **Session-checklist skill** - grant add-only cadence writes (`CHANGELOG.md`, `PROJECT_STATUS.md`) only when that checklist scope is actually running (commit / push / wrap). Stops jumping the gun on a changelog because the list was *read*. If the protected-file hook is revived on Claude Code, this skill drives that gating. (Moved here from the graphify/hook note.)
+- **Session-checklist skill (bundle with token/workflow efficiency pass, Nathan 2026-12-25)** — create a VCS-tracked `.agents/skills/session-checklist/SKILL.md` (plus slim `always_on` `.agents/rules/` for non-negotiable `PROTECTED_FILES.md` / `IRREVERSIBLE_ACTIONS.md` guardrails) at the same time as the token/workflow efficiency pass. Solves two problems at once: (1) Antigravity and other harnesses do not expand `@file` includes from `AGENTS.md` (especially after compaction), so progressive-disclosure `.agents/skills/` ensures `"wrap up"` / `"session end"` / `"commit"` / `"push"` always loads and runs `docs/agents/SESSION_CHECKLIST.md` from line 1 with per-item verification; (2) grants add-only cadence writes (`CHANGELOG.md`, `PROJECT_STATUS.md`) only when that checklist scope is active, cutting baseline per-turn token bloat. (If the protected-file hook is revived on Claude Code, this skill drives that gating.)
+- **Post-logging protected architecture-doc drift (flagged 2026-12-25 per `SESSION_CHECKLIST.md` item 14, awaiting owner approval):** Update stale Stage 6 logger references in `docs/SAD.md:914-943` (LittleFS Tier 2A -> Format 3 `SPG1` v3 NOR), `docs/SCAFFOLDING.md:220-227` (deleted `pcm_frame`/`ring_buffer`/`log_decimator`/`flight_table`/`flash_flush` -> Format 3 modules), `docs/AO_ARCHITECTURE.md:29` (`AO_Logger` modules), and add the Phase 2 Flight Logging Rework CLOSED section to `docs/PROJECT_STATUS.md` (Milestone item 13).
 - **Council skill** - when the user says “council review” / “panel check,” load `COUNCIL_PROCESS.md` (panel, stop conditions, incomplete-review offer) instead of relying on the agent to remember the file.
 
 ### Re-check paywall / commercial-tool decisions (LATER) (2026-10-11)
@@ -362,7 +362,7 @@ Wanted skills - not written yet.
 
 ### CFDP Class 2 (`727.0-B-5 §4.6.4` NAK/ACK) over RF (Proximity-1) (NEXT AFTER LOGGING) (Nathan, 2026-12-24)
 
-Immediate follow-up to Phase 6 of `docs/plans/active/LOGGING_REWORK_PLAN_2026-12-24.md` (which ships `starcom::cfdp` Class 1 + Transaction Closure over USB and the `O(1)` virtual-file `LogStore::read_session(id, byte_offset, span)` seam). Layer `727.0-B-5 §4.6.4` Acknowledged Mode procedures (NAK segment retransmissions, EOF/Finished ACKs, inactivity timers) onto `starcom::cfdp` and bind over Proximity-1 FSK/LoRa for wireless post-flight log retrieval, updating `starcom/docs/CFDP_PICS.md` / `PICS.md` / `CONFORMANCE.md` / `SHALL_MATRIX.md` with Class 2 Annex A rows. Starcom pointer: `starcom/AGENT_WHITEBOARD.md`, "CFDP post-mission offload".
+Immediate follow-up to Phase 6 of `docs/plans/complete/LOGGING_REWORK_PLAN_2026-12-24.md` (which ships `starcom::cfdp` Class 1 + Transaction Closure over USB and the `O(1)` virtual-file `LogStore::read_session(id, byte_offset, span)` seam). Layer `727.0-B-5 §4.6.4` Acknowledged Mode procedures (NAK segment retransmissions, EOF/Finished ACKs, inactivity timers) onto `starcom::cfdp` and bind over Proximity-1 FSK/LoRa for wireless post-flight log retrieval, updating `starcom/docs/CFDP_PICS.md` / `PICS.md` / `CONFORMANCE.md` / `SHALL_MATRIX.md` with Class 2 Annex A rows. Starcom pointer: `starcom/AGENT_WHITEBOARD.md`, "CFDP post-mission offload".
 
 ### EDS (876.0-B-1) -> XTCE planning inputs (Nathan, 2026-11-27)
 

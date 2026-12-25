@@ -6,6 +6,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/) + SemVer. See [`VERSIONI
 
 ## Unreleased
 
+### 2026-12-25-001 | Gemini (Antigravity) | feature, API, wire, docs
+
+**Work dates: 2026-12-24 to 2026-12-25 (America/Chicago).** Added zero-heap sans-I/O `starcom::cfdp` implementing CCSDS `727.0-B-5` (Issue 5) Class 1 Unacknowledged Mode with Transaction Closure (`§4.6.3`) and Filestore Delete (`Table 5-16`) (`25fd702e`): `starcom/include/starcom/cfdp/{checksum,pdu,entity}.h`, `starcom/src/cfdp/{checksum,pdu,entity}.cpp`, `starcom/tests/unit/test_cfdp.cpp` (Version `001`, `Table 5-9` `0x40` closure bit, mandatory PDU CRC-16, `§4.2.2` Modular and `CFDP-1S-25` Null checksums, `Table 5-7` Finished PDU), and `starcom/docs/CFDP_PICS.md` wired into `starcom/docs/PICS.md`, `CONFORMANCE.md`, and `SHALL_MATRIX.md` (`bafd21bb`, `25fd702e`). See root `CHANGELOG.md` `2026-12-25-001` for Rocket-Chip Format 3 integration and hardware verification.
+
+No version bump. No tag.
+
+Verified: Starcom standalone `3/3 PASS` (`starcom.unit` with `--wrap=malloc` 0 allocs and `-Wstack-usage=1024`, `starcom.tidy_selftest`, `starcom.core_includes`), `verify_shelf.py` `18/18`, `ccsds_navigator_tests` `6/6`.
+
 ### 2026-12-23-001 | Gemini (Antigravity) | build, versioning, docs
 
 **Work date: 2026-12-23 (America/Chicago).** Bumped `STARCOM_VERSION` from `0.2.25` to `0.3.0` (`609eb811`, updating `starcom/VERSIONING.md` for post-IVP-25 minor capability milestones), added `-ffunction-sections -fdata-sections` under GCC/Clang in `starcom/cmake/CompilerWarnings.cmake` (`73b06aa3`) so downstream consumers linking with `--gc-sections` drop unused Starcom functions without removing library APIs, and closed `Dead code vs unused Starcom features` on `starcom/AGENT_WHITEBOARD.md` (retaining `cop1`/`clcw`, `ldpc`, `uslp`, and `adapters/rp2350` as library modules). See root `CHANGELOG.md` `2026-12-23-001` and `docs/plans/historical/STANDIN_AND_STARCOM_TRIM_PLAN_2026-12-23.md`.

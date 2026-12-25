@@ -6,37 +6,77 @@
 
 ## 1. End-to-End Pipeline ("Under the Hood")
 
+```mermaid
+flowchart TD
+    subgraph C1["Core 1 — Sensor Loop (Deterministic I2C/SPI)"]
+        IMU["ICM-20948 225 Hz HW FIFO"]
+        BARO["DPS310 Baro (~32 Hz)"]
+        MAG["AK09916 Mag (~100 Hz)"]
+        RINGS["Hardware-Agnostic Lock-Free SPSC Rings\nsrc/core1/raw_sample_ring.h (~4.6 KiB SRAM)"]
+        IMU --> RINGS
+        BARO --> RINGS
+        MAG --> RINGS
+    end
+
+    subgraph C0["Core 0 — AO_Logger (50 Hz QP/C Active Object, ZERO Flash Calls)"]
+        DRAIN["Drain RawSampleRings\nAPID 0x011 (1..14 IMU batch), 0x012 (Baro), 0x013 (Mag)"]
+        TELEM["Publish TelemetryState -> AO_Telemetry\n(unconditional, decoupled from logging)"]
+        DERIVED["Emit APID 0x001 (Nav 12.5 Hz), 0x014 (Status 1 Hz),\n0x015 (Events), opt-in 0x016 (Tier 2)"]
+        HSM["STARS FlightLogger HSM\nsrc/logging/logger_gen/FlightLogger.c"]
+        PACK["Pack Whole CCSDS Space Packets into 256 B CRC-32 SPG1 v3 Pages\n-> PendingPageQueue (8 x 256 B)"]
+        DRAIN --> HSM
+        DERIVED --> HSM
+        HSM --> PACK
+    end
+
+    subgraph IDLE["Core 0 — qv_idle_bridge() (AO Commandment IV)"]
+        STEP["AO_Logger_service_flash_step()"]
+        BACKEND["TargetNorFlashBackend -> store_flash_write() Gate\ncore1_i2c_pause -> flash_gate -> NOR op -> i2c_master_reset -> resume"]
+        SCRATCH["RP2350 watchdog_hw->scratch[0..1]\nMid-Flight Reset Recovery Token"]
+        NOR[("QSPI NOR Flash Log Region\nkFlashLogStart .. kFlashLogEnd (0x10080000+)")]
+        STEP -->|"<= 1 page prog (~0.6-3 ms) OR <= 1 sector erase (IDLE only)"| BACKEND
+        BACKEND --> NOR
+        STEP -.-> SCRATCH
+    end
+
+    subgraph GND["Offload & Ground Decoding"]
+        CFDP["Primary: starcom::cfdp (CCSDS 727.0-B-5 Class 1 + Closure, APID 0x01F)\nAuto-erase ONLY on CRC-valid Finished OK + IDLE + ground"]
+        DUMP["Fallback: Non-Blocking CLI 'd' Binary LOGDUMP + CRC-32\n(Manual erase only)"]
+        DEC["scripts/decode_flight_log.py\n-> SI CSV + Raw .ccsds Stream (Yamcs XTCE 1.2)"]
+        CFDP --> DEC
+        DUMP --> DEC
+    end
+
+    RINGS --> DRAIN
+    RINGS --> TELEM
+    PACK --> STEP
+    NOR -->|"O(1) read_session(id, offset, span)"| CFDP
+    NOR -->|"O(1) read_session(id, offset, span)"| DUMP
 ```
-  [Core 1 — Sensor Loop]
-    ICM-20948 225 Hz HW FIFO  ─┐
-    DPS310 Baro (~32 Hz)      ─┼─► Hardware-agnostic lock-free SPSC rings
-    AK09916 Mag (~100 Hz)     ─┘   (src/core1/raw_sample_ring.h, ~4.6 KiB SRAM)
-                                         │
-                                         ▼
-  [Core 0 — AO_Logger (50 Hz QP/C Active Object, ZERO flash calls)]
-    ├─ Drains RawSampleRings -> APID 0x011 (1..14 IMU batch), 0x012 (Baro), 0x013 (Mag)
-    ├─ Publishes TelemetryState -> AO_Telemetry unconditionally (decoupled from logging)
-    ├─ Emits APID 0x001 (Nav 12.5 Hz), 0x014 (Status 1 Hz), 0x015 (Events), opt-in 0x016 (Tier 2)
-    └─ Drives STARS-generated FlightLogger HSM (src/logging/logger_gen/FlightLogger.c)
-         ├─ ARMED: buffers ~3.4 s pre-trigger ring in SRAM (zero flash writes)
-         ├─ LOGGING: packs CCSDS Space Packets into 256 B CRC-32 SPG1 v3 pages
-         │           and pushes finalized pages to PendingPageQueue (8 x 256 B)
-         └─ IDLE: only state permitted to accept erase requests (SPIN LTL proved)
-                                         │
-                                         ▼
-  [Core 0 — qv_idle_bridge() -> AO_Logger_service_flash_step() (AO Commandment IV)]
-    ├─ Programs <= 1 pre-erased 256 B SPG1 page per QV idle turn (~0.6–3 ms)
-    │    via TargetNorFlashBackend -> store_flash_write() single write gate
-    │    wrapped with: core1_i2c_pause() -> flash_gate -> i2c_master_reset() (LL-31) -> resume
-    ├─ OR erases <= 1 x 4 KB sector top-down per idle turn (strictly IDLE + ground state)
-    └─ Persists active session token in RP2350 watchdog_hw->scratch[0..1] for mid-flight reset append
-                                         │
-                                         ▼
-  [Offload & Ground Decoding]
-    ├─ Primary: starcom::cfdp (CCSDS 727.0-B-5 Class 1 + Transaction Closure, APID 0x01F)
-    │    -> Auto-erase permitted ONLY on CRC-valid Table 5-7 Finished OK + IDLE + ground
-    ├─ Fallback: Non-blocking CLI 'd' binary LOGDUMP BEGIN/END + stream CRC-32 (manual erase only)
-    └─ Decoder: scripts/decode_flight_log.py -> SI CSV + raw .ccsds stream for Yamcs XTCE 1.2
+
+### FlightLogger HSM Lifecycle (STARS-Generated, SPIN LTL Verified)
+
+```mermaid
+stateDiagram-v2
+    [*] --> Idle : Boot (clean)
+    [*] --> Logging : Watchdog reset with active session token\n(kPageFlagRecovery + kResetRecovered)
+
+    Idle --> Armed : Flight Director ARM\n(pre-trigger SRAM ring active, 0 flash writes)
+    Idle --> Logging : Manual start (DEV_MODE q->l)
+    Idle --> Idle : Erase request (x -> YES)\n[ONLY state allowed to erase]
+
+    Armed --> Idle : DISARM / ABORT
+    Armed --> Logging : Launch / Trigger\n(flushes ~3.4 s pre-trigger ring)
+
+    Logging --> PostLanding : LANDED\n(continues for profile stop window, default 120 s)
+    Logging --> Stopped : Manual stop
+    Logging --> Full : Flash region exhausted (LogFullPolicy::kStop)
+
+    PostLanding --> Stopped : Stop window elapsed
+    PostLanding --> Full : Flash region exhausted
+
+    Stopped --> Idle : Reset / Disarm ready
+    Full --> Idle : Operator erase in ground IDLE
 ```
 
 ---

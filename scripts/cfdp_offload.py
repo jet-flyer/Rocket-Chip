@@ -319,7 +319,7 @@ def main() -> int:
         print(f"No vehicle port: {meta}")
         return 2
     with dfl.open_classified_port(
-        port_name, target=dfl.TARGET_VEHICLE_ANY, timeout=10.0
+        port_name, target=dfl.TARGET_VEHICLE_ANY, timeout=0.5
     ) as port:
         print(f"[CFDP] Falling back to raw CRC-32 LOGDUMP on {port_name} (manual erase only).")
         return dfl.serial_download_flight(

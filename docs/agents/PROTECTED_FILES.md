@@ -35,6 +35,7 @@ General requests like "update the docs" or "fix the instructions" do NOT grant p
 - `.claude/CLAUDE.md` - Agent context includes (thin shim to AGENTS.md)
 - `standards/AK_GUIDELINES.md` - Behavioral guidelines (Andrej Karpathy rules)
 - `docs/agents/PROTECTED_FILES.md` - This file
+- `docs/agents/IRREVERSIBLE_ACTIONS.md` - Irreversible and destructive actions policy (Class A/B/C)
 - `README.md` - Primary human-facing project documentation
 
 #### Standards Documents

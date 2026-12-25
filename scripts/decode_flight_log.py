@@ -632,7 +632,7 @@ def main() -> int:
         return 2
 
     print(f"Using {port_name} ({meta.short_summary()})")
-    with open_classified_port(port_name, target=TARGET_VEHICLE_ANY, timeout=10.0) as port:
+    with open_classified_port(port_name, target=TARGET_VEHICLE_ANY, timeout=0.5) as port:
         if args.list:
             serial_list_flights(port)
             return 0
