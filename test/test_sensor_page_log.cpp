@@ -42,7 +42,7 @@ TEST(SensorPageLog, LayoutConstants) {
     EXPECT_EQ(kPageBytes, kHeaderBytes + kPayloadBytes + kTrailerBytes);
     EXPECT_EQ(kCrcOffset, kPageBytes - 4U);
     EXPECT_EQ(kPayloadBytes, 236U);
-    EXPECT_EQ(kFormatVersion, 2U);
+    EXPECT_EQ(kFormatVersion, 3U);
     EXPECT_GE(kMaxRecordBytes, kSessionRecordBytes);
     EXPECT_GE(kMaxRecordBytes, kImuRecordBytes);
     EXPECT_GE(kMaxRecordBytes, kTriggerRecordBytes);
@@ -194,14 +194,27 @@ TEST(SensorPageLog, CorruptionDetected) {
     EXPECT_EQ(page_check(bad), PageStatus::kBadCrc);
 }
 
-TEST(SensorPageLog, FormatOnePageStillValid) {
+TEST(SensorPageLog, FormatOneAndTwoPagesStillValid) {
     PageBuilder b = make_page(3U, 4U);
     uint8_t page[kPageBytes];
     memcpy(page, b.finalize(), kPageBytes);
-    page[4] = kFormatVersionMin;
-    put_u32(&page[kCrcOffset], rc::crc32(page, kCrcOffset));
-    EXPECT_EQ(page_check(page), PageStatus::kValid);
-    EXPECT_EQ(page_session(page), 3U);
+    for (uint8_t ver = kFormatVersionMin; ver < kFormatVersion; ++ver) {
+        page[4] = ver;
+        put_u32(&page[kCrcOffset], rc::crc32(page, kCrcOffset));
+        EXPECT_EQ(page_check(page), PageStatus::kValid);
+        EXPECT_EQ(page_version(page), ver);
+        EXPECT_EQ(page_session(page), 3U);
+    }
+}
+
+TEST(SensorPageLog, FormatThreeFlagsPreserved) {
+    PageBuilder b;
+    b.begin(7U, 11U, kPageFlagRecovery);
+    b.set_flags(kPageFlagOverflow);
+    const uint8_t* p = b.finalize();
+    EXPECT_EQ(page_check(p), PageStatus::kValid);
+    EXPECT_EQ(page_version(p), kFormatVersion);
+    EXPECT_EQ(page_flags(p), static_cast<uint8_t>(kPageFlagRecovery | kPageFlagOverflow));
 }
 
 TEST(SensorPageLog, ErasedPage) {

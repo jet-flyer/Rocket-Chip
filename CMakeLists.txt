@@ -195,6 +195,15 @@ if(BUILD_TESTS)
     target_link_libraries(rc_telemetry PUBLIC Starcom::starcom qep rc_log)  # qep: the generated Prox machine runs on QP/C QEP
 
     # ------------------------------------------------------------------
+    # Format 3 CCSDS Flight Log Codecs (Phase 1 SEDS codegen, no SDK)
+    # ------------------------------------------------------------------
+    add_library(rc_log_ccsds STATIC
+        src/logging/log_ccsds_codecs_gen.cpp
+        src/logging/log_ccsds_codecs.cpp
+    )
+    target_link_libraries(rc_log_ccsds PUBLIC rc_logging rc_telemetry Starcom::starcom)
+
+    # ------------------------------------------------------------------
     # QEP library (IVP-67, vendored QP/C 8.1.3 HSM dispatch engine)
     # Portable C99 — compiles on host and target.
     # ROCKETCHIP_HOST_TEST selects no-op critical sections for testing.
@@ -542,6 +551,8 @@ else()
         src/logging/psram_init.cpp
         src/logging/flash_gate.cpp        # FSK item 2: flash_safe_execute timing + poll gaps
         src/logging/flash_scratch.cpp     # FSK item 2: scratch loop (empty unless option ON)
+        src/logging/log_ccsds_codecs_gen.cpp  # Logging rework Phase 1: SEDS-generated Format 3 codecs
+        src/logging/log_ccsds_codecs.cpp      # Logging rework Phase 1: Format 3 Space Packet wrappers
 
         # -------------------------------------------------------------------------
         # Stage 7: Radio & Telemetry (IVP-57, IVP-58, IVP-59)
@@ -686,6 +697,8 @@ else()
         src/logging/psram_init.cpp
         src/logging/flash_gate.cpp                  # FSK item 2
         src/logging/flash_scratch.cpp               # FSK item 2 (test build only)
+        src/logging/log_ccsds_codecs_gen.cpp        # Logging rework Phase 1 (SEDS)
+        src/logging/log_ccsds_codecs.cpp            # Logging rework Phase 1
         src/cli/rc_os.cpp
         src/cli/cli_actions.cpp
         src/cli/rc_os_dashboard.cpp

@@ -1,0 +1,22 @@
+{
+  "generator": "tools/eds_codegen/gen_eds.py",
+  "generator_version": "1.0.0",
+  "inputs": {
+    "tools/eds_codegen/gen_eds.py": "3a3a1ad19a6a657febe34f4c64219d2a603db164f5f8af49fb7f1789c4fcce9a",
+    "tools/eds_codegen/rocketchip_packets.eds.xml": "2d8ba720f5f6c900348f690c16958b0aace2868deb52bbf36be47dc589b7bf29",
+    "tools/eds_codegen/seds_subset.xsd": "50c36e9fc018ebefa606df1f39600aa092a453af2a58abd6e0567ce77c11f20f"
+  },
+  "outputs": {
+    "docs/gcs/yamcs/mdb/rocketchip.xml": "bdc0f1d76b3b3013be653cbed31ccfe4b30572219b4e120052a49d8ba71d2a04",
+    "scripts/log_format3_spec_gen.py": "bff3715372cdf4bf7ea2d6c487c1e3a97d49479039dc8fa980cbd97ce55be22c",
+    "src/logging/log_ccsds_codecs_gen.cpp": "71f30e55a7af0546a3d32b13b74328e289c891705ad46937717e7b1053383d00",
+    "src/logging/log_ccsds_codecs_gen.h": "cc682b29378a16fd122230b4b10c48ea0161550f19fbc00facd5827f5854c01d"
+  },
+  "schema": "NPR-7150.2D-SWE-146-generation-record/v1",
+  "standards": [
+    "CCSDS 876.0-B-1",
+    "CCSDS 660.0-B-2",
+    "CCSDS 133.0-B-2",
+    "CCSDS 301.0-B-4"
+  ]
+}

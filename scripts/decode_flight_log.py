@@ -26,10 +26,13 @@ device gave up (host stopped reading, or the port closed).
 """
 
 import argparse
+import csv
+import re
 import struct
 import sys
 import time
 import os
+import zlib
 
 _SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
 if _SCRIPTS_DIR not in sys.path:
@@ -39,6 +42,11 @@ from _rc_test_common import (  # noqa: E402
     find_target_port,
     open_classified_port,
     TARGET_VEHICLE_ANY,
+)
+from log_format3_spec_gen import (  # noqa: E402
+    APID_SPECS,
+    LOG_EVENT_NAMES as V3_EVENT_NAMES,
+    decode_space_packet_sdu,
 )
 
 # ---------------------------------------------------------------------------
@@ -504,6 +512,367 @@ def serial_interactive(port, output_path: str | None = None,
 
 
 # ---------------------------------------------------------------------------
+# SPG1 Page Log Decoder (Formats 1, 2, and 3 CCSDS Space Packets)
+# ---------------------------------------------------------------------------
+
+SPG1_PAGE_BYTES = 256
+SPG1_HEADER_BYTES = 12
+SPG1_TRAILER_BYTES = 8
+SPG1_PAYLOAD_BYTES = SPG1_PAGE_BYTES - SPG1_HEADER_BYTES - SPG1_TRAILER_BYTES
+SPG1_MAGIC = 0x31475053  # "SPG1" little-endian
+SPG1_VERSIONS = (1, 2, 3)
+SPG1_ERASED = b"\xff" * SPG1_PAGE_BYTES
+
+SPG1_LEGACY_RECORDS = {
+    1: {
+        1: ("session", "<IBBHHB"),
+        2: ("imu", "<Ihhhhhhh"),
+        3: ("baro", "<Iff"),
+        4: ("mag", "<Ihhh"),
+        5: ("status", "<III"),
+    },
+    2: {
+        1: ("session", "<IBBBBBBBBBHI"),
+        2: ("imu", "<IHhhhhhhh"),
+        3: ("baro", "<Iff"),
+        4: ("mag", "<Ihhh"),
+        5: ("status", "<IIIIIIHBHH"),
+        6: ("trigger", "<IBHI"),
+    },
+}
+
+ACCEL_LSB_PER_G = [16384.0, 8192.0, 4096.0, 2048.0]
+GYRO_LSB_PER_DPS = [131.0, 65.5, 32.8, 16.4]
+IMU_TEMP_SENS = 333.87
+IMU_TEMP_OFFSET_C = 21.0
+MAG_UT_PER_LSB = 0.15
+
+SPG1_CSV_COLUMNS = [
+    "session", "page_seq", "format", "page_flags", "apid", "packet_name",
+    "seq_count", "t_s", "cuc_l1_tai_s",
+    "imu_sample", "ax_g", "ay_g", "az_g", "gx_dps", "gy_dps", "gz_dps",
+    "pressure_pa", "baro_temp_c",
+    "mx_ut", "my_ut", "mz_ut",
+    "event_id", "event_name", "event_d0", "event_d1", "event_d2", "event_d3",
+    "flight_state", "health", "baro_alt_m", "battery_mv",
+    "i2c_errors", "dropped_records", "imu_gaps",
+    "flash_prog_max_us", "core0_wcet_max_us", "fault_mask", "logger_state",
+    "fw_git_hash", "reset_reason", "imu_odr_hz", "baro_hz",
+]
+
+
+def is_spg1_stream(data: bytes) -> bool:
+    """True if binary buffer looks like 256-byte SPG1 pages (or erased prefix + SPG1)."""
+    if len(data) < SPG1_PAGE_BYTES or (len(data) % SPG1_PAGE_BYTES) != 0:
+        return False
+    for off in range(0, min(len(data), SPG1_PAGE_BYTES * 64), SPG1_PAGE_BYTES):
+        page = data[off:off + SPG1_PAGE_BYTES]
+        if page == SPG1_ERASED:
+            continue
+        magic = struct.unpack_from("<I", page, 0)[0]
+        return magic == SPG1_MAGIC
+    return False
+
+
+def spg1_page_valid(page: bytes) -> bool:
+    if len(page) != SPG1_PAGE_BYTES:
+        return False
+    magic, version = struct.unpack_from("<IB", page, 0)
+    used, _count, crc = struct.unpack_from("<HHI", page, SPG1_PAGE_BYTES - SPG1_TRAILER_BYTES)
+    return (
+        magic == SPG1_MAGIC
+        and version in SPG1_VERSIONS
+        and used <= SPG1_PAYLOAD_BYTES
+        and crc == (zlib.crc32(page[:SPG1_PAGE_BYTES - 4]) & 0xFFFFFFFF)
+    )
+
+
+def _spg1_is_torn(pages: list[bytes], index: int) -> bool:
+    """A bad page is torn if no later valid page exists or the next one starts seq 0."""
+    for page in pages[index + 1:]:
+        if page == SPG1_ERASED:
+            continue
+        return spg1_page_valid(page) and struct.unpack_from("<I", page, 8)[0] == 0
+    return True
+
+
+def parse_logdump_text(text: str) -> bytes | None:
+    """Parse Tiny 2350 'LOGDUMP BEGIN ... LOGDUMP END' hex dump text, if present."""
+    if "LOGDUMP BEGIN" not in text:
+        return None
+    begin = None
+    end = None
+    chunks: dict[int, bytes] = {}
+    line_re = re.compile(r"^([0-9A-Fa-f]{6}):([0-9A-Fa-f]+)\s*$")
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if line.startswith("LOGDUMP BEGIN"):
+            begin = dict(kv.split("=") for kv in line.split()[2:])
+            chunks = {}
+            end = None
+        elif line.startswith("LOGDUMP END") and begin is not None:
+            end = dict(kv.split("=") for kv in line.split()[2:])
+        elif begin is not None and end is None:
+            m = line_re.match(line)
+            if m:
+                chunks[int(m.group(1), 16)] = bytes.fromhex(m.group(2))
+    if begin is None or end is None:
+        raise ValueError("Incomplete LOGDUMP BEGIN/END block")
+    start = int(begin["offset"], 16)
+    length = int(begin["length"])
+    data = bytearray()
+    for off in sorted(chunks):
+        if off != start + len(data):
+            raise ValueError(f"Gap in LOGDUMP at 0x{start + len(data):06X}")
+        data += chunks[off]
+    out = bytes(data[:length])
+    if len(out) != length or int(end["length"]) != length:
+        raise ValueError(f"LOGDUMP length mismatch: {len(out)} vs {length}")
+    if (zlib.crc32(out) & 0xFFFFFFFF) != int(end["crc32"], 16):
+        raise ValueError("LOGDUMP CRC-32 mismatch")
+    return out
+
+
+def decode_spg1_pages(
+    data: bytes,
+    output_path: str | None = None,
+    ccsds_out_path: str | None = None,
+) -> dict:
+    """Decode SPG1 pages (Formats 1, 2, and 3) into SI rows and optional .ccsds stream."""
+    stats = {
+        "valid_pages": 0,
+        "erased_pages": 0,
+        "torn_pages": 0,
+        "bad_pages": 0,
+        "packets": 0,
+        "rows": 0,
+        "sessions": {},
+    }
+    ctx = {"accel_fs": 3, "gyro_fs": 3}
+    rows: list[dict] = []
+    ccsds_stream = bytearray()
+
+    pages = [
+        data[i:i + SPG1_PAGE_BYTES]
+        for i in range(0, len(data) - SPG1_PAGE_BYTES + 1, SPG1_PAGE_BYTES)
+    ]
+
+    for idx, page in enumerate(pages):
+        if page == SPG1_ERASED:
+            stats["erased_pages"] += 1
+            continue
+        if not spg1_page_valid(page):
+            kind = "torn_pages" if _spg1_is_torn(pages, idx) else "bad_pages"
+            stats[kind] += 1
+            print(f"warning: {kind[:-6]} page at index {idx} skipped", file=sys.stderr)
+            continue
+
+        _magic, fmt, pflags, session, seq = struct.unpack_from("<IBBHI", page, 0)
+        used, count, _crc = struct.unpack_from(
+            "<HHI", page, SPG1_PAGE_BYTES - SPG1_TRAILER_BYTES
+        )
+        stats["valid_pages"] += 1
+        sess = stats["sessions"].setdefault(
+            session, {"pages": 0, "packets": 0, "imu_samples": 0, "baro": 0, "events": 0, "format": fmt}
+        )
+        sess["pages"] += 1
+
+        pos = SPG1_HEADER_BYTES
+        stop = SPG1_HEADER_BYTES + used
+
+        if fmt in (1, 2):
+            for _ in range(count):
+                if pos >= stop:
+                    break
+                tag = page[pos]
+                if tag not in SPG1_LEGACY_RECORDS[fmt]:
+                    stats["bad_pages"] += 1
+                    break
+                name, rfmt = SPG1_LEGACY_RECORDS[fmt][tag]
+                vals = struct.unpack_from(rfmt, page, pos + 1)
+                pos += 1 + struct.calcsize(rfmt)
+                row = {
+                    "session": session,
+                    "page_seq": seq,
+                    "format": fmt,
+                    "page_flags": pflags,
+                    "packet_name": name,
+                    "t_s": f"{vals[0] / 1e6:.6f}",
+                }
+                if name == "session" and fmt == 2:
+                    ctx["accel_fs"], ctx["gyro_fs"] = vals[3], vals[4]
+                elif name == "imu":
+                    a_lsb = ACCEL_LSB_PER_G[ctx["accel_fs"] & 3]
+                    g_lsb = GYRO_LSB_PER_DPS[ctx["gyro_fs"] & 3]
+                    accel = vals[2:5] if fmt == 2 else vals[1:4]
+                    gyro = vals[5:8] if fmt == 2 else vals[4:7]
+                    row.update(
+                        imu_sample=vals[1] if fmt == 2 else "",
+                        ax_g=f"{accel[0] / a_lsb:.5f}",
+                        ay_g=f"{accel[1] / a_lsb:.5f}",
+                        az_g=f"{accel[2] / a_lsb:.5f}",
+                        gx_dps=f"{gyro[0] / g_lsb:.4f}",
+                        gy_dps=f"{gyro[1] / g_lsb:.4f}",
+                        gz_dps=f"{gyro[2] / g_lsb:.4f}",
+                    )
+                    sess["imu_samples"] += 1
+                elif name == "baro":
+                    row.update(pressure_pa=f"{vals[1]:.2f}", baro_temp_c=f"{vals[2]:.3f}")
+                    sess["baro"] += 1
+                rows.append(row)
+                stats["packets"] += 1
+                sess["packets"] += 1
+            continue
+
+        # Format 3: CCSDS 133.0-B-2 Space Packets packed sequentially
+        for _ in range(count):
+            if pos + 7 > stop:
+                stats["bad_pages"] += 1
+                break
+            w0, w1, data_len = struct.unpack_from(">HHH", page, pos)
+            pkt_total = 6 + data_len + 1
+            if pos + pkt_total > stop:
+                stats["bad_pages"] += 1
+                break
+            raw_pkt = page[pos:pos + pkt_total]
+            pos += pkt_total
+            ccsds_stream.extend(raw_pkt)
+
+            apid = w0 & 0x07FF
+            seq_count = w1 & 0x3FFF
+            sdu = raw_pkt[6:]
+            pname, fields = decode_space_packet_sdu(apid, sdu)
+            t_s = (
+                fields["cuc_l2_coarse_s"] + (fields["cuc_l2_fine"] / 65536.0)
+                if "cuc_l2_coarse_s" in fields
+                else 0.0
+            )
+            stats["packets"] += 1
+            sess["packets"] += 1
+
+            base_row = {
+                "session": session,
+                "page_seq": seq,
+                "format": fmt,
+                "page_flags": pflags,
+                "apid": f"0x{apid:03X}",
+                "packet_name": pname,
+                "seq_count": seq_count,
+                "t_s": f"{t_s:.6f}",
+            }
+            if apid == 0x010:
+                ctx["accel_fs"] = fields["sess_accel_fs_sel"]
+                ctx["gyro_fs"] = fields["sess_gyro_fs_sel"]
+                base_row.update(
+                    cuc_l1_tai_s=fields["sess_cuc_l1_tai_epoch_s"],
+                    fw_git_hash=f"0x{fields['sess_fw_git_hash']:08X}",
+                    reset_reason=f"0x{fields['sess_reset_reason']:08X}",
+                    imu_odr_hz=fields["sess_imu_odr_hz"],
+                    baro_hz=fields["sess_baro_hz"],
+                )
+                rows.append(base_row)
+            elif apid == 0x011:
+                a_lsb = ACCEL_LSB_PER_G[ctx["accel_fs"] & 3]
+                g_lsb = GYRO_LSB_PER_DPS[ctx["gyro_fs"] & 3]
+                period_s = fields["imu_period_us"] / 1e6
+                cur_seq = fields["imu_first_sample_seq"]
+                cur_t = t_s
+                for s_idx, item in enumerate(fields["imu_samples"]):
+                    if s_idx > 0:
+                        dticks = max(1, item["delta_ticks"])
+                        cur_t += dticks * period_s
+                        cur_seq = (cur_seq + dticks) & 0xFFFF
+                    r = dict(base_row)
+                    r.update(
+                        t_s=f"{cur_t:.6f}",
+                        imu_sample=cur_seq,
+                        ax_g=f"{item['ax'] / a_lsb:.5f}",
+                        ay_g=f"{item['ay'] / a_lsb:.5f}",
+                        az_g=f"{item['az'] / a_lsb:.5f}",
+                        gx_dps=f"{item['gx'] / g_lsb:.4f}",
+                        gy_dps=f"{item['gy'] / g_lsb:.4f}",
+                        gz_dps=f"{item['gz'] / g_lsb:.4f}",
+                    )
+                    rows.append(r)
+                    sess["imu_samples"] += 1
+            elif apid == 0x012:
+                base_row.update(
+                    pressure_pa=f"{fields['baro_pressure_pa']:.2f}",
+                    baro_temp_c=f"{fields['baro_temp_c']:.3f}",
+                )
+                rows.append(base_row)
+                sess["baro"] += 1
+            elif apid == 0x013:
+                base_row.update(
+                    mx_ut=f"{fields['mag_raw_x'] * MAG_UT_PER_LSB:.2f}",
+                    my_ut=f"{fields['mag_raw_y'] * MAG_UT_PER_LSB:.2f}",
+                    mz_ut=f"{fields['mag_raw_z'] * MAG_UT_PER_LSB:.2f}",
+                )
+                rows.append(base_row)
+            elif apid == 0x014:
+                base_row.update(
+                    i2c_errors=fields["status_i2c_errors"],
+                    dropped_records=fields["status_dropped_records"],
+                    imu_gaps=fields["status_imu_gaps"],
+                    flash_prog_max_us=fields["status_flash_prog_max_us"],
+                    core0_wcet_max_us=fields["status_core0_wcet_max_us"],
+                    fault_mask=f"0x{fields['status_fault_mask']:02X}",
+                    logger_state=fields["status_logger_state"],
+                )
+                rows.append(base_row)
+            elif apid == 0x015:
+                ev_id = fields["event_id"]
+                base_row.update(
+                    event_id=ev_id,
+                    event_name=V3_EVENT_NAMES.get(ev_id, f"UNKNOWN_{ev_id}"),
+                    event_d0=fields["event_d0"],
+                    event_d1=fields["event_d1"],
+                    event_d2=fields["event_d2"],
+                    event_d3=fields["event_d3"],
+                )
+                rows.append(base_row)
+                sess["events"] += 1
+            elif apid == 0x001:
+                base_row.update(
+                    cuc_l1_tai_s=fields["cuc_l1_tai_s"],
+                    flight_state=fields["flight_state"],
+                    health=f"0x{fields['health']:02X}",
+                    baro_alt_m=f"{fields['baro_alt_mm'] / 1000.0:.3f}",
+                    battery_mv=fields["battery_mv"],
+                )
+                rows.append(base_row)
+            else:
+                rows.append(base_row)
+
+    stats["rows"] = len(rows)
+    if output_path:
+        with open(output_path, "w", newline="", encoding="utf-8") as f:
+            writer = csv.DictWriter(f, fieldnames=SPG1_CSV_COLUMNS)
+            writer.writeheader()
+            for r in rows:
+                writer.writerow(r)
+        print(f"Wrote {len(rows)} SPG1 rows to {output_path}")
+
+    if ccsds_out_path:
+        with open(ccsds_out_path, "wb") as f:
+            f.write(ccsds_stream)
+        print(f"Wrote {len(ccsds_stream)} bytes raw CCSDS Space Packets to {ccsds_out_path}")
+
+    print(
+        f"SPG1: {stats['valid_pages']} valid pages, {stats['erased_pages']} erased, "
+        f"{stats['torn_pages']} torn, {stats['bad_pages']} bad, "
+        f"{stats['packets']} packets, {stats['rows']} CSV rows"
+    )
+    for sid, sinfo in sorted(stats["sessions"].items()):
+        print(
+            f"  session {sid} (fmt v{sinfo['format']}): {sinfo['pages']} pages, "
+            f"{sinfo['packets']} pkts, {sinfo['imu_samples']} IMU, "
+            f"{sinfo['baro']} baro, {sinfo['events']} events"
+        )
+    return stats
+
+
+# ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
 
@@ -519,9 +888,11 @@ def main():
     parser.add_argument('--flight', type=int,
                         help='Download and decode flight N from device')
     parser.add_argument('--decode', metavar='FILE',
-                        help='Decode a binary file offline')
+                        help='Decode a binary SPG1/PCM or LOGDUMP text file offline')
     parser.add_argument('--output', '-o', metavar='FILE',
                         help='Output CSV path')
+    parser.add_argument('--ccsds-out', metavar='FILE',
+                        help='Export raw concatenated CCSDS Space Packets (.ccsds) for Yamcs')
     parser.add_argument('--raw', metavar='FILE',
                         help='Save raw binary to file (with --flight)')
 
@@ -533,7 +904,14 @@ def main():
             sys.exit(1)
         with open(args.decode, 'rb') as f:
             data = f.read()
+        if b'LOGDUMP BEGIN' in data:
+            parsed = parse_logdump_text(data.decode('utf-8', errors='replace'))
+            if parsed is not None:
+                data = parsed
         print(f"Decoding {len(data)} bytes from {args.decode}")
+        if is_spg1_stream(data):
+            stats = decode_spg1_pages(data, args.output, args.ccsds_out)
+            sys.exit(0 if stats['bad_pages'] == 0 else 1)
         good, corrupt = decode_binary(data, args.output)
         sys.exit(0 if corrupt == 0 else 1)
 

@@ -1,0 +1,482 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  SPDX-License-Identifier: GPL-3.0-or-later
+  Copyright (c) 2026 Rocket Chip Project
+
+  Single-source CCSDS 876.0-B-1 SEDS XML PackageFile for all Rocket-Chip
+  Space Packets (133.0-B-2) across RF downlink/uplink (0x001, 0x002, 0x003,
+  0x006) and Format 3 onboard flight logs (0x010..0x016).
+  Transformed offline by tools/eds_codegen/gen_eds.py into:
+    1) Flat big-endian C++20 codecs (src/logging/log_ccsds_codecs_gen.{h,cpp})
+    2) CCSDS 660.0-B-2 XTCE 1.2 MDB (docs/gcs/yamcs/mdb/rocketchip.xml)
+    3) Python host decoder specs (scripts/log_format3_spec_gen.py)
+  Follows CCSDS 870.0-G-1 §3.2.3 & §6.3.5.2 (software SEDS without behavior).
+-->
+<PackageFile xmlns="http://www.ccsds.org/schema/sois/seds"
+             xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <Package name="RocketChip"
+           shortDescription="Rocket-Chip CCSDS Space Packet Mission Database (RF + Format 3 Flight Log)">
+    <DataTypeSet>
+
+      <!-- =================================================================
+           Primitive Encoded Scalar Types (876.0-B-1 §3.7, Big-Endian)
+           ================================================================= -->
+      <IntegerDataType name="UInt1" shortDescription="1-bit unsigned integer">
+        <IntegerDataEncoding encoding="unsigned" sizeInBits="1" byteOrder="bigEndian"/>
+        <Range><MinMaxRange rangeType="inclusiveMinInclusiveMax" min="0" max="1"/></Range>
+      </IntegerDataType>
+      <IntegerDataType name="UInt2" shortDescription="2-bit unsigned integer">
+        <IntegerDataEncoding encoding="unsigned" sizeInBits="2" byteOrder="bigEndian"/>
+        <Range><MinMaxRange rangeType="inclusiveMinInclusiveMax" min="0" max="3"/></Range>
+      </IntegerDataType>
+      <IntegerDataType name="UInt3" shortDescription="3-bit unsigned integer">
+        <IntegerDataEncoding encoding="unsigned" sizeInBits="3" byteOrder="bigEndian"/>
+        <Range><MinMaxRange rangeType="inclusiveMinInclusiveMax" min="0" max="7"/></Range>
+      </IntegerDataType>
+      <IntegerDataType name="UInt11" shortDescription="11-bit unsigned integer (CCSDS APID)">
+        <IntegerDataEncoding encoding="unsigned" sizeInBits="11" byteOrder="bigEndian"/>
+        <Range><MinMaxRange rangeType="inclusiveMinInclusiveMax" min="0" max="2047"/></Range>
+      </IntegerDataType>
+      <IntegerDataType name="UInt14" shortDescription="14-bit unsigned integer (CCSDS Sequence Count)">
+        <IntegerDataEncoding encoding="unsigned" sizeInBits="14" byteOrder="bigEndian"/>
+        <Range><MinMaxRange rangeType="inclusiveMinInclusiveMax" min="0" max="16383"/></Range>
+      </IntegerDataType>
+
+      <IntegerDataType name="UInt8" shortDescription="Unsigned 8-bit integer">
+        <IntegerDataEncoding encoding="unsigned" sizeInBits="8" byteOrder="bigEndian"/>
+        <Range><MinMaxRange rangeType="inclusiveMinInclusiveMax" min="0" max="255"/></Range>
+      </IntegerDataType>
+      <IntegerDataType name="Int8" shortDescription="Signed 8-bit twos-complement integer">
+        <IntegerDataEncoding encoding="twosComplement" sizeInBits="8" byteOrder="bigEndian"/>
+        <Range><MinMaxRange rangeType="inclusiveMinInclusiveMax" min="-128" max="127"/></Range>
+      </IntegerDataType>
+      <IntegerDataType name="UInt16" shortDescription="Unsigned 16-bit big-endian integer">
+        <IntegerDataEncoding encoding="unsigned" sizeInBits="16" byteOrder="bigEndian"/>
+        <Range><MinMaxRange rangeType="inclusiveMinInclusiveMax" min="0" max="65535"/></Range>
+      </IntegerDataType>
+      <IntegerDataType name="Int16" shortDescription="Signed 16-bit big-endian integer">
+        <IntegerDataEncoding encoding="twosComplement" sizeInBits="16" byteOrder="bigEndian"/>
+        <Range><MinMaxRange rangeType="inclusiveMinInclusiveMax" min="-32768" max="32767"/></Range>
+      </IntegerDataType>
+      <IntegerDataType name="UInt32" shortDescription="Unsigned 32-bit big-endian integer">
+        <IntegerDataEncoding encoding="unsigned" sizeInBits="32" byteOrder="bigEndian"/>
+        <Range><MinMaxRange rangeType="inclusiveMinInclusiveMax" min="0" max="4294967295"/></Range>
+      </IntegerDataType>
+      <IntegerDataType name="Int32" shortDescription="Signed 32-bit big-endian integer">
+        <IntegerDataEncoding encoding="twosComplement" sizeInBits="32" byteOrder="bigEndian"/>
+        <Range><MinMaxRange rangeType="inclusiveMinInclusiveMax" min="-2147483648" max="2147483647"/></Range>
+      </IntegerDataType>
+      <FloatDataType name="Float32" shortDescription="IEEE-754 2008 binary32 big-endian">
+        <FloatDataEncoding encodingAndPrecision="IEEE754_2008_single" sizeInBits="32" byteOrder="bigEndian"/>
+        <Range><PrecisionRange>single</PrecisionRange></Range>
+      </FloatDataType>
+
+      <!-- =================================================================
+           Enumerated Types (876.0-B-1 §3.7.14)
+           ================================================================= -->
+      <EnumeratedDataType name="AckResultEnum" shortDescription="Command ACK execution result">
+        <IntegerDataEncoding encoding="unsigned" sizeInBits="8" byteOrder="bigEndian"/>
+        <EnumerationList>
+          <Enumeration label="ACCEPTED" value="0"/>
+          <Enumeration label="DENIED" value="1"/>
+          <Enumeration label="FAILED" value="2"/>
+        </EnumerationList>
+      </EnumeratedDataType>
+
+      <EnumeratedDataType name="AckPayloadKindEnum" shortDescription="Command ACK trailing sub-payload discriminant">
+        <IntegerDataEncoding encoding="unsigned" sizeInBits="8" byteOrder="bigEndian"/>
+        <EnumerationList>
+          <Enumeration label="NONE" value="0"/>
+          <Enumeration label="RADIO_CONFIG" value="1"/>
+          <Enumeration label="TMINUS_ECHO" value="2"/>
+        </EnumerationList>
+      </EnumeratedDataType>
+
+      <EnumeratedDataType name="LogEventId" shortDescription="Discrete flight-log event identifiers (APID 0x015)">
+        <IntegerDataEncoding encoding="unsigned" sizeInBits="8" byteOrder="bigEndian"/>
+        <EnumerationList>
+          <Enumeration label="PYRO_FIRED_DROGUE" value="1" shortDescription="Drogue pyro fired"/>
+          <Enumeration label="PYRO_FIRED_MAIN" value="2" shortDescription="Main pyro fired"/>
+          <Enumeration label="ABORT_TRIGGERED" value="3" shortDescription="ABORT command accepted"/>
+          <Enumeration label="SAFE_MODE_ENTRY" value="4" shortDescription="Watchdog fault entered safe mode"/>
+          <Enumeration label="SAFE_MODE_EXIT" value="5" shortDescription="Recovered from safe mode"/>
+          <Enumeration label="PHASE_CHANGE" value="6" shortDescription="Flight phase transition"/>
+          <Enumeration label="CONFIDENCE_LOST" value="7" shortDescription="Confidence gate uncertain"/>
+          <Enumeration label="CONFIDENCE_RECOVERED" value="8" shortDescription="Confidence gate recovered"/>
+          <Enumeration label="TRIGGER_FIRED" value="9" shortDescription="Logger trigger fired (source + pretrigger count)"/>
+          <Enumeration label="I2C_BUS_ERROR" value="10" shortDescription="Core 1 I2C/IMU bus error threshold"/>
+          <Enumeration label="IMU_REINIT" value="11" shortDescription="Core 1 IMU re-init executed"/>
+          <Enumeration label="OPENING_SHOCK" value="12" shortDescription="Chute opening shock detected (response ms)"/>
+          <Enumeration label="RESET_RECOVERED" value="13" shortDescription="Mid-flight reboot recovered via scratch"/>
+          <Enumeration label="LOG_FULL" value="14" shortDescription="Log media reached full-stop limit"/>
+          <Enumeration label="LOG_STOPPED" value="15" shortDescription="Post-landing or manual stop closed session"/>
+        </EnumerationList>
+      </EnumeratedDataType>
+
+      <!-- =================================================================
+           Reusable Aggregate Element (IMU Raw Sample inside APID 0x011)
+           ================================================================= -->
+      <ContainerDataType name="ImuRawSample" abstract="true"
+                         shortDescription="One raw int16 IMU sample inside LogImuBatchTm (13 B)">
+        <EntryList>
+          <Entry name="delta_ticks" type="UInt8" shortDescription="Sample ticks since previous sample (nominal 1)"/>
+          <Entry name="ax" type="Int16" shortDescription="Raw accel X count"/>
+          <Entry name="ay" type="Int16" shortDescription="Raw accel Y count"/>
+          <Entry name="az" type="Int16" shortDescription="Raw accel Z count"/>
+          <Entry name="gx" type="Int16" shortDescription="Raw gyro X count"/>
+          <Entry name="gy" type="Int16" shortDescription="Raw gyro Y count"/>
+          <Entry name="gz" type="Int16" shortDescription="Raw gyro Z count"/>
+        </EntryList>
+      </ContainerDataType>
+
+      <!-- =================================================================
+           CCSDS 133.0-B-2 Space Packet Primary Header (6 B, Big-Endian)
+           ================================================================= -->
+      <ContainerDataType name="SpacePacket" abstract="true"
+                         shortDescription="CCSDS 133.0-B-2 Space Packet Primary Header">
+        <EntryList>
+          <Entry name="ccsds_version" type="UInt3"/>
+          <Entry name="ccsds_type" type="UInt1" shortDescription="0 = TM (telemetry), 1 = TC (telecommand)"/>
+          <Entry name="ccsds_sec_hdr_flag" type="UInt1" shortDescription="1 = secondary header present (CUC L2)"/>
+          <Entry name="ccsds_apid" type="UInt11"/>
+          <Entry name="ccsds_seq_flags" type="UInt2"/>
+          <Entry name="ccsds_seq_count" type="UInt14"/>
+          <Entry name="ccsds_data_len" type="UInt16" unit="octets"
+                 shortDescription="Packet data field length minus 1 (133.0-B-2 §4.1.3.5.3)"/>
+        </EntryList>
+      </ContainerDataType>
+
+      <!-- =================================================================
+           APID 0x001: NavTm (RF + Flight Log, 51 B SDU -> 57 B Space Packet)
+           ================================================================= -->
+      <ContainerDataType name="NavTm" baseType="SpacePacket"
+                         shortDescription="Navigation telemetry (APID 0x001, 51 B big-endian SDU)">
+        <ConstraintSet>
+          <ValueConstraint entry="ccsds_type" value="0"/>
+          <ValueConstraint entry="ccsds_sec_hdr_flag" value="1"/>
+          <ValueConstraint entry="ccsds_apid" value="1"/>
+        </ConstraintSet>
+        <EntryList>
+          <Entry name="cuc_l2_coarse_s" type="UInt32" unit="s"
+                 shortDescription="CCSDS 301.0-B-4 §3.2 CUC Level 2 (P=0x2E) coarse seconds (boot or MET)"/>
+          <Entry name="cuc_l2_fine" type="UInt16" unit="1/65536 s"
+                 shortDescription="CCSDS 301.0-B-4 §3.2 CUC Level 2 (P=0x2E) 16-bit fractional second"/>
+          <Entry name="q_w" type="Int16"/>
+          <Entry name="q_x" type="Int16"/>
+          <Entry name="q_y" type="Int16"/>
+          <Entry name="q_z" type="Int16"/>
+          <Entry name="lat_1e7" type="Int32" unit="1e-7 deg"/>
+          <Entry name="lon_1e7" type="Int32" unit="1e-7 deg"/>
+          <Entry name="alt_mm" type="Int32" unit="mm"/>
+          <Entry name="vel_n_cms" type="Int16" unit="cm/s"/>
+          <Entry name="vel_e_cms" type="Int16" unit="cm/s"/>
+          <Entry name="vel_d_cms" type="Int16" unit="cm/s"/>
+          <Entry name="baro_alt_mm" type="Int32" unit="mm"/>
+          <Entry name="baro_vvel_cms" type="Int16" unit="cm/s"/>
+          <Entry name="gps_speed_cms" type="UInt16" unit="cm/s"/>
+          <Entry name="gps_fix_sats" type="UInt8"/>
+          <Entry name="flight_state" type="UInt8"/>
+          <Entry name="health" type="UInt8"/>
+          <Entry name="temperature_c" type="Int8" unit="degC"/>
+          <Entry name="battery_mv" type="UInt16" unit="mV"/>
+          <Entry name="flags" type="UInt8"
+                 shortDescription="[0]=zupt [1]=met_mission [2]=tai_correlated [3]=met_days"/>
+          <Entry name="cuc_l1_tai_s" type="UInt32" unit="s"
+                 shortDescription="CCSDS 301.0-B-4 §3.2 CUC Level 1 (P=0x1C) TAI s since 1958-01-01 (0 if uncorrelated)"/>
+        </EntryList>
+      </ContainerDataType>
+
+      <!-- =================================================================
+           APID 0x002: DiagTm (RF + Flight Log, 37 B SDU -> 43 B Space Packet)
+           ================================================================= -->
+      <ContainerDataType name="DiagTm" baseType="SpacePacket"
+                         shortDescription="Link &amp; time correlation diagnostics (APID 0x002, 37 B big-endian SDU)">
+        <ConstraintSet>
+          <ValueConstraint entry="ccsds_type" value="0"/>
+          <ValueConstraint entry="ccsds_sec_hdr_flag" value="1"/>
+          <ValueConstraint entry="ccsds_apid" value="2"/>
+        </ConstraintSet>
+        <EntryList>
+          <Entry name="cuc_l2_coarse_s" type="UInt32" unit="s"/>
+          <Entry name="cuc_l2_fine" type="UInt16" unit="1/65536 s"/>
+          <Entry name="diag_flags" type="UInt8"
+                 shortDescription="[0]=fsk [1]=tai [2]=td_synced [3]=tx_tag_valid [4]=rx_tag_valid"/>
+          <Entry name="diag_tx_rate_idx" type="UInt8"/>
+          <Entry name="diag_rx_rate_idx" type="UInt8"/>
+          <Entry name="diag_last_tx_fsn" type="UInt8"/>
+          <Entry name="diag_last_rx_fsn" type="UInt8"/>
+          <Entry name="diag_last_rssi_dbm" type="Int16" unit="dBm"/>
+          <Entry name="diag_last_fei_hz" type="Int32" unit="Hz"/>
+          <Entry name="diag_tx_tag_coarse_s" type="UInt32" unit="s"/>
+          <Entry name="diag_tx_tag_fine" type="UInt16" unit="1/65536 s"/>
+          <Entry name="diag_rx_tag_coarse_s" type="UInt32" unit="s"/>
+          <Entry name="diag_rx_tag_fine" type="UInt16" unit="1/65536 s"/>
+          <Entry name="diag_corr_err_us" type="Int32" unit="us"/>
+          <Entry name="diag_time_dist_rx_count" type="UInt16"/>
+          <Entry name="diag_rx_crc_errors" type="UInt16"/>
+        </EntryList>
+      </ContainerDataType>
+
+      <!-- =================================================================
+           APID 0x006: CmdAckTm + Typed Sub-Payloads (6 / 12 / 14 B SDU)
+           ================================================================= -->
+      <ContainerDataType name="CmdAckTm" baseType="SpacePacket"
+                         shortDescription="Command execution ACK base (APID 0x006)">
+        <ConstraintSet>
+          <ValueConstraint entry="ccsds_type" value="0"/>
+          <ValueConstraint entry="ccsds_sec_hdr_flag" value="0"/>
+          <ValueConstraint entry="ccsds_apid" value="6"/>
+        </ConstraintSet>
+        <EntryList>
+          <Entry name="ack_cmd_seq" type="UInt8"/>
+          <Entry name="ack_cmd_id" type="UInt16"/>
+          <Entry name="ack_result" type="AckResultEnum"/>
+          <Entry name="ack_reject_reason" type="UInt8"/>
+          <Entry name="ack_payload_kind" type="AckPayloadKindEnum"/>
+        </EntryList>
+      </ContainerDataType>
+
+      <ContainerDataType name="CmdAckNone" baseType="CmdAckTm"
+                         shortDescription="Command ACK with no trailing payload (6 B SDU)">
+        <ConstraintSet>
+          <ValueConstraint entry="ack_payload_kind" value="NONE"/>
+        </ConstraintSet>
+        <EntryList/>
+      </ContainerDataType>
+
+      <ContainerDataType name="CmdAckRadioConfig" baseType="CmdAckTm"
+                         shortDescription="QUERY_RADIO_CONFIG typed ACK payload (12 B SDU)">
+        <ConstraintSet>
+          <ValueConstraint entry="ack_payload_kind" value="RADIO_CONFIG"/>
+        </ConstraintSet>
+        <EntryList>
+          <Entry name="ack_bw_khz" type="UInt16" unit="kHz"/>
+          <Entry name="ack_nav_hz" type="UInt8" unit="Hz"/>
+          <Entry name="ack_sf" type="UInt8"/>
+          <Entry name="ack_cr" type="UInt8"/>
+          <Entry name="ack_power_dbm" type="UInt8" unit="dBm"/>
+        </EntryList>
+      </ContainerDataType>
+
+      <ContainerDataType name="CmdAckTMinus" baseType="CmdAckTm"
+                         shortDescription="T-minus appointment typed ACK payload (14 B SDU)">
+        <ConstraintSet>
+          <ValueConstraint entry="ack_payload_kind" value="TMINUS_ECHO"/>
+        </ConstraintSet>
+        <EntryList>
+          <Entry name="ack_tminus_accepted_sod" type="UInt32" unit="s"/>
+          <Entry name="ack_tminus_vehicle_now_sod" type="UInt32" unit="s"/>
+        </EntryList>
+      </ContainerDataType>
+
+      <!-- =================================================================
+           APID 0x003: CmdTcInspect (TC wire inspection container, 24 B SDU)
+           ================================================================= -->
+      <ContainerDataType name="CmdTcInspect" baseType="SpacePacket"
+                         shortDescription="Telecommand wire inspection container (APID 0x003, 24 B SDU)">
+        <ConstraintSet>
+          <ValueConstraint entry="ccsds_type" value="1"/>
+          <ValueConstraint entry="ccsds_sec_hdr_flag" value="0"/>
+          <ValueConstraint entry="ccsds_apid" value="3"/>
+        </ConstraintSet>
+        <EntryList>
+          <Entry name="tc_cmd_id" type="UInt16"/>
+          <Entry name="tc_cmd_seq" type="UInt8"/>
+          <Entry name="tc_reserved" type="UInt8"/>
+          <Entry name="tc_p1" type="Float32"/>
+          <Entry name="tc_p2" type="Float32"/>
+          <Entry name="tc_p3" type="Float32"/>
+          <Entry name="tc_p4" type="Float32"/>
+          <Entry name="tc_p5" type="Float32"/>
+        </EntryList>
+      </ContainerDataType>
+
+      <!-- =================================================================
+           APID 0x010: LogSessionTm (38 B SDU -> 44 B Space Packet)
+           ================================================================= -->
+      <ContainerDataType name="LogSessionTm" baseType="SpacePacket"
+                         shortDescription="Format 3 flight-log session config &amp; TAI epoch anchor (APID 0x010)">
+        <ConstraintSet>
+          <ValueConstraint entry="ccsds_type" value="0"/>
+          <ValueConstraint entry="ccsds_sec_hdr_flag" value="1"/>
+          <ValueConstraint entry="ccsds_apid" value="16"/>
+        </ConstraintSet>
+        <EntryList>
+          <Entry name="cuc_l2_coarse_s" type="UInt32" unit="s"/>
+          <Entry name="cuc_l2_fine" type="UInt16" unit="1/65536 s"/>
+          <Entry name="sess_fw_git_hash" type="UInt32" shortDescription="First 32 bits of firmware git SHA"/>
+          <Entry name="sess_reset_reason" type="UInt32" shortDescription="RP2350 reset/watchdog/brownout flags"/>
+          <Entry name="sess_cuc_l1_tai_epoch_s" type="UInt32" unit="s"
+                 shortDescription="CUC L1 TAI anchor at session start (0 if uncorrelated)"/>
+          <Entry name="sess_board_id" type="UInt8"/>
+          <Entry name="sess_profile_id" type="UInt8"/>
+          <Entry name="sess_boot_flags" type="UInt8"
+                 shortDescription="[0]=watchdog [1]=tai_correlated [2]=unclean_recovery"/>
+          <Entry name="sess_sensors_mask" type="UInt8"
+                 shortDescription="[0]=imu [1]=baro [2]=mag [3]=gps [4]=radio"/>
+          <Entry name="sess_accel_fs_sel" type="UInt8" shortDescription="ICM-20948 ACCEL_FS_SEL (0..3)"/>
+          <Entry name="sess_gyro_fs_sel" type="UInt8" shortDescription="ICM-20948 GYRO_FS_SEL (0..3)"/>
+          <Entry name="sess_gyro_smplrt_div" type="UInt8"/>
+          <Entry name="sess_gyro_config1" type="UInt8"/>
+          <Entry name="sess_accel_smplrt_div1" type="UInt8"/>
+          <Entry name="sess_accel_smplrt_div2" type="UInt8"/>
+          <Entry name="sess_accel_config" type="UInt8"/>
+          <Entry name="sess_reserved" type="UInt8"/>
+          <Entry name="sess_baro_hz" type="UInt16" unit="Hz"/>
+          <Entry name="sess_fused_hz_x10" type="UInt16" unit="0.1 Hz"/>
+          <Entry name="sess_imu_odr_hz" type="UInt16" unit="Hz"/>
+          <Entry name="sess_log_flags" type="UInt16"
+                 shortDescription="[0]=log_diagnostics [1]=psram_fitted [2]=sd_backend"/>
+        </EntryList>
+      </ContainerDataType>
+
+      <!-- =================================================================
+           APID 0x011: LogImuBatchTm (12 + 13*N B SDU, N=1..14 -> <= 200 B)
+           ================================================================= -->
+      <ContainerDataType name="LogImuBatchTm" baseType="SpacePacket"
+                         shortDescription="Batched raw int16 IMU samples (APID 0x011, 1..14 samples/pkt)">
+        <ConstraintSet>
+          <ValueConstraint entry="ccsds_type" value="0"/>
+          <ValueConstraint entry="ccsds_sec_hdr_flag" value="1"/>
+          <ValueConstraint entry="ccsds_apid" value="17"/>
+        </ConstraintSet>
+        <EntryList>
+          <Entry name="cuc_l2_coarse_s" type="UInt32" unit="s"/>
+          <Entry name="cuc_l2_fine" type="UInt16" unit="1/65536 s"/>
+          <Entry name="imu_first_sample_seq" type="UInt16" shortDescription="Monotonic 16-bit IMU sample counter"/>
+          <Entry name="imu_period_us" type="UInt16" unit="us" shortDescription="Nominal IMU sample period"/>
+          <Entry name="imu_sample_count" type="UInt8" shortDescription="Number of ImuRawSample entries (1..14)"/>
+          <Entry name="imu_quality" type="UInt8"
+                 shortDescription="[0]=fifo_overflow [1]=i2c_gap [2]=accel_clip [3]=gyro_clip"/>
+          <ListEntry name="imu_samples" type="ImuRawSample"
+                     listLengthField="imu_sample_count" maxCount="14"
+                     shortDescription="Batched raw int16 IMU samples"/>
+        </EntryList>
+      </ContainerDataType>
+
+      <!-- =================================================================
+           APID 0x012: LogBaroTm (14 B SDU -> 20 B Space Packet)
+           ================================================================= -->
+      <ContainerDataType name="LogBaroTm" baseType="SpacePacket"
+                         shortDescription="Compensated DPS310 barometer sample (APID 0x012)">
+        <ConstraintSet>
+          <ValueConstraint entry="ccsds_type" value="0"/>
+          <ValueConstraint entry="ccsds_sec_hdr_flag" value="1"/>
+          <ValueConstraint entry="ccsds_apid" value="18"/>
+        </ConstraintSet>
+        <EntryList>
+          <Entry name="cuc_l2_coarse_s" type="UInt32" unit="s"/>
+          <Entry name="cuc_l2_fine" type="UInt16" unit="1/65536 s"/>
+          <Entry name="baro_pressure_pa" type="Float32" unit="Pa"/>
+          <Entry name="baro_temp_c" type="Float32" unit="degC"/>
+        </EntryList>
+      </ContainerDataType>
+
+      <!-- =================================================================
+           APID 0x013: LogMagTm (12 B SDU -> 18 B Space Packet)
+           ================================================================= -->
+      <ContainerDataType name="LogMagTm" baseType="SpacePacket"
+                         shortDescription="Raw AK09916 magnetometer sample (APID 0x013)">
+        <ConstraintSet>
+          <ValueConstraint entry="ccsds_type" value="0"/>
+          <ValueConstraint entry="ccsds_sec_hdr_flag" value="1"/>
+          <ValueConstraint entry="ccsds_apid" value="19"/>
+        </ConstraintSet>
+        <EntryList>
+          <Entry name="cuc_l2_coarse_s" type="UInt32" unit="s"/>
+          <Entry name="cuc_l2_fine" type="UInt16" unit="1/65536 s"/>
+          <Entry name="mag_raw_x" type="Int16"/>
+          <Entry name="mag_raw_y" type="Int16"/>
+          <Entry name="mag_raw_z" type="Int16"/>
+        </EntryList>
+      </ContainerDataType>
+
+      <!-- =================================================================
+           APID 0x014: LogStatusTm (44 B SDU -> 50 B Space Packet)
+           ================================================================= -->
+      <ContainerDataType name="LogStatusTm" baseType="SpacePacket"
+                         shortDescription="1 Hz logger, sensor, flash-stall &amp; WCET status (APID 0x014)">
+        <ConstraintSet>
+          <ValueConstraint entry="ccsds_type" value="0"/>
+          <ValueConstraint entry="ccsds_sec_hdr_flag" value="1"/>
+          <ValueConstraint entry="ccsds_apid" value="20"/>
+        </ConstraintSet>
+        <EntryList>
+          <Entry name="cuc_l2_coarse_s" type="UInt32" unit="s"/>
+          <Entry name="cuc_l2_fine" type="UInt16" unit="1/65536 s"/>
+          <Entry name="status_i2c_errors" type="UInt32"/>
+          <Entry name="status_dropped_records" type="UInt32"/>
+          <Entry name="status_imu_gaps" type="UInt32"/>
+          <Entry name="status_accel_overrange" type="UInt32"/>
+          <Entry name="status_gyro_overrange" type="UInt32"/>
+          <Entry name="status_i2c_recoveries" type="UInt16"/>
+          <Entry name="status_imu_reinits" type="UInt16"/>
+          <Entry name="status_baro_rejects" type="UInt16"/>
+          <Entry name="status_baro_settle" type="UInt16"/>
+          <Entry name="status_imu_temp_raw" type="Int16"/>
+          <Entry name="status_mcu_temp_c10" type="Int16" unit="0.1 degC"/>
+          <Entry name="status_flash_prog_max_us" type="UInt16" unit="us"/>
+          <Entry name="status_core0_wcet_max_us" type="UInt16" unit="us"/>
+          <Entry name="status_fault_mask" type="UInt8"/>
+          <Entry name="status_logger_state" type="UInt8"/>
+        </EntryList>
+      </ContainerDataType>
+
+      <!-- =================================================================
+           APID 0x015: LogEventTm (11 B SDU -> 17 B Space Packet)
+           ================================================================= -->
+      <ContainerDataType name="LogEventTm" baseType="SpacePacket"
+                         shortDescription="Discrete flight &amp; system event record (APID 0x015)">
+        <ConstraintSet>
+          <ValueConstraint entry="ccsds_type" value="0"/>
+          <ValueConstraint entry="ccsds_sec_hdr_flag" value="1"/>
+          <ValueConstraint entry="ccsds_apid" value="21"/>
+        </ConstraintSet>
+        <EntryList>
+          <Entry name="cuc_l2_coarse_s" type="UInt32" unit="s"/>
+          <Entry name="cuc_l2_fine" type="UInt16" unit="1/65536 s"/>
+          <Entry name="event_id" type="LogEventId"/>
+          <Entry name="event_d0" type="UInt8"/>
+          <Entry name="event_d1" type="UInt8"/>
+          <Entry name="event_d2" type="UInt8"/>
+          <Entry name="event_d3" type="UInt8"/>
+        </EntryList>
+      </ContainerDataType>
+
+      <!-- =================================================================
+           APID 0x016: LogDiagTier2Tm (58 B SDU -> 64 B Space Packet, Stage 17 IVP-135a)
+           ================================================================= -->
+      <ContainerDataType name="LogDiagTier2Tm" baseType="SpacePacket"
+                         shortDescription="Stage 17 IVP-135a opt-in diagnostic tier (APID 0x016, 58 B SDU)">
+        <ConstraintSet>
+          <ValueConstraint entry="ccsds_type" value="0"/>
+          <ValueConstraint entry="ccsds_sec_hdr_flag" value="1"/>
+          <ValueConstraint entry="ccsds_apid" value="22"/>
+        </ConstraintSet>
+        <EntryList>
+          <Entry name="cuc_l2_coarse_s" type="UInt32" unit="s"/>
+          <Entry name="cuc_l2_fine" type="UInt16" unit="1/65536 s"/>
+          <Entry name="t2_mahony_qw" type="Int16"/>
+          <Entry name="t2_mahony_qx" type="Int16"/>
+          <Entry name="t2_mahony_qy" type="Int16"/>
+          <Entry name="t2_mahony_qz" type="Int16"/>
+          <Entry name="t2_gyro_bias_x" type="Float32" unit="rad/s"/>
+          <Entry name="t2_gyro_bias_y" type="Float32" unit="rad/s"/>
+          <Entry name="t2_gyro_bias_z" type="Float32" unit="rad/s"/>
+          <Entry name="t2_zupt_still_flags" type="UInt16"/>
+          <Entry name="t2_conf_state" type="UInt8"/>
+          <Entry name="t2_last_snr_c4" type="Int8" unit="0.25 dB"/>
+          <Entry name="t2_eskf_mahony_div_cdeg" type="UInt16" unit="0.01 deg"/>
+          <Entry name="t2_last_rssi_dbm" type="Int16" unit="dBm"/>
+          <Entry name="t2_raw_accel_x" type="Float32" unit="m/s^2"/>
+          <Entry name="t2_raw_accel_y" type="Float32" unit="m/s^2"/>
+          <Entry name="t2_raw_accel_z" type="Float32" unit="m/s^2"/>
+          <Entry name="t2_cal_accel_x" type="Float32" unit="m/s^2"/>
+          <Entry name="t2_cal_accel_y" type="Float32" unit="m/s^2"/>
+          <Entry name="t2_cal_accel_z" type="Float32" unit="m/s^2"/>
+        </EntryList>
+      </ContainerDataType>
+
+    </DataTypeSet>
+  </Package>
+</PackageFile>

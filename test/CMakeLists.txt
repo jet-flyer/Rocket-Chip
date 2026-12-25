@@ -1151,9 +1151,27 @@ if(Python3_FOUND)
         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
     set_tests_properties(stars_radio_generated_files PROPERTIES LABELS "python")
 
-    # Step 4.4b: C++ rc_sdu_codecs -> Yamcs 660.0-B-2 XTCE parity + live Yamcs Docker oracle
+    # Step 4.4b + Phase 1 Logging SEDS: C++ codecs -> Yamcs 660.0-B-2 XTCE parity + live Yamcs oracle
+    add_executable(test_log_ccsds_codecs test_log_ccsds_codecs.cpp)
+    target_link_libraries(test_log_ccsds_codecs PRIVATE rc_log_ccsds GTest::gtest_main)
+    gtest_discover_tests(test_log_ccsds_codecs)
+
     add_executable(emit_sdu_vectors emit_sdu_vectors.cpp)
-    target_link_libraries(emit_sdu_vectors PRIVATE rc_telemetry Starcom::starcom)
+    target_link_libraries(emit_sdu_vectors PRIVATE rc_log_ccsds rc_telemetry Starcom::starcom)
+    target_compile_definitions(emit_sdu_vectors PRIVATE _CRT_SECURE_NO_WARNINGS)
+
+    add_test(NAME eds_codegen_check
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/eds_codegen/gen_eds.py --check
+        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+    add_test(NAME eds_codegen_tests
+        COMMAND ${Python3_EXECUTABLE} -m unittest discover -s ${CMAKE_SOURCE_DIR}/tools/eds_codegen -p "test_*.py" -v
+        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+    add_test(NAME scripts_decode_flight_log_v3
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/test_decode_flight_log_v3.py
+            --emitter $<TARGET_FILE:emit_sdu_vectors>
+        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+    set_tests_properties(eds_codegen_check eds_codegen_tests scripts_decode_flight_log_v3
+        PROPERTIES LABELS "python")
 
     add_executable(test_cs_stream_replay test_cs_stream_replay.cpp)
     target_link_libraries(test_cs_stream_replay PRIVATE Starcom::starcom GTest::gtest_main)

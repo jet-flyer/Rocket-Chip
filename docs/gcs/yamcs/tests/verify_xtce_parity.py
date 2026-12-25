@@ -101,6 +101,34 @@ def parse_xtce(xml_path: Path) -> tuple[dict, dict, dict]:
                 "bits": int(enc.attrib["sizeInBits"]),
                 "choices": choices,
             }
+        elif tag == "AggregateParameterType":
+            members: list[tuple[str, str]] = []
+            mlist = el.find("xtce:MemberList", XTCE_NS)
+            if mlist is not None:
+                for m in mlist.findall("xtce:Member", XTCE_NS):
+                    members.append((m.attrib["name"], m.attrib["typeRef"]))
+            types[name] = {
+                "kind": "aggregate",
+                "members": members,
+            }
+        elif tag == "ArrayParameterType":
+            elem_ref = el.attrib["arrayTypeRef"]
+            dim = el.find("xtce:DimensionList/xtce:Dimension", XTCE_NS)
+            assert dim is not None
+            end_el = dim.find("xtce:EndingIndex", XTCE_NS)
+            assert end_el is not None
+            dyn = end_el.find("xtce:DynamicValue", XTCE_NS)
+            assert dyn is not None
+            pref = dyn.find("xtce:ParameterInstanceRef", XTCE_NS)
+            assert pref is not None
+            adj = dyn.find("xtce:LinearAdjustment", XTCE_NS)
+            intercept = int(adj.attrib.get("intercept", "0")) if adj is not None else 0
+            types[name] = {
+                "kind": "array",
+                "elem_type": elem_ref,
+                "len_param": pref.attrib["parameterRef"],
+                "intercept": intercept,
+            }
 
     params: dict[str, str] = {}
     pset = tm.find("xtce:ParameterSet", XTCE_NS)
@@ -146,23 +174,39 @@ def decode_with_xtce(
     decoded: dict = {}
     raw_values: dict = {}
 
+    def read_type(tname: str):
+        t = types[tname]
+        if t["kind"] == "int":
+            assert t["byte_order"] == "mostSignificantByteFirst"
+            val = reader.read_int(t["bits"]) if t["signed"] else reader.read_uint(t["bits"])
+            return val, val
+        if t["kind"] == "float":
+            assert t["bits"] == 32 and t["byte_order"] == "mostSignificantByteFirst"
+            val = reader.read_float32_be()
+            return val, val
+        if t["kind"] == "enum":
+            raw = reader.read_uint(t["bits"])
+            return t["choices"].get(raw, str(raw)), raw
+        if t["kind"] == "aggregate":
+            obj = {}
+            for mname, mtype in t["members"]:
+                mval, _ = read_type(mtype)
+                obj[mname] = mval
+            return obj, obj
+        if t["kind"] == "array":
+            end_idx = int(raw_values[t["len_param"]]) + int(t["intercept"])
+            items = []
+            for _ in range(end_idx + 1):
+                ival, _ = read_type(t["elem_type"])
+                items.append(ival)
+            return items, items
+        raise AssertionError(f"Unsupported XTCE type kind: {t['kind']}")
+
     def read_entries(cname: str) -> None:
         for pname in containers[cname]["entries"]:
-            t = types[params[pname]]
-            if t["kind"] == "int":
-                assert t["byte_order"] == "mostSignificantByteFirst"
-                val = reader.read_int(t["bits"]) if t["signed"] else reader.read_uint(t["bits"])
-                decoded[pname] = val
-                raw_values[pname] = val
-            elif t["kind"] == "float":
-                assert t["bits"] == 32 and t["byte_order"] == "mostSignificantByteFirst"
-                val = reader.read_float32_be()
-                decoded[pname] = val
-                raw_values[pname] = val
-            elif t["kind"] == "enum":
-                raw = reader.read_uint(t["bits"])
-                raw_values[pname] = raw
-                decoded[pname] = t["choices"].get(raw, str(raw))
+            val, raw = read_type(params[pname])
+            decoded[pname] = val
+            raw_values[pname] = raw
 
     def matches(criteria: list[tuple[str, str]]) -> bool:
         for pref, want in criteria:
@@ -316,10 +360,10 @@ def main() -> int:
     if r.returncode != 0:
         return r.returncode
 
-    # 2. Emit live C++ Space Packet vectors
+    # 2. Emit live C++ Space Packet vectors (6 RF + 7 Format 3 log = 13)
     emitted = subprocess.check_output([str(args.emitter)], text=True)
     vectors = json.loads(emitted)["vectors"]
-    assert len(vectors) == 6, f"Expected 6 vectors, got {len(vectors)}"
+    assert len(vectors) == 13, f"Expected 13 vectors, got {len(vectors)}"
 
     if args.offline or not args.live_yamcs:
         types, params, containers = parse_xtce(xml_path)

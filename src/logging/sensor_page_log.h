@@ -18,12 +18,16 @@ namespace rc::spl {
 // Page = header | payload (records) | trailer. 256 = NOR flash program page.
 inline constexpr uint32_t kPageBytes    = 256U;
 inline constexpr uint32_t kPageMagic    = 0x31475053U;  // "SPG1" little-endian
-inline constexpr uint8_t  kFormatVersion    = 2U;
+inline constexpr uint8_t  kFormatVersion    = 3U;       // v3: CCSDS Space Packets inside SPG1
 inline constexpr uint8_t  kFormatVersionMin = 1U;       // same page frame since v1
-inline constexpr uint32_t kHeaderBytes  = 12U;  // magic u32, version u8, rsvd u8, session u16, seq u32
+inline constexpr uint32_t kHeaderBytes  = 12U;  // magic u32, version u8, flags u8, session u16, seq u32
 inline constexpr uint32_t kTrailerBytes = 8U;   // payload_len u16, record_count u16, crc32 u32
 inline constexpr uint32_t kPayloadBytes = kPageBytes - kHeaderBytes - kTrailerBytes;
 inline constexpr uint32_t kCrcOffset    = kPageBytes - 4U;
+
+// Format 3 page flags byte (page_[5], previously reserved 0 in v1/v2).
+inline constexpr uint8_t kPageFlagRecovery = 0x01U;  // Written after unclean mid-flight reboot recovery
+inline constexpr uint8_t kPageFlagOverflow = 0x02U;  // Dropped records occurred before/during this page
 
 // Format 2 record bodies (after the 1-byte tag), little-endian.
 enum class RecordType : uint8_t {
@@ -220,22 +224,26 @@ inline uint32_t encode_trigger(const TriggerInfo& s, uint8_t* out) {
     return kTriggerRecordBytes;
 }
 
-// Builds one page in caller RAM. Records never span pages.
+// Builds one page in caller RAM. Records / packets never span pages.
 class PageBuilder {
 public:
-    void begin(uint16_t session, uint32_t seq) {
+    void begin(uint16_t session, uint32_t seq, uint8_t flags = 0U,
+               uint8_t version = kFormatVersion) {
         memset(page_, 0xFF, sizeof(page_));
         put_u32(&page_[0], kPageMagic);
-        page_[4] = kFormatVersion;
-        page_[5] = 0U;
+        page_[4] = version;
+        page_[5] = flags;
         put_u16(&page_[6], session);
         put_u32(&page_[8], seq);
         used_ = 0;
         count_ = 0;
     }
 
+    void set_flags(uint8_t flags) { page_[5] |= flags; }
+    uint8_t flags() const { return page_[5]; }
     bool empty() const { return count_ == 0U; }
     uint16_t count() const { return count_; }
+    uint32_t used_bytes() const { return used_; }
     uint32_t free_bytes() const { return kPayloadBytes - used_; }
     bool fits(uint32_t bytes) const { return bytes <= free_bytes(); }
 
@@ -304,8 +312,16 @@ inline PageStatus page_check(const uint8_t* page) {
     return PageStatus::kValid;
 }
 
+inline uint8_t  page_version(const uint8_t* page) { return page[4]; }
+inline uint8_t  page_flags(const uint8_t* page) { return page[5]; }
 inline uint16_t page_session(const uint8_t* page) { return get_u16(&page[6]); }
 inline uint32_t page_seq(const uint8_t* page) { return get_u32(&page[8]); }
+inline uint16_t page_payload_len(const uint8_t* page) {
+    return get_u16(&page[kHeaderBytes + kPayloadBytes]);
+}
+inline uint16_t page_record_count(const uint8_t* page) {
+    return get_u16(&page[kHeaderBytes + kPayloadBytes + 2U]);
+}
 
 } // namespace rc::spl
 

@@ -1,0 +1,204 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  SPDX-License-Identifier: GPL-3.0-or-later
+  Copyright (c) 2026 Rocket Chip Project
+
+  Normative CCSDS 876.0-B-1 (SOIS Electronic Data Sheets) XML Schema subset
+  for software DataTypeSet/ContainerDataType packet definitions (870.0-G-1 §3.2.3).
+  Target namespace matches the CCSDS SANA registry (876.0-B-1 §B2).
+-->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns:seds="http://www.ccsds.org/schema/sois/seds"
+           targetNamespace="http://www.ccsds.org/schema/sois/seds"
+           elementFormDefault="qualified">
+
+  <xs:simpleType name="NameType">
+    <xs:restriction base="xs:string">
+      <xs:pattern value="[A-Za-z][A-Za-z0-9_]*"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="ByteOrderType">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="bigEndian"/>
+      <xs:enumeration value="littleEndian"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="IntegerEncodingType">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="unsigned"/>
+      <xs:enumeration value="signMagnitude"/>
+      <xs:enumeration value="twosComplement"/>
+      <xs:enumeration value="onesComplement"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="FloatEncodingPrecisionType">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="IEEE754_2008_single"/>
+      <xs:enumeration value="IEEE754_2008_double"/>
+      <xs:enumeration value="IEEE754_2008_quad"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="RangeKindType">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="inclusiveMinInclusiveMax"/>
+      <xs:enumeration value="exclusiveMinExclusiveMax"/>
+      <xs:enumeration value="inclusiveMinExclusiveMax"/>
+      <xs:enumeration value="exclusiveMinInclusiveMax"/>
+      <xs:enumeration value="greaterThan"/>
+      <xs:enumeration value="atLeast"/>
+      <xs:enumeration value="lessThan"/>
+      <xs:enumeration value="atMost"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:complexType name="IntegerDataEncodingType">
+    <xs:attribute name="encoding" type="seds:IntegerEncodingType" use="required"/>
+    <xs:attribute name="sizeInBits" type="xs:positiveInteger" use="required"/>
+    <xs:attribute name="byteOrder" type="seds:ByteOrderType" default="bigEndian"/>
+  </xs:complexType>
+
+  <xs:complexType name="FloatDataEncodingType">
+    <xs:attribute name="encodingAndPrecision" type="seds:FloatEncodingPrecisionType" use="required"/>
+    <xs:attribute name="sizeInBits" type="xs:positiveInteger" use="required"/>
+    <xs:attribute name="byteOrder" type="seds:ByteOrderType" default="bigEndian"/>
+  </xs:complexType>
+
+  <xs:complexType name="MinMaxRangeType">
+    <xs:attribute name="rangeType" type="seds:RangeKindType" use="required"/>
+    <xs:attribute name="min" type="xs:string" use="optional"/>
+    <xs:attribute name="max" type="xs:string" use="optional"/>
+  </xs:complexType>
+
+  <xs:complexType name="IntegerRangeType">
+    <xs:sequence>
+      <xs:element name="MinMaxRange" type="seds:MinMaxRangeType"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="FloatRangeType">
+    <xs:choice>
+      <xs:element name="PrecisionRange">
+        <xs:simpleType>
+          <xs:restriction base="xs:string">
+            <xs:enumeration value="single"/>
+            <xs:enumeration value="double"/>
+            <xs:enumeration value="quad"/>
+          </xs:restriction>
+        </xs:simpleType>
+      </xs:element>
+      <xs:element name="MinMaxRange" type="seds:MinMaxRangeType"/>
+    </xs:choice>
+  </xs:complexType>
+
+  <xs:complexType name="IntegerDataTypeType">
+    <xs:sequence>
+      <xs:element name="IntegerDataEncoding" type="seds:IntegerDataEncodingType"/>
+      <xs:element name="Range" type="seds:IntegerRangeType"/>
+    </xs:sequence>
+    <xs:attribute name="name" type="seds:NameType" use="required"/>
+    <xs:attribute name="shortDescription" type="xs:string" use="optional"/>
+  </xs:complexType>
+
+  <xs:complexType name="FloatDataTypeType">
+    <xs:sequence>
+      <xs:element name="FloatDataEncoding" type="seds:FloatDataEncodingType"/>
+      <xs:element name="Range" type="seds:FloatRangeType"/>
+    </xs:sequence>
+    <xs:attribute name="name" type="seds:NameType" use="required"/>
+    <xs:attribute name="shortDescription" type="xs:string" use="optional"/>
+  </xs:complexType>
+
+  <xs:complexType name="EnumerationItemType">
+    <xs:attribute name="label" type="seds:NameType" use="required"/>
+    <xs:attribute name="value" type="xs:integer" use="required"/>
+    <xs:attribute name="shortDescription" type="xs:string" use="optional"/>
+  </xs:complexType>
+
+  <xs:complexType name="EnumerationListType">
+    <xs:sequence>
+      <xs:element name="Enumeration" type="seds:EnumerationItemType" maxOccurs="unbounded"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="EnumeratedDataTypeType">
+    <xs:sequence>
+      <xs:element name="IntegerDataEncoding" type="seds:IntegerDataEncodingType"/>
+      <xs:element name="EnumerationList" type="seds:EnumerationListType"/>
+    </xs:sequence>
+    <xs:attribute name="name" type="seds:NameType" use="required"/>
+    <xs:attribute name="shortDescription" type="xs:string" use="optional"/>
+  </xs:complexType>
+
+  <xs:complexType name="ValueConstraintType">
+    <xs:attribute name="entry" type="seds:NameType" use="required"/>
+    <xs:attribute name="value" type="xs:string" use="required"/>
+  </xs:complexType>
+
+  <xs:complexType name="ConstraintSetType">
+    <xs:sequence>
+      <xs:element name="ValueConstraint" type="seds:ValueConstraintType" maxOccurs="unbounded"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="EntryType">
+    <xs:attribute name="name" type="seds:NameType" use="required"/>
+    <xs:attribute name="type" type="seds:NameType" use="required"/>
+    <xs:attribute name="unit" type="xs:string" use="optional"/>
+    <xs:attribute name="shortDescription" type="xs:string" use="optional"/>
+  </xs:complexType>
+
+  <xs:complexType name="ListEntryType">
+    <xs:attribute name="name" type="seds:NameType" use="required"/>
+    <xs:attribute name="type" type="seds:NameType" use="required"/>
+    <xs:attribute name="listLengthField" type="seds:NameType" use="required"/>
+    <xs:attribute name="maxCount" type="xs:positiveInteger" use="optional"/>
+    <xs:attribute name="shortDescription" type="xs:string" use="optional"/>
+  </xs:complexType>
+
+  <xs:complexType name="EntryListType">
+    <xs:choice minOccurs="0" maxOccurs="unbounded">
+      <xs:element name="Entry" type="seds:EntryType"/>
+      <xs:element name="ListEntry" type="seds:ListEntryType"/>
+    </xs:choice>
+  </xs:complexType>
+
+  <xs:complexType name="ContainerDataTypeType">
+    <xs:sequence>
+      <xs:element name="ConstraintSet" type="seds:ConstraintSetType" minOccurs="0"/>
+      <xs:element name="EntryList" type="seds:EntryListType" minOccurs="0"/>
+    </xs:sequence>
+    <xs:attribute name="name" type="seds:NameType" use="required"/>
+    <xs:attribute name="abstract" type="xs:boolean" default="false"/>
+    <xs:attribute name="baseType" type="seds:NameType" use="optional"/>
+    <xs:attribute name="shortDescription" type="xs:string" use="optional"/>
+  </xs:complexType>
+
+  <xs:complexType name="DataTypeSetType">
+    <xs:choice maxOccurs="unbounded">
+      <xs:element name="IntegerDataType" type="seds:IntegerDataTypeType"/>
+      <xs:element name="FloatDataType" type="seds:FloatDataTypeType"/>
+      <xs:element name="EnumeratedDataType" type="seds:EnumeratedDataTypeType"/>
+      <xs:element name="ContainerDataType" type="seds:ContainerDataTypeType"/>
+    </xs:choice>
+  </xs:complexType>
+
+  <xs:complexType name="PackageType">
+    <xs:sequence>
+      <xs:element name="DataTypeSet" type="seds:DataTypeSetType"/>
+    </xs:sequence>
+    <xs:attribute name="name" type="seds:NameType" use="required"/>
+    <xs:attribute name="shortDescription" type="xs:string" use="optional"/>
+  </xs:complexType>
+
+  <xs:element name="PackageFile">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="Package" type="seds:PackageType"/>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+</xs:schema>

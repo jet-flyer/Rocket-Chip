@@ -14,12 +14,13 @@ For row-by-row Annex A PICS tables, verbatim CCSDS RL text, and individual unit-
 
 | Book | Title | Issue / Baseline | Mandatory Items Met | Overall Core / System Totals | Open Mandatory Exceptions / Notes |
 |---|---|---|---|---|---|
-| **CCSDS 133.0-B-2** | Space Packet Protocol | Issue 2 (Jun 2020, EC1 Oct 2020, EC2 Sep 2024) | **21 / 21 M** (+ C1, C2) | 23 Y, 3 O (`SPP-4, 5, 25`) N | **Zero mandatory exceptions.** `SpacePacketEndpoint<4>`, unidirectional APIDs `0x001/0x002/0x003/0x006` + idle `0x7FF`. |
+| **CCSDS 133.0-B-2** | Space Packet Protocol | Issue 2 (Jun 2020, EC1 Oct 2020, EC2 Sep 2024) | **21 / 21 M** (+ C1, C2) | 23 Y, 3 O (`SPP-4, 5, 25`) N | **Zero mandatory exceptions.** `SpacePacketEndpoint<4>` (RF `0x001/0x002/0x003/0x006`) + `LogSeqCounters` (Format 3 log `0x010`–`0x016`, reserved `0x01F` CFDP) + idle `0x7FF`. |
 | **CCSDS 211.0-B-6** | Proximity-1 Data Link Layer | Issue 6 (Jul 2020, EC1 Sep 2024) | **170 / 179 M** | **182 Supported**, 6 Not supported (O/O.1), **8 Gap** (`196` rows) | `1` accepted deviation (`DLL-28` / `X108` `NEED_PLCW` under `PERSISTENCE`) + `8` Mandatory Gap (`DLL-37, 38, 41, 42, 43, 44` segmentation/DFC `01`; `DLL-169` full-duplex `E15`; `DLL-187` Annex D #2 push notify). |
 | **CCSDS 211.1-B-4** | Proximity-1 Physical Layer | Issue 4 (Dec 2013, EC1 Jan 2018) | **4 / 13 M** (E2n; Note 4 satisfied on FSK) | **4 Supported**, **4 Accepted dev**, **6 Gap**, **4 Not supported** (`18` rows) | `902–928 MHz` ISM/amateur accepted dev (`3.1–3.3.1`); `4` RHCP antenna roll (`T1`/`T9`) and `6.3–6.4` direct Teensy `DCLK` rate capture **deferred for field day**; `7` kept as whole-`§3.4` (`N5`/`X84`); `5` Bi-Phase-L PM replaced by FSK/LoRa. |
 | **CCSDS 211.2-B-3** | Proximity-1 Coding & Synchronization | Issue 3 (Oct 2019) | **8 / 8 M** (all 3 `O.1` + `O` Time Tag) | **11 / 11 Supported** (0 Gap, 0 Not supported) | Full PLTU + `0x352EF853` Idle (`§3.3`), Uncoded (`§3.4`), `K=7` Conv encode+decode (`§3.4.3`), `LDPC(2048,1024)` + randomizer + CSM encode+decode (`§3.4.4–3.4.5`), and Time Tag (`§3.5.6, §3.6.8`). |
-| **CCSDS 301.0-B-4** | Time Code Formats | Issue 4 (Nov 2010) | Normative fields implemented | Adopted (no formal Annex A PICS) | CUC Level 2 `(4,2)` & Level 1 `(4,0)` TAI (`NavTm`), `(5,3)`/`(1,2)` (`TimeDistSpdu`), `(4,2)` (`DiagTm`). Validated by XTCE & SDU byte tests. |
-| **CCSDS 660.0-B-2** | XML Telemetric & Command Exchange (XTCE) | Issue 2 / XTCE 1.2 (Feb 2020) | Ground MDB parity | `rocketchip.xml` (`docs/gcs/yamcs/mdb/`) | Covers `0x001`, `0x002`, `0x003`, `0x006`; `yamcs_mdb_parity` + `yamcs_live_xtce_oracle`. |
+| **CCSDS 301.0-B-4** | Time Code Formats | Issue 4 (Nov 2010) | Normative fields implemented | Adopted (no formal Annex A PICS) | CUC Level 2 `(4,2)` & Level 1 `(4,0)` TAI (`NavTm`, `LogSessionTm`), `(5,3)`/`(1,2)` (`TimeDistSpdu`), `(4,2)` (`DiagTm`, Format 3 log `0x010`–`0x016`). Validated by SEDS/XTCE & SDU byte tests. |
+| **CCSDS 660.0-B-2** | XML Telemetric & Command Exchange (XTCE) | Issue 2 / XTCE 1.2 (Feb 2020) | Ground MDB parity | `rocketchip.xml` (`docs/gcs/yamcs/mdb/`) | Generated from SEDS XML; covers `0x001`–`0x003`, `0x006`, and Format 3 log `0x010`–`0x016` (incl. dynamic `ArrayParameterType` `LogImuBatchTm`); `yamcs_mdb_parity` + `yamcs_live_xtce_oracle`. |
+| **CCSDS 876.0-B-1** | SOIS Electronic Data Sheets (SEDS) | Issue 1 (Apr 2019) | Software DataTypeSet/ContainerDataType subset (`870.0-G-1 §3.2.3`) | `tools/eds_codegen/` (`rocketchip_packets.eds.xml`) | XSD-validated (`seds_subset.xsd`) single source of truth generating C++20 codecs (`log_ccsds_codecs_gen.{h,cpp}`), `660.0-B-2` XTCE (`rocketchip.xml`), and Python specs (`log_format3_spec_gen.py`). |
 | **CCSDS 131.0-B-6** | TM Sync & Channel Coding | Issue 6 (Apr 2026, EC1 May 2026) | Referenced code definitions only | Referenced by `211.2-B-3` | Used for `K=7` (`G1=171`, `G2=133` inverted) and `LDPC(2048,1024)`/`CSM` definitions; `211.2-B-3 §1.7` cites `131.0-B-3` (historical). |
 | **CCSDS 231.0-B-4** | TC Sync & Channel Coding | Issue 4 (Jul 2021, Cor.1 Jul 2026) | Referenced randomizer seq only | Referenced (`§6.2` / `§6.3.2`) | Matches `211.2-B-3 §3.4.5` LDPC 255-bit pseudo-randomizer `h(x) = x^8 + x^6 + x^4 + x^3 + x^2 + x + 1`, all-ones reset per codeword. |
 | **CCSDS 210.0-G-2** | Proximity-1 Overview (Green Book) | Issue 2 (Dec 2013) | Informative | Operational & timing design guide | Guides half-duplex link-loss UX (`§2.3.4`), LDPC derandomize-before-decode (`§4.1.6.3.1`), and C&S interfaces. |
@@ -32,13 +33,21 @@ For row-by-row Annex A PICS tables, verbatim CCSDS RL text, and individual unit-
 - **Conformance:** `Yes` for all mandatory (`M`) and active conditional (`C1`, `C2`) items; zero exceptions required.
 - **Implementation:** `starcom::ccsds` codec (`space_packet.cpp`) + `SpacePacketEndpoint<MaxPaths>` service layer (`space_packet_service.cpp`), unit-tested in `starcom/tests/unit/test_space_packet.cpp` and `test/test_space_packet_service.cpp`, integrated in `src/starcom_adapt/prox_link_session.cpp` (`SpacePacketEndpoint<4>`, `kLinkSeqLanes = 4`).
 - **Managed Parameters (Table 5-1):**
-  - Maximum Packet Length: `57 B` (`NavTm`), `43 B` (`DiagTm`), `30 B` (`CmdTc`), `12 / 18 / 20 B` (`CmdAck`); enforced via `CoppMib::max_packet_size` and per-modem `Maximum_Frame_Length` (`248 B` LoRa / `2048 B` FSK).
+  - Maximum Packet Length: RF `57 B` (`NavTm`), `43 B` (`DiagTm`), `30 B` (`CmdTc`), `12 / 18 / 20 B` (`CmdAck`); Format 3 flight log up to `200 B` (`LogImuBatchTm` 14-sample batch inside 236 B `SPG1` v3 page payload); enforced via `CoppMib::max_packet_size`, per-modem `Maximum_Frame_Length` (`248 B` LoRa / `2048 B` FSK), and `SPG1` page capacity (`236 B`).
   - Unidirectional APID Allocation (`§2.2.1 NOTE`, `§4.1.3.4.3.3`, `130.3-G-1 §2.4.2`):
-    - `0x001` (`kNavApid`, `NavTm`, TM `0`, `sec_hdr = 1` 12 B CUC L2+L1, `57 B`, Expedited)
-    - `0x002` (`kApidDiag`, `DiagTm`, TM `0`, `sec_hdr = 1` 6 B CUC L2 + 31 B link/time diag, `43 B`, Expedited; live in Stage 4a `da86975a`)
-    - `0x003` (`kCmdApid`, `CmdTc`, TC `1`, `sec_hdr = 0`, `30 B`, Sequence Controlled)
-    - `0x006` (`kCmdAckApid`, `CmdAck`, TM `0`, `sec_hdr = 0`, `12/18/20 B`, Sequence Controlled)
-    - `0x7FF` (`kIdleApid`, idle `sec_hdr = 0` enforced; not emitted on air)
+    - `0x001` (`kNavApid`, `NavTm`, TM `0`, `sec_hdr = 1` CUC L2+L1, `57 B`, RF Expedited + Flight Log)
+    - `0x002` (`kApidDiag`, `DiagTm`, TM `0`, `sec_hdr = 1` 6 B CUC L2 + 31 B link/time diag, `43 B`, RF Expedited + Flight Log)
+    - `0x003` (`kCmdApid`, `CmdTc`, TC `1`, `sec_hdr = 0`, `30 B`, RF Sequence Controlled)
+    - `0x006` (`kCmdAckApid`, `CmdAck`, TM `0`, `sec_hdr = 0`, `12/18/20 B`, RF Sequence Controlled)
+    - `0x010` (`kApidLogSession`, `LogSessionTm`, TM `0`, `sec_hdr = 1` CUC L2, `44 B`, Format 3 Flight Log)
+    - `0x011` (`kApidLogImuBatch`, `LogImuBatchTm`, TM `0`, `sec_hdr = 1` CUC L2, `31..200 B` for `1..14` raw `int16` IMU samples, Format 3 Flight Log)
+    - `0x012` (`kApidLogBaro`, `LogBaroTm`, TM `0`, `sec_hdr = 1` CUC L2, `20 B`, Format 3 Flight Log)
+    - `0x013` (`kApidLogMag`, `LogMagTm`, TM `0`, `sec_hdr = 1` CUC L2, `18 B`, Format 3 Flight Log)
+    - `0x014` (`kApidLogStatus`, `LogStatusTm`, TM `0`, `sec_hdr = 1` CUC L2, `50 B`, Format 3 Flight Log)
+    - `0x015` (`kApidLogEvent`, `LogEventTm`, TM `0`, `sec_hdr = 1` CUC L2, `17 B`, Format 3 Flight Log)
+    - `0x016` (`kApidLogDiagTier2`, `LogDiagTier2Tm`, TM `0`, `sec_hdr = 1` CUC L2, `64 B`, Format 3 Flight Log opt-in Tier 2)
+    - `0x01F` (`kApidCfdp`, reserved for CCSDS `727.0-B-5` CFDP offload PDUs in Phase 6)
+    - `0x7FF` (`kIdleApid`, idle `sec_hdr = 0` enforced; not emitted on air or log)
 - **Unimplemented Optional Items:** `SPP-4` (Packet Loss Indicator), `SPP-5` (QoS Parameter — managed in COP-P), `SPP-25` (Packet Multiplexing Scheme).
 
 ### 2.2 CCSDS 211.0-B-6 — Proximity-1 Data Link Layer (`DLL-1..DLL-196`)

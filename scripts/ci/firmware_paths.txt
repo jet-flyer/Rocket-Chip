@@ -566,9 +566,14 @@ src/logging/flight_table.cpp
 src/logging/flight_table.h
 src/logging/log_decimator.cpp
 src/logging/log_decimator.h
+src/logging/log_ccsds_codecs.cpp
+src/logging/log_ccsds_codecs.h
+src/logging/log_ccsds_codecs_gen.cpp
+src/logging/log_ccsds_codecs_gen.h
 src/logging/pcm_frame.cpp
 src/logging/ring_buffer.cpp
 src/logging/ring_buffer.h
+src/logging/sensor_page_log.h
 
 # Telemetry state and mission clock: they carry or display information and do
 # not command. (Dead mavlink_rx.{h,cpp} retired 2026-12-23.)
