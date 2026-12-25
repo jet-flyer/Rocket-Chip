@@ -132,17 +132,9 @@ if(BUILD_TESTS)
 
     # ------------------------------------------------------------------
     # Logging library (no SDK dependencies)
-    # IVP-49/50/51: Data model, timestamps, PCM frame format
-    # IVP-52b: Ring buffer
-    # IVP-52c: Log decimator
-    # IVP-53a: CRC-32 + Flight log table
     # ------------------------------------------------------------------
     add_library(rc_logging STATIC
         src/logging/data_convert.cpp
-        src/logging/pcm_frame.cpp
-        src/logging/ring_buffer.cpp
-        src/logging/flight_table.cpp
-        src/logging/log_decimator.cpp
     )
     target_include_directories(rc_logging PUBLIC
         ${CMAKE_CURRENT_LIST_DIR}/include
@@ -565,16 +557,9 @@ else()
         src/safety/health_monitor.cpp
 
         # -------------------------------------------------------------------------
-        # Stage 6: Data Logging (IVP-49/50/51, IVP-52a/b/c, IVP-53a/b)
+        # Format 3 CCSDS Flight Data Logging & Flash Infrastructure
         # -------------------------------------------------------------------------
         src/logging/data_convert.cpp
-        src/logging/pcm_frame.cpp
-        src/logging/ring_buffer.cpp
-        src/logging/flight_table.cpp
-        src/logging/log_decimator.cpp
-        src/logging/flash_flush.cpp
-        src/logging/flash_job_plan.cpp
-        src/logging/flight_download.cpp   # 'd' download job, one USB step each tick
         src/logging/psram_init.cpp
         src/logging/flash_gate.cpp        # FSK item 2: flash_safe_execute timing + poll gaps
         src/logging/flash_scratch.cpp     # FSK item 2: scratch loop (empty unless option ON)
@@ -716,19 +701,13 @@ else()
         src/calibration/lm_solver.cpp     # R-6c (2026-05-07 audit): extracted from calibration_manager.cpp
         src/logging/radio_config_storage.cpp
         src/logging/data_convert.cpp
-        src/logging/pcm_frame.cpp
-        src/logging/ring_buffer.cpp
-        src/logging/flight_table.cpp
-        src/logging/log_decimator.cpp
-        src/logging/flash_flush.cpp
-        src/logging/flash_job_plan.cpp
-        src/logging/flight_download.cpp   # 'd' download job, one USB step each tick
         src/logging/psram_init.cpp
         src/logging/flash_gate.cpp                  # FSK item 2
         src/logging/flash_scratch.cpp               # FSK item 2 (test build only)
         src/logging/log_ccsds_codecs_gen.cpp        # Logging rework Phase 1 (SEDS)
         src/logging/log_ccsds_codecs.cpp            # Logging rework Phase 1
         src/logging/flight_logger.cpp               # Logging rework Phase 2
+        src/logging/log_page_download.cpp           # Logging rework Phase 4
         src/cli/rc_os.cpp
         src/cli/cli_actions.cpp
         src/cli/rc_os_dashboard.cpp

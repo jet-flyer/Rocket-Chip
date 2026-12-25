@@ -49,6 +49,15 @@ def main() -> int:
         assert len(raw) == 3 * dfl.SPG1_PAGE_BYTES, f"Expected 3 pages, got {len(raw)} B"
         assert dfl.is_spg1_stream(raw)
 
+        # Verify binary LOGDUMP BEGIN/END + CRC-32 framing matches log_page_download.cpp
+        stream_crc = dfl.crc32(raw)
+        framed = (
+            f"LOGDUMP BEGIN 1 3 {len(raw)}\n".encode("ascii")
+            + raw
+            + f"LOGDUMP END {stream_crc:08X}\n".encode("ascii")
+        )
+        assert dfl.parse_logdump_binary(framed) == raw
+
         stats = dfl.decode_spg1_pages(raw, str(csv_path), str(ccsds_path))
         assert stats["valid_pages"] == 2, stats
         assert stats["torn_pages"] == 1, stats

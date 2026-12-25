@@ -68,7 +68,7 @@ extern "C" void rc_log_drain_to_cdc(void);
 extern "C" void rc_log_hold_cdc(int hold);
 
 // While true, drain_to_cdc is a no-op so the CLI 'd' download stream has
-// no log text in it (logging/flight_download.cpp). Separate from
+// no log text in it (logging/log_page_download.cpp). Separate from
 // rc_log_hold_cdc, which the station output mode owns.
 extern "C" void rc_log_hold_cdc_binary(int hold);
 

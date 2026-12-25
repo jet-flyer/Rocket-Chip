@@ -85,33 +85,13 @@ add_executable(test_data_model test_data_model.cpp)
 target_link_libraries(test_data_model PRIVATE rc_logging GTest::gtest_main)
 gtest_discover_tests(test_data_model)
 
-# IVP-51: PCM frame format tests
-add_executable(test_pcm_frame test_pcm_frame.cpp)
-target_link_libraries(test_pcm_frame PRIVATE rc_logging GTest::gtest_main)
-gtest_discover_tests(test_pcm_frame)
-
-# IVP-52b: Ring buffer + crash recovery tests
-add_executable(test_ring_buffer test_ring_buffer.cpp)
-target_link_libraries(test_ring_buffer PRIVATE rc_logging GTest::gtest_main)
-gtest_discover_tests(test_ring_buffer)
-
-# IVP-52c: Log decimator tests
-add_executable(test_log_decimator test_log_decimator.cpp)
-target_link_libraries(test_log_decimator PRIVATE rc_logging GTest::gtest_main)
-gtest_discover_tests(test_log_decimator)
-
 # DPS310 new-sample gate + baro new-sample watch (header-only, pure)
 add_executable(test_baro_poll test_baro_poll.cpp)
 target_include_directories(test_baro_poll PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_baro_poll PRIVATE GTest::gtest_main)
 gtest_discover_tests(test_baro_poll)
 
-# IVP-53a: CRC-32 + Flight log table tests
-add_executable(test_flight_table test_flight_table.cpp)
-target_link_libraries(test_flight_table PRIVATE rc_logging GTest::gtest_main)
-gtest_discover_tests(test_flight_table)
-
-# Raw sensor page log format (tools/scratch/tiny2350_bringup logger)
+# Raw sensor page log format (SPG1 pages)
 add_executable(test_sensor_page_log test_sensor_page_log.cpp)
 target_link_libraries(test_sensor_page_log PRIVATE rc_logging GTest::gtest_main)
 gtest_discover_tests(test_sensor_page_log)
@@ -531,17 +511,6 @@ target_include_directories(test_tick_skip PRIVATE
     ${CMAKE_SOURCE_DIR}/include)
 target_compile_definitions(test_tick_skip PRIVATE ROCKETCHIP_HOST_TEST=1)
 gtest_discover_tests(test_tick_skip)
-
-# FSK open items A/B: 'x' erase order, busy rules, progress, page split.
-add_executable(test_flash_job_plan
-    test_flash_job_plan.cpp
-    ${CMAKE_SOURCE_DIR}/src/logging/flash_job_plan.cpp)
-target_link_libraries(test_flash_job_plan PRIVATE GTest::gtest_main)
-target_include_directories(test_flash_job_plan PRIVATE
-    ${CMAKE_SOURCE_DIR}/src
-    ${CMAKE_SOURCE_DIR}/include)
-target_compile_definitions(test_flash_job_plan PRIVATE ROCKETCHIP_HOST_TEST=1)
-gtest_discover_tests(test_flash_job_plan)
 
 # FSK open item C: CRC-fail vs good packet RSSI/SNR stats.
 add_executable(test_rx_quality_stats
@@ -979,11 +948,6 @@ if(Python3_Interpreter_FOUND)
         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
     )
     add_test(
-        NAME scripts_decode_flight_log
-        COMMAND ${Python3_EXECUTABLE} scripts/test_decode_flight_log.py
-        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
-    )
-    add_test(
         NAME scripts_warm_reboot_audit
         COMMAND ${Python3_EXECUTABLE} scripts/test_warm_reboot_audit.py
         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
@@ -1079,7 +1043,6 @@ if(Python3_Interpreter_FOUND)
         scripts_fault_force_gate_audit
         scripts_pre_commit_fixture
         scripts_firmware_tree
-        scripts_decode_flight_log
         scripts_warm_reboot_audit
         scripts_list_citations
         scripts_check_function_size_lizard

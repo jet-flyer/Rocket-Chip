@@ -16,7 +16,6 @@
 #include "calibration/cal_hooks.h"
 #include "calibration/calibration_manager.h"
 #include "drivers/i2c_master.h"
-#include "logging/flash_job_plan.h"
 #include "logging/log_page_download.h"
 #include "rocketchip/led_patterns.h"
 #include "rocketchip/rc_log.h"
@@ -851,7 +850,7 @@ static void cal_ui_handle_erase_flights(bool ao_queue_nonempty) {
 }
 
 // ---- Flight download (non-blocking, CLI 'd') ----
-// One bounded USB step each tick (logging/flight_download.h). No flash
+// One bounded USB step each tick (logging/log_page_download.h). No flash
 // operations, so no queue guard.
 static void cal_ui_handle_download() {
     if (rc::logging::page_download_step()) {
@@ -1034,10 +1033,11 @@ bool cal_ui_wizard_active() {
 
 bool cal_ui_wizard_owns_keys() {
     const CalUiState s = s_ui.cal_ui_state;
-    return rc::cal_ui_owns_keys(s != CalUiState::kIdle,
-                                s == CalUiState::kFlushLog ||
-                                    s == CalUiState::kEraseFlights ||
-                                    s == CalUiState::kDownloadFlight);
+    const bool active = (s != CalUiState::kIdle);
+    const bool bg_job = (s == CalUiState::kFlushLog) ||
+                        (s == CalUiState::kEraseFlights) ||
+                        (s == CalUiState::kDownloadFlight);
+    return active && !bg_job;
 }
 
 void cal_ui_start_erase_flights() {

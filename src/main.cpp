@@ -45,11 +45,7 @@
 #include "drivers/sx1276_core.h"
 #include "logging/psram_init.h"
 #include "logging/flash_gate.h"  // FSK item 2: JEDEC ID at boot
-#include "logging/ring_buffer.h"
-#include "logging/flash_flush.h"
-#include "logging/flight_table.h"
 #include "logging/crc32.h"
-#include "rocketchip/pcm_frame.h"
 #include "rocketchip/fused_state.h"
 #include "cli/rc_os.h"
 #include "cli/rc_os_dashboard.h"

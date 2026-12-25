@@ -408,11 +408,6 @@ EXTERNAL/etl-20.47.1/
 # Tier 4: flash writers, log-writer timing, crash record (a stall can cause a
 # flight tick overrun). ao_logger.cpp is in Tier 1 (it is Tier 4 as well).
 include/rocketchip/flash_layout.h
-src/logging/flash_flush.cpp
-src/logging/flash_flush.h
-src/logging/flash_job_plan.cpp
-src/logging/flash_job_plan.h
-src/logging/flight_log_layout.h
 src/calibration/calibration_storage.cpp
 src/calibration/calibration_storage.h
 src/calibration/cal_storage.cpp
@@ -560,21 +555,14 @@ src/diag/station_dio_pending.h
 
 # Flight-log payload and flash-log tooling: mission-critical, not safety-critical
 # (the Tier 4 flash writers and psram_init are listed above).
-include/rocketchip/pcm_frame.h
 include/rocketchip/psram_check_policy.h
 src/logging/data_convert.cpp
 src/logging/data_convert.h
 src/logging/flash_scratch.cpp
 src/logging/flash_scratch.h
-src/logging/flight_download.cpp
-src/logging/flight_download.h
 src/logging/flight_logger.cpp
 src/logging/flight_logger.h
-src/logging/flight_table.cpp
-src/logging/flight_table.h
 src/logging/launch_trigger.h
-src/logging/log_decimator.cpp
-src/logging/log_decimator.h
 src/logging/log_page_download.cpp
 src/logging/log_page_download.h
 src/logging/log_region.h
@@ -589,9 +577,6 @@ src/logging/logger_gen/StatechartSignals.h
 src/logging/logger_hsm/FlightLoggerImpl.h
 src/logging/logger_hsm/logger_hsm_run.c
 src/logging/logger_hsm/logger_hsm_run.h
-src/logging/pcm_frame.cpp
-src/logging/ring_buffer.cpp
-src/logging/ring_buffer.h
 src/logging/sensor_page_log.h
 
 # Telemetry state and mission clock: they carry or display information and do

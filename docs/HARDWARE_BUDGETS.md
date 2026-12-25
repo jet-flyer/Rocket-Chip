@@ -69,7 +69,17 @@ RP2350 has 3 PIO blocks x 4 state machines = 12 total.
 
 ## Memory
 
-Current baseline measured 2026-12-14 (`89f7e2b6`, `arm-none-eabi-size` via `scripts/audit/check_elf_budget.py`):
+Current baseline measured 2026-12-24 (post-Logging Rework Phase 5 — legacy Stage 6 200 KiB `g_sramRingBuf`/PCM/table removed; Format 3 CCSDS `FlightLogger` + Core 1 SPSC rings active; `arm-none-eabi-size` via `scripts/audit/check_elf_budget.py`):
+
+| Image | Flash (`.text` + `.data`) | `__flash_binary_end` / `512 KiB` log-start | SRAM (`.data` + `.bss`) | SRAM % of `520 KiB` | Notes |
+|-------|---------------------------|-------------------------------------------|-------------------------|---------------------|-------|
+| Vehicle Desk (`build_flight`, Feather) | `366.6 KiB` (`375,444 B`) | `360.6 KiB` (`0x1005a294`) | `130.3 KiB` (`133,420 B`) | `25.1%` | **~198 KiB SRAM reclaimed** (`ROCKETCHIP_DEV_MODE=ON`) |
+| Vehicle Field (`build_flight_field`, Feather) | `342.9 KiB` (`351,180 B`) | `336.9 KiB` (`0x100543cc`) | `124.8 KiB` (`127,828 B`) | `24.0%` | `ROCKETCHIP_DEV_MODE=OFF` |
+| Vehicle Tiny (`build_tiny`, Tiny 2350) | `362.5 KiB` (`371,172 B`) | `356.5 KiB` (`0x100591e4`) | `129.6 KiB` (`132,672 B`) | `24.9%` | Zero PSRAM dependency (`ROCKETCHIP_DEV_MODE=ON`) |
+| Station Desk (`build_station_flight`, Fruit Jam) | `377.1 KiB` (`386,160 B`) | `371.1 KiB` (`0x1005cc70`) | `127.1 KiB` (`130,180 B`) | `24.4%` | `ROCKETCHIP_DEV_MODE=ON` |
+| Station Field (`build_station_flight_field`, Fruit Jam) | `341.1 KiB` (`349,308 B`) | `335.1 KiB` (`0x10053c7c`) | `126.0 KiB` (`129,068 B`) | `24.2%` | `ROCKETCHIP_DEV_MODE=OFF` |
+
+Previous baseline measured 2026-12-14 (`89f7e2b6`, pre-Logging Rework, with legacy 200 KiB `g_sramRingBuf`):
 
 | Image | Flash (`.text` + `.data`) | SRAM (`.data` + `.bss`) | SRAM % of `520 KiB` | Notes |
 |-------|---------------------------|-------------------------|---------------------|-------|
