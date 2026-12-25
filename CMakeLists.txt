@@ -567,6 +567,7 @@ else()
         src/logging/log_ccsds_codecs.cpp      # Logging rework Phase 1: Format 3 Space Packet wrappers
         src/logging/flight_logger.cpp         # Logging rework Phase 2: STARS-driven Format 3 FlightLogger
         src/logging/log_page_download.cpp     # Logging rework Phase 4: Format 3 LOGDUMP USB download
+        src/logging/cfdp_usb_offload.cpp      # Logging rework Phase 6: CFDP Class 1 + Closure USB adapter
 
         # -------------------------------------------------------------------------
         # Stage 7: Radio & Telemetry (IVP-57, IVP-58, IVP-59)
@@ -708,6 +709,7 @@ else()
         src/logging/log_ccsds_codecs.cpp            # Logging rework Phase 1
         src/logging/flight_logger.cpp               # Logging rework Phase 2
         src/logging/log_page_download.cpp           # Logging rework Phase 4
+        src/logging/cfdp_usb_offload.cpp            # Logging rework Phase 6
         src/cli/rc_os.cpp
         src/cli/cli_actions.cpp
         src/cli/rc_os_dashboard.cpp

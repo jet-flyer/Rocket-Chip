@@ -21,6 +21,7 @@ For row-by-row Annex A PICS tables, verbatim CCSDS RL text, and individual unit-
 | **CCSDS 301.0-B-4** | Time Code Formats | Issue 4 (Nov 2010) | Normative fields implemented | Adopted (no formal Annex A PICS) | CUC Level 2 `(4,2)` & Level 1 `(4,0)` TAI (`NavTm`, `LogSessionTm`), `(5,3)`/`(1,2)` (`TimeDistSpdu`), `(4,2)` (`DiagTm`, Format 3 log `0x010`–`0x016`). Validated by SEDS/XTCE & SDU byte tests. |
 | **CCSDS 660.0-B-2** | XML Telemetric & Command Exchange (XTCE) | Issue 2 / XTCE 1.2 (Feb 2020) | Ground MDB parity | `rocketchip.xml` (`docs/gcs/yamcs/mdb/`) | Generated from SEDS XML; covers `0x001`–`0x003`, `0x006`, and Format 3 log `0x010`–`0x016` (incl. dynamic `ArrayParameterType` `LogImuBatchTm`); `yamcs_mdb_parity` + `yamcs_live_xtce_oracle`. |
 | **CCSDS 876.0-B-1** | SOIS Electronic Data Sheets (SEDS) | Issue 1 (Apr 2019) | Software DataTypeSet/ContainerDataType subset (`870.0-G-1 §3.2.3`) | `tools/eds_codegen/` (`rocketchip_packets.eds.xml`) | XSD-validated (`seds_subset.xsd`) single source of truth generating C++20 codecs (`log_ccsds_codecs_gen.{h,cpp}`), `660.0-B-2` XTCE (`rocketchip.xml`), and Python specs (`log_format3_spec_gen.py`). |
+| **CCSDS 727.0-B-5** | CCSDS File Delivery Protocol (CFDP) | Issue 5 (Jul 2020) | Class 1 + Transaction Closure (`§4.6.3`) | `starcom::cfdp` + [`CFDP_PICS.md`](CFDP_PICS.md) | Zero-heap (`--wrap=malloc`), sans-I/O Class 1 + Closure (`Table 5-9` `0x40` closure bit, mandatory PDU CRC-16 `CFDP-1S-06`, Modular + Null checksum `CFDP-1S-25`, Filestore Delete `Table 5-16`, `APID 0x01F` USB offload). Class 2 (`§4.6.4` NAK/ACK over RF) queued next. |
 | **CCSDS 131.0-B-6** | TM Sync & Channel Coding | Issue 6 (Apr 2026, EC1 May 2026) | Referenced code definitions only | Referenced by `211.2-B-3` | Used for `K=7` (`G1=171`, `G2=133` inverted) and `LDPC(2048,1024)`/`CSM` definitions; `211.2-B-3 §1.7` cites `131.0-B-3` (historical). |
 | **CCSDS 231.0-B-4** | TC Sync & Channel Coding | Issue 4 (Jul 2021, Cor.1 Jul 2026) | Referenced randomizer seq only | Referenced (`§6.2` / `§6.3.2`) | Matches `211.2-B-3 §3.4.5` LDPC 255-bit pseudo-randomizer `h(x) = x^8 + x^6 + x^4 + x^3 + x^2 + x + 1`, all-ones reset per codeword. |
 | **CCSDS 210.0-G-2** | Proximity-1 Overview (Green Book) | Issue 2 (Dec 2013) | Informative | Operational & timing design guide | Guides half-duplex link-loss UX (`§2.3.4`), LDPC derandomize-before-decode (`§4.1.6.3.1`), and C&S interfaces. |
@@ -46,7 +47,7 @@ For row-by-row Annex A PICS tables, verbatim CCSDS RL text, and individual unit-
     - `0x014` (`kApidLogStatus`, `LogStatusTm`, TM `0`, `sec_hdr = 1` CUC L2, `50 B`, Format 3 Flight Log)
     - `0x015` (`kApidLogEvent`, `LogEventTm`, TM `0`, `sec_hdr = 1` CUC L2, `17 B`, Format 3 Flight Log)
     - `0x016` (`kApidLogDiagTier2`, `LogDiagTier2Tm`, TM `0`, `sec_hdr = 1` CUC L2, `64 B`, Format 3 Flight Log opt-in Tier 2)
-    - `0x01F` (`kApidCfdp`, reserved for CCSDS `727.0-B-5` CFDP offload PDUs in Phase 6)
+    - `0x01F` (`kApidCfdp`, CCSDS `727.0-B-5` CFDP Class 1 + Closure USB offload PDUs, `src/logging/cfdp_usb_offload.{h,cpp}`)
     - `0x7FF` (`kIdleApid`, idle `sec_hdr = 0` enforced; not emitted on air or log)
 - **Unimplemented Optional Items:** `SPP-4` (Packet Loss Indicator), `SPP-5` (QoS Parameter — managed in COP-P), `SPP-25` (Packet Multiplexing Scheme).
 
@@ -91,10 +92,15 @@ For row-by-row Annex A PICS tables, verbatim CCSDS RL text, and individual unit-
   - `5` (`O.1`, `LDPC(2048,1024)` + Randomizer + 64-bit CSM `034776C7272895B0`, `§3.4.4–3.4.5`): **Supported.** Encode + zero-heap normalized min-sum decoder + randomized CSM phase hunt (`test_coding.cpp::test_ldpc_csm_sync_phases_and_pltu`, `test_ldpc_decode_clean_and_noisy`; live RF `0` frame/CRC errors in `scripts/stage4b_fec_bench.py`).
   - `6` (`O`, Time Tag `§3.5.6, §3.6.8`): **Supported.** Egress/ingress `PIO1` `DCLK`/ASM trailing-bit hardware timestamping + calibrated `fsk_time_cal.h` per-rate modem offsets (`Stage 2a 72c17304` + `Stage 4a da86975a, 265258ee`), live-verified `< 1 ms` (`11/11` samples in `scripts/stage4a_time_bench.py`).
 
+### 2.5 CCSDS 727.0-B-5 — CFDP Class 1 + Transaction Closure
+- **Profile:** Class 1 Unacknowledged Mode + Transaction Closure (`§4.6.3`), small files (`<= 4 GiB`), mandatory PDU CRC-16 (`CFDP-1S-06`), 32-bit Modular (`§4.2.2`) + Null (`CFDP-1S-25`) file checksums, and Filestore Request `DeleteFile` (`Table 5-16`). Detailed Annex A proforma: [`CFDP_PICS.md`](CFDP_PICS.md).
+- **Implementation & Tests:** `starcom/include/starcom/cfdp/{checksum,pdu,entity}.h`, `starcom/src/cfdp/{checksum,pdu,entity}.cpp`, `src/logging/cfdp_usb_offload.{h,cpp}`, `scripts/cfdp_offload.py`. Verified by `starcom/tests/unit/test_cfdp.cpp` (`STARCOM_HEAP_WRAP` zero-heap), `test/test_cfdp_usb_offload.cpp`, and `scripts/test_cfdp_offload.py`.
+
 ---
 
 ## 3. Related Documentation & Navigator Artifacts
 - Detailed PICS Tables & Exceptions: [`CONFORMANCE.md`](CONFORMANCE.md)
+- CFDP Annex A PICS Proforma: [`CFDP_PICS.md`](CFDP_PICS.md)
 - Clause Coverage Matrix: [`SHALL_MATRIX.md`](SHALL_MATRIX.md)
 - CCSDS Shelf & Navigator Evidence: [`starcom/standards/ccsds/navigator/data/evidence.json`](../standards/ccsds/navigator/data/evidence.json)
 - Time Standard Definition: [`standards/TIME_STANDARD.md`](../../standards/TIME_STANDARD.md)

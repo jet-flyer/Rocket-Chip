@@ -721,6 +721,16 @@ target_include_directories(test_log_recovery_scratch PRIVATE
     ${CMAKE_SOURCE_DIR}/include)
 gtest_discover_tests(test_log_recovery_scratch)
 
+# Logging Rework Phase 6: CFDP 727.0-B-5 Class 1 + Closure USB offload adapter
+add_executable(test_cfdp_usb_offload
+    test_cfdp_usb_offload.cpp
+    ${CMAKE_SOURCE_DIR}/src/logging/cfdp_usb_offload.cpp)
+target_link_libraries(test_cfdp_usb_offload PRIVATE Starcom::starcom GTest::gtest_main)
+target_include_directories(test_cfdp_usb_offload PRIVATE
+    ${CMAKE_SOURCE_DIR}/src
+    ${CMAKE_SOURCE_DIR}/include)
+gtest_discover_tests(test_cfdp_usb_offload)
+
 # Non-blocking PA1010D GPS init state machine (against i2c_master link seam)
 add_executable(test_gps_pa1010d_init_service
     test_gps_pa1010d_init_service.cpp
@@ -1174,6 +1184,10 @@ if(Python3_FOUND)
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/test_decode_flight_log_v3.py
             --emitter $<TARGET_FILE:emit_sdu_vectors>
         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+    add_test(NAME scripts_cfdp_offload
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/test_cfdp_offload.py
+        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+    set_tests_properties(scripts_cfdp_offload PROPERTIES LABELS "python")
     set_tests_properties(eds_codegen_check eds_codegen_tests scripts_decode_flight_log_v3
         PROPERTIES LABELS "python")
 

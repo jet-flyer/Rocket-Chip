@@ -46,6 +46,9 @@ add_library(starcom STATIC
   src/ccsds/frame_sublayer.cpp
   src/ccsds/conv.cpp
   src/ccsds/ldpc.cpp
+  src/cfdp/checksum.cpp
+  src/cfdp/pdu.cpp
+  src/cfdp/entity.cpp
 )
 add_library(Starcom::starcom ALIAS starcom)
 

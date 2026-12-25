@@ -556,6 +556,8 @@ src/diag/station_dio_pending.h
 # Flight-log payload and flash-log tooling: mission-critical, not safety-critical
 # (the Tier 4 flash writers and psram_init are listed above).
 include/rocketchip/psram_check_policy.h
+src/logging/cfdp_usb_offload.cpp
+src/logging/cfdp_usb_offload.h
 src/logging/data_convert.cpp
 src/logging/data_convert.h
 src/logging/flash_scratch.cpp
@@ -644,6 +646,9 @@ starcom/include/starcom/ccsds/ldpc.h
 starcom/include/starcom/ccsds/plcw.h
 starcom/include/starcom/ccsds/types.h
 starcom/include/starcom/ccsds/uslp.h
+starcom/include/starcom/cfdp/checksum.h
+starcom/include/starcom/cfdp/entity.h
+starcom/include/starcom/cfdp/pdu.h
 starcom/include/starcom/error.h
 starcom/include/starcom/result.h
 starcom/src/ccsds/clcw.cpp
@@ -655,6 +660,9 @@ starcom/src/ccsds/fop1.cpp
 starcom/src/ccsds/ldpc.cpp
 starcom/src/ccsds/plcw.cpp
 starcom/src/ccsds/uslp.cpp
+starcom/src/cfdp/checksum.cpp
+starcom/src/cfdp/entity.cpp
+starcom/src/cfdp/pdu.cpp
 starcom/third_party/tl/expected.hpp
 
 # Display helpers that only animate or name patterns. The files that dispatch,
