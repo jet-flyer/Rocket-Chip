@@ -78,6 +78,38 @@ constexpr bool accel_div_in_range(uint16_t div) {
     return div <= kAccelSmplrtDivMax;
 }
 
+// ============================================================================
+// Hardware FIFO constants & helpers (DS-000189 rev 1.3 §8.19, §8.33-8.39)
+// ============================================================================
+// FIFO_EN_2 (Bank 0, 0x67): ACCEL(4) | GYRO_Z(3) | GYRO_Y(2) | GYRO_X(1) | TEMP(0)
+// produces 14-byte big-endian frames in identical register order to 0x2D..0x3A:
+//   [AX_H AX_L AY_H AY_L AZ_H AZ_L GX_H GX_L GY_H GY_L GZ_H GZ_L T_H T_L]
+inline constexpr uint8_t  kFifoEn2AccelGyroTemp = 0x1FU;
+inline constexpr uint8_t  kFifoModeStream       = 0x00U;  // Overwrite oldest on full (§8.36)
+inline constexpr uint8_t  kFifoResetAssert      = 0x1FU;  // Assert FIFO reset (§8.35)
+inline constexpr uint8_t  kFifoResetDeassert    = 0x00U;
+inline constexpr uint8_t  kFifoOverflowMask     = 0x1FU;  // INT_STATUS_2[4:0] (§8.19)
+inline constexpr uint8_t  kFifoCountHighMask    = 0x1FU;  // 13-bit count (§8.37)
+inline constexpr uint8_t  kFifoFrameBytes       = 14U;    // Accel(6)+Gyro(6)+Temp(2)
+
+// Default explicit flight ODR: 1125 / (1 + 4) = 225 Hz (4,444 us period),
+// DLPF on, DLPFCFG = 3 (~51 Hz 3 dB BW for both gyro Table 16 and accel Table 18).
+inline constexpr uint8_t  kFlightSmplrtDiv = 4U;
+inline constexpr uint8_t  kFlightDlpfCfg   = 3U;
+
+constexpr uint16_t fifo_count_from_regs(uint8_t count_h, uint8_t count_l) {
+    return static_cast<uint16_t>(
+        (static_cast<uint16_t>(count_h & kFifoCountHighMask) << 8U) | count_l);
+}
+
+constexpr uint16_t fifo_complete_frames(uint16_t fifo_bytes) {
+    return static_cast<uint16_t>(fifo_bytes / kFifoFrameBytes);
+}
+
+constexpr uint8_t fifo_burst_frames(uint16_t avail_frames, uint8_t max_frames) {
+    return (avail_frames < max_frames) ? static_cast<uint8_t>(avail_frames) : max_frames;
+}
+
 } // namespace icm20948_regs
 
 #endif // ROCKETCHIP_ICM20948_REGS_H

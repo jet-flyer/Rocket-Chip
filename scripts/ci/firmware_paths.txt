@@ -186,6 +186,7 @@ src/flight_director/flight_actions.h
 src/core1/sensor_core1.cpp
 src/core1/sensor_core1.h
 src/core1/imu_recover_policy.h
+src/core1/raw_sample_ring.h
 src/shared_state.cpp
 include/rocketchip/shared_state.h
 include/rocketchip/sensor_seqlock.h
@@ -538,6 +539,7 @@ src/diag/diag_radio_precondition.cpp
 src/diag/diag_radio_precondition.h
 src/diag/diag_stats.cpp
 src/diag/diag_stats.h
+src/diag/core0_wcet.h
 src/diag/flash_stall_stats.cpp
 src/diag/flash_stall_stats.h
 src/diag/fsk_fec_bench.cpp

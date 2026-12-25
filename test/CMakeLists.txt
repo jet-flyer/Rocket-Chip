@@ -724,6 +724,26 @@ target_include_directories(test_icm20948_reinit PRIVATE
 target_compile_definitions(test_icm20948_reinit PRIVATE ROCKETCHIP_HOST_TEST=1)
 gtest_discover_tests(test_icm20948_reinit)
 
+# Logging Rework Phase 3: ICM-20948 OEM DS-000189 FIFO driver tests
+add_executable(test_icm20948_fifo
+    test_icm20948_fifo.cpp
+    ${CMAKE_SOURCE_DIR}/src/drivers/icm20948.cpp)
+target_link_libraries(test_icm20948_fifo PRIVATE GTest::gtest_main)
+target_include_directories(test_icm20948_fifo PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/host_stubs
+    ${CMAKE_SOURCE_DIR}/src
+    ${CMAKE_SOURCE_DIR}/include)
+target_compile_definitions(test_icm20948_fifo PRIVATE ROCKETCHIP_HOST_TEST=1)
+gtest_discover_tests(test_icm20948_fifo)
+
+# Logging Rework Phase 3: hardware-agnostic RawSampleRing SPSC & Core0 WCET budget
+add_executable(test_raw_sample_ring test_raw_sample_ring.cpp)
+target_link_libraries(test_raw_sample_ring PRIVATE GTest::gtest_main)
+target_include_directories(test_raw_sample_ring PRIVATE
+    ${CMAKE_SOURCE_DIR}/src
+    ${CMAKE_SOURCE_DIR}/include)
+gtest_discover_tests(test_raw_sample_ring)
+
 # Non-blocking PA1010D GPS init state machine (against i2c_master link seam)
 add_executable(test_gps_pa1010d_init_service
     test_gps_pa1010d_init_service.cpp

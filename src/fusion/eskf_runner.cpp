@@ -40,9 +40,9 @@ static inline uint32_t time_us_32() { return 0; }
 // Constants (moved from main.cpp)
 // ============================================================================
 
-// ESKF propagation — every 5th IMU sample (nominal 1000 Hz / 5 = 200 Hz
-// target; actual measured rate ~116 Hz on RP2350 per R-33).
-static constexpr uint32_t kEskfImuDivider = 5;
+// ESKF propagation — every new hardware-FIFO IMU sample (explicit 225 Hz ODR,
+// 4.444 ms period, DLPFCFG=3 anti-aliased; replaces old 1 kHz / 5 polling).
+static constexpr uint32_t kEskfImuDivider = 1;
 
 // Rad/deg conversion for CLI display and geodetic conversion
 static constexpr float kRadToDeg = 180.0F / 3.14159265F;

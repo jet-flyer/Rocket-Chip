@@ -12,6 +12,7 @@
 #include <stdint.h>
 #include <atomic>
 
+#include "core1/raw_sample_ring.h"
 #include "rocketchip/shared_state.h"  // cross-core init flags, GPS, seqlock (OPT-IVP-02)
 
 // ============================================================================
@@ -58,6 +59,16 @@ uint32_t core1_imu_zero_reject_count();
 // IMU re-init attempts by the Core 1 recover policy
 // (core1/imu_recover_policy.h): stuck lines or many failed reads in a row.
 uint32_t core1_imu_reinit_count();
+
+// Hardware-agnostic Core 1 -> Core 0 raw sensor SPSC rings (~4 KiB SRAM).
+extern rc::core1::RawImuRing  g_rawImuRing;
+extern rc::core1::RawBaroRing g_rawBaroRing;
+extern rc::core1::RawMagRing  g_rawMagRing;
+
+// Hardware IMU FIFO & clip diagnostics (for APID 0x014 LogStatusTm).
+bool core1_imu_fifo_active();
+uint32_t core1_fifo_overflow_count();
+void core1_imu_overrange_counts(uint32_t* accel_out, uint32_t* gyro_out);
 
 // Update best-fix diagnostic when satellite count or HDOP improves.
 // Shared by vehicle Core 1 sensor loop and station idle-bridge tick

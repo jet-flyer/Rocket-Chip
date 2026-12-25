@@ -21,6 +21,8 @@
 #include "drivers/status_led.h"
 #include "drivers/i2c_master.h"
 #include "drivers/icm20948.h"
+#include "drivers/icm20948_fs.h"
+#include "drivers/icm20948_regs.h"
 #include "core1/imu_recover_policy.h"
 #include "drivers/baro_dps310.h"
 #include "drivers/gps_pa1010d.h"
@@ -84,6 +86,80 @@ static bool g_imuReinitTried = false;
 
 uint32_t core1_imu_reinit_count() {
     return g_imuReinitCount;
+}
+
+rc::core1::RawImuRing  g_rawImuRing{};
+rc::core1::RawBaroRing g_rawBaroRing{};
+rc::core1::RawMagRing  g_rawMagRing{};
+
+static std::atomic<uint32_t> g_fifoOverflowCount{0U};
+static std::atomic<uint32_t> g_accelOverrangeCount{0U};
+static std::atomic<uint32_t> g_gyroOverrangeCount{0U};
+static std::atomic<bool>     g_imuFifoActive{false};
+static uint16_t g_rawImuSeq = 0U;
+static uint8_t  g_fifoMagDiv = 0U;
+
+bool core1_imu_fifo_active() {
+    return g_imuFifoActive.load(std::memory_order_acquire);
+}
+
+uint32_t core1_fifo_overflow_count() {
+    return g_fifoOverflowCount.load(std::memory_order_relaxed);
+}
+
+void core1_imu_overrange_counts(uint32_t* accel_out, uint32_t* gyro_out) {
+    if (accel_out != nullptr) {
+        *accel_out = g_accelOverrangeCount.load(std::memory_order_relaxed);
+    }
+    if (gyro_out != nullptr) {
+        *gyro_out = g_gyroOverrangeCount.load(std::memory_order_relaxed);
+    }
+}
+
+static void core1_enable_imu_fifo() {
+    if (!g_imuInitialized) {
+        return;
+    }
+    icm20948_config_t cfg{};
+    cfg.accel_fs = icm20948_fs::accel_fs_from_range(board::kImuAccelRangeG);
+    cfg.gyro_fs = icm20948_fs::gyro_fs_from_range(board::kImuGyroRangeDps);
+    cfg.gyro_dlpf_enable = true;
+    cfg.gyro_dlpfcfg = icm20948_regs::kFlightDlpfCfg;
+    cfg.accel_dlpf_enable = true;
+    cfg.accel_dlpfcfg = icm20948_regs::kFlightDlpfCfg;
+    cfg.gyro_smplrt_div = icm20948_regs::kFlightSmplrtDiv;
+    cfg.accel_smplrt_div = icm20948_regs::kFlightSmplrtDiv;
+    if (icm20948_apply_config(&g_imu, &cfg) && icm20948_fifo_enable(&g_imu)) {
+        g_imuFifoActive.store(true, std::memory_order_release);
+    }
+}
+
+static void core1_push_raw_imu_frames(const icm20948_raw_t* frames, uint8_t count,
+                                      uint64_t end_time_us, uint8_t extra_qual) {
+    constexpr uint64_t kPeriodUs =
+        icm20948_regs::sample_period_us(icm20948_regs::kFlightSmplrtDiv);
+    for (uint8_t i = 0U; i < count; ++i) {
+        const uint8_t back = static_cast<uint8_t>((count - 1U) - i);
+        rc::core1::RawImuSample s{};
+        const uint64_t offset_us = static_cast<uint64_t>(back) * kPeriodUs;
+        s.timestamp_us = (end_time_us > offset_us) ? (end_time_us - offset_us) : end_time_us;
+        s.sample_seq = g_rawImuSeq++;
+        s.delta_ticks = 1U;
+        for (size_t ax = 0U; ax < 3U; ++ax) {
+            s.accel[ax] = frames[i].accel[ax];
+            s.gyro[ax] = frames[i].gyro[ax];
+        }
+        s.temp_raw = frames[i].temp;
+        const uint8_t clip = rc::core1::raw_imu_clip_flags(s.accel, s.gyro);
+        if ((clip & rc::core1::kRawQualityAccelClip) != 0U) {
+            g_accelOverrangeCount.fetch_add(1U, std::memory_order_relaxed);
+        }
+        if ((clip & rc::core1::kRawQualityGyroClip) != 0U) {
+            g_gyroOverrangeCount.fetch_add(1U, std::memory_order_relaxed);
+        }
+        s.quality = static_cast<uint8_t>(clip | ((i == 0U) ? extra_qual : 0U));
+        (void)g_rawImuRing.push(s);
+    }
 }
 
 // Fault protection and MPU stack guard now provided by safety/fault_protection.h
@@ -176,15 +252,59 @@ static void core1_apply_imu_cal(const icm20948_data_t& imu_data,
     }
 }
 
+static void core1_poll_bypass_mag(icm20948_data_t* imu_data, uint64_t now_us) {
+    constexpr uint8_t kFifoMagDivider = 10U;
+    g_fifoMagDiv++;
+    if (!g_imu.mag_initialized || g_fifoMagDiv < kFifoMagDivider) {
+        return;
+    }
+    g_fifoMagDiv = 0U;
+    int16_t raw_mag[3] = {0, 0, 0};
+    if (icm20948_read_mag_raw(&g_imu, raw_mag, &imu_data->mag)) {
+        imu_data->mag_valid = true;
+        rc::core1::RawMagSample ms{};
+        ms.timestamp_us = now_us;
+        ms.mag[0] = raw_mag[0];
+        ms.mag[1] = raw_mag[1];
+        ms.mag[2] = raw_mag[2];
+        (void)g_rawMagRing.push(ms);
+    }
+}
+
 static void core1_read_imu(shared_sensor_data_t* local_data,
                             calibration_store_t* local_cal,
                             uint32_t* imu_consec_fail,
                             bool feed_cal) {
-    icm20948_data_t imu_data;
-    bool imu_ok = icm20948_read(&g_imu, &imu_data);
-    if (!imu_ok) {
-        core1_imu_error_recovery(imu_consec_fail, local_data);
-        return;
+    icm20948_data_t imu_data{};
+    bool imu_ok = false;
+
+    if (g_imu.fifo_enabled) {
+        icm20948_raw_t frames[kIcm20948FifoMaxFramesPerDrain]{};
+        uint8_t n = 0U;
+        bool ovf = false;
+        imu_ok = icm20948_fifo_drain(&g_imu, frames, kIcm20948FifoMaxFramesPerDrain, &n, &ovf);
+        if (!imu_ok) {
+            core1_imu_error_recovery(imu_consec_fail, local_data);
+            return;
+        }
+        if (ovf) {
+            g_fifoOverflowCount.fetch_add(1U, std::memory_order_relaxed);
+            return;
+        }
+        if (n == 0U) {
+            *imu_consec_fail = 0U;
+            return;  // Next 225 Hz sample not ready yet; not an error
+        }
+        const uint64_t now_us = time_us_64();
+        core1_push_raw_imu_frames(frames, n, now_us, 0U);
+        icm20948_scale_raw(&g_imu, &frames[n - 1U], &imu_data);
+        core1_poll_bypass_mag(&imu_data, now_us);
+    } else {
+        imu_ok = icm20948_read(&g_imu, &imu_data);
+        if (!imu_ok) {
+            core1_imu_error_recovery(imu_consec_fail, local_data);
+            return;
+        }
     }
 
     // Pad/1g gravity-floor check (kAccelMinHealthyMag). Free-fall/coast can
@@ -241,6 +361,12 @@ static void core1_baro_publish(shared_sensor_data_t* local_data,
     local_data->baro_valid = true;
     g_baroConsecFail = 0;
     g_baroReinitAttempts = 0;  // A new conversion proves the sensor is alive
+
+    rc::core1::RawBaroSample bs{};
+    bs.timestamp_us = time_us_64();
+    bs.pressure_pa = baro_data.pressure_pa;
+    bs.temp_c = baro_data.temperature_c;
+    (void)g_rawBaroRing.push(bs);
 
     // Feed baro calibration with raw data from Core 1
     if (calibration_manager_get_state() == CAL_STATE_BARO_SAMPLING) {
@@ -592,6 +718,7 @@ static void core1_sensor_pass(shared_sensor_data_t* local_data,
 static void core1_sensor_loop() {
     calibration_store_t local_cal;
     core1_load_cal_or_defaults(&local_cal);
+    core1_enable_imu_fifo();
 
     shared_sensor_data_t local_data = {};
     // Sentinel so seqlock readers don't see 0.0°C (a real pad temp)

@@ -55,14 +55,21 @@ constexpr icm20948_gyro_fs_t kGyroFs =
     icm20948_fs::gyro_fs_from_range(board::kImuGyroRangeDps);
 
 namespace bank0 {
-    constexpr uint8_t kWhoAmI    = 0x00;
-    constexpr uint8_t kUserCtrl  = 0x03;
-    constexpr uint8_t kPwrMgmt1  = 0x06;
-    constexpr uint8_t kPwrMgmt2  = 0x07;
-    constexpr uint8_t kIntPinCfg = 0x0F;
+    constexpr uint8_t kWhoAmI     = 0x00;
+    constexpr uint8_t kUserCtrl   = 0x03;
+    constexpr uint8_t kPwrMgmt1   = 0x06;
+    constexpr uint8_t kPwrMgmt2   = 0x07;
+    constexpr uint8_t kIntPinCfg  = 0x0F;
     constexpr uint8_t kIntEnable1 = 0x11;
     constexpr uint8_t kIntStatus1 = 0x1A;
+    constexpr uint8_t kIntStatus2 = 0x1B;  // DS-000189 §8.19 FIFO_OVERFLOW_INT
     constexpr uint8_t kAccelXoutH = 0x2D;
+    constexpr uint8_t kFifoEn1    = 0x66;  // DS-000189 §8.33
+    constexpr uint8_t kFifoEn2    = 0x67;  // DS-000189 §8.34
+    constexpr uint8_t kFifoRst    = 0x68;  // DS-000189 §8.35
+    constexpr uint8_t kFifoMode   = 0x69;  // DS-000189 §8.36
+    constexpr uint8_t kFifoCountH = 0x70;  // DS-000189 §8.37
+    constexpr uint8_t kFifoRw     = 0x72;  // DS-000189 §8.39
 }  // namespace bank0
 
 namespace bank2 {
@@ -76,6 +83,7 @@ namespace bank2 {
 namespace bit {
     constexpr uint8_t kDeviceReset = (1U << 7);
     constexpr uint8_t kClkselAuto  = 0x01;
+    constexpr uint8_t kFifoEn      = static_cast<uint8_t>(1U << 6U);  // USER_CTRL.FIFO_EN (§8.4)
     constexpr uint8_t kI2cMstEn    = (1U << 5);
     constexpr uint8_t kI2cIfDis    = (1U << 4);
     constexpr uint8_t kI2cMstRst   = (1U << 1);
@@ -184,10 +192,14 @@ static bool apply_gyro_fs(icm20948_t* dev, icm20948_gyro_fs_t fs) {
     return load_gyro_scale_from_chip(dev);
 }
 
+static uint8_t known_user_ctrl(const icm20948_t* dev) {
+    // Explicit known-good USER_CTRL (I2C_IF_DIS=0, I2C_MST_EN=0). Never RMW
+    // USER_CTRL: a 0xFF bus glitch would set I2C_IF_DIS until VDD POR (DS-000189).
+    return ((dev != nullptr) && dev->fifo_enabled) ? bit::kFifoEn : 0x00U;
+}
+
 static bool enable_bypass(icm20948_t* dev) {
-    // Write known-good USER_CTRL (I2C_IF_DIS=0). RMW of a 0xFF bus-error
-    // byte can still leave SPI-only mode until VDD POR (DS-000189).
-    if (!write_bank(dev, 0, bank0::kUserCtrl, 0x00)) {
+    if (!write_bank(dev, 0, bank0::kUserCtrl, known_user_ctrl(dev))) {
         return false;
     }
     if (!write_bank(dev, 0, bank0::kIntPinCfg, bit::kBypassEn)) {
@@ -374,6 +386,17 @@ bool icm20948_reinit(icm20948_t* dev) {
             return false;
         }
     }
+    if (dev->has_active_cfg) {
+        const icm20948_config_t saved_cfg = dev->active_cfg;
+        if (!icm20948_apply_config(dev, &saved_cfg)) {
+            return false;
+        }
+    }
+    if (dev->fifo_enabled) {
+        if (!icm20948_fifo_enable(dev)) {
+            return false;
+        }
+    }
     return true;
 }
 
@@ -469,6 +492,10 @@ bool icm20948_apply_config(icm20948_t* dev, const icm20948_config_t* cfg) {
         write_verify(dev, 0, bank0::kIntEnable1, bit::kRawData0Rdy, bit::kRawData0Rdy);
     // Scales follow what the chip holds, as on the default path.
     const bool scales = load_accel_scale_from_chip(dev) && load_gyro_scale_from_chip(dev);
+    if (written && scales) {
+        dev->active_cfg = *cfg;
+        dev->has_active_cfg = true;
+    }
     return written && scales;
 }
 
@@ -497,6 +524,26 @@ int icm20948_data_ready(icm20948_t* dev) {
     return (status & bit::kRawData0Rdy) != 0U ? 1 : 0;
 }
 
+static int16_t pack_i16(uint8_t hi, uint8_t lo) {
+    constexpr uint32_t kByteShift = 8U;
+    return static_cast<int16_t>(
+        (static_cast<uint32_t>(hi) << kByteShift) | static_cast<uint32_t>(lo));
+}
+
+static void unpack_raw_frame(const uint8_t* buf, icm20948_raw_t* raw) {
+    constexpr size_t kAxisStride = 2U;
+    constexpr size_t kGyroOff = 6U;
+    constexpr size_t kTempHiOff = 12U;
+    constexpr size_t kTempLoOff = 13U;
+    for (size_t i = 0U; i < 3U; ++i) {
+        const size_t a_off = kAxisStride * i;
+        const size_t g_off = kGyroOff + (kAxisStride * i);
+        raw->accel[i] = pack_i16(buf[a_off], buf[a_off + 1U]);
+        raw->gyro[i] = pack_i16(buf[g_off], buf[g_off + 1U]);
+    }
+    raw->temp = pack_i16(buf[kTempHiOff], buf[kTempLoOff]);
+}
+
 bool icm20948_read_raw(icm20948_t* dev, icm20948_raw_t* raw) {
     if (dev == nullptr || raw == nullptr || !dev->initialized) {
         return false;
@@ -510,11 +557,190 @@ bool icm20948_read_raw(icm20948_t* dev, icm20948_raw_t* raw) {
                              kXferUs) != static_cast<int>(kImuBurst)) {
         return false;
     }
-    for (uint8_t i = 0; i < 3U; i++) {
-        raw->accel[i] = static_cast<int16_t>((buf[2U * i] << 8) | buf[2U * i + 1U]);
-        raw->gyro[i] = static_cast<int16_t>((buf[6U + 2U * i] << 8) | buf[7U + 2U * i]);
+    unpack_raw_frame(buf, raw);
+    return true;
+}
+
+bool icm20948_fifo_reset(icm20948_t* dev) {
+    if (dev == nullptr || !dev->initialized) {
+        return false;
     }
-    raw->temp = static_cast<int16_t>((buf[12] << 8) | buf[13]);
+    // DS-000189 §8.35: assert FIFO_RST[4:0] = 0x1F then deassert 0x00.
+    dev->current_bank = kUnknownBank;
+    if (!write_bank(dev, 0, bank0::kFifoRst, icm20948_regs::kFifoResetAssert)) {
+        return false;
+    }
+    return write_bank(dev, 0, bank0::kFifoRst, icm20948_regs::kFifoResetDeassert);
+}
+
+bool icm20948_fifo_enable(icm20948_t* dev) {
+    if (dev == nullptr || !dev->initialized) {
+        return false;
+    }
+    dev->current_bank = kUnknownBank;
+    // Pause FIFO while configuring channels & mode (I2C_IF_DIS=0, I2C_MST_EN=0).
+    if (!write_bank(dev, 0, bank0::kUserCtrl, 0x00U)) {
+        return false;
+    }
+    if (!write_bank(dev, 0, bank0::kFifoEn1, 0x00U)) {
+        return false;
+    }
+    if (!write_bank(dev, 0, bank0::kFifoEn2, icm20948_regs::kFifoEn2AccelGyroTemp)) {
+        return false;
+    }
+    if (!write_bank(dev, 0, bank0::kFifoMode, icm20948_regs::kFifoModeStream)) {
+        return false;
+    }
+    if (!icm20948_fifo_reset(dev)) {
+        return false;
+    }
+    // Clear any stale overflow flag (read-to-clear, DS-000189 §8.19).
+    uint8_t dummy_status2 = 0;
+    (void)read_bank(dev, 0, bank0::kIntStatus2, &dummy_status2);
+    if (!write_verify(dev, 0, bank0::kUserCtrl, bit::kFifoEn, bit::kFifoEn)) {
+        return false;
+    }
+    dev->fifo_enabled = true;
+    return true;
+}
+
+bool icm20948_fifo_disable(icm20948_t* dev) {
+    if (dev == nullptr || !dev->initialized) {
+        return false;
+    }
+    dev->current_bank = kUnknownBank;
+    const bool ok =
+        write_bank(dev, 0, bank0::kUserCtrl, 0x00U) &&
+        write_bank(dev, 0, bank0::kFifoEn2, 0x00U);
+    if (ok) {
+        dev->fifo_enabled = false;
+    }
+    return ok;
+}
+
+bool icm20948_fifo_count(icm20948_t* dev, uint16_t* bytes_out) {
+    if (dev == nullptr || bytes_out == nullptr || !dev->initialized) {
+        return false;
+    }
+    dev->current_bank = kUnknownBank;
+    if (!select_bank(dev, 0)) {
+        return false;
+    }
+    // DS-000189 §8.37: reading FIFO_COUNTH latches both bytes; read as 2-byte burst.
+    uint8_t cnt[2] = {0, 0};
+    if (i2c_master_read_regs(dev->addr, bank0::kFifoCountH, cnt, 2U, kXferUs) != 2) {
+        return false;
+    }
+    *bytes_out = icm20948_regs::fifo_count_from_regs(cnt[0], cnt[1]);
+    return true;
+}
+
+bool icm20948_fifo_drain(icm20948_t* dev, icm20948_raw_t* out_frames,
+                         uint8_t max_frames, uint8_t* count_out,
+                         bool* overflow_out) {
+    if (count_out != nullptr) {
+        *count_out = 0;
+    }
+    if (overflow_out != nullptr) {
+        *overflow_out = false;
+    }
+    if (dev == nullptr || out_frames == nullptr || count_out == nullptr ||
+        !dev->initialized || !dev->fifo_enabled || max_frames == 0U) {
+        return false;
+    }
+    dev->current_bank = kUnknownBank;
+    uint8_t status2 = 0;
+    if (!read_bank(dev, 0, bank0::kIntStatus2, &status2)) {
+        return false;
+    }
+    if ((status2 & icm20948_regs::kFifoOverflowMask) != 0U) {
+        if (overflow_out != nullptr) {
+            *overflow_out = true;
+        }
+        // Reset FIFO on overflow so misaligned partial frames are never parsed.
+        return icm20948_fifo_reset(dev);
+    }
+
+    uint16_t fifo_bytes = 0;
+    if (!icm20948_fifo_count(dev, &fifo_bytes)) {
+        return false;
+    }
+    const uint16_t avail = icm20948_regs::fifo_complete_frames(fifo_bytes);
+    const uint8_t cap = (max_frames < kIcm20948FifoMaxFramesPerDrain)
+                            ? max_frames
+                            : kIcm20948FifoMaxFramesPerDrain;
+    const uint8_t to_read = icm20948_regs::fifo_burst_frames(avail, cap);
+
+    uint8_t drained = 0;
+    uint8_t burst_buf[kIcm20948FifoBurstFrames * kIcm20948FifoFrameBytes];
+    while (drained < to_read) {
+        const uint8_t rem = static_cast<uint8_t>(to_read - drained);
+        const uint8_t chunk_frames = (rem < kIcm20948FifoBurstFrames)
+                                         ? rem
+                                         : kIcm20948FifoBurstFrames;
+        const size_t chunk_bytes =
+            static_cast<size_t>(chunk_frames) * kIcm20948FifoFrameBytes;
+        if (i2c_master_read_regs(dev->addr, bank0::kFifoRw, burst_buf,
+                                 chunk_bytes, kXferUs) !=
+            static_cast<int>(chunk_bytes)) {
+            *count_out = drained;
+            return false;
+        }
+        for (uint8_t i = 0; i < chunk_frames; ++i) {
+            unpack_raw_frame(&burst_buf[static_cast<size_t>(i) * kIcm20948FifoFrameBytes],
+                             &out_frames[drained]);
+            ++drained;
+        }
+    }
+    *count_out = drained;
+    return true;
+}
+
+void icm20948_scale_raw(const icm20948_t* dev, const icm20948_raw_t* raw,
+                        icm20948_data_t* out) {
+    if (dev == nullptr || raw == nullptr || out == nullptr) {
+        return;
+    }
+    out->accel.x = static_cast<float>(raw->accel[0]) * dev->accel_scale;
+    out->accel.y = static_cast<float>(raw->accel[1]) * dev->accel_scale;
+    out->accel.z = static_cast<float>(raw->accel[2]) * dev->accel_scale;
+    out->gyro.x = static_cast<float>(raw->gyro[0]) * dev->gyro_scale;
+    out->gyro.y = static_cast<float>(raw->gyro[1]) * dev->gyro_scale;
+    out->gyro.z = static_cast<float>(raw->gyro[2]) * dev->gyro_scale;
+    out->temperature_c =
+        (static_cast<float>(raw->temp) / kTempSensitivity) + kTempOffset;
+    out->accel_valid = true;
+    out->gyro_valid = true;
+    out->mag_valid = false;
+}
+
+bool icm20948_read_mag_raw(icm20948_t* dev, int16_t raw_xyz[3],
+                           icm20948_vec3_t* scaled) {
+    if (dev == nullptr || !dev->mag_initialized || raw_xyz == nullptr) {
+        return false;
+    }
+    uint8_t buf[kMagBurst];
+    if (i2c_master_read_regs(kI2cAddrAk09916, ak::kSt1, buf, kMagBurst, kXferUs) !=
+        static_cast<int>(kMagBurst)) {
+        return false;
+    }
+    if ((buf[0] & ak::kSt1Drdy) == 0 || (buf[8] & ak::kSt2Hofl) != 0) {
+        return false;
+    }
+    constexpr size_t kMagXLo = 1U;
+    constexpr size_t kMagXHi = 2U;
+    constexpr size_t kMagYLo = 3U;
+    constexpr size_t kMagYHi = 4U;
+    constexpr size_t kMagZLo = 5U;
+    constexpr size_t kMagZHi = 6U;
+    raw_xyz[0] = pack_i16(buf[kMagXHi], buf[kMagXLo]);
+    raw_xyz[1] = pack_i16(buf[kMagYHi], buf[kMagYLo]);
+    raw_xyz[2] = pack_i16(buf[kMagZHi], buf[kMagZLo]);
+    if (scaled != nullptr) {
+        scaled->x = static_cast<float>(raw_xyz[0]) * dev->mag_scale;
+        scaled->y = static_cast<float>(raw_xyz[1]) * dev->mag_scale;
+        scaled->z = static_cast<float>(raw_xyz[2]) * dev->mag_scale;
+    }
     return true;
 }
 
