@@ -65,6 +65,16 @@ set(RC_RADIO_HSM_INCLUDE_DIRS
     ${CMAKE_CURRENT_LIST_DIR}/src/active_objects/radio_gen
     ${CMAKE_CURRENT_LIST_DIR}/src/starcom_adapt/prox/compat)
 
+# FlightLogger HSM (Logging Rework Phase 2): STARS-generated logger_gen/ (never hand-edited) + opaque logger_hsm/ C facade.
+# Kept in a separate static library so logger_gen/StatechartSignals.h never collides with prox_gen/ or radio_gen/.
+set(RC_LOGGER_HSM_C_SOURCES
+    ${CMAKE_CURRENT_LIST_DIR}/src/logging/logger_gen/FlightLogger.c
+    ${CMAKE_CURRENT_LIST_DIR}/src/logging/logger_hsm/logger_hsm_run.c)
+set(RC_LOGGER_HSM_INCLUDE_DIRS
+    ${CMAKE_CURRENT_LIST_DIR}/src/logging/logger_hsm
+    ${CMAKE_CURRENT_LIST_DIR}/src/logging/logger_gen
+    ${CMAKE_CURRENT_LIST_DIR}/src/starcom_adapt/prox/compat)
+
 if(BUILD_TESTS)
     # ========================================================================
     # Host Build: Pure C++ libraries + Google Test (no Pico SDK)
@@ -240,6 +250,23 @@ if(BUILD_TESTS)
             -Wall -Wextra -Werror -Wno-unused-parameter -Wpedantic -Wshadow -Wfloat-equal)
     endif()
     target_link_libraries(rc_radio_hsm PRIVATE qep)
+
+    add_library(rc_logger_hsm STATIC ${RC_LOGGER_HSM_C_SOURCES})
+    target_include_directories(rc_logger_hsm PRIVATE
+        ${RC_LOGGER_HSM_INCLUDE_DIRS}
+        ${CMAKE_CURRENT_LIST_DIR}/include
+        ${CMAKE_CURRENT_LIST_DIR}/src
+    )
+    if(NOT MSVC)
+        target_compile_options(rc_logger_hsm PRIVATE
+            -Wall -Wextra -Werror -Wno-unused-parameter -Wpedantic -Wshadow -Wfloat-equal)
+    endif()
+    target_link_libraries(rc_logger_hsm PRIVATE qep)
+
+    add_library(rc_flight_logger STATIC
+        src/logging/flight_logger.cpp
+    )
+    target_link_libraries(rc_flight_logger PUBLIC rc_log_ccsds rc_logger_hsm)
 
     # ------------------------------------------------------------------
     # Flight Director library (IVP-68, QEP-based HSM + flight state)
@@ -553,6 +580,7 @@ else()
         src/logging/flash_scratch.cpp     # FSK item 2: scratch loop (empty unless option ON)
         src/logging/log_ccsds_codecs_gen.cpp  # Logging rework Phase 1: SEDS-generated Format 3 codecs
         src/logging/log_ccsds_codecs.cpp      # Logging rework Phase 1: Format 3 Space Packet wrappers
+        src/logging/flight_logger.cpp         # Logging rework Phase 2: STARS-driven Format 3 FlightLogger
 
         # -------------------------------------------------------------------------
         # Stage 7: Radio & Telemetry (IVP-57, IVP-58, IVP-59)
@@ -699,6 +727,7 @@ else()
         src/logging/flash_scratch.cpp               # FSK item 2 (test build only)
         src/logging/log_ccsds_codecs_gen.cpp        # Logging rework Phase 1 (SEDS)
         src/logging/log_ccsds_codecs.cpp            # Logging rework Phase 1
+        src/logging/flight_logger.cpp               # Logging rework Phase 2
         src/cli/rc_os.cpp
         src/cli/cli_actions.cpp
         src/cli/rc_os_dashboard.cpp
@@ -907,9 +936,28 @@ else()
         pico_stdlib
     )
 
+    # FlightLogger HSM (Logging Rework Phase 2): isolates logger_gen/StatechartSignals.h
+    add_library(rc_logger_hsm STATIC ${RC_LOGGER_HSM_C_SOURCES})
+    target_include_directories(rc_logger_hsm PRIVATE
+        ${RC_LOGGER_HSM_INCLUDE_DIRS}
+        ${CMAKE_CURRENT_LIST_DIR}/include
+        ${CMAKE_CURRENT_LIST_DIR}/src
+    )
+    target_include_directories(rc_logger_hsm SYSTEM PRIVATE
+        ${CMAKE_CURRENT_LIST_DIR}/lib/qep
+    )
+    set_source_files_properties(
+        ${RC_LOGGER_HSM_C_SOURCES}
+        PROPERTIES COMPILE_OPTIONS "-Wpedantic;-Wshadow;-Wfloat-equal"
+    )
+    target_link_libraries(rc_logger_hsm PRIVATE
+        pico_stdlib
+    )
+
     # Link libraries
     target_link_libraries(rocketchip
         rc_radio_hsm
+        rc_logger_hsm
         pico_stdlib
         hardware_gpio
         hardware_pio         # For NeoPixel/WS2812 & SX1276 FSK PIO1

@@ -222,6 +222,7 @@ src/drivers/lwgps_opts.h
 lib/lwgps
 # Added 2026-12-02 (classification pass)
 include/rocketchip/fused_state.h
+include/rocketchip/log_policy.h
 include/rocketchip/optional_param.h
 include/rocketchip/isa_atmosphere.h
 # ao_logger builds FusedState for the deploy guards (Tier 1, H1/H2), and its
@@ -562,14 +563,25 @@ src/logging/flash_scratch.cpp
 src/logging/flash_scratch.h
 src/logging/flight_download.cpp
 src/logging/flight_download.h
+src/logging/flight_logger.cpp
+src/logging/flight_logger.h
 src/logging/flight_table.cpp
 src/logging/flight_table.h
+src/logging/launch_trigger.h
 src/logging/log_decimator.cpp
 src/logging/log_decimator.h
+src/logging/log_region.h
+src/logging/log_store.h
 src/logging/log_ccsds_codecs.cpp
 src/logging/log_ccsds_codecs.h
 src/logging/log_ccsds_codecs_gen.cpp
 src/logging/log_ccsds_codecs_gen.h
+src/logging/logger_gen/FlightLogger.c
+src/logging/logger_gen/FlightLogger.h
+src/logging/logger_gen/StatechartSignals.h
+src/logging/logger_hsm/FlightLoggerImpl.h
+src/logging/logger_hsm/logger_hsm_run.c
+src/logging/logger_hsm/logger_hsm_run.h
 src/logging/pcm_frame.cpp
 src/logging/ring_buffer.cpp
 src/logging/ring_buffer.h

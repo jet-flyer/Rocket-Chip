@@ -320,6 +320,11 @@ def validate_and_convert(params):
     known.add('MET_START')
     known.add('MET_DAYS')
     known.add('PIO_BACKUP_TIMER')
+    known.add('LOG_POST_LAND_EN')
+    known.add('LOG_POST_LAND_MS')
+    known.add('LOG_PRETRIG_MS')
+    known.add('LOG_DIAG_EN')
+    known.add('LOG_FULL_POLICY')
 
     # Explicit DEFAULT_LOCATION_EN (replaces old 0,0 sentinel)
     default_loc_en = False
@@ -381,6 +386,56 @@ def validate_and_convert(params):
     else:
         errors.append(f'PIO_BACKUP_TIMER = {pio_raw}: use 0 or 1')
         result['pio_backup_timer_en'] = ('bool', False)
+
+    # Flight logging fields (Phase 2 Logging Rework; sensible flight defaults if omitted)
+    log_pl_en_raw = params['LOG_POST_LAND_EN'][0].upper() if ('LOG_POST_LAND_EN' in params and params['LOG_POST_LAND_EN']) else 'ENABLED'
+    if log_pl_en_raw not in ('ENABLED', 'DISABLED'):
+        errors.append(f'LOG_POST_LAND_EN = {log_pl_en_raw}: must be ENABLED or DISABLED')
+        log_pl_en = True
+    else:
+        log_pl_en = (log_pl_en_raw == 'ENABLED')
+    log_pl_ms = 120000
+    if 'LOG_POST_LAND_MS' in params and params['LOG_POST_LAND_MS']:
+        try:
+            log_pl_ms = int(params['LOG_POST_LAND_MS'][0])
+            if log_pl_ms < 0:
+                errors.append(f'LOG_POST_LAND_MS = {log_pl_ms}: must be non-negative')
+            elif log_pl_en and (log_pl_ms < 1000 or log_pl_ms > 3600000):
+                errors.append(f'LOG_POST_LAND_MS = {log_pl_ms}: when ENABLED, must be in [1000, 3600000]')
+        except ValueError:
+            errors.append('LOG_POST_LAND_MS: invalid integer')
+    result['log_post_landing_stop_ms'] = ('opt_uint32', (log_pl_en, log_pl_ms))
+
+    log_pretrig_ms = 2000
+    if 'LOG_PRETRIG_MS' in params and params['LOG_PRETRIG_MS']:
+        try:
+            log_pretrig_ms = int(params['LOG_PRETRIG_MS'][0])
+            if log_pretrig_ms < 500 or log_pretrig_ms > 10000:
+                errors.append(f'LOG_PRETRIG_MS = {log_pretrig_ms}: out of range [500, 10000]')
+        except ValueError:
+            errors.append('LOG_PRETRIG_MS: invalid integer')
+    result['log_pretrigger_ms'] = ('uint32', log_pretrig_ms)
+
+    log_diag_raw = params['LOG_DIAG_EN'][0].lower() if ('LOG_DIAG_EN' in params and params['LOG_DIAG_EN']) else '0'
+    if log_diag_raw in ('1', 'yes', 'true', 'on'):
+        result['log_diagnostics_en'] = ('bool', True)
+    elif log_diag_raw in ('0', 'no', 'false', 'off'):
+        result['log_diagnostics_en'] = ('bool', False)
+    else:
+        errors.append(f'LOG_DIAG_EN = {log_diag_raw}: use 0 or 1')
+        result['log_diagnostics_en'] = ('bool', False)
+
+    log_pol_raw = params['LOG_FULL_POLICY'][0].lower() if ('LOG_FULL_POLICY' in params and params['LOG_FULL_POLICY']) else 'stop'
+    pol_map = {
+        'stop': 'LogFullPolicy::kStop',
+        'trigger_ring': 'LogFullPolicy::kTriggerRing',
+        'moving_ring': 'LogFullPolicy::kMovingRing',
+    }
+    if log_pol_raw in pol_map:
+        result['log_full_policy'] = ('enum', pol_map[log_pol_raw])
+    else:
+        errors.append(f'LOG_FULL_POLICY = {log_pol_raw}: use stop, trigger_ring, or moving_ring')
+        result['log_full_policy'] = ('enum', 'LogFullPolicy::kStop')
 
     # Cross-field table validation (cFS validator pattern)
     has_pyro = result.get('has_pyro', ('bool', False))[1]
@@ -555,6 +610,13 @@ def generate_header(name, values, qr_data, ramp_steps, cfg_path, symbol,
     lines.append(f'    .met_start_mode = {values["met_start_mode"][1]},')
     lines.append(f'    .met_show_days = {"true" if values["met_show_days"][1] else "false"},')
     lines.append(f'    .pio_backup_timer_en = {"true" if values["pio_backup_timer_en"][1] else "false"},')
+    lpl_en, lpl_ms = values['log_post_landing_stop_ms'][1]
+    lines.append(
+        f'    .log_post_landing_stop_ms = {{.enabled = {"true" if lpl_en else "false"}, '
+        f'.value = {lpl_ms}}},')
+    lines.append(f'    .log_pretrigger_ms = {values["log_pretrigger_ms"][1]},')
+    lines.append(f'    .log_diagnostics_en = {"true" if values["log_diagnostics_en"][1] else "false"},')
+    lines.append(f'    .log_full_policy = {values["log_full_policy"][1]},')
 
     # Emit phase Q/R table
     lines.append('')

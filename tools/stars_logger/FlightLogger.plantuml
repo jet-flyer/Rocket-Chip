@@ -1,0 +1,64 @@
+@startuml
+' FlightLogger HSM (Phase 2 Logging Rework), hand-written STARS input.
+' STARS generates src/logging/logger_gen/ from this chart;
+' tools/stars_logger/regenerate.py validates counts and hashes.
+'
+' Safety invariants enforced structurally:
+'   - Erase is ONLY accepted in Idle (never Armed, Logging, Stopped, or Full).
+'   - Flash page writes occur ONLY in Logging (staged into RAM queue; written in QV idle).
+'   - Full is a sticky stop-on-full state until explicit Idle reset (no in-flight wrap).
+'   - Mid-flight watchdog recovery jumps directly Idle -> Logging with recovery flag.
+[*] --> Active
+state Active {
+    [*] --> Idle
+    state Idle {
+        Idle : Entry: on_enter_idle()
+        Idle : Internal: EV_ERASE_REQ [guard_can_erase()] / act_begin_erase()
+    }
+    state Armed {
+        Armed : Entry: on_enter_armed()
+        Armed : Exit: on_exit_armed()
+    }
+    state Logging {
+        Logging : Entry: on_enter_logging()
+        Logging : Exit: on_exit_logging()
+        Logging : Internal: EV_LANDED / act_start_post_landing()
+    }
+    state Stopped {
+        Stopped : Entry: on_enter_stopped()
+    }
+    state Full {
+        Full : Entry: on_enter_full()
+    }
+
+    ' Idle transitions (only state permitting Erase)
+    Idle --> Armed : EV_ARM [guard_has_space()] / act_prepare_armed()
+    Idle --> Full : EV_ARM [guard_storage_full()] / act_mark_full()
+    Idle --> Logging : EV_MANUAL_START [guard_has_space()] / act_open_manual_session()
+    Idle --> Full : EV_MANUAL_START [guard_storage_full()] / act_mark_full()
+    Idle --> Logging : EV_RECOVERY_START [guard_has_space()] / act_open_recovery_session()
+    Idle --> Full : EV_RECOVERY_START [guard_storage_full()] / act_mark_full()
+
+    ' Armed transitions (pre-trigger RAM ring only, zero flash writes)
+    Armed --> Logging : EV_TRIGGER [guard_has_space()] / act_open_triggered_session()
+    Armed --> Full : EV_TRIGGER [guard_storage_full()] / act_mark_full()
+    Armed --> Idle : EV_DISARM / act_discard_pretrigger()
+    Armed --> Full : EV_MEDIA_FULL / act_mark_full()
+
+    ' Logging transitions (active Format 3 SPG1 page staging)
+    Logging --> Stopped : EV_TICK [guard_post_landing_elapsed()] / act_close_stopped()
+    Logging --> Stopped : EV_STOP_REQ / act_close_stopped()
+    Logging --> Stopped : EV_DISARM / act_close_stopped()
+    Logging --> Full : EV_MEDIA_FULL / act_close_full()
+
+    ' Stopped transitions (session cleanly sealed; return to Idle or re-arm)
+    Stopped --> Idle : EV_RESET_IDLE / act_reset_idle()
+    Stopped --> Idle : EV_DISARM / act_reset_idle()
+    Stopped --> Armed : EV_ARM [guard_has_space()] / act_prepare_armed()
+    Stopped --> Full : EV_ARM [guard_storage_full()] / act_mark_full()
+
+    ' Full transitions (sticky stop-on-full; only explicit Idle reset leaves)
+    Full --> Idle : EV_RESET_IDLE / act_reset_idle()
+    Full --> Idle : EV_DISARM / act_reset_idle()
+}
+@enduml

@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 GEN = ROOT / "scripts" / "generate_profile.py"
 ROCKET_CFG = ROOT / "profiles" / "rocket.cfg"
 PASSIVE_CFG = ROOT / "profiles" / "passive.cfg"
+VALIDATION_CFG = ROOT / "profiles" / "validation.cfg"
 
 
 def _mutate_cfg(base_text: str, replacements: dict[str, str]) -> str:
@@ -116,6 +117,32 @@ class TestGenerateProfile(unittest.TestCase):
         proc, _ = self._run_mutated({"MET_START": "0"})
         self.assertNotEqual(proc.returncode, 0)
         self.assertIn("MET_START", proc.stdout + proc.stderr)
+
+    def test_validation_cfg_enables_tier2_diagnostics(self) -> None:
+        out = self.tmp / "validation_profile_data.h"
+        proc = _run_gen(VALIDATION_CFG, out)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        text = out.read_text(encoding="utf-8")
+        self.assertIn(".log_post_landing_stop_ms = {.enabled = true, .value = 120000},", text)
+        self.assertIn(".log_pretrigger_ms = 2000,", text)
+        self.assertIn(".log_diagnostics_en = true,", text)
+        self.assertIn(".log_full_policy = LogFullPolicy::kStop,", text)
+
+    def test_log_post_land_disabled_zero_succeeds_and_enabled_zero_fails(self) -> None:
+        proc, text = self._run_mutated({"LOG_POST_LAND_EN": "DISABLED", "LOG_POST_LAND_MS": "0"})
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn(".log_post_landing_stop_ms = {.enabled = false, .value = 0},", text)
+        proc2, _ = self._run_mutated({"LOG_POST_LAND_EN": "ENABLED", "LOG_POST_LAND_MS": "0"})
+        self.assertNotEqual(proc2.returncode, 0)
+        self.assertIn("LOG_POST_LAND_MS", proc2.stdout + proc2.stderr)
+
+    def test_log_full_policy_validation(self) -> None:
+        proc, text = self._run_mutated({"LOG_FULL_POLICY": "trigger_ring"})
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn(".log_full_policy = LogFullPolicy::kTriggerRing,", text)
+        proc2, _ = self._run_mutated({"LOG_FULL_POLICY": "wrap_bogus"})
+        self.assertNotEqual(proc2.returncode, 0)
+        self.assertIn("LOG_FULL_POLICY", proc2.stdout + proc2.stderr)
 
 
 if __name__ == "__main__":

@@ -152,7 +152,22 @@ TEST(MissionProfileStruct, NoPointers) {
     // OptionalParam<float> (R-39 knock-on): +8 bytes for two enabled flags + padding.
     // Step 3c: +4 bytes for los_timeout_s.
     // Easy Fix 4: +4 bytes for OptionalParam<uint32_t> descent_max_duration_ms.
-    EXPECT_LE(sizeof(rc::MissionProfile), 428u);
+    // Logging Rework Phase 2: +16 bytes for log_post_landing_stop_ms (OptionalParam<uint32_t>),
+    // log_pretrigger_ms, log_diagnostics_en, log_full_policy.
+    EXPECT_LE(sizeof(rc::MissionProfile), 444u);
+}
+
+TEST(MissionProfileStruct, LoggingDefaultsValid) {
+    EXPECT_TRUE(rc::kDefaultRocketProfile.log_post_landing_stop_ms.enabled);
+    EXPECT_EQ(rc::kDefaultRocketProfile.log_post_landing_stop_ms.value, 120000u);
+    EXPECT_EQ(rc::kDefaultRocketProfile.log_pretrigger_ms, 2000u);
+    EXPECT_FALSE(rc::kDefaultRocketProfile.log_diagnostics_en);
+    EXPECT_EQ(rc::kDefaultRocketProfile.log_full_policy, rc::LogFullPolicy::kStop);
+
+    EXPECT_TRUE(rc::kHabProfile.log_post_landing_stop_ms.enabled);
+    EXPECT_EQ(rc::kHabProfile.log_post_landing_stop_ms.value, 300000u);
+    EXPECT_FALSE(rc::kHabProfile.log_diagnostics_en);
+    EXPECT_EQ(rc::kHabProfile.log_full_policy, rc::LogFullPolicy::kStop);
 }
 
 TEST(MissionProfileStruct, AllTimeoutsPositive) {

@@ -18,6 +18,7 @@
 #define ROCKETCHIP_MISSION_PROFILE_H
 
 #include <stdint.h>
+#include "rocketchip/log_policy.h"
 #include "rocketchip/optional_param.h"
 #include "flight_state.h"
 #include "../fusion/phase_qr.h"
@@ -123,6 +124,12 @@ struct MissionProfile {
     // True: NASA day/hh:mm:ss (HAB). False: hh:mm:ss only (rocket).
     bool met_show_days;
     bool pio_backup_timer_en;           // WIP (R-39): enable PIO backup deploy timers (default false)
+
+    // --- Flight logging (Phase 2 Logging Rework) ---
+    OptionalParam<uint32_t> log_post_landing_stop_ms; // Post-landing recording tail before auto-stop
+    uint32_t log_pretrigger_ms;                       // Target pre-trigger RAM ring horizon (ms)
+    bool log_diagnostics_en;                          // Stage 17 IVP-135a opt-in Tier 2 (APID 0x016)
+    LogFullPolicy log_full_policy;                    // Full-media policy (default kStop)
 
     // --- Phase Q/R ---
     // Per-phase noise model for ESKF adaptive estimation.

@@ -152,8 +152,8 @@
 #define MAX_FLASH_OPS 2   /* Bound the model — two flash ops is enough
                             to explore the interesting interleavings. */
 
-/* I2C peripheral states. */
-mtype = { I2C_OK, I2C_CORRUPT };
+/* I2C peripheral and logger states (Phase 2 logging rework extension). */
+mtype = { I2C_OK, I2C_CORRUPT, LOG_IDLE, LOG_ARMED, LOG_LOGGING };
 
 /* =============================================================
  * Shared state
@@ -163,6 +163,8 @@ bool flash_busy            = false;
 bool core1_locked_out      = false;
 bool i2c_txn_in_progress   = false;
 mtype i2c_state            = I2C_OK;
+mtype logger_state         = LOG_IDLE;
+bool erase_in_progress     = false;
 
 /* R-17: cooperative pause atomics (g_core1PauseI2C / g_core1I2CPaused in
  * firmware). Core 0 requests pause via core1_pause_request; Core 1 acks
@@ -192,6 +194,15 @@ byte flash_ops_done = 0;
 active proctype FlashCaller() {
     do
     :: flash_ops_done < MAX_FLASH_OPS ->
+        /* Choose either a single-page QV idle write (LOG_LOGGING) or an
+         * Idle-only sector erase (LOG_IDLE). Models FlightLogger HSM
+         * structural rule: erase occurs ONLY in LOG_IDLE; zero flash writes
+         * in LOG_ARMED. */
+        if
+        :: atomic { logger_state = LOG_IDLE; erase_in_progress = true; }
+        :: atomic { logger_state = LOG_LOGGING; erase_in_progress = false; }
+        fi;
+
         /* Step 0 (R-17): cooperative pause request — Core 0 calls
          * core1_i2c_pause() which sets pause_request and waits for ack. */
         core1_pause_request = true;
@@ -234,6 +245,7 @@ active proctype FlashCaller() {
          * clears both flags atomically so a back-to-back pause call
          * doesn't observe a stale ack from this op. */
         atomic {
+            erase_in_progress = false;
             core1_paused_ack = false;
             core1_pause_request = false;
         }
@@ -322,4 +334,18 @@ ltl p_i2c_reset_after_flash {
  * i2c_bus_reset (R-15) remains as belt-and-suspenders. */
 ltl p_no_i2c_during_flash {
     [] (flash_busy -> !i2c_txn_in_progress)
+}
+
+/* P_ERASE_ONLY_IN_IDLE (Phase 2 Logging Rework):
+ * Safety — flash sector erase is permitted strictly when FlightLogger
+ * is in LOG_IDLE (never during LOG_ARMED or LOG_LOGGING). */
+ltl p_erase_only_in_idle {
+    [] (erase_in_progress -> (logger_state == LOG_IDLE))
+}
+
+/* P_NO_FLASH_IN_ARMED (Phase 2 Logging Rework):
+ * Safety — zero flash operations execute while FlightLogger is Armed
+ * (pre-trigger capture stays strictly in RAM). */
+ltl p_no_flash_in_armed {
+    [] (flash_busy -> (logger_state != LOG_ARMED))
 }

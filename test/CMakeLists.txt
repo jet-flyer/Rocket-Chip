@@ -1156,6 +1156,19 @@ if(Python3_FOUND)
     target_link_libraries(test_log_ccsds_codecs PRIVATE rc_log_ccsds GTest::gtest_main)
     gtest_discover_tests(test_log_ccsds_codecs)
 
+    add_executable(test_flight_logger test_flight_logger.cpp)
+    target_link_libraries(test_flight_logger PRIVATE rc_flight_logger GTest::gtest_main)
+    gtest_discover_tests(test_flight_logger)
+
+    add_test(NAME stars_logger_generated_files
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/stars_logger/check_committed.py
+        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+    add_test(NAME stars_logger_hsm_oracle
+        COMMAND ${Python3_EXECUTABLE} -m unittest discover -s ${CMAKE_SOURCE_DIR}/tools/stars_logger -p "test_*.py" -v
+        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+    set_tests_properties(stars_logger_generated_files stars_logger_hsm_oracle
+        PROPERTIES LABELS "python")
+
     add_executable(emit_sdu_vectors emit_sdu_vectors.cpp)
     target_link_libraries(emit_sdu_vectors PRIVATE rc_log_ccsds rc_telemetry Starcom::starcom)
     target_compile_definitions(emit_sdu_vectors PRIVATE _CRT_SECURE_NO_WARNINGS)

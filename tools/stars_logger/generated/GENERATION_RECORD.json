@@ -1,0 +1,36 @@
+{
+ "stars": {
+  "url": "https://github.com/fprime-community/STARS",
+  "commit": "b2f356d99f3a35596631adb63ab51d5ba2af9e51",
+  "license": "Apache-2.0",
+  "used": "fetched at tool time"
+ },
+ "patches": {
+  "patches/01-qf-guard-bubble.patch": "8d85d3e7cc4e3b6dea04c38be3f8452d146c4dba1d8d0b179435ebc5e8e32e2f",
+  "patches/02-qf-guarded-internal-handled.patch": "6bb21fa132a07f16cedc76e104f3bd30961a8839f784cae9dcb1bf65223283af",
+  "patches/03-uml-parse-all.patch": "f965e42d76638e8d3d25869b3b0081dcd82f1ec2c3ac1da9ab557468fc449d25"
+ },
+ "tools": {
+  "regenerate.py": "c2f4d044d404e0e5c3ee4681cff35ce2798538b786d372c5c2ce8a244b7e7e79",
+  "check_committed.py": "dc0bccb424e51a65abc12ff39c3a0048c24d4bae43f9a824a6b5822aeb79f0da"
+ },
+ "python": "Python 3.13.5",
+ "pip_freeze_sha256": "b2ebde8d1af02137d1a577eebe15eba4354203ddb01811ed86e5185277eb2ebb",
+ "inputs": {
+  "tools/stars_logger/FlightLogger.plantuml": "721793d86954fe7568fee03332e0b222dce13112c07258f1553940959f664b2f"
+ },
+ "counts": {
+  "plant_rows": 27,
+  "external_rows": 20,
+  "hooks": 22,
+  "signals": 11,
+  "states": 6,
+  "q_tran": 22,
+  "handlers": 7
+ },
+ "outputs": {
+  "src/logging/logger_gen/FlightLogger.c": "fb78799a5a64ab1822040b76b77e07276001030ca264cd71fb9809203d156fee",
+  "src/logging/logger_gen/FlightLogger.h": "5d7e4ac9b3cd1d9cd53a0aa5067c0ffc8fb954ab315c5e5c1a07d050a998b2be",
+  "src/logging/logger_gen/StatechartSignals.h": "6620c28f5d149d8b500463759e16d3f82602217833a179f03a570b8c342b65a5"
+ }
+}
