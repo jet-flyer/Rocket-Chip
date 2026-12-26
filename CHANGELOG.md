@@ -47,6 +47,12 @@ A note on reliability: brand and model are almost always in your context, but th
 
 <!-- ADD NEW ENTRIES BELOW THIS LINE - newest first, directly under this marker. -->
 
+### 2026-12-26-001 | Gemini (Antigravity) | tooling, documentation
+
+**Work date: 2026-12-25 to 2026-12-26 (America/Chicago).** Cleaned the local `Documents\Rocket_Chip\` workspace and main checkout without permanent loss of untracked files. Removed the stale `Rocket-Chip-r75-diag` worktree (~1.33 GB; branch `grok/r75-diag` `3ea74b85` stays in Git), 14 stale CMake build folders, `starcom/build-ninja-mingw-windows/`, CTest/Cursor cache files, and three `r75_*.log` files; kept `Rocket-Chip-bench` and all active preset/clang-tidy build dirs (`build`, `build_host`, `build_flight*`, `build_station_flight*`, `build_tiny`). Moved 23 non-regenerable untracked items (loose logs, `temp/`, NINA upgrade binaries, bench worktree logs, `.git/lost-found/`) to `_workspace/archive/cleanup_2026-12-26/` and recorded all moves and deletions in `_workspace/MOVE_LOG_2026-12-26.csv` and `_workspace/DELETE_LOG_2026-12-26.txt`. Ran `git gc` to pack loose objects (`0` loose, `74.91 MiB` packed) and verified both `Rocket-Chip` and `Rocket-Chip-bench` clean.
+
+Verified: docs-only commit (`CHANGELOG.md`, `AGENT_WHITEBOARD.md`), host `ctest -LE audit-cycle` `1,506/1,506 PASS` via pre-commit hook, and `pre_push_gate.py --plan` (no firmware paths changed; no HW bench required).
+
 ### 2026-12-25-001 | Gemini (Antigravity) | feature, architecture, refactor, hardware, tooling, documentation
 
 **Work dates: 2026-12-24 to 2026-12-25 (America/Chicago).** Completed the Phase 2 Flight Logging Rework across `0b92453a..3a44d332` and this wrap commit, archived the plan to `docs/plans/complete/LOGGING_REWORK_PLAN_2026-12-24.md`, and retired `tools/scratch/tiny2350_bringup/`. See `src/logging/README.md` (converted to Mermaid as the README pilot) for the pipeline and CCSDS trace, and `starcom/CHANGELOG.md` `2026-12-25-001` for `starcom::cfdp`.
