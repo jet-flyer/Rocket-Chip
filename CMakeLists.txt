@@ -545,7 +545,6 @@ else()
         src/safety/pio_watchdog.cpp
         src/safety/rf_tx_kill.cpp
         src/drivers/sx1276_pio_dma.cpp
-        src/safety/pyro_edge_logger.cpp
         src/safety/fault_protection.cpp  # OPT-IVP-01: shared MPU + fault handlers
         src/safety/crash_record.cpp      # R-3 audit 2026-05-07: capture-state-then-reset + flight-in-progress sentinel
         src/safety/anomalous_boot.cpp    # Fault-recovery 2026-05-14: confidence gate at boot
@@ -755,7 +754,6 @@ else()
         src/safety/pio_watchdog.cpp
         src/safety/rf_tx_kill.cpp
         src/drivers/sx1276_pio_dma.cpp
-        src/safety/pyro_edge_logger.cpp
         src/safety/fault_protection.cpp  # OPT-IVP-01: shared MPU + fault handlers
         src/safety/crash_record.cpp      # R-3 audit 2026-05-07: capture-state-then-reset + flight-in-progress sentinel
         src/safety/anomalous_boot.cpp    # Fault-recovery 2026-05-14: confidence gate at boot
@@ -808,8 +806,14 @@ else()
             "ROCKETCHIP_ENABLE_PIO_BACKUP_TIMER is WIP and requires ROCKETCHIP_DEV_MODE=ON")
     endif()
     if(ROCKETCHIP_DEV_MODE AND ROCKETCHIP_ENABLE_PIO_BACKUP_TIMER)
-        target_sources(rocketchip PRIVATE src/safety/pio_backup_timer.cpp)
-        list(APPEND ROCKETCHIP_SOURCES src/safety/pio_backup_timer.cpp)
+        target_sources(rocketchip PRIVATE
+            src/safety/pio_backup_timer.cpp
+            src/safety/pyro_edge_logger.cpp
+        )
+        list(APPEND ROCKETCHIP_SOURCES
+            src/safety/pio_backup_timer.cpp
+            src/safety/pyro_edge_logger.cpp
+        )
     endif()
     # L2-P5 (2026-06-24): -Wshadow / -Wfloat-equal finalized as hard errors (via the
     # global -Werror) after remediation cleared all sites — was warning-only (-Wno-error)

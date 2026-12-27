@@ -11,8 +11,8 @@ safety, liveness, pyro ordering) is NOT tested here. Anything host tests
 prove (guard logic, command_handler reject strings) is NOT tested here.
 
 Two tests:
-  1. Happy path: ARM -> launch -> boost -> apogee -> drogue -> main -> land
-  2. Abort-with-pyro: ARM -> launch -> BOOST -> ABORT -> drogue fires
+  1. Happy path: ARM -> launch -> boost -> apogee -> drogue -> main -> land (passive, 0 pyro)
+  2. Abort from BOOST: ARM -> launch -> BOOST -> ABORT (passive, 0 pyro)
 
 With --expect (pre-push gate, board profile), the preflight is also judged
 against the expected hardware: a NO-GO with the IMU or baro fitted fails,
@@ -133,23 +133,23 @@ class TestCase:
 
 TESTS = [
     TestCase(
-        name='Happy path (nominal flight)',
+        name='Happy path (nominal passive flight)',
         commands=['a', 'l', 'b', 'p', 'm', 'n'],
         expected_transitions=[
             ('IDLE', 'ARMED'), ('ARMED', 'BOOST'), ('BOOST', 'COAST'),
             ('COAST', 'DROGUE_DESCENT'), ('DROGUE_DESCENT', 'MAIN_DESCENT'),
             ('MAIN_DESCENT', 'LANDED'),
         ],
-        expected_pyro=['DROGUE', 'MAIN'],
+        expected_pyro=[],  # Passive Estes default: zero live pyro actuation
         verify_final_phase='LANDED',
     ),
     TestCase(
-        name='Abort from BOOST (no pyro under default profile)',
+        name='Abort from BOOST (passive, no pyro)',
         commands=['a', 'l', 'x'],
         expected_transitions=[
             ('IDLE', 'ARMED'), ('ARMED', 'BOOST'), ('BOOST', 'ABORT'),
         ],
-        expected_pyro=[],  # Default rocket profile: abort_fires_drogue_from_boost=false
+        expected_pyro=[],
         verify_final_phase='ABORT',
     ),
 ]
@@ -258,12 +258,11 @@ def run_test(port, tc, verbose=False):
             return False, (f'Missing transition: {expected[0]} -> {expected[1]}\n'
                            f'  Got: {found_trans}')
 
-    # Check pyro fires
+    # Check pyro fires (exact match: passive default requires zero pyro emissions)
     found_pyro = RE_PYRO.findall(combined)
-    for expected in tc.expected_pyro:
-        if expected not in found_pyro:
-            return False, (f'Missing pyro fire: {expected}\n'
-                           f'  Got: {found_pyro}')
+    if found_pyro != tc.expected_pyro:
+        return False, (f'Pyro fire mismatch: expected {tc.expected_pyro}\n'
+                       f'  Got: {found_pyro}')
 
     # Verify final phase
     if tc.verify_final_phase:

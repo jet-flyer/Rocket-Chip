@@ -192,29 +192,6 @@ void fd_effect_set_led(uint8_t led_value) {
     }
 }
 
-void fd_effect_log_pyro(PyroChannel ch) {
-    rc_log("[FD] PYRO FIRED: %s (primary)\n",
-           ch == PyroChannel::kDrogue ? "DROGUE" : "MAIN");
-    if (ch == PyroChannel::kDrogue) {
-        g_fdAo.director.state.drogue_fired = true;
-        AO_Logger_log_event(rc::log_ccsds::LogEventId::kPyroFiredDrogue, 0, 0, 0, 0);
-#if defined(ROCKETCHIP_PIO_BACKUP_TIMER_ENABLED)
-        pio_backup_timer_cancel(BackupTimerId::kDrogue);
-#endif
-    } else {
-        g_fdAo.director.state.main_fired = true;
-        AO_Logger_log_event(rc::log_ccsds::LogEventId::kPyroFiredMain, 0, 0, 0, 0);
-#if defined(ROCKETCHIP_PIO_BACKUP_TIMER_ENABLED)
-        pio_backup_timer_cancel(BackupTimerId::kMain);
-#endif
-    }
-    static PyroFiredEvt g_pyroEvt;
-    g_pyroEvt.super.sig = SIG_PYRO_FIRED;
-    g_pyroEvt.channel = static_cast<uint8_t>(ch);
-    g_pyroEvt.source = 0;
-    QActive_publish_(&g_pyroEvt.super, &g_fdAo.super, g_fdAo.super.prio);
-}
-
 void fd_effect_phase_change(FlightPhase phase, uint32_t ts_ms) {
     test_mode_note_phase(phase);
     if (phase != FlightPhase::kIdle) {
@@ -247,8 +224,7 @@ static void fd_note_inject_arm_phase() {
 void AO_FlightDirector_start(uint8_t prio) {
     FdAo* me = &g_fdAo;
 
-    rc::flight_director_ctor(&me->director, &rc::kDefaultRocketProfile,
-                             board::kPyroAvailable);
+    rc::flight_director_ctor(&me->director, &rc::kDefaultRocketProfile);
     rc::flight_director_init(&me->director);
     me->initialized = true;
     me->last_tick_ms = 0;

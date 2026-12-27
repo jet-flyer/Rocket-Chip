@@ -1,7 +1,7 @@
 # Active Object Architecture
 
 **Status:** Active — update as modules are extracted
-**Last Updated:** 2026-12-26 (Phase 2 Format 3 Flight Logging Rework sync)
+**Last Updated:** 2026-12-27 (Phase 1 stand-in pyro retirement sync)
 **Council Reviewed:** 2026-04-04 (5 personas: ArduPilot, JPL, Professor, Student, Hobbyist)
 **Plan:** `.claude/plans/idempotent-cooking-metcalfe.md`
 
@@ -21,12 +21,12 @@ RocketChip uses the QP/C QV cooperative scheduler for event-driven subsystem man
 
 | AO | File | Rate | Prio | Queue | Owns | Publishes | Subscribes |
 |----|------|------|------|-------|------|-----------|------------|
-| AO_FlightDirector | `ao_flight_director.cpp` | 100Hz | 9 | 32 | FlightDirector HSM ([diagram](../audits/cla_rbm/dot/flight_director_hsm.dot)), guard eval, Go/No-Go (incl. RF Link via AO_RfManager state), PIO timer hooks | SIG_PHASE_CHANGE, SIG_PYRO_FIRED, SIG_BEACON_ACTIVE | SIG_SENSOR_DATA |
+| AO_FlightDirector | `ao_flight_director.cpp` | 100Hz | 9 | 32 | FlightDirector HSM ([diagram](../audits/cla_rbm/dot/flight_director_hsm.dot)), guard eval, Go/No-Go (incl. RF Link via AO_RfManager state), PIO timer hooks (opt-in WIP, OFF by default) | SIG_PHASE_CHANGE, SIG_BEACON_ACTIVE (`SIG_PYRO_FIRED` opt-in WIP only) | SIG_SENSOR_DATA |
 | AO_Radio | `ao_radio.cpp` + `ao_radio_fsk.cpp` | 100Hz | 8 | 32 | STARS `radio_gen/` HSM (Tables 3-2/3-3), `sx1276_{core,fsk,lora,pio_dma}`, `PIO1`/`PIO2`; COP-P owns retry | SIG_RADIO_RX, SIG_RADIO_STATUS | SIG_RADIO_TX |
 | AO_RfManager | `ao_rf_manager.cpp` | 10Hz | 7 | 16 | MAC-driven `rf_link_health.h` (`vehicle_lost`/`vehicle_found` from Prox-1 `mode` & Annex D notices `token_pass_limit`, `carrier_loss_timer`, `end_session`; `lq_pct` rolling window); Station CCSDS `starcom::adapters::LinkNotifyState` evaluation + `[NOTIFY] link` log; posts Notify *private* SIG_NOTIFY_VEHICLE_LOST/FOUND and SIG_NOTIFY_STATION_LINK | (none catalog) | SIG_RADIO_RX |
 | AO_HealthMonitor | `ao_health_monitor.cpp` | 10Hz | 6 | 8 | HealthState, sliding windows, fault latch, staleness counter, Core1 vitality primary check (IVP-117); populates GoNoGoInput RF link fields from AO_RfManager (Stage T IVP-T14) | SIG_HEALTH_STATUS | SIG_PHASE_CHANGE |
 | AO_Notify | `ao_notify.cpp` | 33Hz | 5 | 16 | NotifyState, intent resolver, output backend dispatch, sensor status evaluation (Stage 14), beacon overlay + pre-arm fail + boot-init rainbow (Stage L) | SIG_LED_PATTERN (via backend) | SIG_PHASE_CHANGE, SIG_RADIO_STATUS, SIG_HEALTH_STATUS, SIG_BEACON_ACTIVE, SIG_BEACON_MANUAL |
-| AO_Logger | `ao_logger.cpp` | 50Hz | 4 | 32 | Format 3 `FlightLogger` (STARS `logger_gen/` HSM), vtable-free `NorFlashLogStore`, `Core0WcetTracker`, FusedState/TelemetryState snapshot; drains Core 1 `RawSampleRing`s; **zero flash calls in AO** (`AO_Logger_service_flash_step()` runs in `qv_idle_bridge`) | (none) | SIG_PHASE_CHANGE, SIG_PYRO_FIRED, SIG_HEALTH_STATUS |
+| AO_Logger | `ao_logger.cpp` | 50Hz | 4 | 32 | Format 3 `FlightLogger` (STARS `logger_gen/` HSM), vtable-free `NorFlashLogStore`, `Core0WcetTracker`, FusedState/TelemetryState snapshot; drains Core 1 `RawSampleRing`s; **zero flash calls in AO** (`AO_Logger_service_flash_step()` runs in `qv_idle_bridge`) | (none) | SIG_PHASE_CHANGE, SIG_HEALTH_STATUS (`SIG_PYRO_FIRED` opt-in WIP only) |
 | AO_Telemetry | `ao_telemetry.cpp` | 10Hz | 3 | 8 | Starcom COP-P `prox_link_session` + `rc_sdu_codecs` (`0x001`/`0x002`/`0x003`/`0x006`), `211.0-B-6 §5` TAI correlation, station `gcs_mavlink` USB GCS, TelemetryState snapshot | SIG_RADIO_TX | SIG_RADIO_RX, SIG_SENSOR_DATA, SIG_HEALTH_STATUS |
 | AO_LedEngine | `ao_led_engine.cpp` | 33Hz | 2 | 8 | ws2812 driver, 3-layer compositor (Fault/Notify/Idle), Core1 vitality fallback (A1) | (none) | SIG_LED_PATTERN |
 | AO_RCOS | `cli/ao_rcos.cpp` | 20Hz | 1 | 16 | CLI output mode, ANSI dashboard, key dispatch, cal intent posting | SIG_CLI_COMMAND | (none) |
@@ -70,8 +70,8 @@ RocketChip uses the QP/C QV cooperative scheduler for event-driven subsystem man
         (100Hz, P9)     (50Hz, P4)  (10Hz, P3)
               |               |           ^
      SIG_PHASE_CHANGE   writes ring       | SIG_RADIO_TX
-     SIG_PYRO_FIRED     SIG_PYRO_INTENT   v
-     SIG_BEACON_ACTIVE                AO_Radio
+     SIG_BEACON_ACTIVE  (SIG_PYRO_FIRED   v
+                         opt-in WIP)  AO_Radio
               |                       (100Hz, P8)
               |                           |
               v              SIG_RADIO_RX + SIG_RADIO_STATUS
@@ -217,7 +217,6 @@ or over radio.
 | SIG_PHASE_CHANGE | 15 | PhaseChangeEvt | AO_FlightDirector | AO_Logger, AO_HealthMonitor, AO_Notify |
 | SIG_LED_PATTERN | 16 | LedPatternEvt | AO_Notify (via backend) | AO_LedEngine |
 | SIG_BEACON_ACTIVE | 17 | QEvt | AO_FlightDirector (ABORT timeout + LANDED action) | AO_Notify |
-| SIG_PYRO_INTENT | 19 | QEvt | AO_FlightDirector (callback) | AO_Logger (callback) |
 | ~~SIG_LED_OVERRIDE~~ | 20 | -- | legacy slot (IVP-116 unused) | -- |
 | SIG_CLI_COMMAND | 21 | QEvt | AO_RCOS (sync call) | AO_FlightDirector (sync call) |
 | SIG_RADIO_TX | 22 | RadioTxEvt | AO_Telemetry | AO_Radio |
@@ -225,9 +224,10 @@ or over radio.
 | SIG_RADIO_STATUS | 24 | RadioStatusEvt | AO_Radio | AO_Notify |
 | SIG_GCS_CMD | 25 | GcsCmdEvt | AO_Telemetry | AO_FlightDirector |
 | SIG_HEALTH_STATUS | 26 | HealthStatusEvt | AO_HealthMonitor | AO_Notify, AO_Logger, AO_Telemetry |
-| SIG_PYRO_FIRED | 27 | PyroFiredEvt | AO_FlightDirector | AO_Logger |
-| SIG_BEACON_MANUAL | 28 | QEvt | CLI `b` (vehicle) / MAV_CMD_USER_1 dispatch (vehicle from radio) | AO_Notify (Stage L) |
-| SIG_AO_MAX | 29 | -- | -- | -- |
+| SIG_PYRO_FIRED *(WIP opt-in)* | 27 *(when enabled)* | PyroFiredEvt | AO_FlightDirector (`ROCKETCHIP_PIO_BACKUP_TIMER_ENABLED`) | AO_Logger |
+| SIG_BEACON_MANUAL | 27 *(default)* / 28 *(WIP)* | QEvt | CLI `b` (vehicle) / MAV_CMD_USER_1 dispatch (vehicle from radio) | AO_Notify (Stage L) |
+| SIG_RADIO_CONFIG_APPLY..CHANGED | 28..31 *(default)* / 29..32 *(WIP)* | QEvt | AO_Telemetry / AO_Radio | AO_Radio / subscribers |
+| SIG_AO_MAX | 32 *(default)* / 33 *(WIP)* | -- | -- | -- |
 
 Note: "removed" historical slots (LOG_FRAME, TELEM_FRAME, HEALTH_CHECK) do NOT
 create numeric gaps in the enum — the table reflects ACTUAL runtime values.

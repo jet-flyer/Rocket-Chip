@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[2]
 GEN = ROOT / "scripts" / "generate_profile.py"
 
 PAIRS = [
-    (ROOT / "profiles" / "rocket.cfg",
+    (ROOT / "profiles" / "passive.cfg",
      "kDefaultRocketProfile",
      ROOT / "src" / "flight_director" / "mission_profile_data.h"),
     (ROOT / "profiles" / "hab.cfg",

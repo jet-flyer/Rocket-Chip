@@ -34,7 +34,9 @@
 #include "logging/flash_scratch.h"
 #include "diag/station_dio_bench.h"
 #include "telemetry/starcom_log_printer.h"
+#if defined(ROCKETCHIP_PIO_BACKUP_TIMER_ENABLED)
 #include "safety/pyro_edge_logger.h"
+#endif
 #endif
 #include "flight_director/command_handler.h"
 #include "flight_director/mission_profile.h"
@@ -450,9 +452,11 @@ void run_action(ActionId act) {
         case ActionId::kDebugEskfLive:
             cli_debug_start_eskf_live();
             break;
+#if defined(ROCKETCHIP_PIO_BACKUP_TIMER_ENABLED)
         case ActionId::kDebugPyroLog:
             rc::pyro_edge_logger_dump_cli();
             break;
+#endif
         case ActionId::kDebugDiag:
             diag_stats_dump();
             break;
@@ -537,7 +541,9 @@ void run_action(ActionId act) {
         case ActionId::kDebugI2cScan:
         case ActionId::kDebugBootHw:
         case ActionId::kDebugEskfLive:
+#if defined(ROCKETCHIP_PIO_BACKUP_TIMER_ENABLED)
         case ActionId::kDebugPyroLog:
+#endif
         case ActionId::kDebugDiag:
         case ActionId::kDebugRfRates:
         case ActionId::kDebugFlashStall:

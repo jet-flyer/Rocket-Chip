@@ -207,8 +207,7 @@ struct ReplayHarness {
     float baro_rate_mps = 0.0F;
     bool initialized = false;
 
-    void init(const rc::MissionProfile* profile = &rc::kDefaultRocketProfile,
-              bool pyro_hardware = true) {
+    void init(const rc::MissionProfile* profile = &rc::kDefaultRocketProfile) {
         setlocale(LC_NUMERIC, "C");
         rc::fd_effect_host_reset();
         rc::flight_director_test_reset_launch_abort();
@@ -224,7 +223,7 @@ struct ReplayHarness {
         initialized = eskf.init(accel_stat, gyro_zero);
         eskf.set_phase_qr(&profile->phase_qr);
 
-        rc::flight_director_ctor(&fd, profile, pyro_hardware);
+        rc::flight_director_ctor(&fd, profile);
         rc::flight_director_init(&fd);
         last_phase = rc::flight_director_phase(&fd);
         phases.push_back(last_phase);
@@ -376,7 +375,6 @@ TEST(EskfFdReplayTest, OpenRocketNominalEskfToFd) {
               h.phase_index(rc::FlightPhase::kDrogueDescent));
     EXPECT_LT(h.phase_index(rc::FlightPhase::kDrogueDescent),
               h.phase_index(rc::FlightPhase::kLanded));
-    EXPECT_GE(rc::fd_effect_host_pyro_calls(), 1);
     EXPECT_GE(rc::fd_effect_host_led_calls(), 4);
 }
 
@@ -433,8 +431,6 @@ TEST(EskfFdReplayTest, HighAltitudeDualDeployNominal) {
               h.phase_index(rc::FlightPhase::kMainDescent));
     EXPECT_LT(h.phase_index(rc::FlightPhase::kMainDescent),
               h.phase_index(rc::FlightPhase::kLanded));
-    EXPECT_EQ(rc::fd_effect_host_pyro_calls(), 2);
-    EXPECT_EQ(rc::fd_effect_host_last_pyro(), rc::PyroChannel::kMain);
 }
 
 TEST(EskfFdReplayTest, BallisticCrashImpact) {
@@ -503,7 +499,6 @@ TEST(EskfFdReplayTest, MidFlightBrownoutReentry) {
         ASSERT_TRUE(h.eskf_finite());
         ASSERT_EQ(rc::flight_director_phase(&h.fd), rc::FlightPhase::kIdle);
     }
-    EXPECT_EQ(rc::fd_effect_host_pyro_calls(), 0);
 }
 
 TEST(EskfFdReplayTest, BaroFreezeDuringAscent) {
@@ -550,13 +545,12 @@ TEST(EskfFdReplayTest, PadAbortBeforeLiftoff) {
     uint32_t t_ms = arm_at(h, 0U, 200U);
     ASSERT_EQ(rc::flight_director_phase(&h.fd), rc::FlightPhase::kArmed);
 
-    // Abort on pad before liftoff: zero pyro fired.
+    // Abort on pad before liftoff.
     rc::flight_director_dispatch_signal(&h.fd, rc::SIG_ABORT);
     ASSERT_EQ(rc::flight_director_phase(&h.fd), rc::FlightPhase::kAbort);
     h.phases.push_back(rc::FlightPhase::kAbort);
     h.phase_times_ms.push_back(t_ms);
     h.last_phase = rc::FlightPhase::kAbort;
-    EXPECT_EQ(rc::fd_effect_host_pyro_calls(), 0);
 
     // Pad abort timeout returns ABORT -> IDLE and resets subsystems.
     const uint32_t timeout_end = t_ms + rc::kDefaultRocketProfile.abort_timeout_ms + 1000U;
@@ -567,7 +561,6 @@ TEST(EskfFdReplayTest, PadAbortBeforeLiftoff) {
         }
     }
     EXPECT_EQ(rc::flight_director_phase(&h.fd), rc::FlightPhase::kIdle);
-    EXPECT_EQ(rc::fd_effect_host_pyro_calls(), 0);
     EXPECT_GE(rc::fd_effect_host_reset_calls(), 1);
 }
 

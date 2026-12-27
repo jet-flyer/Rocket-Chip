@@ -110,14 +110,6 @@ TEST(TemplateSafety, EvtCastAllPublicEventStructs) {
     EXPECT_EQ(p_hs->primary, 0xF0U);
     EXPECT_EQ(p_hs->secondary, 0x0FU);
 
-    rc::PyroFiredEvt pf{};
-    pf.channel = 1U;
-    pf.source = 0U;
-    const auto* p_pf = rc::evt_cast<rc::PyroFiredEvt>(&pf.super);
-    EXPECT_EQ(p_pf, &pf);
-    EXPECT_EQ(p_pf->channel, 1U);
-    EXPECT_EQ(p_pf->source, 0U);
-
     StationLinkEvtMirror sl{};
     sl.mode = 2U;
     sl.rssi = -58;

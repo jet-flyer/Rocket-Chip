@@ -95,6 +95,13 @@ SECTIONS = [
         ("RADIO_RATE_HZ", "Hz"),
         ("RADIO_POWER_DBM", "dBm (2-20)"),
     ]),
+    ("FLIGHT LOGGING", [
+        ("LOG_POST_LAND_EN", "ENABLED or DISABLED (auto-stop tail after landing)"),
+        ("LOG_POST_LAND_MS", "ms — post-landing capture tail"),
+        ("LOG_PRETRIG_MS", "ms — pre-trigger RAM ring horizon"),
+        ("LOG_DIAG_EN", "1=Tier 2 diag APID 0x016 opt-in, 0=disabled"),
+        ("LOG_FULL_POLICY", "stop | trigger_ring | moving_ring"),
+    ]),
 ]
 
 # Q/R phase fields — always 8 values per row

@@ -46,10 +46,6 @@ void action_execute(const ActionEntry& action, ActionContext* ctx) {
             // Logging handled by caller (flight_director.cpp log_transition)
             break;
 
-        case ActionType::kFirePyro:
-            fd_effect_log_pyro(static_cast<PyroChannel>(action.param));
-            break;
-
         case ActionType::kSetBeacon:
             fd_effect_set_led(action.param);
             break;

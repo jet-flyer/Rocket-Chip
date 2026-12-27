@@ -599,7 +599,9 @@ QState logger_ao_running(LoggerAo* const me, QEvt const* const e);
 QState logger_ao_initial(LoggerAo* const me, QEvt const* const e) {
     (void)e;
     QActive_subscribe(&me->super, rc::SIG_PHASE_CHANGE);
+#if defined(ROCKETCHIP_PIO_BACKUP_TIMER_ENABLED)
     QActive_subscribe(&me->super, rc::SIG_PYRO_FIRED);
+#endif
     QTimeEvt_armX(&me->tick_timer, 2U, 2U);
     return Q_TRAN(&logger_ao_running);
 }
@@ -615,6 +617,7 @@ QState logger_ao_running(LoggerAo* const me, QEvt const* const e) {
         handle_phase_change(pe->phase);
         return Q_HANDLED();
     }
+#if defined(ROCKETCHIP_PIO_BACKUP_TIMER_ENABLED)
     case rc::SIG_PYRO_FIRED: {
         const auto* pe = rc::evt_cast<rc::PyroFiredEvt>(e);
         const rc::log_ccsds::LogEventId id = (pe->channel == 0U)
@@ -623,6 +626,7 @@ QState logger_ao_running(LoggerAo* const me, QEvt const* const e) {
         AO_Logger_log_event(id, pe->source, 0U, 0U, 0U, true);
         return Q_HANDLED();
     }
+#endif
     default:
         break;
     }

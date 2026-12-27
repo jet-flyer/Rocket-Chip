@@ -77,7 +77,9 @@ enum class ActionId : uint8_t {
 #endif
     kDebugBootHw,
     kDebugEskfLive,
+#if defined(ROCKETCHIP_PIO_BACKUP_TIMER_ENABLED)
     kDebugPyroLog,
+#endif
     kDebugDiag,
     kDebugRfRates,
     kDebugFlashStall,

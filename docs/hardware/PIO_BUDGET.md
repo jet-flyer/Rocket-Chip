@@ -24,10 +24,10 @@ not raw SM count.
 | PIO0 | WS2812 status LED | 1 (pinned to `pio0`; `gpiobase=16` when `pin >= 32`) | `src/drivers/ws2812_status.cpp`, SDK `ws2812.pio` |
 | PIO1 | SX1276 FSK bitstream (TX SM0 + RX SM1) | 2 / 4 (`13 / 32` insns; `gpiobase=0` Vehicle, `16` Station) | `pio/sx1276_fsk_bitstream.pio`, `src/drivers/sx1276_pio_dma.*` |
 | PIO1 | *(2 SMs free)* | **2 free** (`19 / 32` insns free) | — |
-| PIO2 | Heartbeat watchdog | 1 (`pio_claim_unused_sm`) | `pio/heartbeat_watchdog.pio`, `src/safety/pio_watchdog.*` |
-| PIO2 | Backup drogue + main timers | 2 (same `backup_timer` program, two SMs) | `pio/backup_timer.pio`, `src/safety/pio_backup_timer.*` |
-| PIO2 | Autonomous RF TX kill watchdog (SM3) | 1 (`pio_sm_claim(pio2, 3)`) | `pio/rf_tx_kill.pio`, `src/safety/rf_tx_kill.*` |
-| PIO2 | *(full — 0 SMs free)* | **0 free** | — |
+| PIO2 | Heartbeat watchdog | 1 (`pio_claim_unused_sm`; `10 / 32` insns, `irq 0`) | `pio/heartbeat_watchdog.pio`, `src/safety/pio_watchdog.*` |
+| PIO2 | Autonomous RF TX kill watchdog (SM3) | 1 (`pio_sm_claim(pio2, 3)`; `9 / 32` insns, `irq 2`) | `pio/rf_tx_kill.pio`, `src/safety/rf_tx_kill.*` |
+| PIO2 | Backup drogue + main timers *(WIP opt-in OFF by default)* | 0 live (`2` SMs / `12` insns reserved for future HPR when `ROCKETCHIP_ENABLE_PIO_BACKUP_TIMER=ON`; `31 / 32` insns total with all 3 loaded) | `pio/backup_timer.pio`, `src/safety/pio_backup_timer.*` |
+| PIO2 | *(2 SMs reserved for future HPR backup timers)* | **2 free on passive builds** (`13 / 32` insns free) — do not rent for non-safety features | — |
 
 Watchdog + backup both load programs into **PIO2 instruction memory** (shared 32-slot pool).
 

@@ -92,14 +92,9 @@ TOKEN_CLASSES = [
         'Vehicle bench_sim: covered by RE_TRANSITION.',
     ),
     (
-        '[FD] PYRO FIRED',
-        re.compile(r'"([^"]*\[FD\] PYRO FIRED:[^"]*)"'),
-        'Vehicle bench_sim: covered by RE_PYRO.',
-    ),
-    (
         '[FD] phase / ABORT / timeout / warn',
         re.compile(
-            r'"([^"]*\[FD\] (?!%s ->|PYRO FIRED:|Flight Director not)[^"]*)"'),
+            r'"([^"]*\[FD\] (?!%s ->|Flight Director not)[^"]*)"'),
         'Vehicle bench_sim: out-of-scope by design (host '
         'test_command_handler covers reject paths; CRITICAL_FAULT / '
         'timeout / ABORT-different-states covered by host tests).',

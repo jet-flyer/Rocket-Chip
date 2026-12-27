@@ -61,13 +61,13 @@ Each entry has a tag (`safety-critical` or `mission-critical`) and one of these 
 
 PRELIMINARY. Not a formal hazard analysis. Keep this list short.
 
-Severity (Inference, eval B1): code that names and enables a pyro output is graded as pyro even when nothing is wired to the pins (eval A1), so H1, H2 and H3 are Catastrophic (MIL-STD-882E Table I). The other severities are not assigned. Until they are, 882E Table V cannot give an SwCI, and the 882E column below is the control category only.
+Severity (Inference, eval B1; updated 2026-12-27 Phase 1 passive Estes default): under Decision A1 ("treat safety code as written"), live stand-in pyro actuation (`kFirePyro`, `fd_effect_log_pyro`, `SIG_PYRO_FIRED`, `board_feather_rp2350.h` `kPyroAvailable=true`) was retired from compiled firmware, `pio_backup_timer` and `pyro_edge_logger` are compiled out by default (`ROCKETCHIP_ENABLE_PIO_BACKUP_TIMER=OFF`, verified by `check_field_elf_symbols.py`), and the default profile is passive Estes (`profiles/passive.cfg`, `HAS_PYRO 0`). On passive motor-eject builds with zero compiled pyro actuation, **H1/H2 are N/A (inactive — reserved for future HPR pyro hardware)** and **H3 is re-scoped from Catastrophic pyro-ARM to Marginal/Mission-Critical (armed logging/telemetry state integrity)** pending owner formal severity sign-off. The existing Tier 1–7 isolation list stays intact to preserve uniform rigor across the single RP2350 memory domain.
 
 | ID | Hazard | Severity (PROPOSED; Nathan approves) |
 |---|---|---|
-| H1 | Early deploy or pyro fire (chute or charge fires at the wrong time) | Catastrophic |
-| H2 | No deploy (chute or charge does not fire when it should) | Catastrophic |
-| H3 | ARM state not guaranteed true: inadvertent ARM (including by the ARM-bypass paths), or an ARM indication that does not match the real state | Catastrophic |
+| H1 | Early deploy or pyro fire (chute or charge fires at the wrong time) | **N/A on passive Estes builds** (no live pyro code compiled; Catastrophic when HPR pyro HW is re-introduced) |
+| H2 | No deploy (chute or charge does not fire when it should) | **N/A on passive Estes builds** (motor-eject only; Catastrophic when HPR pyro HW is re-introduced) |
+| H3 | ARM state not guaranteed true: inadvertent ARM, or an ARM indication that does not match the real state | **Re-scoped on passive Estes builds** (no live pyro output; Catastrophic when HPR pyro HW is re-introduced) |
 | H4 | Command accepted in the wrong state, or accepted twice (duplicate) | to assign |
 | H5 | Flight-loop tick overrun or stall | to assign |
 | H6 | Unwanted DISARM or flight termination (abort) while armed or in flight | to assign |
@@ -94,9 +94,9 @@ Fixed in Post-Item-4 Safety PR 1 (`C-M4`, `53fff8be`):
 - **Application-level duplicate guard (`src/telemetry/vehicle_cmd_dispatch.cpp`):** `vehicle_handle_cmd_sdu()` caches `last_cmd_raw` and its outcome (`last_ack_result`, `last_reject_reason`, `last_tminus_echo`), so a COP-P resync redelivery of the exact command SDU logs `[CMD] dup seq=... (re-ACK)` and re-stages the cached ACK without re-executing, while a changed payload at the same `seq` (such as post-station-reboot `DISARM`/`ABORT`) still executes.
 - **Vehicle USB MAVLink validation & ACK (`src/station/usb_gcs_bridge.{h,cpp}`, `src/station/gcs_mavlink.{h,cpp}`, `src/active_objects/ao_telemetry.cpp`):** Exposed `gcs_mavlink_emit_command_ack()`, intercepted vehicle USB `MAV_CMD_COMPONENT_ARM_DISARM` / `MAV_CMD_DO_FLIGHTTERMINATION` before `gcs_mavlink_handle_usb_frame()`, enforced `!ROCKETCHIP_DEV_MODE` `usb_arm_inhibit`, routed commands through `AO_FlightDirector_process_command()`, and replied `MAV_RESULT_ACCEPTED` / `MAV_RESULT_DENIED` instead of `MAV_RESULT_UNSUPPORTED`.
 
-## OPEN BUG: PIO backup deploy timer (not fixed yet; fix HELD; `docs/PROBLEM_REPORTS.md` R-39)
+## MITIGATED / WIP-GATED BUG: PIO backup deploy timer (`docs/PROBLEM_REPORTS.md` R-39; Phase 1A audit 2026-12-27)
 
-The timer is evaluation code that is on by default. `board_feather_rp2350.h:87` sets `kPyroAvailable = true`, and `profiles/rocket.cfg:138` and `:213–214` set `HAS_PYRO 1`, a 15 s drogue timer and a 45 s main timer "from ARM". Only the CLI path arms and disarms the timers (`AO_FlightDirector_process_command` at `ao_flight_director.cpp:272`, timer hooks at `:291–312`). After a CLI ARM the phase can return to IDLE (auto-DISARM at `:131–141`, the ARMED timeout at `flight_director.cpp:426–430`, or a pad, radio or USB DISARM) while the timers keep counting, so a drogue pin can go high on the pad 15 s after ARM. A pad ARM starts no timers, so it has no backup deploy. After a cancel or disarm the code hands the pins to SIO and writes 0 but never sets the SIO direction to output (`src/safety/pio_backup_timer.cpp:112–113`, `:136–141`: `gpio_set_function(SIO)` + `gpio_put(0)`, no `gpio_set_dir`; the output enable was set only through PIO at `pio/backup_timer.pio:67`). Inferred from code, not bench-verified: the pin is then probably undriven (floating, or held by a pad pull-down). Standards: NPR 7150.2D SWE-134 items a, c and i; 882E Table IV category 1, Table V SwCI 1 (Inference). The fix is held until the timer re-evaluation (eval A5, F1). Do not add a gate test or a bench check that locks in today's timer behaviour first.
+Mitigated for all default and field builds (`d28bc09f`, `9026e75a`, and Phase 1B `2026-12-27`): `ROCKETCHIP_ENABLE_PIO_BACKUP_TIMER` defaults `OFF` (requires `ROCKETCHIP_DEV_MODE=ON`), both `pio_backup_timer.cpp` and `pyro_edge_logger.cpp` are omitted from default and field ELFs (guarded by `scripts/audit/check_field_elf_symbols.py`), all boards set `kPyroAvailable = false`, and the default profile is passive Estes (`profiles/passive.cfg`, `HAS_PYRO 0`). Phase 1A deeper evaluation (`2026-12-27`) confirmed `CW-X5-06` (`gpio_set_dir(pin, GPIO_OUT)`) is already fixed in `pio_backup_timer.cpp:117-148`, and documented 4 open defects in `R-39` (ARM vs. launch trigger + auto-DISARM/timeout cancel parity; `5.2 ms` pulse math bug in `backup_timer.pio:41-50` + dead `mov x, osr`; `gpio_get(pin)` fire-detection miss + shared `irq 1` `CW-X5-07`; no physical pyro pins on current Feather) that must be fixed and bench-verified before ever re-enabling on future HPR pyro hardware.
 
 ## Known limit: one memory domain
 
@@ -230,8 +230,8 @@ Every way to ARM, Go/No-Go, usb_arm_inhibit, backup deploy timer, pyro, health-m
 | `src/flight_director/go_nogo_checks.cpp` | Go/No-Go evaluation before ARM | H3 | safety-critical | 2 | `src/flight_director/go_nogo_checks.cpp:75` |
 | `src/flight_director/go_nogo_checks.h` | interface | H3 | safety-critical | 2 | `src/flight_director/go_nogo_checks.h:24` |
 | `src/flight_director/mission_profile.h` | profile fields incl. usb_arm_inhibit and thresholds | H3 | safety-critical | 2 | `src/flight_director/mission_profile.h:106` |
-| `src/flight_director/mission_profile_data.h` | default profile: usb_arm_inhibit on | H3 | safety-critical | 2 | `src/flight_director/mission_profile_data.h:51` |
-| `src/active_objects/ao_flight_director.cpp` | ARM: command_handler_validate, then arms backup timers | H3, H1, H2 | safety-critical | 2 | `src/active_objects/ao_flight_director.cpp:295` |
+| `src/flight_director/mission_profile_data.h` | default profile: passive Estes (`profiles/passive.cfg`, `HAS_PYRO 0`, `usb_arm_inhibit = false`) | H3 | safety-critical | 2 | `src/flight_director/mission_profile_data.h:50-52` |
+| `src/active_objects/ao_flight_director.cpp` | ARM: command_handler_validate (PIO backup timer hooks compiled out unless `ROCKETCHIP_ENABLE_PIO_BACKUP_TIMER=ON`) | H3, H4, H6 | safety-critical | 2 | `src/active_objects/ao_flight_director.cpp:270-310` |
 | `src/active_objects/ao_flight_director.h` | dispatch_signal skips validate (line 25); process_command validates (line 28) | H3, H4, H6 | safety-critical | 2 | `src/active_objects/ao_flight_director.h:25` and `:28` |
 | `src/active_objects/ao_telemetry.cpp` | Starcom AO orchestration, cmd SDU hand-off to `vehicle_cmd_dispatch`, vehicle USB MAVLink ARM callback | H3, H4, H6 | safety-critical | 2 | `starcom_handle_sdu`; `vehicle_on_usb_cmd` |
 | `src/telemetry/vehicle_cmd_dispatch.cpp` | vehicle radio command validation, dispatch (ARM/DISARM/ABORT/SET/QUERY/T-minus), and ACK staging (extracted from `ao_telemetry.cpp`, Step 4.3) | H3, H4, H6 | safety-critical | 2 | `vehicle_dispatch_command`; `vehicle_handle_cmd_sdu` |
@@ -244,11 +244,11 @@ Every way to ARM, Go/No-Go, usb_arm_inhibit, backup deploy timer, pyro, health-m
 | `src/safety/health_monitor.h` | interface | H3 | safety-critical | 2 | `src/safety/health_monitor.h:153` |
 | `src/active_objects/ao_health_monitor.cpp` | 10 Hz health task; calls test_mode_evaluate and health_monitor_tick | H3 | safety-critical | 2 | `src/active_objects/ao_health_monitor.cpp:93: rc::test_mode_evaluate();` |
 | `src/active_objects/ao_health_monitor.h` | interface | H3 | safety-critical | 2 | AO wrapper for the health tick |
-| `src/safety/pio_backup_timer.cpp` | backup deploy timer armed on ARM | H1, H2 | safety-critical | 1 | `src/safety/pio_backup_timer.cpp:67` |
-| `src/safety/pio_backup_timer.h` | interface | H1, H2 | safety-critical | 1 | `src/safety/pio_backup_timer.h:34` |
-| `pio/backup_timer.pio` | PIO backup deploy timer program | H1, H2 | safety-critical | 1 | `pio/backup_timer.pio:27` |
-| `src/safety/pyro_edge_logger.cpp` | pyro pin edge logger | H1, H2 | safety-critical | 1 | `src/safety/pyro_edge_logger.cpp:2` |
-| `src/safety/pyro_edge_logger.h` | interface | H1, H2 | safety-critical | 1 | `src/safety/pyro_edge_logger.h:2` |
+| `src/safety/pio_backup_timer.cpp` | WIP opt-in (`ROCKETCHIP_ENABLE_PIO_BACKUP_TIMER=OFF` by default; `0 B` in default/field ELFs; `R-39`) | H1, H2 (HPR WIP) | safety-critical | 1 | `src/safety/pio_backup_timer.cpp:67` |
+| `src/safety/pio_backup_timer.h` | interface (WIP opt-in) | H1, H2 (HPR WIP) | safety-critical | 1 | `src/safety/pio_backup_timer.h:34` |
+| `pio/backup_timer.pio` | PIO backup deploy timer program (WIP opt-in) | H1, H2 (HPR WIP) | safety-critical | 1 | `pio/backup_timer.pio:27` |
+| `src/safety/pyro_edge_logger.cpp` | WIP opt-in bench pyro edge logger (`ROCKETCHIP_ENABLE_PIO_BACKUP_TIMER=OFF` by default; `0 B` in default/field ELFs) | H1, H2 (HPR WIP) | safety-critical | 1 | `src/safety/pyro_edge_logger.cpp:2` |
+| `src/safety/pyro_edge_logger.h` | interface (WIP opt-in) | H1, H2 (HPR WIP) | safety-critical | 1 | `src/safety/pyro_edge_logger.h:2` |
 | `starcom/src/ccsds/copp.cpp` | FARM-P accept/discard for Sequence Controlled uplink frames | H4 | safety-critical | 2 | `farmPOnFrame` at 99–125; apply at 516–519 (V3) and 479–482 (USLP) |
 | `starcom/include/starcom/ccsds/copp.h` | FARM-P / COP-P types | H4 | safety-critical | 2 | `FarmPDisposition` and `farmPOnFrame` decls around 47–62 |
 | `lib/mavlink` | MAVLink C library (submodule). Its parser is the USB MAVLink ARM parser. A submodule, listed as the gitlink path | H3, H4, H6 | safety-critical | 2 | `ao_telemetry.cpp:1669` `mavlink_parse_char` |
@@ -382,11 +382,9 @@ Flash map, page writer, erase plan, cal and radio-config sector writers, log tic
 | File | Why (what it does) | Hazard | Tag | 882E | Evidence |
 |---|---|---|---|---|---|
 | `include/rocketchip/flash_layout.h` | flash map | H5 | safety-critical | 1 | `include/rocketchip/flash_layout.h:37` |
-| `src/logging/flash_flush.cpp` | page writer | H5 | safety-critical | 1 | `src/logging/flash_flush.cpp:43` |
-| `src/logging/flash_flush.h` | interface | H5 | safety-critical | 1 | `src/logging/flash_flush.h:2` |
-| `src/logging/flash_job_plan.cpp` | erase plan (which sectors) | H5 | safety-critical | 1 | `src/logging/flash_job_plan.cpp:16` |
-| `src/logging/flash_job_plan.h` | interface | H5 | safety-critical | 1 | `src/logging/flash_job_plan.h:2` |
-| `src/logging/flight_log_layout.h` | log offsets in flash | H5 | safety-critical | 1 | `src/logging/flight_log_layout.h:29` |
+| `src/logging/sensor_page_store.h` | Format 3 NOR page writer and sector eraser (`TargetNorFlashBackend`, `NorFlashLogStore`) | H5 | safety-critical | 1 | `src/logging/sensor_page_store.h:52-54` |
+| `src/logging/target_nor_backend.h` | target NOR backend binding for `NorFlashLogStore` | H5 | safety-critical | 1 | `src/logging/target_nor_backend.h` |
+| `src/logging/log_recovery_scratch.h` | boot recovery scan buffer for Format 3 NOR log store | H5 | safety-critical | 1 | `src/logging/log_recovery_scratch.h` |
 | `src/calibration/calibration_storage.cpp` | writes the cal sectors | H5, H1, H2 | safety-critical | 1 | `src/calibration/calibration_storage.cpp:18` |
 | `src/calibration/calibration_storage.h` | interface | H5, H1, H2 | safety-critical | 1 | storage writer interface |
 | `src/calibration/cal_storage.cpp` | Tier 4 calibration flash persistence and boot load/save/reset orchestration (extracted from `calibration_manager.cpp`, Step 4.6) | H5, H1, H2 | safety-critical | 1 | `cal_storage.cpp` `calibration_save`, `calibration_load`, `calibration_reset` |
@@ -396,7 +394,7 @@ Flash map, page writer, erase plan, cal and radio-config sector writers, log tic
 | `src/logging/flash_gate.h` | interface | H5 | safety-critical | 1 | `src/logging/flash_gate.h:2` |
 | `src/safety/crash_record.cpp` | crash record capture + reset | H5 | safety-critical | 1 | `src/safety/crash_record.cpp:69` |
 | `src/safety/crash_record.h` | crash record layout | H5 | safety-critical | 1 | `src/safety/crash_record.h:4` |
-| `src/logging/crc32.h` | CRC-32 for the flash log, flash job plan and flight table | H5 | safety-critical | 1 | included by `flash_flush.cpp:6`, `flash_job_plan.cpp:7` |
+| `src/logging/crc32.h` | CRC-32 for Format 3 NOR pages, calibration, and flash scratch | H5 | safety-critical | 1 | included by `sensor_page_store.h`, `calibration_storage.cpp` |
 | `src/logging/crc16_ccitt.h` | CRC-16 used by the radio-config sector and `ao_radio.cpp` | H5, H7 | safety-critical | 1 | included by `radio_config_storage.cpp:17`, `ao_radio.cpp:29` |
 | `src/logging/radio_config_storage.h` | Companion header of `radio_config_storage.cpp` | H5 | safety-critical | 1 | interface of `radio_config_storage.cpp` |
 

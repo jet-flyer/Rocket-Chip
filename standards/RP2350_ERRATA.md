@@ -312,8 +312,8 @@ GitHub repo (R-designators R7/R15/R16/R17 verified via schematic fetch
 | **Trigger conditions** | XIP cache clean by set/way on dirty lines when multiple QMI windows are in use and an address in one window aliases in the cache to data previously cached from another window. Spurious cache hits possible after the clean operation. |
 | **Observable symptom** | Incorrect data reads from addresses in QMI windows after a cache-clean operation. In our context: if flash_flush writes to PSRAM dirty lines and we've got cached PSRAM data at a window address that aliases. No observable symptom in practice with our current usage (single flash window). |
 | **SDK status** | `transparent`: the SDK's `xip_cache_clean_all()` function implements the workaround by choosing a maintenance-write address that can't alias with cached QMI data (upper 16 kB of the maintenance space). Calling the SDK API gets the fix for free. |
-| **Our status** | `SDK-handles` — we only call `xip_cache_clean_all()` from the SDK, never construct raw set/way operations ourselves. |
-| **Workaround reference** | `src/logging/flash_flush.cpp:341` calls `xip_cache_clean_all()` (SDK function with workaround). |
+| **Our status** | `SDK-handles` — all NOR writes use Pico SDK `flash_range_program()` / `flash_range_erase()`, which invoke the SDK `xip_cache_clean_all()` E11 workaround internally (OEM Pico SDK 2.2.0: https://github.com/raspberrypi/pico-sdk/blob/2.2.0/src/rp2_common/hardware_xip_cache/xip_cache.c#L88-L93 and https://github.com/raspberrypi/pico-sdk/blob/2.2.0/src/rp2_common/hardware_flash/flash.c#L138); we never construct raw set/way operations ourselves. |
+| **Workaround reference** | `src/logging/sensor_page_store.h:52` (`TargetNorFlashBackend` calls OEM Pico SDK `flash_range_program()` / `flash_range_erase()`; legacy `flash_flush.cpp` retired in Logging Rework Phase 2). |
 | **Fixed in stepping** | Not fixed in any shipping silicon. SDK-only fix. |
 | **Notes** | If we ever add lower-level cache maintenance (per-line clean, specific range invalidate), we must re-verify those paths against the erratum — only `xip_cache_clean_all()` is known-safe. |
 
@@ -440,8 +440,8 @@ security posture), the row must be re-promoted to the active matrix above.
 ## See also
 
 - `AGENT_WHITEBOARD.md` 2026-04-22 errata-sweep entry — tracking item
-- `CMakeLists.txt:274` — E2 primary-path workaround applied in-tree
-- `src/logging/flash_flush.cpp:341` — E11 workaround via SDK API call
+- `CMakeLists.txt:419` — E2 primary-path workaround applied in-tree
+- `src/logging/sensor_page_store.h:52` — E11 handled inside OEM Pico SDK 2.2.0 `flash_range_program()` / `flash_range_erase()` (`xip_cache_clean_all()`)
 - `docs/agents/LESSONS_LEARNED.md` Entry 36 — "infrastructure vs artifact"
   discipline; this document is structured as infrastructure
 - `standards/CODING_STANDARDS.md` RP2350 Platform Constraints section —

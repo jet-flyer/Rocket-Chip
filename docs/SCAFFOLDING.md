@@ -351,7 +351,8 @@ rocketchip/
 │       └── qp_config.h           # QF_MAX_ACTIVE, QF_MAX_EPOOL config
 │
 ├── profiles/                      # Mission Profile configuration (IVP-74)
-│   ├── rocket.cfg                 # Default rocket profile (user-editable)
+│   ├── passive.cfg                # Default passive Estes profile (no pyro)
+│   ├── rocket.cfg                 # Dual-deploy rocket template (HAS_PYRO 0 until HPR HW)
 │   ├── hab.cfg                    # HAB example profile
 │   └── README.md                  # Field guide with safe ranges + delivery roadmap
 │

@@ -4,16 +4,13 @@
 // IVP-72: Action Executor Host Tests
 //
 // Tests the action executor system:
-//   - ActionType dispatch (SET_LED, MARK_EVENT, REPORT_STATE, FIRE_PYRO,
-//     SET_BEACON)
+//   - ActionType dispatch (SET_LED, MARK_EVENT, REPORT_STATE, SET_BEACON)
 //   - Action list execution order
 //   - Marker timestamp setting via MARK_EVENT
 //   - LED callback invocation
-//   - Pyro intent callback invocation
 //   - Empty list handling
-//   - Flight actions constexpr arrays (correct entries per phase)
-//   - Council Amendment #2: FIRE_PYRO NEVER in entry/exit lists
-//   - Full flight sequence with actions + LED + pyro via FlightDirector
+//   - Flight actions constexpr arrays (passive Estes: zero live pyro actions)
+//   - Full flight sequence with actions + LED via FlightDirector
 //============================================================================
 
 #include <gtest/gtest.h>
@@ -124,22 +121,6 @@ TEST_F(ActionExecutorTest, MarkEventSetsAbortTimestamp) {
     EXPECT_EQ(markers_.abort_ms, 11000u);
 }
 
-TEST_F(ActionExecutorTest, FirePyroCallsCallback) {
-    rc::ActionEntry action{rc::ActionType::kFirePyro,
-                            static_cast<uint8_t>(rc::PyroChannel::kDrogue)};
-    rc::action_execute(action, &ctx_);
-    EXPECT_EQ(rc::fd_effect_host_last_pyro(), rc::PyroChannel::kDrogue);
-    EXPECT_EQ(rc::fd_effect_host_pyro_calls(), 1);
-}
-
-TEST_F(ActionExecutorTest, FirePyroMainChannel) {
-    rc::ActionEntry action{rc::ActionType::kFirePyro,
-                            static_cast<uint8_t>(rc::PyroChannel::kMain)};
-    rc::action_execute(action, &ctx_);
-    EXPECT_EQ(rc::fd_effect_host_last_pyro(), rc::PyroChannel::kMain);
-    EXPECT_EQ(rc::fd_effect_host_pyro_calls(), 1);
-}
-
 TEST_F(ActionExecutorTest, SetBeaconCallsLedCallback) {
     rc::ActionEntry action{rc::ActionType::kSetBeacon, rc::kLedPhaseBeacon};
     rc::action_execute(action, &ctx_);
@@ -151,7 +132,6 @@ TEST_F(ActionExecutorTest, ReportStateNoSideEffects) {
     rc::ActionEntry action{rc::ActionType::kReportState, 0};
     rc::action_execute(action, &ctx_);
     EXPECT_EQ(rc::fd_effect_host_led_calls(), 0);
-    EXPECT_EQ(rc::fd_effect_host_pyro_calls(), 0);
 }
 
 // ============================================================================
@@ -173,7 +153,6 @@ TEST_F(ActionExecutorTest, ExecuteListRunsAllActions) {
 TEST_F(ActionExecutorTest, EmptyListNoCrash) {
     rc::action_execute_list(nullptr, 0, &ctx_);
     EXPECT_EQ(rc::fd_effect_host_led_calls(), 0);
-    EXPECT_EQ(rc::fd_effect_host_pyro_calls(), 0);
 }
 
 // ============================================================================
@@ -216,54 +195,6 @@ TEST_F(ActionExecutorTest, LandedEntryHasBeacon) {
     EXPECT_TRUE(found_beacon);
 }
 
-TEST_F(ActionExecutorTest, TransitionFireDrogueHasPyro) {
-    ASSERT_EQ(rc::action_count(rc::kTransitionFireDrogue), 1u);
-    EXPECT_EQ(rc::kTransitionFireDrogue[0].type, rc::ActionType::kFirePyro);
-    EXPECT_EQ(rc::kTransitionFireDrogue[0].param,
-              static_cast<uint8_t>(rc::PyroChannel::kDrogue));
-}
-
-TEST_F(ActionExecutorTest, TransitionFireMainHasPyro) {
-    ASSERT_EQ(rc::action_count(rc::kTransitionFireMain), 1u);
-    EXPECT_EQ(rc::kTransitionFireMain[0].type, rc::ActionType::kFirePyro);
-    EXPECT_EQ(rc::kTransitionFireMain[0].param,
-              static_cast<uint8_t>(rc::PyroChannel::kMain));
-}
-
-// ============================================================================
-// Council Amendment #2: FIRE_PYRO must NEVER appear in entry/exit lists
-//
-// This is a safety-critical negative test. Pyro actions are ONLY permitted
-// in transition action lists, not in entry or exit. This prevents
-// accidental pyro firing during state re-entry or exit cleanup.
-// ============================================================================
-
-TEST_F(ActionExecutorTest, NoFirePyroInAnyEntryActionList) {
-    for (uint8_t p = 0;
-         p < static_cast<uint8_t>(rc::FlightPhase::kCount); ++p) {
-        const rc::PhaseActions& pa = rc::kPhaseEntryActions[p];
-        for (uint32_t i = 0; i < pa.count; ++i) {
-            EXPECT_NE(pa.entries[i].type, rc::ActionType::kFirePyro)
-                << "FIRE_PYRO found in entry actions for phase " << (int)p
-                << " at index " << i
-                << " — SAFETY VIOLATION (Council Amendment #2)";
-        }
-    }
-}
-
-TEST_F(ActionExecutorTest, NoFirePyroInAnyExitActionList) {
-    for (uint8_t p = 0;
-         p < static_cast<uint8_t>(rc::FlightPhase::kCount); ++p) {
-        const rc::PhaseActions& pa = rc::kPhaseExitActions[p];
-        for (uint32_t i = 0; i < pa.count; ++i) {
-            EXPECT_NE(pa.entries[i].type, rc::ActionType::kFirePyro)
-                << "FIRE_PYRO found in exit actions for phase " << (int)p
-                << " at index " << i
-                << " — SAFETY VIOLATION (Council Amendment #2)";
-        }
-    }
-}
-
 // ============================================================================
 // FlightDirector Integration — actions fire during phase transitions
 // ============================================================================
@@ -293,52 +224,44 @@ TEST_F(ActionIntegrationTest, ArmSetsLedToArmed) {
     EXPECT_EQ(rc::fd_effect_host_last_led(), rc::kLedPhaseArmed);
 }
 
-TEST_F(ActionIntegrationTest, HappyPathFiresDrogueAndMainPyro) {
+TEST_F(ActionIntegrationTest, HappyPathUpdatesDrogueAndMainLeds) {
     dispatch(rc::SIG_ARM);
     dispatch(rc::SIG_LAUNCH);
     dispatch(rc::SIG_BURNOUT);
 
     reset_stubs();
-    dispatch(rc::SIG_APOGEE);  // COAST → DESCENT: fires drogue pyro
-    EXPECT_EQ(rc::fd_effect_host_pyro_calls(), 1);
-    EXPECT_EQ(rc::fd_effect_host_last_pyro(), rc::PyroChannel::kDrogue);
+    dispatch(rc::SIG_APOGEE);
     EXPECT_EQ(rc::fd_effect_host_last_led(), rc::kLedPhaseDrogueDescent);
 
     reset_stubs();
-    dispatch(rc::SIG_MAIN_DEPLOY);  // DROGUE → MAIN: fires main pyro
-    EXPECT_EQ(rc::fd_effect_host_pyro_calls(), 1);
-    EXPECT_EQ(rc::fd_effect_host_last_pyro(), rc::PyroChannel::kMain);
+    dispatch(rc::SIG_MAIN_DEPLOY);
     EXPECT_EQ(rc::fd_effect_host_last_led(), rc::kLedPhaseMainDescent);
 }
 
-TEST_F(ActionIntegrationTest, AbortFromBoostNoPyro) {
-    // Default profile: ABORT does not fire drogue (abort is not a deployment trigger)
+TEST_F(ActionIntegrationTest, AbortFromBoostSetsAbortLed) {
     dispatch(rc::SIG_ARM);
     dispatch(rc::SIG_LAUNCH);
 
     reset_stubs();
     dispatch(rc::SIG_ABORT);
-    EXPECT_EQ(rc::fd_effect_host_pyro_calls(), 0);
     EXPECT_EQ(rc::fd_effect_host_last_led(), rc::kLedPhaseAbort);
 }
 
-TEST_F(ActionIntegrationTest, AbortFromCoastNoPyro) {
-    // Default profile: ABORT does not fire drogue
+TEST_F(ActionIntegrationTest, AbortFromCoastSetsAbortLed) {
     dispatch(rc::SIG_ARM);
     dispatch(rc::SIG_LAUNCH);
     dispatch(rc::SIG_BURNOUT);
 
     reset_stubs();
     dispatch(rc::SIG_ABORT);
-    EXPECT_EQ(rc::fd_effect_host_pyro_calls(), 0);
+    EXPECT_EQ(rc::fd_effect_host_last_led(), rc::kLedPhaseAbort);
 }
 
-TEST_F(ActionIntegrationTest, AbortFromArmedNoPyro) {
+TEST_F(ActionIntegrationTest, AbortFromArmedSetsAbortLed) {
     dispatch(rc::SIG_ARM);
 
     reset_stubs();
     dispatch(rc::SIG_ABORT);
-    EXPECT_EQ(rc::fd_effect_host_pyro_calls(), 0);
     EXPECT_EQ(rc::fd_effect_host_last_led(), rc::kLedPhaseAbort);
 }
 
@@ -357,7 +280,7 @@ TEST_F(ActionIntegrationTest, LandedSetsBeaconLed) {
     EXPECT_EQ(fd_.state.markers.landing_ms, fd_.tick_ms);
 }
 
-TEST_F(ActionIntegrationTest, CoastTimeoutFiresDroguePyro) {
+TEST_F(ActionIntegrationTest, CoastTimeoutTransitionsToDrogueDescent) {
     dispatch(rc::SIG_ARM);
     dispatch(rc::SIG_LAUNCH);
     dispatch(rc::SIG_BURNOUT);
@@ -366,10 +289,8 @@ TEST_F(ActionIntegrationTest, CoastTimeoutFiresDroguePyro) {
     reset_stubs();
     uint32_t timeout = rc::kDefaultRocketProfile.coast_timeout_ms;
     tick(fd_.state.phase_entry_ms + timeout + 1);
-    // Should have transitioned to DROGUE_DESCENT and fired drogue pyro
     EXPECT_EQ(rc::flight_director_phase(&fd_), rc::FlightPhase::kDrogueDescent);
-    EXPECT_EQ(rc::fd_effect_host_pyro_calls(), 1);
-    EXPECT_EQ(rc::fd_effect_host_last_pyro(), rc::PyroChannel::kDrogue);
+    EXPECT_EQ(rc::fd_effect_host_last_led(), rc::kLedPhaseDrogueDescent);
 }
 
 TEST_F(ActionIntegrationTest, MarkersSetByEntryActions) {

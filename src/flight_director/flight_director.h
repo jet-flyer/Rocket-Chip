@@ -75,7 +75,6 @@ struct FlightDirector {
     QHsm super;                     // QEP base class (must be first member)
     FlightState state;              // Runtime phase tracking
     const MissionProfile* profile;  // Active flight profile (boot-locked)
-    bool pyro_hardware;             // Board has pyro channels (pack kPyroAvailable)
     GuardEvaluator guard_eval;      // Guard sustain evaluator
     CombinatorSet combinator_set;   // Guard combinators + lockouts
     uint32_t tick_ms;               // Current tick timestamp (set each tick)
@@ -83,8 +82,7 @@ struct FlightDirector {
 };
 
 // Lifecycle. profile must be non-null (Q_REQUIRE + early return).
-void flight_director_ctor(FlightDirector* me, const MissionProfile* profile,
-                          bool pyro_hardware = true);
+void flight_director_ctor(FlightDirector* me, const MissionProfile* profile);
 void flight_director_init(FlightDirector* me);
 
 // Dispatch
@@ -112,7 +110,6 @@ bool flight_director_launch_abort();
 // P10-9: named side effects (was a function-pointer table). Target
 // definitions in ao_flight_director.cpp; host recorders below.
 void fd_effect_set_led(uint8_t led_value);
-void fd_effect_log_pyro(PyroChannel channel);  // Log, latch, cancel PIO backup, SIG_PYRO_FIRED.
 void fd_effect_phase_change(FlightPhase phase, uint32_t timestamp_ms);
 void fd_effect_beacon();
 void fd_effect_reset_subsystems();  // Any non-startup IDLE entry, not only RESET.
@@ -121,8 +118,6 @@ void fd_effect_reset_subsystems();  // Any non-startup IDLE entry, not only RESE
 void fd_effect_host_reset();
 uint8_t fd_effect_host_last_led();
 int fd_effect_host_led_calls();
-PyroChannel fd_effect_host_last_pyro();
-int fd_effect_host_pyro_calls();
 int fd_effect_host_reset_calls();
 #endif
 

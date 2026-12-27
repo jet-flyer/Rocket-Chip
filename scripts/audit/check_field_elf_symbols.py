@@ -33,6 +33,8 @@ FORBIDDEN_FIELD_PATTERNS: Tuple[str, ...] = (
     "AO_RCOS_start_cal_reset",
     "cli_debug_start_eskf_live",
     "pio_backup_timer_",
+    "pyro_edge_logger",
+    "fd_effect_log_pyro",
     "radio_tx_force",
     "force_tx_timeout",
 )

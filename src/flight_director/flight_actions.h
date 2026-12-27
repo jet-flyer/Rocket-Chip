@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2025-2026 Rocket Chip Project
 //============================================================================
-// Flight Actions — entry lists for all phases; drogue/main fire transition lists.
-// QEP runs entry + those lists. Exit table reserved (count 0). FIRE_PYRO on transitions only.
+// Flight Actions — entry lists for all phases. Exit table reserved (count 0).
+// Live pyro transition lists retired on passive vehicle builds (Phase 1).
 //============================================================================
 #ifndef ROCKETCHIP_FLIGHT_ACTIONS_H
 #define ROCKETCHIP_FLIGHT_ACTIONS_H
@@ -54,8 +54,6 @@ inline constexpr ActionEntry kCoastEntry[] = {
 
 // ============================================================================
 // DROGUE DESCENT — Entry: red blink + apogee/drogue markers. Exit: none.
-//
-// Transition COAST → DROGUE_DESCENT fires drogue pyro (transition action).
 // ============================================================================
 inline constexpr ActionEntry kDrogueDescentEntry[] = {
     {ActionType::kSetLed, kLedPhaseDrogueDescent},
@@ -64,26 +62,14 @@ inline constexpr ActionEntry kDrogueDescentEntry[] = {
 };
 // No exit actions for DROGUE_DESCENT
 
-// Transition action: fire drogue pyro on apogee transition
-inline constexpr ActionEntry kTransitionFireDrogue[] = {
-    {ActionType::kFirePyro, static_cast<uint8_t>(PyroChannel::kDrogue)},
-};
-
 // ============================================================================
 // MAIN DESCENT — Entry: red blink + main deploy marker. Exit: none.
-//
-// Transition DROGUE → MAIN fires main pyro (transition action).
 // ============================================================================
 inline constexpr ActionEntry kMainDescentEntry[] = {
     {ActionType::kSetLed, kLedPhaseMainDescent},
     {ActionType::kMarkEvent, static_cast<uint8_t>(MarkerId::kMainDeploy)},
 };
 // No exit actions for MAIN_DESCENT
-
-// Transition action: fire main pyro on main deploy transition
-inline constexpr ActionEntry kTransitionFireMain[] = {
-    {ActionType::kFirePyro, static_cast<uint8_t>(PyroChannel::kMain)},
-};
 
 // ============================================================================
 // LANDED — Entry: green blink + landing marker + beacon. Exit: none.
@@ -97,19 +83,12 @@ inline constexpr ActionEntry kLandedEntry[] = {
 
 // ============================================================================
 // ABORT — Entry: red fast blink + abort marker. Exit: none.
-//
-// Transition actions depend on source phase (handled in flight_director.cpp):
-//   ABORT-from-BOOST/COAST: fire drogue if profile flags set
-//   ABORT-from-ARMED: no pyro
 // ============================================================================
 inline constexpr ActionEntry kAbortEntry[] = {
     {ActionType::kSetLed, kLedPhaseAbort},
     {ActionType::kMarkEvent, static_cast<uint8_t>(MarkerId::kAbort)},
 };
 // No exit actions for ABORT
-
-// Transition action: fire drogue on abort-from-boost/coast if profile flags
-// (Same as kTransitionFireDrogue — reuse the array)
 
 // ============================================================================
 // FAULT — table slot for kFault. FD HSM never enter_phase(kFault);

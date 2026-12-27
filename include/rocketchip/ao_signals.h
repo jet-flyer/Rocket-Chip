@@ -80,8 +80,7 @@ enum RcSignal : uint16_t {
     SIG_PHASE_CHANGE,                // 15: Flight phase transition (FD → Notify, Logger, HealthMon)
     SIG_LED_PATTERN,                 // 16: LED pattern request (Notify → LedEngine)
     SIG_BEACON_ACTIVE,               // 17: FD ABORT timeout → Notify (beacon_auto)
-    SIG_PYRO_INTENT = 19,            // 19: Pyro fire intent (FD → Logger)
-    SIG_LED_OVERRIDE,                // 20: unused (cal via AO_Notify_post_cal_intent)
+    SIG_LED_OVERRIDE = 20,           // 20: unused (cal via AO_Notify_post_cal_intent)
     SIG_CLI_COMMAND,                 // 21: CLI → FD, synchronous
 
     // --- Radio Module ---
@@ -90,8 +89,10 @@ enum RcSignal : uint16_t {
     SIG_RADIO_STATUS,                // 24: Link quality update (Radio → Notify)
     SIG_GCS_CMD,                     // 25: Uplink command from GCS (Telem → FD)
     SIG_HEALTH_STATUS,               // 26: Health flags changed (HealthMonitor → Notify, Logger, Telemetry)
-    SIG_PYRO_FIRED,                  // 27: Pyro channel fired (FD/PIO → Logger)
-    SIG_BEACON_MANUAL,               // 28: findme / GCS beacon (white 2 Hz)
+#if defined(ROCKETCHIP_PIO_BACKUP_TIMER_ENABLED)
+    SIG_PYRO_FIRED,                  // WIP opt-in: PIO backup timer fired (FD/PIO → Logger)
+#endif
+    SIG_BEACON_MANUAL,               // findme / GCS beacon (white 2 Hz)
 
     // --- Runtime radio config ---
     SIG_RADIO_CONFIG_APPLY,          // 29: Apply pending config to SX1276 (Telem → Radio, after TxDone)
@@ -179,13 +180,14 @@ struct HealthStatusEvt {
     uint8_t secondary;      // 1-bit HealthSecondary flags
 };
 
-// Pyro fired confirmation (FD smart path or PIO backup → Logger)
-// Channel and source for diagnostics.
+#if defined(ROCKETCHIP_PIO_BACKUP_TIMER_ENABLED)
+// WIP opt-in: PIO backup timer fired confirmation (FD/PIO → Logger).
 struct PyroFiredEvt {
     QEvt super;
-    uint8_t channel;        // 0=drogue, 1=main (matches PyroChannel enum)
-    uint8_t source;         // 0=primary (FD-commanded), 1=PIO backup timeout
+    uint8_t channel;        // 0=drogue, 1=main
+    uint8_t source;         // 1=PIO backup timeout
 };
+#endif
 
 } // namespace rc
 

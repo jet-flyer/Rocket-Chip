@@ -7,9 +7,8 @@
 // Each handler processes QEP signals (Q_ENTRY_SIG, user signals).
 // No Q_EXIT_SIG dispatch. Returns Q_HANDLED(), Q_TRAN(), or Q_SUPER().
 //
-// ABORT: BOOST/COAST fire drogue if profile abort_fires_drogue_from_*. DESCENT no-op.
-// Pad abort timeout → IDLE. In-flight abort stays in ABORT (LED beacon, no LANDED).
-// Re-ARM from ABORT requires explicit RESET first.
+// ABORT: Pad abort timeout → IDLE. In-flight abort stays in ABORT (LED beacon, no LANDED).
+// DESCENT ABORT is a no-op. Re-ARM from ABORT requires explicit RESET first.
 //============================================================================
 
 #include "flight_director.h"
@@ -130,15 +129,6 @@ static void run_entry_actions(FlightDirector* me, FlightPhase phase,
     }
 }
 
-// Helper: execute transition actions (e.g. pyro fire)
-static void run_transition_actions(FlightDirector* me,
-                                    const ActionEntry* actions,
-                                    uint32_t count,
-                                    FlightPhase from, FlightPhase to) {
-    ActionContext ctx = make_action_ctx(me, from, to);
-    action_execute_list(actions, count, &ctx);
-}
-
 // ============================================================================
 // Phase name lookup
 // ============================================================================
@@ -219,15 +209,13 @@ const char* flight_signal_name(uint16_t sig) {
 // Lifecycle
 // ============================================================================
 
-void flight_director_ctor(FlightDirector* me, const MissionProfile* profile,
-                          bool pyro_hardware) {
+void flight_director_ctor(FlightDirector* me, const MissionProfile* profile) {
     Q_REQUIRE(me != nullptr);
     Q_REQUIRE(profile != nullptr);
     if (me == nullptr || profile == nullptr) { return; }
     QHsm_ctor(&me->super, Q_STATE_CAST(&state_initial));
     me->state.init();
     me->profile = profile;
-    me->pyro_hardware = pyro_hardware;
     me->tick_ms = 0;
     me->guards_enabled = false;
     // Init guard evaluator: 10ms tick period (100Hz)
@@ -238,11 +226,6 @@ void flight_director_ctor(FlightDirector* me, const MissionProfile* profile,
     // fires before the first real enter_phase() call doesn't read uninitialized
     // bytes and trigger spurious kFault dispatch.
     flight_phase_observable_set(FlightPhase::kIdle);
-}
-
-static bool fd_should_fire_pyro(const FlightDirector* me) {
-    return me != nullptr && me->profile != nullptr &&
-           me->profile->has_pyro && me->pyro_hardware;
 }
 
 void flight_director_init(FlightDirector* me) {
@@ -481,12 +464,6 @@ static QState state_coast(FlightDirector * const me, QEvt const * const e) {
             return Q_HANDLED();
         }
         case SIG_APOGEE:
-            // Transition action: fire drogue if the profile and the board agree.
-            if (fd_should_fire_pyro(me)) {
-                run_transition_actions(me, kTransitionFireDrogue,
-                    action_count(kTransitionFireDrogue),
-                    FlightPhase::kCoast, FlightPhase::kDrogueDescent);
-            }
             return Q_TRAN(&state_descent);
         case SIG_ABORT:
             return Q_TRAN(&state_abort);
@@ -495,12 +472,6 @@ static QState state_coast(FlightDirector * const me, QEvt const * const e) {
             uint32_t elapsed = me->tick_ms - me->state.phase_entry_ms;
             if (elapsed >= me->profile->coast_timeout_ms) {
                 rc::rc_log("[FD] Coast timeout — forced apogee\n");
-                // Fire drogue pyro on timeout-forced apogee (same as SIG_APOGEE)
-                if (fd_should_fire_pyro(me)) {
-                    run_transition_actions(me, kTransitionFireDrogue,
-                        action_count(kTransitionFireDrogue),
-                        FlightPhase::kCoast, FlightPhase::kDrogueDescent);
-                }
                 return Q_TRAN(&state_descent);
             }
             return Q_HANDLED();
@@ -548,12 +519,6 @@ static QState state_drogue_descent(FlightDirector * const me, QEvt const * const
             return Q_HANDLED();
         }
         case SIG_MAIN_DEPLOY:
-            // Transition action: fire main pyro if the profile and the board agree.
-            if (fd_should_fire_pyro(me)) {
-                run_transition_actions(me, kTransitionFireMain,
-                    action_count(kTransitionFireMain),
-                    FlightPhase::kDrogueDescent, FlightPhase::kMainDescent);
-            }
             return Q_TRAN(&state_main_descent);
         case SIG_LANDING:
             return Q_TRAN(&state_landed);
@@ -630,24 +595,6 @@ static QState state_abort(FlightDirector * const me, QEvt const * const e) {
             enter_phase(me, FlightPhase::kAbort);
             run_entry_actions(me, FlightPhase::kAbort, prev);
             log_transition(me, prev, FlightPhase::kAbort);
-
-            // ABORT transition actions depend on source phase (Amendment #1)
-            if (prev == FlightPhase::kBoost &&
-                me->profile->abort_fires_drogue_from_boost &&
-                fd_should_fire_pyro(me)) {
-                run_transition_actions(me, kTransitionFireDrogue,
-                    action_count(kTransitionFireDrogue),
-                    prev, FlightPhase::kAbort);
-                rc::rc_log("[FD] ABORT from BOOST — drogue pyro intent\n");
-            } else if (prev == FlightPhase::kCoast &&
-                       me->profile->abort_fires_drogue_from_coast &&
-                       fd_should_fire_pyro(me)) {
-                run_transition_actions(me, kTransitionFireDrogue,
-                    action_count(kTransitionFireDrogue),
-                    prev, FlightPhase::kAbort);
-                rc::rc_log("[FD] ABORT from COAST — drogue pyro intent\n");
-            }
-            // ABORT from ARMED: no pyro action (still on pad)
             return Q_HANDLED();
         }
         case SIG_RESET:
@@ -708,32 +655,21 @@ void flight_director_test_set_time(FlightDirector* me, uint32_t ms) {
 
 static uint8_t g_hostLastLed = 0;
 static int g_hostLedCalls = 0;
-static PyroChannel g_hostLastPyro = PyroChannel::kDrogue;
-static int g_hostPyroCalls = 0;
 static int g_hostResetCalls = 0;
 
 void fd_effect_host_reset() {
     g_hostLastLed = 0;
     g_hostLedCalls = 0;
-    g_hostLastPyro = PyroChannel::kDrogue;
-    g_hostPyroCalls = 0;
     g_hostResetCalls = 0;
 }
 
 uint8_t fd_effect_host_last_led() { return g_hostLastLed; }
 int fd_effect_host_led_calls() { return g_hostLedCalls; }
-PyroChannel fd_effect_host_last_pyro() { return g_hostLastPyro; }
-int fd_effect_host_pyro_calls() { return g_hostPyroCalls; }
 int fd_effect_host_reset_calls() { return g_hostResetCalls; }
 
 void fd_effect_set_led(uint8_t led_value) {
     g_hostLastLed = led_value;
     ++g_hostLedCalls;
-}
-
-void fd_effect_log_pyro(PyroChannel channel) {
-    g_hostLastPyro = channel;
-    ++g_hostPyroCalls;
 }
 
 void fd_effect_phase_change(FlightPhase /*phase*/, uint32_t /*timestamp_ms*/) {}

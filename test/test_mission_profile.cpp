@@ -25,19 +25,19 @@ TEST(MissionProfileRocket, IdIsRocket) {
     EXPECT_EQ(rc::kDefaultRocketProfile.id, rc::ProfileId::kRocket);
 }
 
-TEST(MissionProfileRocket, NameIsRocket) {
-    EXPECT_STREQ(rc::kDefaultRocketProfile.name, "Rocket");
+TEST(MissionProfileRocket, NameIsPassive) {
+    EXPECT_STREQ(rc::kDefaultRocketProfile.name, "Passive");
 }
 
-TEST(MissionProfileRocket, HasPyro) {
-    EXPECT_TRUE(rc::kDefaultRocketProfile.has_pyro);
-    EXPECT_TRUE(rc::kDefaultRocketProfile.usb_arm_inhibit);
+TEST(MissionProfileRocket, PassiveDefaultsNoPyro) {
+    EXPECT_FALSE(rc::kDefaultRocketProfile.has_pyro);
+    EXPECT_FALSE(rc::kDefaultRocketProfile.usb_arm_inhibit);
     EXPECT_TRUE(rc::kDefaultRocketProfile.usb_config_en);
     EXPECT_FALSE(rc::kDefaultRocketProfile.pio_backup_timer_en);
     EXPECT_FALSE(rc::kDefaultRocketProfile.drogue_timer_s.enabled);
-    EXPECT_FLOAT_EQ(rc::kDefaultRocketProfile.drogue_timer_s.value, 15.0f);
+    EXPECT_FLOAT_EQ(rc::kDefaultRocketProfile.drogue_timer_s.value, 0.0f);
     EXPECT_FALSE(rc::kDefaultRocketProfile.main_timer_s.enabled);
-    EXPECT_FLOAT_EQ(rc::kDefaultRocketProfile.main_timer_s.value, 45.0f);
+    EXPECT_FLOAT_EQ(rc::kDefaultRocketProfile.main_timer_s.value, 0.0f);
 }
 
 TEST(MissionProfileRocket, AbortDoesNotFireDrogueByDefault) {

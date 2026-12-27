@@ -126,12 +126,11 @@ struct FlightState {
     uint32_t phase_entry_ms;        // When current phase was entered (ms since boot)
     uint32_t transition_count;      // Total number of phase transitions (diagnostic)
 
-    // Persistent pyro-fired flags — latched on fire. Cleared only in
-    // FlightState::init() (FD construct / reset), not by a RESET command name.
-    // Set by both smart path (Action Executor) and PIO backup timers.
-    // Queried by CLI, telemetry, and SPIN model (!drogue_fired guard).
+#if defined(ROCKETCHIP_PIO_BACKUP_TIMER_ENABLED)
+    // WIP opt-in: PIO backup timer fire latches (compiled out on default/field builds).
     bool drogue_fired;
     bool main_fired;
+#endif
 
     void init() {
         current_phase = FlightPhase::kIdle;
@@ -139,8 +138,10 @@ struct FlightState {
         markers.clear();
         phase_entry_ms = 0;
         transition_count = 0;
+#if defined(ROCKETCHIP_PIO_BACKUP_TIMER_ENABLED)
         drogue_fired = false;
         main_fired = false;
+#endif
     }
 };
 

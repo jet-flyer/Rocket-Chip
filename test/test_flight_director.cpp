@@ -520,13 +520,13 @@ TEST_F(FlightDirectorTest, LandingFromDrogueSkipsMain) {
 
 TEST_F(FlightDirectorTest, DefaultProfileValues) {
     EXPECT_EQ(rc::kDefaultRocketProfile.id, rc::ProfileId::kRocket);
-    EXPECT_STREQ(rc::kDefaultRocketProfile.name, "Rocket");
+    EXPECT_STREQ(rc::kDefaultRocketProfile.name, "Passive");
     EXPECT_EQ(rc::kDefaultRocketProfile.armed_timeout_ms, 300000u);
     EXPECT_EQ(rc::kDefaultRocketProfile.abort_timeout_ms, 300000u);
     EXPECT_EQ(rc::kDefaultRocketProfile.coast_timeout_ms, 15000u);
     EXPECT_FALSE(rc::kDefaultRocketProfile.abort_fires_drogue_from_boost);
     EXPECT_FALSE(rc::kDefaultRocketProfile.abort_fires_drogue_from_coast);
-    EXPECT_TRUE(rc::kDefaultRocketProfile.has_pyro);
+    EXPECT_FALSE(rc::kDefaultRocketProfile.has_pyro);
 }
 
 TEST_F(FlightDirectorTest, ProfileStructNoPointers) {
@@ -715,25 +715,9 @@ TEST_F(FlightDirectorTest, MainDescentBackstopDisabledDoesNotFireEvenWithZeroVal
     EXPECT_EQ(rc::flight_director_phase(&fd), rc::FlightPhase::kMainDescent);
 }
 
-TEST(FlightDirectorPyroHardware, NoHardwareDoesNotFireOnApogeeOrMain) {
-    rc::FlightDirector fd{};
-    rc::fd_effect_host_reset();
-    rc::flight_director_ctor(&fd, &rc::kDefaultRocketProfile, false);
-    rc::flight_director_init(&fd);
-
-    rc::flight_director_dispatch_signal(&fd, rc::SIG_ARM);
-    rc::flight_director_dispatch_signal(&fd, rc::SIG_LAUNCH);
-    rc::flight_director_dispatch_signal(&fd, rc::SIG_BURNOUT);
-    rc::flight_director_dispatch_signal(&fd, rc::SIG_APOGEE);
-    EXPECT_EQ(rc::flight_director_phase(&fd), rc::FlightPhase::kDrogueDescent);
-    EXPECT_EQ(rc::fd_effect_host_pyro_calls(), 0);
-
-    rc::flight_director_dispatch_signal(&fd, rc::SIG_MAIN_DEPLOY);
-    EXPECT_EQ(rc::flight_director_phase(&fd), rc::FlightPhase::kMainDescent);
-    EXPECT_EQ(rc::fd_effect_host_pyro_calls(), 0);
-}
-
-TEST(FlightDirectorPyroHardware, DefaultCtorStillFiresOnApogee) {
+// Live stand-in pyro actuation retired in Phase 1 (2026-12-27): FlightDirector
+// tracks phases and markers on passive Estes default without firing pyros.
+TEST(FlightDirectorPassiveDefault, NominalAndAbortTransitionsCompleteCleanly) {
     rc::FlightDirector fd{};
     rc::fd_effect_host_reset();
     rc::flight_director_ctor(&fd, &rc::kDefaultRocketProfile);
@@ -744,49 +728,10 @@ TEST(FlightDirectorPyroHardware, DefaultCtorStillFiresOnApogee) {
     rc::flight_director_dispatch_signal(&fd, rc::SIG_BURNOUT);
     rc::flight_director_dispatch_signal(&fd, rc::SIG_APOGEE);
     EXPECT_EQ(rc::flight_director_phase(&fd), rc::FlightPhase::kDrogueDescent);
-    EXPECT_EQ(rc::fd_effect_host_pyro_calls(), 1);
-}
-
-TEST(FlightDirectorPyroHardware, NoHardwareDoesNotFireOnCoastTimeout) {
-    rc::FlightDirector fd{};
-    rc::fd_effect_host_reset();
-    rc::flight_director_ctor(&fd, &rc::kDefaultRocketProfile, false);
-    rc::flight_director_init(&fd);
-
-    rc::flight_director_dispatch_signal(&fd, rc::SIG_ARM);
-    rc::flight_director_dispatch_signal(&fd, rc::SIG_LAUNCH);
-    rc::flight_director_test_set_time(&fd, 5000);
-    rc::flight_director_dispatch_signal(&fd, rc::SIG_BURNOUT);
-    // 15 s after coast entry: timeout-forced apogee.
-    rc::flight_director_dispatch_tick(&fd, 20000);
-    EXPECT_EQ(rc::flight_director_phase(&fd), rc::FlightPhase::kDrogueDescent);
-    EXPECT_EQ(rc::fd_effect_host_pyro_calls(), 0);
-}
-
-// Abort-from-boost drogue is off in the default profile; turn it on in a
-// copy so both the profile flag and the board flag are exercised.
-static void abort_from_boost(bool pyro_hardware) {
-    rc::MissionProfile profile = rc::kDefaultRocketProfile;
-    profile.abort_fires_drogue_from_boost = true;
-    rc::FlightDirector fd{};
-    rc::fd_effect_host_reset();
-    rc::flight_director_ctor(&fd, &profile, pyro_hardware);
-    rc::flight_director_init(&fd);
-
-    rc::flight_director_dispatch_signal(&fd, rc::SIG_ARM);
-    rc::flight_director_dispatch_signal(&fd, rc::SIG_LAUNCH);
-    rc::flight_director_dispatch_signal(&fd, rc::SIG_ABORT);
-    EXPECT_EQ(rc::flight_director_phase(&fd), rc::FlightPhase::kAbort);
-}
-
-TEST(FlightDirectorPyroHardware, NoHardwareDoesNotFireOnAbortFromBoost) {
-    abort_from_boost(false);
-    EXPECT_EQ(rc::fd_effect_host_pyro_calls(), 0);
-}
-
-TEST(FlightDirectorPyroHardware, HardwareFiresOnAbortFromBoostWhenProfileSaysSo) {
-    abort_from_boost(true);
-    EXPECT_EQ(rc::fd_effect_host_pyro_calls(), 1);
+    rc::flight_director_dispatch_signal(&fd, rc::SIG_MAIN_DEPLOY);
+    EXPECT_EQ(rc::flight_director_phase(&fd), rc::FlightPhase::kMainDescent);
+    rc::flight_director_dispatch_signal(&fd, rc::SIG_LANDING);
+    EXPECT_EQ(rc::flight_director_phase(&fd), rc::FlightPhase::kLanded);
 }
 
 // ============================================================================

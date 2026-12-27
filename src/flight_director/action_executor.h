@@ -7,9 +7,8 @@
 // defined as constexpr arrays in flight_actions.h and dispatched by
 // the QEP state handlers in flight_director.cpp.
 //
-// Action types: SET_LED, MARK_EVENT, REPORT_STATE (no-op here), FIRE_PYRO
-// (intent), SET_BEACON. FIRE_PYRO is transition lists only — never entry/exit.
-// Enforced by test_action_executor.cpp.
+// Action types: SET_LED, MARK_EVENT, REPORT_STATE (no-op here), SET_BEACON.
+// Live pyro actuation is retired on passive vehicle builds (Phase 1, 2026-12-27).
 //============================================================================
 #ifndef ROCKETCHIP_ACTION_EXECUTOR_H
 #define ROCKETCHIP_ACTION_EXECUTOR_H
@@ -27,7 +26,6 @@ enum class ActionType : uint8_t {
     kSetLed,        // Set NeoPixel mode for phase
     kMarkEvent,     // Record event timestamp
     kReportState,   // No-op; phase log is flight_director log_transition
-    kFirePyro,      // fd_effect_log_pyro: log, latch, cancel PIO backup, publish
     kSetBeacon,     // Post-landing beacon mode
 };
 
@@ -62,11 +60,6 @@ enum class MarkerId : uint8_t {
     kAbort,
 };
 
-enum class PyroChannel : uint8_t {
-    kDrogue = 0,
-    kMain   = 1,
-};
-
 // ============================================================================
 // Action Entry — single action in a constexpr action list
 //
@@ -75,7 +68,6 @@ enum class PyroChannel : uint8_t {
 //   SET_LED:      param = LedPhaseValue
 //   MARK_EVENT:   param = MarkerId
 //   REPORT_STATE: param = unused (0)
-//   FIRE_PYRO:    param = PyroChannel
 //   SET_BEACON:   param = LedPhaseValue (kLedPhaseBeacon)
 // ============================================================================
 struct ActionEntry {

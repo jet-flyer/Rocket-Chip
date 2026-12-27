@@ -53,6 +53,18 @@ class CheckFieldElfSymbolsTest(unittest.TestCase):
         self.assertFalse(ok)
         self.assertTrue(any("pio_backup_timer_" in m for m in msgs))
 
+    def test_leaked_pyro_edge_logger_fails(self) -> None:
+        leaked = CLEAN_FIELD_NM + ["10025100 T rc::pyro_edge_logger_dump_cli()"]
+        ok, msgs = checker.analyze_nm_lines(leaked, CLEAN_DESK_NM)
+        self.assertFalse(ok)
+        self.assertTrue(any("pyro_edge_logger" in m for m in msgs))
+
+    def test_leaked_fd_effect_log_pyro_fails(self) -> None:
+        leaked = CLEAN_FIELD_NM + ["10025200 T rc::fd_effect_log_pyro()"]
+        ok, msgs = checker.analyze_nm_lines(leaked, CLEAN_DESK_NM)
+        self.assertFalse(ok)
+        self.assertTrue(any("fd_effect_log_pyro" in m for m in msgs))
+
     def test_missing_desk_positive_control_fails(self) -> None:
         incomplete_desk = [
             line for line in CLEAN_DESK_NM if "cli_debug_start_eskf_live" not in line
