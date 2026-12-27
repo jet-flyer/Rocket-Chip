@@ -37,7 +37,7 @@ Short index of live parallel work that `git worktree list` alone may not explain
 ## Next Up (2026-12-26 active)
 
 1. **Immediate post-logging 3-phase sequence (`docs/plans/active/POST_LOGGING_3PHASE_PLAN_2026-12-26.md`):**
-   - **Phase 1 — Retire live stand-in pyro firmware/timers & default to passive Estes profile** (keep passive config fields for future HPR; Flight Director STARS migration stays a separate later session; row below).
+   - **Phase 1 — Retire live stand-in pyro firmware, run deeper PIO backup timer eval (A5 / `R-39`), & default to passive Estes profile** (keep passive config fields for future HPR; Flight Director STARS migration stays a separate later session; row below).
    - **Phase 2 — RP2350 Partitioning Stage 2B** (Core 1 SRAM execution, link-time zero-XIP gate, A2 silicon `ACCESSCTRL.xip_main.CORE1 = 0` check, `PICO_FLASH_ASSUME_CORE1_SAFE = 1`, and `R-33` profiling; TrustZone / full asymmetric split not targeted on this IC; HIGH PRIORITY row below).
    - **Phase 3 — CFDP Class 2 (`727.0-B-5 §4.6.4` NAK/ACK) over RF (Proximity-1)** (row below & `starcom/AGENT_WHITEBOARD.md`).
 2. **RocketChip "Under the Hood" architecture & CCSDS-to-code guide/wiki (TODO, 2026-12-24)** — Owner wants a broader, human-readable "under the hood" guide/wiki walking through each major subsystem of the codebase (logging, Starcom RF/Proximity-1/CFDP, Flight Director, ESKF/Core 1, CLI/telemetry), its intended function, and how it ties back to CCSDS standards & codegen. [`src/logging/README.md`](src/logging/README.md) (now using Mermaid diagrams as the README conversion pilot) is the stand-in logging section to fold into this larger guide once created.
@@ -166,7 +166,7 @@ Stand-in pyro logic (`kPyroAvailable`, `HAS_PYRO`, Flight Director pyro actions/
 
 **Interim mitigation landed (`2026-12-23`):** `board_feather_rp2350.h` gates `kPyroAvailable = false` on `DEV_MODE=OFF` field builds (`true` only in `DEV_MODE=ON` so `scripts/bench_sim.py` stays green).
 
-**Dedicated-session scope:** Remove stand-in pyro channels/actions (58 files across `flight_director`, `ao_flight_director`, `action_executor`, `go_nogo_checks`, `profiles/*.cfg`, `config_wizard`, `scripts/bench_sim.py`), retire `pio_backup_timer.{h,cpp}` + `pio/backup_timer.pio` (IVP-89 / F1) and `src/safety/pyro_edge_logger.{h,cpp}` (marked `WIP — not a flight product` yet unconditionally compiled into both `DEV_MODE=ON` and `OFF` ELFs), switch the default vehicle profile to passive Estes, and re-scope `standards/SAFETY_CRITICAL_FILES.md` H1/H2/H3 accordingly.
+**Dedicated-session scope (`docs/plans/active/POST_LOGGING_3PHASE_PLAN_2026-12-26.md`, Phase 1):** First run a deeper evaluation of `pio_backup_timer.{h,cpp}` + `pio/backup_timer.pio` (A5 / `R-39`) and `src/safety/pyro_edge_logger.{h,cpp}` (marked `WIP — not a flight product` yet unconditionally compiled into `DEV_MODE=ON` and `OFF` ELFs) to decide their disposition before editing firmware; remove live stand-in pyro actuation paths across default passive builds while keeping passive profile schema fields for future HPR; switch the default vehicle profile to passive Estes (`profiles/passive.cfg`); update `scripts/bench_sim.py` and `config_wizard`; and re-scope `standards/SAFETY_CRITICAL_FILES.md` H1/H2/H3 accordingly.
 
 ### Flight Director STARS migration & QM (QP Modeler) evaluation (2026-12-26)
 

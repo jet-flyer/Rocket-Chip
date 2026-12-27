@@ -88,13 +88,13 @@ One row per finding. Add the IDs from other reviews. Fill "Decision" and "Fixed 
 
 | ID | Raised by | Same as | Decision | Fixed in |
 |---|---|---|---|---|
-| C-M1 | Claude | | | |
-| C-M2 | Claude | | | |
-| C-M3 | Claude | | | |
-| C-M4 | Claude | | | |
-| C-M5 | Claude | | | |
-| C-D1 | Claude | | | |
-| C-D2 | Claude | | | |
-| C-D3 | Claude | | | |
-| C-D4 | Claude | | | |
-| C-m1 to C-m4 | Claude | | | |
+| C-M1 | Claude | | Accepted — expanded into dedicated §6.1 (Step 3A-0: manifest-in-Git + gitignored PDF cache, SQLite FTS5 Navigator, two-tier shelf adding `727.0-B-5`/`720.1-G-4`/`660.0-B-2`, lightweight SANA/XSD check, pre-coding CFDP audit, `COVERAGE.md`) | `POST_LOGGING_3PHASE_PLAN_2026-12-26.md` §6.1 |
+| C-M2 | Claude | | Accepted — Core 0 reads calibration from flash and stages `calibration_store_t` in SRAM for Core 1 | `POST_LOGGING_3PHASE_PLAN_2026-12-26.md` Step 2B |
+| C-M3 | Claude | | Accepted + refined — `check_core1_no_xip.py` is authoritative over full transitive closure (incl. SDK, libc, SRAM vector table + fault handlers); evaluate removing legacy Core 1 `status_led_*` calls in Step 2A | `POST_LOGGING_3PHASE_PLAN_2026-12-26.md` Steps 2A–2B |
+| C-M4 | Claude | | Accepted — explicit Step 2A Station/Relay role scope choice (recommended: Vehicle-only `PICO_FLASH_ASSUME_CORE1_SAFE` + `ACCESSCTRL`) and aligned exit gate | `POST_LOGGING_3PHASE_PLAN_2026-12-26.md` Steps 2A, 2D |
+| C-M5 | Claude | | Accepted + refined — named SDK `flash_safe_execute()` lockout, listed all 6 callers + `erase_sector()`, added PSRAM/data checks to `check_core1_no_xip.py`, added empirical `core1_i2c_pause()` A/B test | `POST_LOGGING_3PHASE_PLAN_2026-12-26.md` Steps 2B–2C |
+| C-D1 | Claude | | Accepted — two-input RF gate (`FlightPhase ∈ {kIdle, kLanded}` AND `LoggerHsmState` not recording; explicit `kAbort`/`kFault` rule) | `POST_LOGGING_3PHASE_PLAN_2026-12-26.md` §2, Step 3B |
+| C-D2 | Claude | | Accepted — `E3` cited for Non-Secure `PADS` only, `E27` for `BUS_PRIORITY` only, Step 2C trap test as direct proof for `xip_main.CORE1` | `POST_LOGGING_3PHASE_PLAN_2026-12-26.md` §2, Steps 2C–2D |
+| C-D3 | Claude | | Accepted — removed `3 -> 2 -> 1` from title, explained reverse whiteboard order in header | `POST_LOGGING_3PHASE_PLAN_2026-12-26.md` title, §1 |
+| C-D4 | Claude | | Accepted — added `bench_sim.py` pre-edit canary, `[isolate:safety-critical]` push split, EDS regen note, updated §1 PIO2 wording | `POST_LOGGING_3PHASE_PLAN_2026-12-26.md` §1, Step 1B |
+| C-m1 to C-m4 | Claude | | `C-m1` accepted (explicit manual `build_tiny` gate in Phase 1 & 2); `C-m2` promoted to Step 3B LoRa `128 B` vs `248 B` reconciliation; `C-m4` folded into Step 1D (`R-39` title); `C-m3` noted out of plan scope (`SESSION_CHECKLIST.md` `12/12 -> 14/14`) | `POST_LOGGING_3PHASE_PLAN_2026-12-26.md` Steps 1D, 2D, 3B |
