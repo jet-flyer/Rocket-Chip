@@ -1,7 +1,7 @@
 # Active Object Architecture
 
 **Status:** Active — update as modules are extracted
-**Last Updated:** 2026-08-24
+**Last Updated:** 2026-12-26 (Phase 2 Format 3 Flight Logging Rework sync)
 **Council Reviewed:** 2026-04-04 (5 personas: ArduPilot, JPL, Professor, Student, Hobbyist)
 **Plan:** `.claude/plans/idempotent-cooking-metcalfe.md`
 
@@ -26,7 +26,7 @@ RocketChip uses the QP/C QV cooperative scheduler for event-driven subsystem man
 | AO_RfManager | `ao_rf_manager.cpp` | 10Hz | 7 | 16 | MAC-driven `rf_link_health.h` (`vehicle_lost`/`vehicle_found` from Prox-1 `mode` & Annex D notices `token_pass_limit`, `carrier_loss_timer`, `end_session`; `lq_pct` rolling window); Station CCSDS `starcom::adapters::LinkNotifyState` evaluation + `[NOTIFY] link` log; posts Notify *private* SIG_NOTIFY_VEHICLE_LOST/FOUND and SIG_NOTIFY_STATION_LINK | (none catalog) | SIG_RADIO_RX |
 | AO_HealthMonitor | `ao_health_monitor.cpp` | 10Hz | 6 | 8 | HealthState, sliding windows, fault latch, staleness counter, Core1 vitality primary check (IVP-117); populates GoNoGoInput RF link fields from AO_RfManager (Stage T IVP-T14) | SIG_HEALTH_STATUS | SIG_PHASE_CHANGE |
 | AO_Notify | `ao_notify.cpp` | 33Hz | 5 | 16 | NotifyState, intent resolver, output backend dispatch, sensor status evaluation (Stage 14), beacon overlay + pre-arm fail + boot-init rainbow (Stage L) | SIG_LED_PATTERN (via backend) | SIG_PHASE_CHANGE, SIG_RADIO_STATUS, SIG_HEALTH_STATUS, SIG_BEACON_ACTIVE, SIG_BEACON_MANUAL |
-| AO_Logger | `ao_logger.cpp` | 50Hz | 4 | 32 | RingBuffer, LogDecimator, FlightTable, FusedState builder, SRAM ring | (none) | SIG_PHASE_CHANGE, SIG_PYRO_FIRED, SIG_HEALTH_STATUS |
+| AO_Logger | `ao_logger.cpp` | 50Hz | 4 | 32 | Format 3 `FlightLogger` (STARS `logger_gen/` HSM), vtable-free `NorFlashLogStore`, `Core0WcetTracker`, FusedState/TelemetryState snapshot; drains Core 1 `RawSampleRing`s; **zero flash calls in AO** (`AO_Logger_service_flash_step()` runs in `qv_idle_bridge`) | (none) | SIG_PHASE_CHANGE, SIG_PYRO_FIRED, SIG_HEALTH_STATUS |
 | AO_Telemetry | `ao_telemetry.cpp` | 10Hz | 3 | 8 | Starcom COP-P `prox_link_session` + `rc_sdu_codecs` (`0x001`/`0x002`/`0x003`/`0x006`), `211.0-B-6 §5` TAI correlation, station `gcs_mavlink` USB GCS, TelemetryState snapshot | SIG_RADIO_TX | SIG_RADIO_RX, SIG_SENSOR_DATA, SIG_HEALTH_STATUS |
 | AO_LedEngine | `ao_led_engine.cpp` | 33Hz | 2 | 8 | ws2812 driver, 3-layer compositor (Fault/Notify/Idle), Core1 vitality fallback (A1) | (none) | SIG_LED_PATTERN |
 | AO_RCOS | `cli/ao_rcos.cpp` | 20Hz | 1 | 16 | CLI output mode, ANSI dashboard, key dispatch, cal intent posting | SIG_CLI_COMMAND | (none) |
@@ -109,10 +109,11 @@ RocketChip uses the QP/C QV cooperative scheduler for event-driven subsystem man
     2. watchdog_kick_tick()     -- permanent
     3. GPS UART reinit          -- one slice if Core 1 requested
     4. eskf_runner_tick()       -- fusion + publish SIG_SENSOR_DATA
-    5. station only             -- Telem cmd retry + station_idle_tick
-    6. diag_stats_msp_tick()
-    7. rc_log_drain_to_cdc()
-    8. __wfi()                  -- sleep until next interrupt
+    5. vehicle only             -- AO_Logger_service_flash_step() (<= 1 page prog or <= 1 Idle sector erase)
+    6. station only             -- Telem cmd retry + station_idle_tick
+    7. diag_stats_msp_tick()
+    8. rc_log_drain_to_cdc()
+    9. __wfi()                  -- sleep until next interrupt
 
   AO_RCOS (20Hz, P1, CLI)
     reads: all module/AO public APIs for display
@@ -247,10 +248,11 @@ Start order is **not** priority order: Radio starts before FD (`start_active_obj
 2. **watchdog_kick_tick()** — permanent, never moves to AO (Council A2, Stage 9)
 3. GPS UART reinit, one slice (`gps_uart_reinit_service`). No busy-wait.
 4. **eskf_runner_tick()** — permanent, zero-latency seqlock polling (Council A1, Stage 13); publishes `SIG_SENSOR_DATA`
-5. Station only: `AO_Telemetry_cmd_retry_tick()` + `station_idle_tick()` (PA1010D read is armed here; the I2C IRQ finishes it)
-6. `diag_stats_msp_tick()` — sampled in idle, so it does not see handler depth
-7. `rc_log_drain_to_cdc()` — empty-ring fast path (LL 39)
-8. **__wfi()** — sleep until next IRQ (100 Hz QF tick / USB / other)
+5. Vehicle only: `AO_Logger_service_flash_step()` — at most one 256 B `SPG1` NOR page program or one `Idle`-only 4 KB sector erase per idle turn (AO Commandment IV; zero flash calls in `AO_Logger`)
+6. Station only: `AO_Telemetry_cmd_retry_tick()` + `station_idle_tick()` (PA1010D read is armed here; the I2C IRQ finishes it)
+7. `diag_stats_msp_tick()` — sampled in idle, so it does not see handler depth
+8. `rc_log_drain_to_cdc()` — empty-ring fast path (LL 39)
+9. **__wfi()** — sleep until next IRQ (100 Hz QF tick / USB / other)
 
 Items 2 and 4 are system invariants. There is no `rc_os_update()` on this path (CLI is AO_RCOS).
 

@@ -160,8 +160,10 @@ rocketchip/
 │   │   ├── mcu_temp.cpp/.h        # RP2350 on-die temperature sensor (IVP-142a)
 │   │   └── lwgps_opts.h           # lwGPS config overrides
 │   │
-│   ├── core1/                     # Core 1 Sensor Loop (Stage 13 Phase 1)
-│   │   └── sensor_core1.cpp/.h    # IMU/baro/GPS reads, seqlock write, cal feed
+│   ├── core1/                     # Core 1 Sensor Loop (Stage 13 + Logging Rework Phase 3)
+│   │   ├── sensor_core1.cpp/.h    # IMU 225 Hz FIFO / baro / GPS reads, seqlock + SPSC ring writes, cal feed
+│   │   ├── raw_sample_ring.h      # Lock-free SPSC raw IMU/baro/mag sample rings (~4.6 KiB SRAM)
+│   │   └── imu_recover_policy.h   # IMU recovery policy helpers
 │   │
 │   ├── station/                   # Station-role paths (Stage 16C + Item 4 Step 4.3)
 │   │   ├── station_idle_tick.cpp/.h       # Core 0 idle-bridge GPS poll + MCU temp capture (IVP-140/141/142a)
@@ -217,14 +219,29 @@ rocketchip/
 │   │   ├── rc_os_dashboard_format.h     # Station dashboard pure formatting helpers
 │   │   └── rc_os_debug.cpp/.h           # Dev-only debug/inject CLI actions
 │   │
-│   ├── logging/                   # Data Logging (Stage 6)
-│   │   ├── data_convert.cpp/.h    # TelemetryState <-> FusedState conversion
-│   │   ├── pcm_frame.cpp/.h       # PCM frame encode/decode with CRC-16
-│   │   ├── ring_buffer.cpp/.h     # PSRAM ring buffer (50Hz, 152K frame capacity)
-│   │   ├── log_decimator.cpp/.h   # Box-car decimation (200→50Hz)
-│   │   ├── flight_table.cpp/.h    # Flash flight table (dual-sector, CRC-32)
-│   │   ├── flash_flush.cpp/.h     # Flash flush engine (PSRAM→flash)
-│   │   └── psram_init.cpp/.h      # APS6404L PSRAM detection + QPI configuration
+│   ├── logging/                   # Format 3 CCSDS Flight Logging (Phase 2 Logging Rework, 2026-12-25)
+│   │   ├── README.md                    # Subsystem guide with Mermaid pipeline & HSM diagrams
+│   │   ├── flight_logger.cpp/.h         # Format 3 logger orchestrator + ~3.4 s pre-trigger SRAM ring
+│   │   ├── log_ccsds_codecs.cpp/.h      # Hand-written CUC L2/L1 stamping & CCSDS packet wrappers
+│   │   ├── log_ccsds_codecs_gen.cpp/.h  # SEDS 876.0-B-1 generated codecs (APID 0x010-0x016)
+│   │   ├── log_store.h                  # Vtable-free NorFlashLogStore<Backend> + O(1) read_session()
+│   │   ├── target_nor_backend.h         # RP2350 QSPI NOR backend (core1_i2c_pause + flash_gate)
+│   │   ├── sensor_page_log.h            # 256 B SPG1 v3 page framing & CRC-32 validation
+│   │   ├── sensor_page_store.h          # NOR region store binding [kFlashLogStart, kFlashLogEnd)
+│   │   ├── log_region.h                 # Pure flash region write-gate & append-point scanner
+│   │   ├── log_recovery_scratch.h       # Watchdog scratch mid-flight reset recovery token
+│   │   ├── record_ring.h                # Fixed-size SRAM pre-trigger & pending-page ring buffers
+│   │   ├── launch_trigger.h             # Launch/armed trigger helpers
+│   │   ├── cfdp_usb_offload.cpp/.h      # starcom::cfdp 727.0-B-5 Class 1 + Closure USB offload
+│   │   ├── log_page_download.cpp/.h     # Non-blocking CLI binary LOGDUMP + CRC-32 downloader
+│   │   ├── flash_gate.cpp/.h            # Single NOR flash write/erase safety gate
+│   │   ├── flash_scratch.cpp/.h         # Flash scratch sector helpers
+│   │   ├── radio_config_storage.cpp/.h  # Persistent radio config flash storage
+│   │   ├── data_convert.cpp/.h          # TelemetryState <-> FusedState conversion
+│   │   ├── crc16_ccitt.h / crc32.h      # CCSDS CRC-16 CCITT and IEEE 802.3 CRC-32
+│   │   ├── psram_init.cpp/.h            # Optional APS6404L PSRAM detection (unused by logger)
+│   │   ├── logger_hsm/                  # Thin C/C++ FlightLogger HSM signal shim
+│   │   └── logger_gen/                  # STARS-generated FlightLogger HSM C code (never edit by hand)
 │   │
 │   ├── log/                       # Project log channel (R-5, 2026-05-17)
 │   │   └── rc_log.cpp             # rc::rc_log + rc_snprintf + strbuf parser (rc_log.h)
@@ -249,7 +266,7 @@ rocketchip/
 │   │   ├── ao_flight_director.cpp/.h # Flight Director AO (100Hz, prio 7)
 │   │   ├── ao_health_monitor.cpp/.h  # Health Monitor AO (10Hz, prio 6) — Stage 13
 │   │   ├── ao_notify.cpp/.h          # Notification hub AO (33Hz, prio 5) — Stage 14
-│   │   ├── ao_logger.cpp/.h          # Logger AO (50Hz, prio 4)
+│   │   ├── ao_logger.cpp/.h          # Format 3 Logger AO (50Hz, prio 4, zero flash calls; NOR in qv_idle_bridge)
 │   │   ├── ao_telemetry.cpp/.h       # Telemetry protocol AO (10Hz, prio 3, radio-agnostic)
 │   │   ├── ao_radio.cpp/.h           # Radio hardware AO (100Hz, prio 8, protocol-agnostic)
 │   │   ├── ao_led_engine.cpp/.h      # NeoPixel display driver AO (33Hz, prio 2) — Stage 14: 3-layer

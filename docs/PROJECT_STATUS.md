@@ -1,6 +1,18 @@
 # RocketChip Project Status
 
-**Last Updated:** 2026-12-17 (FSK Continuous Bitstream & Proximity-1 PICS Overhaul CLOSED and archived; Stage 3–5 + Track P on `main`). Earlier 11-25 through 11-27 range: see CHANGELOG 2026-11-27-002.
+**Last Updated:** 2026-12-26 (Phase 2 Flight Logging Rework CLOSED and archived; Format 3 SEDS/XTCE/STARS/CFDP Class 1 verified live on Feather, Fruit Jam, and Tiny 2350). Earlier 11-25 through 11-27 range: see CHANGELOG 2026-11-27-002.
+
+## Phase 2 Flight Logging Rework CLOSED (2026-12-25)
+
+Completed Phases 0–7 of the clean-slate Format 3 flight logging rework (`0b92453a..e534c14e`, archived at `docs/plans/complete/LOGGING_REWORK_PLAN_2026-12-24.md`; subsystem guide in `src/logging/README.md`), replacing Stage 6 LittleFS/PCM/PSRAM logging with append-only 256 B CRC-32 `SPG1` v3 NOR pages carrying CCSDS Space Packets:
+
+- **SEDS `876.0-B-1` codegen, XTCE `660.0-B-2` parity, STARS HSM, & SPIN proof (`0b92453a`, `bafd21bb`, `8cca01d3`):** Added fail-closed `check_elf_budget.py` (`__flash_binary_end < kFlashLogStart`); built XSD-validated `tools/eds_codegen/` emitting C++20 codecs (`APID 0x010`–`0x016`), `docs/gcs/yamcs/mdb/rocketchip.xml`, and `scripts/log_format3_spec_gen.py`; generated `FlightLogger` HSM via STARS (`tools/stars_logger/`), added vtable-free `NorFlashLogStore<Backend>` (`O(1)` `read_session()`), `profiles/validation.cfg`, and SPIN `5/5` LTL (`errors: 0`).
+- **225 Hz ICM-20948 FIFO, clean `AO_Logger`, legacy retirement, & CFDP Class 1 (`5936c04f..25fd702e`):** Added hardware-agnostic lock-free SPSC `RawSampleRing` (~4.6 KiB SRAM), 225 Hz ICM-20948 hardware FIFO (`17 B` I2C invariant preserved), and Stage 2A `Core0WcetTracker` (`<= 9 ms`); moved all NOR page programs/erases out of `AO_Logger` into `qv_idle_bridge()` (`target_nor_backend.h` + watchdog scratch mid-flight reset recovery); decoupled `AO_Telemetry`; deleted 15 legacy Stage 6 files and 6 superseded tests (`-5,485` LOC, reclaiming **~198.5 KiB SRAM**); shipped zero-heap `starcom::cfdp` (`727.0-B-5` Class 1 + Closure, `CFDP_PICS.md`, `cfdp_usb_offload.{h,cpp}`, `scripts/cfdp_offload.py`).
+- **Wrap, policy, & architecture-doc sync (`3a44d332`, `e534c14e`, 2026-12-26):** Published `src/logging/README.md` (Mermaid pilot), added `docs/agents/IRREVERSIBLE_ACTIONS.md` (Class A/B/C policy), retired `tools/scratch/tiny2350_bringup/`, and synced `docs/SAD.md`, `docs/SCAFFOLDING.md`, `docs/AO_ARCHITECTURE.md`, and `docs/PROJECT_STATUS.md`.
+
+**Stage close (2026-12-25):** Full-tree `clang-tidy` clean, `check_function_size_lizard.py` (`0 fail / 0 review`), `find_dead_code.py` `No findings` (`115/115/115`), Starcom standalone `3/3 PASS`, host `ctest -LE audit-cycle` `1,506/1,506 PASS`, 5/5 RP2350 builds + ELF gates PASS (`build_flight`, `build_flight_field`, `build_tiny`, `build_station_flight`, `build_station_flight_field`). Push-gate bench PASS (`vehicle 4/4`, `station 4/4`, `radio-link 14/14`; firmware tree `7b859b71db56`; bench key `539702534604`). Live Format 3 silicon verified on Feather `COM5` (1.44 MiB mid-flight reset recovery, `14,384/14,384` XTCE 1.2 packets, `226.92 Hz` / `0` gaps) and Tiny 2350 `COM6` (no PSRAM, `Hardware: 9/9 OK`, `226.91 Hz` / `0` gaps / `858/858` XTCE 1.2 packets).
+
+**Next:** Post-logging queue on `AGENT_WHITEBOARD.md` (retire stand-in pyro & default to passive Estes profile, RP2350 Partitioning Stage 2B, CFDP Class 2 over RF).
 
 ## FSK Continuous Bitstream & Proximity-1 PICS Overhaul CLOSED (2026-12-17)
 

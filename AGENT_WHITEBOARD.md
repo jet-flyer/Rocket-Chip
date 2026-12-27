@@ -34,13 +34,13 @@ Short index of live parallel work that `git worktree list` alone may not explain
 | Owner | Branch / Worktree | Scope / PRs | Status | Updated |
 |---|---|---|---|---|
 
-## Next Up (2026-12-25 active)
+## Next Up (2026-12-26 active)
 
-1. **RocketChip "Under the Hood" architecture & CCSDS-to-code guide/wiki (TODO, 2026-12-24)** — Owner wants a broader, human-readable "under the hood" guide/wiki walking through each major subsystem of the codebase (logging, Starcom RF/Proximity-1/CFDP, Flight Director, ESKF/Core 1, CLI/telemetry), its intended function, and how it ties back to CCSDS standards & codegen. [`src/logging/README.md`](src/logging/README.md) (now using Mermaid diagrams as the README conversion pilot) is the stand-in logging section to fold into this larger guide once created.
-2. **Immediate post-logging queue (pick order next):**
-   - **CFDP Class 2 (`727.0-B-5 §4.6.4` NAK/ACK) over RF (Proximity-1)** (row below & `starcom/AGENT_WHITEBOARD.md`).
-   - **RP2350 Partitioning Stage 2B + Asymmetric Safety-Core vs. I/O-Core split** (HIGH PRIORITY row below).
-   - **Retire stand-in pyro subsystem & default to passive Estes profile** (dedicated session; row below).
+1. **Immediate post-logging 3-phase sequence (`docs/plans/active/POST_LOGGING_3PHASE_PLAN_2026-12-26.md`):**
+   - **Phase 1 — Retire live stand-in pyro firmware/timers & default to passive Estes profile** (keep passive config fields for future HPR; Flight Director STARS migration stays a separate later session; row below).
+   - **Phase 2 — RP2350 Partitioning Stage 2B** (Core 1 SRAM execution, link-time zero-XIP gate, A2 silicon `ACCESSCTRL.xip_main.CORE1 = 0` check, `PICO_FLASH_ASSUME_CORE1_SAFE = 1`, and `R-33` profiling; TrustZone / full asymmetric split not targeted on this IC; HIGH PRIORITY row below).
+   - **Phase 3 — CFDP Class 2 (`727.0-B-5 §4.6.4` NAK/ACK) over RF (Proximity-1)** (row below & `starcom/AGENT_WHITEBOARD.md`).
+2. **RocketChip "Under the Hood" architecture & CCSDS-to-code guide/wiki (TODO, 2026-12-24)** — Owner wants a broader, human-readable "under the hood" guide/wiki walking through each major subsystem of the codebase (logging, Starcom RF/Proximity-1/CFDP, Flight Director, ESKF/Core 1, CLI/telemetry), its intended function, and how it ties back to CCSDS standards & codegen. [`src/logging/README.md`](src/logging/README.md) (now using Mermaid diagrams as the README conversion pilot) is the stand-in logging section to fold into this larger guide once created.
 
 **Exact state at handoff (`2026-12-25`):** Phase 2 Flight Logging Rework (`docs/plans/complete/LOGGING_REWORK_PLAN_2026-12-24.md`) is complete and archived; `tools/scratch/tiny2350_bringup/` retired. All three RP2350 boards verified live on `0.20.0-dev` / `Starcom 0.3.0` (`3a44d332`, `fwtree 7b859b71db56`): Feather `COM5` (`02FBDDB8E1CA1281`, Vehicle `4/4 PASS`, live 1.44 MiB mid-flight reset recovery + 226.9 Hz XTCE 1.2 offload, left `0/30,608` IDLE/GO), Fruit Jam `COM7` (`BEC71B8EDC6AEBD1`, Station `4/4 PASS`, Radio-Link `14/14 PASS`, bench key `539702534604`), and Tiny 2350 `COM6` (`4747C69945B9AFB3`, 4 MB `W25Q32JV` no-PSRAM + Qw/ST IMU/baro, `Hardware: 9/9 OK`, `226.91 Hz` / `0` gaps / `858/858` XTCE 1.2, 4 test sessions left intact on flash). OpenOCD is not running. Workspace cleanup (2026-12-26) archived untracked loose files to `_workspace/archive/cleanup_2026-12-26/` and removed stale build folders (including `starcom/build-ninja-mingw-windows/`) and the `Rocket-Chip-r75-diag` worktree (`grok/r75-diag` `3ea74b85` kept); `Rocket-Chip` and `Rocket-Chip-bench` are clean.
 
@@ -185,10 +185,6 @@ QM is compatible with RocketChip's `GPL-3.0-or-later` license. It can act as a f
   2. Future complex HSMs that need UML features STARS's `qf` backend does not emit: `QMsm` reusable submachines, explicit choice segments, shallow/deep history states, or native QP/C 8.x code without the QP 4.x `compat/` shim.
   3. Offline human visual scratchpad/review before freezing a finalized topology into `.plantuml` and SPIN (`.pml`).
 - **Not a fit for:** `starcom/` core (sans-I/O, no QP/RC types) or single-state active objects (`ao_health_monitor`, `ao_led_engine`, `ao_notify`, `ao_rcos`, `ao_telemetry`, `ao_rf_manager`).
-
-### Evaluate the IMU FIFO for the logging refactor (LATER, Phase 2) (Nathan, 2026-11-23)
-
-Evaluate the ICM-20948 FIFO for the logging refactor (Phase 2, both boards; plan `docs/plans/deferred/TINY2350_AND_LOGGING_PLAN_2026-11-21.md` §3.4 and §16). Main does not use the FIFO today (no FIFO register use in `src/drivers/icm20948.cpp`) and never sets an output data rate (no `GYRO_SMPLRT_DIV` write); Core 1 polls at about 1 kHz (`kCore1TargetCycleUs = 1000`, `src/core1/sensor_core1.cpp:42`). **FIFO size (Goddard, 2026-11-23):** DS-000189 v1.3 (in tree) says 512 bytes; TDK's current v1.5 §4.16 says 4 KB; both say the usable size depends on the DMP features in use. **ArduPilot (Goddard, 2026-11-23):** [`AP_InertialSensor_Invensensev2.cpp`](https://github.com/ArduPilot/ardupilot/blob/master/libraries/AP_InertialSensor/AP_InertialSensor_Invensensev2.cpp) always uses the FIFO (~line 183) and caps each read (~lines 474-493): on SPI, more than 32 queued samples means the tail is corrupt, so it reads 24 and resets the FIFO; on I2C, more than 4 queued means it reads 4 and resets. **Open questions:** drain every loop or let a backlog build; a catch-up burst must fit the 2 ms IMU I2C timeout (`kImuI2cTimeoutUs`), so read in small chunks; set an explicit ODR; a per-packet sample counter / FIFO-overflow flag per the plan's Format 3 proposal (§13). The FIFO does not fix flash-write stalls (see plan §16, the Core 1 / I2C SRAM item).
 
 ### SITL and HITL: build the host flight replay first (Nathan, 2026-11-30)
 
@@ -369,7 +365,6 @@ Some agent tools write their output to `C:\Users\pow-w\agent-tools`. This folder
 Wanted skills - not written yet.
 
 - **Session-checklist skill (bundle with token/workflow efficiency pass, Nathan 2026-12-25)** — create a VCS-tracked `.agents/skills/session-checklist/SKILL.md` (plus slim `always_on` `.agents/rules/` for non-negotiable `PROTECTED_FILES.md` / `IRREVERSIBLE_ACTIONS.md` guardrails) at the same time as the token/workflow efficiency pass. Solves two problems at once: (1) Antigravity and other harnesses do not expand `@file` includes from `AGENTS.md` (especially after compaction), so progressive-disclosure `.agents/skills/` ensures `"wrap up"` / `"session end"` / `"commit"` / `"push"` always loads and runs `docs/agents/SESSION_CHECKLIST.md` from line 1 with per-item verification; (2) grants add-only cadence writes (`CHANGELOG.md`, `PROJECT_STATUS.md`) only when that checklist scope is active, cutting baseline per-turn token bloat. (If the protected-file hook is revived on Claude Code, this skill drives that gating.)
-- **Post-logging protected architecture-doc drift (flagged 2026-12-25 per `SESSION_CHECKLIST.md` item 14, awaiting owner approval):** Update stale Stage 6 logger references in `docs/SAD.md:914-943` (LittleFS Tier 2A -> Format 3 `SPG1` v3 NOR), `docs/SCAFFOLDING.md:220-227` (deleted `pcm_frame`/`ring_buffer`/`log_decimator`/`flight_table`/`flash_flush` -> Format 3 modules), `docs/AO_ARCHITECTURE.md:29` (`AO_Logger` modules), and add the Phase 2 Flight Logging Rework CLOSED section to `docs/PROJECT_STATUS.md` (Milestone item 13).
 - **Council skill** - when the user says “council review” / “panel check,” load `COUNCIL_PROCESS.md` (panel, stop conditions, incomplete-review offer) instead of relying on the agent to remember the file.
 
 ### Re-check paywall / commercial-tool decisions (LATER) (2026-10-11)

@@ -835,77 +835,60 @@ add_compile_definitions(
 
 ### 8.2 Pre-Launch Buffer
 
-To capture data before launch detection:
+To capture data before launch detection (Format 3, Phase 2 Logging Rework, 2026-12-25):
 
 ```
-PSRAM Ring Buffer (e.g., 512KB = ~5 seconds at full rate)
-┌────────────────────────────────────────────────────────────┐
-│ [...older data...]│ current write ──▶ │ [wrap around]     │
-└────────────────────────────────────────────────────────────┘
+Core 1 SPSC RawSampleRing (~4.6 KiB SRAM) -> AO_Logger (50 Hz, zero flash calls)
+  -> FlightLogger HSM (Armed: ~3.4 s SRAM pre-trigger ring, zero flash writes)
+  -> PendingPageQueue (8 x 256 B SPG1 v3 pages)
+  -> qv_idle_bridge(): AO_Logger_service_flash_step() (<= 1 page prog / turn)
+```
 
 On launch detection:
-1. Mark current position
-2. Continue writing forward
-3. On landing, flush entire buffer (pre + post) to flash
-4. Pre-launch data preserved for analysis
-```
-
-**Logging tiers as decimation levels.** The fusion pipeline outputs at native rate. Logging tiers are decimation levels of the same pipeline, not separate systems. `log_rate_hz` parameter (1–200 Hz) with Economy/Standard/Research as preset labels on a continuous slider. Averaging decimation preferred over simple decimation (average groups of N rather than keep every Nth sample). See IVP-52 for implementation.
+1. Transition STARS `FlightLogger` HSM from `Armed` to `Logging`.
+2. Flush the ~3.4 s SRAM pre-trigger ring into `SPG1` v3 pages (256 B each, CRC-32).
+3. Append directly to QSPI NOR flash (`[kFlashLogStart, kFlashLogEnd)`) with zero PSRAM dependency.
+4. On landing, continue for the profile post-landing stop window (default 120 s) and transition to `Stopped`.
 
 ### 8.3 Logging Format
 
-Onboard logging uses PCM fixed frames (per Data Logging council consensus). The frame format is the canonical onboard data representation — telemetry encoding (CCSDS or MAVLink) is a separate downstream step.
+Onboard logging uses **Format 3 (`SPG1` v3)** 256-byte NOR flash pages carrying concatenated, whole **CCSDS `133.0-B-2` Space Packets** generated from a single-source **CCSDS `876.0-B-1` SEDS** schema (`tools/eds_codegen/rocketchip_packets.eds.xml`) with **CCSDS `660.0-B-2` XTCE 1.2** ground parity (`docs/gcs/yamcs/mdb/rocketchip.xml`). See [`src/logging/README.md`](../src/logging/README.md) for the full pipeline, packet catalog, and HSM diagram.
 
-#### PCM Frame Format
+#### `SPG1` v3 Page Format (256 Bytes)
 
 | Field | Size | Description |
 |-------|------|-------------|
-| Sync word | 2B | Fixed 16-bit pattern for frame alignment |
-| MET timestamp | 4B | Mission elapsed time in milliseconds (`vehicle_met.h`). Zero until the vehicle latches the mark. uint32 range is 49.7 days. |
-| Frame type | 1B | Economy=0, Standard=1, Research=2 |
-| Length | 1B | Payload length |
-| Payload | Variable | TelemetryState (Standard) or reduced field set (Economy) |
+| Header | 12 B | Magic `"SPG1"`, `format = 3`, `flags` (`kPageFlagRecovery` / `kPageFlagOverflow`), `session_id`, `page_seq` |
+| Payload | 236 B | Whole concatenated CCSDS Space Packets (`APID 0x001`–`0x002`, `0x010`–`0x016`; no cross-page splits) |
+| Trailer | 8 B | `used_bytes`, `packet_count`, IEEE 802.3 `CRC-32` |
 
-#### Logging Tiers
+#### Logged Streams (SEDS-Generated, CUC `301.0-B-4` Timestamps)
 
-Three preset labels on a continuous `log_rate_hz` slider (1–200 Hz):
+- **`0x010` `LogSessionTm` (44 B, session start):** Git hash, reset reason, board/profile ID, IMU register config, TAI epoch.
+- **`0x011` `LogImuBatchTm` (31–200 B, 225 Hz FIFO):** 1–14 raw `int16` accel/gyro samples with per-sample `delta_ticks` and quality flags.
+- **`0x012` `LogBaroTm` (20 B, ~32 Hz) & `0x013` `LogMagTm` (18 B, ~100 Hz):** Raw baro pressure/temp and magnetometer counts.
+- **`0x001` `NavTm` (57 B, 12.5 Hz):** Fused ESKF navigation state (shared with RF telemetry).
+- **`0x014` `LogStatusTm` (50 B, 1 Hz) & `0x015` `LogEventTm` (17 B, urgent):** Health, drop/overflow/WCET counters, and discrete flight/fault events.
+- **`0x016` `LogDiagTier2Tm` (64 B, 10 Hz, opt-in `LOG_DIAG_EN 1`):** Mahony, ZUPT, confidence, and RF diagnostics (`profiles/validation.cfg`).
 
-| Tier | Rate | Content | Storage | Use Case |
-|------|------|---------|---------|----------|
-| **Economy** | 1–2 Hz | Position + altitude + state | Flash (periodic flush) | HAB, long-duration |
-| **Standard** | 50 Hz (default) | Full TelemetryState | PSRAM ring buffer | Normal flight |
-| **Research** | 200+ Hz | TelemetryState + SensorSnapshot | PSRAM only | Bench testing, anomaly investigation |
+#### Data Model
 
-#### Data Model (Three-Struct Hierarchy)
-
-- **FusedState** — float32, ESKF-internal. Written by FusionTask. Not directly logged.
-- **TelemetryState** — fixed-point wire-ready. Converted from FusedState. Consumed by logger and telemetry encoder. The struct IS the ICD.
-- **SensorSnapshot** — raw pre-calibration readings. Written by SensorTask. Research tier only.
+- **FusedState** — float32, ESKF-internal. Written by `eskf_runner`.
+- **TelemetryState** — fixed-point in-memory snapshot published unconditionally to `AO_Telemetry` (decoupled from logger state).
+- **Raw SPSC rings (`RawSampleRing`)** — lock-free Core 1 -> Core 0 raw IMU/baro/mag sample streams (~4.6 KiB SRAM).
 
 #### Post-Flight Export
 
-USB download of raw PCM frames (IVP-54), decoded to CSV by Python host script (`scripts/decode_flight_log.py`). Decommutation table from Mission Profile defines field layout.
-
-```
-list flights              # List recorded flights
-download <flight_id>      # Download raw PCM binary
-```
+- **Primary:** `starcom::cfdp` (**CCSDS `727.0-B-5`** Class 1 + Transaction Closure over USB, `APID 0x01F`) via `scripts/cfdp_offload.py` using `O(1)` `LogStore::read_session()`.
+- **Fallback:** Non-blocking CLI `g` (list), `d` (binary `LOGDUMP` + CRC-32), and `x` (`Idle`-only erase), decoded to SI CSV and raw `.ccsds` by `scripts/decode_flight_log.py`.
 
 ---
 
 ## 9. Memory Budget
 
-### 9.1 RAM Allocation (520KB SRAM + 8MB PSRAM)
+### 9.1 RAM Allocation (520KB SRAM; Zero PSRAM Dependency)
 
-| Component | SRAM | PSRAM | Notes |
-|-----------|------|-------|-------|
-| Shared data structures | 4KB | - | Sensor, Fused, Mission state |
-| DMA buffers | 8KB | - | I2C/SPI transfers |
-| Telemetry buffers | 4KB | - | TX/RX encoder buffers (TelemetryState is shared ICD) |
-| USB buffers | 4KB | - | CDC serial |
-| Pre-launch buffer | - | 512KB | Ring buffer |
-| Flight log buffer | - | 4MB | Before flush to flash |
-| **Available** | ~498KB | ~3.5MB | Headroom |
+Current measured SRAM baselines live in [`docs/HARDWARE_BUDGETS.md`](HARDWARE_BUDGETS.md) (2026-12-24 post-Logging Rework: ~125–130 KiB `.data`+`.bss`, ~24–25% of 520 KiB across Feather, Tiny 2350, and Fruit Jam; ~198 KiB SRAM reclaimed by removing the legacy 200 KiB ring buffer). Format 3 logging has zero PSRAM dependency so no-PSRAM boards (Pimoroni Tiny 2350) run the identical logger pipeline.
 
 ### 9.2 Storage Architecture
 
@@ -913,34 +896,33 @@ RocketChip uses a multi-tier storage model:
 
 | Tier | Technology | Use Case | Characteristics |
 |------|------------|----------|-----------------|
-| **Tier 1** | Dual-sector wear-leveled storage | Calibration, config | Small, critical, survives firmware updates |
-| **Tier 2A** | LittleFS (on-chip flash) | Flight logs, session data | Filesystem, power-safe, USB export |
-| **Tier 2B** | FatFs (SD card) | Bulk export, extended logging | PC-readable, removable media (future) |
+| **Tier 1** | Dual-sector wear-leveled flash (`flash_layout.h`) | Calibration, radio config | Small, critical, survives firmware updates |
+| **Tier 2A** | Append-only `SPG1` v3 NOR (`NorFlashLogStore<Backend>`) | Flight logs, session data | Power-safe 256 B CRC-32 pages, zero heap, `Idle`-only erase, CFDP/USB export |
+| **Tier 2B** | SD card via vtable-free `LogStore` seam (`SdFatLogStore`) | Extended bulk logging | Future drop-in (2 x 256 B `SPG1` pages per 512 B SD sector) |
 
 > **Key Technique (from ArduPilot):** Tier 1 uses a dual-sector log-structured approach where data is never overwritten in place. Instead, new values are appended until a sector fills, then the valid data is compacted to the alternate sector. This ensures calibration data survives both power loss and firmware updates.
 
-### 9.3 Flash Memory Layout (8MB flash)
+### 9.3 Flash Memory Layout (`include/rocketchip/flash_layout.h`)
 
 ```
 0x10000000  +-----------------+
-            |   Bootloader    |  16KB (Pico SDK boot2)
-0x10004000  +-----------------+
-            |                 |
-            |    Firmware     |  ~1MB (depends on build)
-            |                 |
+            |   Bootloader    |  Pico SDK boot2
             +-----------------+
-            | Persistent A    |  4KB  --+-- Tier 1: Calibration/Config
-            +-----------------+         |   Dual-sector wear leveling
-            | Persistent B    |  4KB  --+   (survives firmware updates)
-            +-----------------+
+            |    Firmware     |  __flash_binary_end < kFlashLogStart (512 KiB reserve,
+            |                 |  fail-closed in scripts/audit/check_elf_budget.py)
+0x10080000  +-----------------+  kFlashLogStart
             |                 |
-            |    LittleFS     |  Remainder (~6.5MB)
-            |  (Flight Logs)  |
+            |  Format 3 NOR   |  Append-only 256 B CRC-32 SPG1 v3 pages
+            |  Flight Logs    |  (kFlashLogStart .. kFlashLogEnd; board-sized:
+            |                 |   ~3.5 MB on 4 MB Tiny 2350, ~7.5+ MB on 8/16 MB boards)
             |                 |
-0x10800000  +-----------------+  (End of 8MB)
+            +-----------------+  kFlashLogEnd
+            | Persistent A/B  |  Dual-sector calibration & radio config
+            | & Scratch       |  (top of flash; survives firmware updates)
+            +-----------------+  End of flash (PICO_FLASH_SIZE_BYTES)
 ```
 
-**Measured (Stage 16A, 2026-04-12):** Firmware occupies ~152 KB of flash (.text 118 KB + .rodata 33 KB + metadata). With 16 MB total flash, ~15.85 MB remains for LittleFS flight log partition. Calibration storage uses the first 4 KB sector via `flash_safe_execute()`.
+**Measured (2026-12-24, post-Logging Rework Phase 5):** Vehicle firmware occupies ~343–367 KiB of flash (`__flash_binary_end <= 0x1005a294`, strictly below `kFlashLogStart = 0x10080000`). All NOR flash writes execute only inside `qv_idle_bridge()` via `TargetNorFlashBackend` (`core1_i2c_pause()` -> `flash_gate` -> `store_flash_write()` -> `i2c_master_reset()` -> `core1_i2c_resume()`).
 
 ### 9.4 Tier 1 Storage Layout
 

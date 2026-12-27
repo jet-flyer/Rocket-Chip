@@ -4,13 +4,11 @@
 
 ## Rule
 
-**DO NOT edit any file listed below without the user explicitly stating:**
-- "Edit [filename]"
-- "Update [filename]"
-- "Modify [filename]"
-- Or similar direct instruction naming the specific file
+**DO NOT edit any Hard-Protected file without explicit user approval via one of two paths:**
+1. The user directly instructs an edit naming the file (for example, "Edit [filename]", "Update [filename]", or "Modify [filename]").
+2. The agent presents the exact target filename(s) and the verbatim proposed change(s) in chat (a diff is sufficient, though not required), and the user replies with a direct approval (the user does not need to repeat the filename).
 
-General requests like "update the docs" or "fix the instructions" do NOT grant permission to edit protected files. Ask for clarification if a task might require editing a protected file.
+General requests like "update the docs" or "fix the instructions" do NOT grant permission on their own. Ask with the exact filename(s) and verbatim change(s) first.
 
 ---
 
@@ -89,8 +87,8 @@ permission to edit them. If the user started Commit, Push, Session End
   the sitting ended.”
 
 `AGENT_WHITEBOARD.md` is **not** on this list. Adding a short active row is
-ok without a prompt. When a row is done, erase it (IRL rule on that file).
-Do not park session essays there.
+ok without a prompt as long as you tell the user what you added. When a row is
+done, erase it (IRL rule on that file). Do not park session essays there.
 
 ---
 
