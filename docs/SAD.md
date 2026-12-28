@@ -922,7 +922,7 @@ RocketChip uses a multi-tier storage model:
             +-----------------+  End of flash (PICO_FLASH_SIZE_BYTES)
 ```
 
-**Measured (2026-12-24, post-Logging Rework Phase 5):** Vehicle firmware occupies ~343–367 KiB of flash (`__flash_binary_end <= 0x1005a294`, strictly below `kFlashLogStart = 0x10080000`). All NOR flash writes execute only inside `qv_idle_bridge()` via `TargetNorFlashBackend` (`core1_i2c_pause()` -> `flash_gate` -> `store_flash_write()` -> `i2c_master_reset()` -> `core1_i2c_resume()`).
+**Measured (2026-12-28, post-Phase 3):** Vehicle firmware occupies ~353–377 KiB of flash (`__flash_binary_end <= 0x1005cae0`, strictly below `kFlashLogStart = 0x10080000`). All NOR flash writes execute only inside `qv_idle_bridge()` via `TargetNorFlashBackend` (`flash_gate` -> `flash_safe_execute()` in IRQ-only mode under Stage 2B `PICO_FLASH_ASSUME_CORE1_SAFE = 1` + `ACCESSCTRL.xip_main/xip_qmi.CORE1 = 0`, with zero Core 1 pauses).
 
 ### 9.4 Tier 1 Storage Layout
 

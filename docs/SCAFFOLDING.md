@@ -226,7 +226,7 @@ rocketchip/
 │   │   ├── log_ccsds_codecs.cpp/.h      # Hand-written CUC L2/L1 stamping & CCSDS packet wrappers
 │   │   ├── log_ccsds_codecs_gen.cpp/.h  # SEDS 876.0-B-1 generated codecs (APID 0x010-0x016)
 │   │   ├── log_store.h                  # Vtable-free NorFlashLogStore<Backend> + O(1) read_session()
-│   │   ├── target_nor_backend.h         # RP2350 QSPI NOR backend (core1_i2c_pause + flash_gate)
+│   │   ├── target_nor_backend.h         # RP2350 QSPI NOR backend (Stage 2B concurrent flash_gate, zero Core 1 pause)
 │   │   ├── sensor_page_log.h            # 256 B SPG1 v3 page framing & CRC-32 validation
 │   │   ├── sensor_page_store.h          # NOR region store binding [kFlashLogStart, kFlashLogEnd)
 │   │   ├── log_region.h                 # Pure flash region write-gate & append-point scanner
@@ -234,6 +234,7 @@ rocketchip/
 │   │   ├── record_ring.h                # Fixed-size SRAM pre-trigger & pending-page ring buffers
 │   │   ├── launch_trigger.h             # Launch/armed trigger helpers
 │   │   ├── cfdp_usb_offload.cpp/.h      # starcom::cfdp 727.0-B-5 Class 1 + Closure USB offload
+│   │   ├── cfdp_rf_offload.cpp/.h       # starcom::cfdp 727.0-B-5 Class 2 Proximity-1 RF offload + 2-step erase
 │   │   ├── log_page_download.cpp/.h     # Non-blocking CLI binary LOGDUMP + CRC-32 downloader
 │   │   ├── flash_gate.cpp/.h            # Single NOR flash write/erase safety gate
 │   │   ├── flash_scratch.cpp/.h         # Flash scratch sector helpers
