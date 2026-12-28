@@ -6,6 +6,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/) + SemVer. See [`VERSIONI
 
 ## Unreleased
 
+### 2026-12-28-001 | Gemini (Antigravity) | feature, API, wire, tooling, docs
+
+**Work date: 2026-12-28 (America/Chicago).** Upgraded the CCSDS standards shelf and Navigator (`72f4316c`) and added CCSDS `727.0-B-5` (Issue 5) CFDP Class 2 Acknowledged Mode (`0ae8b8c9`):
+
+- **CCSDS shelf, SQLite FTS5 Navigator, and SANA (`72f4316c`):** Untracked cached PDFs, `standard.json`, and `index.html` (`~30.5 MiB` Git reduction) in favor of manifest `shelf.json` v2 (23 Tier 1 books including `727.0-B-5`, `720.1-G-4`, `660.0-B-2`, `355.0-B-2`, `121.0-B-3`), `sana_snapshot.json` + `SpaceSystem.xsd`, contentless SQLite FTS5 `standard.sqlite` (`2.47 MiB`), on-demand HTML (`build_navigator.py --html`), local Tier 2 `build_omnibus.py`, and verbatim `727.0-B-5` table fixes in `starcom/docs/CFDP_PICS.md` and `COVERAGE.md`.
+- **`starcom::cfdp` Class 2 (`0ae8b8c9`):** Added zero-heap sans-I/O `AckPdu` (`Table 5-8`), `NakPdu` / `SegmentRequest` (`Tables 5-10/5-11`), `Class2Sender` (coalesced NAK retransmit, EOF Pos-ACK & Inactivity timers), and `Class2Receiver` (duplicate-safe merged extents, missing-Metadata detection, NAK/Finished timers) in `starcom/include/starcom/cfdp/{pdu,entity}.h` and `starcom/src/cfdp/{pdu,class2}.cpp`, with forced-drop/reordering/timer tests (`starcom/tests/unit/test_cfdp.cpp`) and `CFDP_PICS.md` / `PICS.md` / `CONFORMANCE.md` / Navigator `evidence.json` updates. See root `CHANGELOG.md` `2026-12-28-001` for Rocket-Chip Proximity-1 RF integration and live 2-board verification.
+
+No version bump. No tag.
+
+Verified: Starcom standalone `3/3 PASS` (`starcom.unit` with `--wrap=malloc` 0 allocs and `-Wstack-usage=1024`, `starcom.tidy_selftest`, `starcom.core_includes`), `verify_shelf.py --manifest-only --check-sana`, Navigator `test_navigator.py` `7/7 PASS`.
+
 ### 2026-12-25-001 | Gemini (Antigravity) | feature, API, wire, docs
 
 **Work dates: 2026-12-24 to 2026-12-25 (America/Chicago).** Added zero-heap sans-I/O `starcom::cfdp` implementing CCSDS `727.0-B-5` (Issue 5) Class 1 Unacknowledged Mode with Transaction Closure (`§4.6.3`) and Filestore Delete (`Table 5-16`) (`25fd702e`): `starcom/include/starcom/cfdp/{checksum,pdu,entity}.h`, `starcom/src/cfdp/{checksum,pdu,entity}.cpp`, `starcom/tests/unit/test_cfdp.cpp` (Version `001`, `Table 5-9` `0x40` closure bit, mandatory PDU CRC-16, `§4.2.2` Modular and `CFDP-1S-25` Null checksums, `Table 5-7` Finished PDU), and `starcom/docs/CFDP_PICS.md` wired into `starcom/docs/PICS.md`, `CONFORMANCE.md`, and `SHALL_MATRIX.md` (`bafd21bb`, `25fd702e`). See root `CHANGELOG.md` `2026-12-25-001` for Rocket-Chip Format 3 integration and hardware verification.
