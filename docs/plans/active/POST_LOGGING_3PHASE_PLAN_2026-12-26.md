@@ -1,7 +1,7 @@
 # Post-Logging 3-Phase Engineering Plan
 
 **Date:** 2026-12-26 (revised 2026-12-27 after Review 1 in `docs/reports/2026-12-27_post-logging-3phase-plan-review.md`)  
-**Status:** Active (owner-approved 2026-12-27; **Phase 1 COMPLETE** at `ba3c14d1`, benched on Feather `COM5` & Fruit Jam `COM7`)  
+**Status:** Active (owner-approved 2026-12-27; **Phase 1 COMPLETE** at `ba3c14d1`; **Phase 2 COMPLETE** at `23d21b4e`, benched on Feather `COM5`, Fruit Jam `COM7`, and Tiny 2350 `COM6`)  
 **Baseline:** Post-Logging Rework `0.20.0-dev` / `Starcom 0.3.0` (`bf1ac855` + `5a317fcf`)  
 **Sequence:** Executes the post-logging whiteboard queue in reverse order: **Phase 1** (Retire live stand-in pyro firmware, run A5 PIO backup timer eval, & default to passive Estes) -> **Phase 2** (RP2350 Partitioning Stage 2B) -> **Phase 3** (CFDP Class 2 over Proximity-1 RF).
 
