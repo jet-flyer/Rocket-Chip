@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "last_verified": "2026-12-28",
+  "source": "https://sanaregistry.org/",
+  "note": "Compact offline snapshot of SANA registries relevant to RocketChip/Starcom local ID collision checks. Not an official allocation request.",
+  "cfdp_checksum_identifiers": {
+    "url": "https://sanaregistry.org/r/checksum_identifiers/",
+    "entries": {
+      "0": {"name": "Modular Checksum", "reference": "ccsds-727.0-B-5", "oid": "1.3.112.4.59.1", "reserved": false},
+      "1": {"name": "Proximity-1 CRC-32", "polynomial": "0xA00805", "reference": "ccsds-211.2-B-3", "oid": "1.3.112.4.59.2", "reserved": false},
+      "2": {"name": "CRC-32C", "polynomial": "0x1EDC6F41", "reference": "rfc-4960", "oid": "1.3.112.4.59.3", "reserved": false},
+      "3": {"name": "CRC-32", "polynomial": "0x4C11DB7", "reference": "IEEE-802.3", "oid": "1.3.112.4.59.4", "reserved": false},
+      "4": {"name": "Reserved for CFDP", "reference": "ccsds-727.0-B-5", "oid": "1.3.112.4.59.5", "reserved": true},
+      "5": {"name": "Reserved for CFDP", "reference": "ccsds-727.0-B-5", "oid": "1.3.112.4.59.6", "reserved": true},
+      "6": {"name": "Reserved for CFDP", "reference": "ccsds-727.0-B-5", "oid": "1.3.112.4.59.7", "reserved": true},
+      "7": {"name": "Reserved for CFDP", "reference": "ccsds-727.0-B-5", "oid": "1.3.112.4.59.8", "reserved": true},
+      "8": {"name": "Reserved for CFDP", "reference": "ccsds-727.0-B-5", "oid": "1.3.112.4.59.9", "reserved": true},
+      "9": {"name": "Reserved for CFDP", "reference": "ccsds-727.0-B-5", "oid": "1.3.112.4.59.10", "reserved": true},
+      "10": {"name": "Reserved for CFDP", "reference": "ccsds-727.0-B-5", "oid": "1.3.112.4.59.11", "reserved": true},
+      "11": {"name": "Reserved for CFDP", "reference": "ccsds-727.0-B-5", "oid": "1.3.112.4.59.12", "reserved": true},
+      "12": {"name": "Reserved for CFDP", "reference": "ccsds-727.0-B-5", "oid": "1.3.112.4.59.13", "reserved": true},
+      "13": {"name": "Reserved for CFDP", "reference": "ccsds-727.0-B-5", "oid": "1.3.112.4.59.14", "reserved": true},
+      "14": {"name": "Reserved for CFDP", "reference": "ccsds-727.0-B-5", "oid": "1.3.112.4.59.15", "reserved": true},
+      "15": {"name": "Null Checksum", "reference": "ccsds-727.0-B-5", "oid": "1.3.112.4.59.16", "reserved": false}
+    }
+  },
+  "cfdp_entity_id": {
+    "url": "https://sanaregistry.org/r/cfdp_entity_id/",
+    "status": "Unmanaged",
+    "range_min": 0,
+    "range_max": 16777215,
+    "reference": "ccsds-135.0-B-4",
+    "oid": "1.3.112.4.16.1"
+  },
+  "space_packet_apid": {
+    "note": "CCSDS 133.0-B-2 Table 4-1: APID 0x7FF (2047) is reserved for Idle Packets. RocketChip APIDs 0x001..0x01F are mission-local below 0x7FF.",
+    "idle_apid": 2047,
+    "local_max_apid": 2046
+  }
+}

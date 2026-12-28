@@ -1,13 +1,14 @@
-# CCSDS Proximity-1 navigator
+# CCSDS Multi-Color Shelf Navigator
 
-A static, self-contained HTML page (`index.html`, works from `file://`, no network) and Python CLI (`query_ccsds.py`) for reading the 18 CCSDS books stored in [`../shelf.json`](../shelf.json) and seeing where our code cites them. Docs tooling only: nothing here is firmware or source.
+A compact SQLite FTS5 index (`data/standard.sqlite`), Python CLI (`query_ccsds.py`), and on-demand self-contained HTML viewer (`index.html`, gitignored; generate locally with `build_navigator.py --html-only`) for reading the 23 Tier 1 CCSDS books listed in [`../shelf.json`](../shelf.json) and seeing where our code cites them. Docs tooling only: nothing here is firmware or source.
 
-Open `index.html` in a browser, or query from the command line:
+Query from the command line, or generate `index.html` locally when opening in a browser:
 
 ```
 python starcom/standards/ccsds/navigator/query_ccsds.py --books
-python starcom/standards/ccsds/navigator/query_ccsds.py --topic comm-change
-python starcom/standards/ccsds/navigator/query_ccsds.py --book 211.0-B-6 --clause 6.2.4.8
+python starcom/standards/ccsds/navigator/query_ccsds.py --topic cfdp-file-delivery
+python starcom/standards/ccsds/navigator/query_ccsds.py --book 727.0-B-5 --clause 4.6.4
+python starcom/standards/ccsds/navigator/build_navigator.py --html-only
 ```
 
 ## The two-mode rule
@@ -43,27 +44,28 @@ STANDARD mode searches CCSDS text only. IMPLEMENTATION mode also searches code-c
 
 ## Books
 
-`build_navigator.py` reads the ordered manifest [`../shelf.json`](../shelf.json) (all 18 stored Blue, Green `[informative]`, and Red/Pink `[draft]` PDFs, 0 Silver books). Each book carries `color`, `normative`, `draft`, and `citation_tag` metadata. The 4 `core_stack` Proximity-1 / Space Packet Blue Books (`133.0-B-2`, `211.0-B-6`, `211.2-B-3`, `211.1-B-4`) populate `starcom/docs/SHALL_MATRIX.md`.
+`build_navigator.py` reads the ordered manifest [`../shelf.json`](../shelf.json) (all 23 Tier 1 Blue, Green `[informative]`, and Red/Pink `[draft]` PDFs fetched locally via `verify_shelf.py --fetch`, 0 Silver books, 0 tracked PDFs in Git). Each book carries `color`, `normative`, `draft`, and `citation_tag` metadata. The 4 `core_stack` Proximity-1 / Space Packet Blue Books (`133.0-B-2`, `211.0-B-6`, `211.2-B-3`, `211.1-B-4`) populate `starcom/docs/SHALL_MATRIX.md`.
 
 ## Regenerate and test
 
 Needs Python 3 and PyMuPDF (`pip install pymupdf`).
 
 ```
-python starcom/standards/ccsds/verify_shelf.py
+python starcom/standards/ccsds/verify_shelf.py --fetch --check-sana
 python starcom/standards/ccsds/navigator/build_navigator.py
 python starcom/standards/ccsds/navigator/test_navigator.py
 ```
 
-`build_navigator.py` rewrites `data/standard.json`, `data/implementation.json`, `index.html`, and the `Unchecked` default rows of `starcom/docs/SHALL_MATRIX.md` while preserving human-filled `Status`, `Does not apply when`, and `Option tag` entries by row ID. It never writes `data/evidence.json` if that file already exists.
+`build_navigator.py` rewrites `data/standard.sqlite` (contentless FTS5 + zlib-compressed per-book JSON, `~2.5 MiB`), `data/implementation.json`, and the `Unchecked` default rows of `starcom/docs/SHALL_MATRIX.md` while preserving human-filled `Status`, `Does not apply when`, and `Option tag` entries by row ID. It never writes `data/evidence.json` if that file already exists. Pass `--html` or `--html-only` to generate gitignored `index.html` on demand.
 
 Supporting navigator files:
 
-- `topics.json` — curated cross-book engineering topic map (`comm-change`, `half-duplex-turn-taking`, `link-loss-reconnect`, etc.).
-- `query_ccsds.py` — offline CLI for `--books`, `--topic`, `--clause`, `--pics`, `--search`, and `--citations`.
-- `test_navigator.py` — CTest-registered (`ccsds_navigator_tests`) fidelity, determinism, shelf, and CLI test suite.
+- `standard_store.py` — shared compact SQLite FTS5 + zlib storage layer for Tier 1 and Tier 2 omnibus indexes.
+- `topics.json` — curated cross-book engineering topic map (`comm-change`, `cfdp-file-delivery`, `xtce-telemetry-exchange`, etc.).
+- `query_ccsds.py` — offline CLI for `--books`, `--topic`, `--clause`, `--pics`, `--search`, `--citations`, and `--omnibus`.
+- `test_navigator.py` — CTest-registered (`ccsds_navigator_tests`) fidelity, determinism, shelf, SANA, and CLI test suite.
 
-Options: `--repo-root`, `--pdf-dir`, `--out-dir`, `--matrix`, `--skip-impl` (keep existing implementation.json), `--include-docs` (also scan `.md` files), `--no-html`, `--html-only` (re-embed the JSON into `index.html`; run this after editing `evidence.json`).
+Options: `--repo-root`, `--pdf-dir`, `--out-dir`, `--matrix`, `--skip-impl` (keep existing implementation.json), `--include-docs` (also scan `.md` files), `--html` (also write gitignored `index.html`), `--write-json` (also write gitignored `data/standard.json`), `--html-only` (rebuild gitignored `index.html` from `data/standard.sqlite` + implementation/evidence JSON).
 
 The page layout is in `navigator_template.html` (placeholders `__STANDARD_JSON__`, `__IMPLEMENTATION_JSON__`, `__EVIDENCE_JSON__`); `build_navigator.py` embeds the three JSON files into it to produce `index.html`.
 

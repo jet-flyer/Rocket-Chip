@@ -49,7 +49,7 @@ General requests like "update the docs" or "fix the instructions" do NOT grant p
 #### Architecture Documents
 - `docs/SAD.md` - Software Architecture Document
 - `docs/IVP.md` - Integration and Verification Plan (64-step development roadmap)
-- `docs/MULTICORE_RULES.md` - Multi-core programming rules
+- `docs/AO_ARCHITECTURE.md` - Active Object + RP2350 Core 1 SRAM/ACCESSCTRL contract
 - `docs/SCAFFOLDING.md` - Directory structure (update when structure changes, not speculatively)
 
 #### Session Management

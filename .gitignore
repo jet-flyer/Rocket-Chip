@@ -118,6 +118,17 @@ graphify-out/cost.json
 graphify-out/cache/
 graphify-out/graph.json
 graphify-out/graph.html
+
+# CCSDS PDFs, SANA cache, Tier 2 omnibus, and generated HTML/JSON navigator artifacts.
+# shelf.json manifest + compact SQLite FTS5 store (standard.sqlite) stay in Git.
+# Run `python starcom/standards/ccsds/verify_shelf.py --fetch` to populate PDFs locally.
+starcom/standards/ccsds/*.pdf
+starcom/standards/ccsds/green/*.pdf
+starcom/standards/ccsds/drafts/*.pdf
+starcom/standards/ccsds/cache/
+starcom/standards/ccsds/navigator/index.html
+starcom/standards/ccsds/navigator/data/standard.json
+tools_external/ccsds_omnibus/
 graphify-out/GRAPH_REPORT.md
 graphify-out/manifest.json
 graphify-out/.graphify_analysis.json

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Query the local multi-color CCSDS navigator index from the command line."""
+"""Query the local multi-color CCSDS navigator SQLite FTS5 index from the command line."""
 import argparse
 import json
 import os
@@ -7,19 +7,16 @@ import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+REPO_ROOT = os.path.abspath(os.path.join(HERE, "..", "..", "..", ".."))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+import standard_store  # noqa: E402
 
 
 def load_json(path):
     """Load UTF-8 JSON file."""
     with open(path, "r", encoding="utf-8") as fh:
         return json.load(fh)
-
-
-def book_badge(book):
-    """Return compact human tag like '[blue]' or '[green [informative]]'."""
-    color = book.get("color", "blue")
-    tag = book.get("citation_tag", "")
-    return f"[{color} {tag}]" if tag else f"[{color}]"
 
 
 def book_meta_dict(book):
@@ -37,9 +34,9 @@ def book_meta_dict(book):
     }
 
 
-def filter_books(books, book_query=None, color=None, normative_only=False):
-    """Filter books by exact ID / prefix, color, and normative flag."""
-    out = books
+def filter_summaries(summaries, book_query=None, color=None, normative_only=False):
+    """Filter book summaries by exact ID / prefix, color, and normative flag."""
+    out = summaries
     if color:
         cl = color.lower()
         out = [b for b in out if (b.get("color") or "").lower() == cl]
@@ -50,8 +47,7 @@ def filter_books(books, book_query=None, color=None, normative_only=False):
         exact = [b for b in out if b["id"].lower() == q]
         if exact:
             return exact
-        pref = [b for b in out if b["id"].lower().startswith(q)]
-        return pref
+        return [b for b in out if b["id"].lower().startswith(q)]
     return out
 
 
@@ -66,24 +62,90 @@ def normalize_clause_key(raw):
     return k
 
 
-def clause_text(clause):
-    """Return flattened text strings of a clause for searching/printing."""
-    parts = []
-    for it in clause.get("content", []):
-        if it.get("t") == "table":
-            parts.append(" | ".join(" ".join(row) for row in it.get("rows", [])))
-        elif it.get("text"):
-            parts.append(it["text"])
-    return parts
+class StoreBundle:
+    """Unified read-only view across Tier 1 standard.sqlite and optional Tier 2 omnibus.sqlite."""
+
+    def __init__(self, db_paths, legacy_json_path=None):
+        self.db_paths = [p for p in db_paths if p and os.path.isfile(p)]
+        self.legacy_json = load_json(legacy_json_path) if (not self.db_paths and legacy_json_path and os.path.isfile(legacy_json_path)) else None
+        self._book_cache = {}
+        self._summaries = []
+        self._owner_db = {}
+
+        if self.db_paths:
+            seen = set()
+            for p in self.db_paths:
+                for row in standard_store.list_book_summaries(p):
+                    if row["id"] in seen:
+                        continue
+                    seen.add(row["id"])
+                    self._summaries.append(row)
+                    self._owner_db[row["id"]] = p
+        elif self.legacy_json:
+            for b in self.legacy_json.get("books", []):
+                sh = sum(1 for s in b["sentences"] if "shall" in s["counts"])
+                row = book_meta_dict(b)
+                row.update({"clauses": len(b["clauses"]), "shall_sentences": sh, "pics": len(b["pics"])})
+                self._summaries.append(row)
+                self._book_cache[b["id"]] = b
+
+    @property
+    def summaries(self):
+        return self._summaries
+
+    def get_book(self, bid):
+        if bid in self._book_cache:
+            return self._book_cache[bid]
+        db = self._owner_db.get(bid)
+        if not db:
+            return None
+        bk = standard_store.load_book(db, bid)
+        if bk is not None:
+            self._book_cache[bid] = bk
+        return bk
+
+    def search(self, query_str, book_ids, shall_only, limit):
+        if self.db_paths:
+            combined = []
+            for p in self.db_paths:
+                owned = [bid for bid in book_ids if self._owner_db.get(bid) == p]
+                if not owned:
+                    continue
+                combined.extend(standard_store.fts_search(p, query_str, owned, shall_only, limit))
+            combined.sort(key=lambda x: (-x["score"], x["book"]["id"]))
+            return combined[:limit]
+        # Legacy JSON fallback
+        terms = [t.lower().strip('"') for t in re.findall(r'"[^"]+"|\S+', query_str)]
+        results = []
+        for bid in book_ids:
+            bk = self.get_book(bid)
+            if not bk:
+                continue
+            meta = book_meta_dict(bk)
+            for cl in bk["clauses"]:
+                blob = (cl.get("title") or "") + " " + " ".join(it.get("text", "") for it in cl.get("content", []))
+                low = blob.lower()
+                if all(t in low for t in terms):
+                    results.append({
+                        "score": sum(low.count(t) for t in terms) + (1 if meta["normative"] else 0),
+                        "kind": "clause",
+                        "book": meta,
+                        "clause": cl["key"],
+                        "title": cl.get("title"),
+                        "page": cl.get("page"),
+                        "pdf_page": cl.get("pdf_page"),
+                        "snippet": blob[:220],
+                    })
+        results.sort(key=lambda x: (-x["score"], x["book"]["id"]))
+        return results[:limit]
 
 
-def cmd_books(books, as_json):
+def cmd_books(summaries, as_json):
     """List indexed books."""
     rows = []
-    for b in books:
-        sh = sum(1 for s in b["sentences"] if "shall" in s["counts"])
-        row = book_meta_dict(b)
-        row.update({"clauses": len(b["clauses"]), "shall_sentences": sh, "pics": len(b["pics"])})
+    for r in summaries:
+        row = book_meta_dict(r)
+        row.update({"clauses": r["clauses"], "shall_sentences": r["shall_sentences"], "pics": r["pics"]})
         rows.append(row)
     if as_json:
         print(json.dumps({"books": rows}, indent=2, ensure_ascii=False))
@@ -105,7 +167,7 @@ def cmd_list_topics(topics_data, as_json):
     return 0
 
 
-def cmd_topic(topics_data, by_id, topic_name, as_json):
+def cmd_topic(topics_data, store, topic_name, as_json):
     """Display one curated cross-book topic."""
     topics = topics_data.get("topics", {})
     if topic_name not in topics:
@@ -116,7 +178,7 @@ def cmd_topic(topics_data, by_id, topic_name, as_json):
     for ent in tinfo.get("entries", []):
         bid = ent["book"]
         ckey = normalize_clause_key(ent["clause"])
-        bk = by_id.get(bid)
+        bk = store.get_book(bid)
         if not bk:
             print(f"ERROR: topic {topic_name!r} references missing book {bid!r}", file=sys.stderr)
             return 1
@@ -148,11 +210,14 @@ def cmd_topic(topics_data, by_id, topic_name, as_json):
     return 0
 
 
-def cmd_clause(books, clause_raw, as_json):
+def cmd_clause(store, summaries, clause_raw, as_json):
     """Lookup a clause across filtered books."""
     ckey = normalize_clause_key(clause_raw)
     hits = []
-    for bk in books:
+    for sm in summaries:
+        bk = store.get_book(sm["id"])
+        if not bk:
+            continue
         cl = next((c for c in bk["clauses"] if c["key"] == ckey), None)
         if not cl:
             continue
@@ -195,11 +260,16 @@ def cmd_clause(books, clause_raw, as_json):
     return 0
 
 
-def cmd_pics(books, query_str, as_json):
+def cmd_pics(store, summaries, query_str, as_json):
     """Lookup Annex A PICS items by item ID or substring."""
     q = query_str.strip().lower()
     hits = []
-    for bk in books:
+    for sm in summaries:
+        if sm["pics"] == 0:
+            continue
+        bk = store.get_book(sm["id"])
+        if not bk:
+            continue
         for row in bk["pics"]:
             hay = " ".join([
                 row.get("item", ""),
@@ -223,58 +293,10 @@ def cmd_pics(books, query_str, as_json):
     return 0
 
 
-def cmd_search(books, query_str, shall_only, limit, as_json):
-    """Token/phrase search across clauses and PICS."""
-    terms = [t.lower() for t in re.findall(r'"[^"]+"|\S+', query_str)]
-    if not terms:
-        print("ERROR: empty search query.", file=sys.stderr)
-        return 1
-    results = []
-    for bk in books:
-        meta = book_meta_dict(bk)
-        s_by_clause = {}
-        for s in bk["sentences"]:
-            s_by_clause.setdefault(s.get("clause") or "__front", []).append(s)
-        for cl in bk["clauses"]:
-            if shall_only:
-                texts = [s["text"] for s in s_by_clause.get(cl["key"], []) if "shall" in s["counts"]]
-            else:
-                texts = ([cl.get("title") or ""] + clause_text(cl))
-            blob = " ".join(texts)
-            low = blob.lower()
-            if not blob or not all((t.strip('"') in low) for t in terms):
-                continue
-            score = sum(low.count(t.strip('"')) for t in terms)
-            if cl.get("title") and any(t.strip('"') in cl["title"].lower() for t in terms):
-                score += 5
-            if meta["normative"]:
-                score += 1
-            results.append({
-                "score": score,
-                "kind": "clause",
-                "book": meta,
-                "clause": cl["key"],
-                "title": cl.get("title"),
-                "page": cl.get("page"),
-                "pdf_page": cl.get("pdf_page"),
-                "snippet": blob[:220],
-            })
-        if not shall_only:
-            for r in bk["pics"]:
-                blob = f"{r['item']} {r['description']} {r['reference']} {r.get('group') or ''}"
-                low = blob.lower()
-                if all((t.strip('"') in low) for t in terms):
-                    results.append({
-                        "score": 4,
-                        "kind": "pics",
-                        "book": meta,
-                        "item": r["item"],
-                        "status": r["status"],
-                        "reference": r["reference"],
-                        "snippet": r["description"][:220],
-                    })
-    results.sort(key=lambda x: (-x["score"], x["book"]["id"]))
-    results = results[:limit]
+def cmd_search(store, summaries, query_str, shall_only, limit, as_json):
+    """FTS5 BM25 search across clauses and PICS."""
+    book_ids = [s["id"] for s in summaries]
+    results = store.search(query_str, book_ids, shall_only, limit)
     if not results:
         print(f"ERROR: no matches for {query_str!r}.", file=sys.stderr)
         return 1
@@ -291,10 +313,10 @@ def cmd_search(books, query_str, shall_only, limit, as_json):
     return 0
 
 
-def cmd_citations(impl_data, books, clause_raw, as_json):
+def cmd_citations(impl_data, summaries, clause_raw, as_json):
     """Lookup code citations in implementation.json for a book/clause."""
     ckey = normalize_clause_key(clause_raw)
-    book_ids = {b["id"] for b in books}
+    book_ids = {b["id"] for b in summaries}
     hits = [c for c in impl_data.get("citations", []) if c.get("book") in book_ids and c.get("target") == ckey]
     if not hits:
         print(f"ERROR: no code citations for {ckey!r} in matched books.", file=sys.stderr)
@@ -308,10 +330,12 @@ def cmd_citations(impl_data, books, clause_raw, as_json):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Query CCSDS multi-color shelf index.")
+    ap = argparse.ArgumentParser(description="Query CCSDS multi-color shelf SQLite FTS5 index.")
     ap.add_argument("--data-dir", default=os.path.join(HERE, "data"))
     ap.add_argument("--topics", default=os.path.join(HERE, "topics.json"))
-    ap.add_argument("--book", help="Book ID or prefix (e.g. 211.0-B-6 or 210.0)")
+    ap.add_argument("--omnibus", nargs="?", const=os.path.join(REPO_ROOT, "tools_external", "ccsds_omnibus", "omnibus.sqlite"),
+                    default=None, help="Also query Tier 2 local omnibus.sqlite if present")
+    ap.add_argument("--book", help="Book ID or prefix (e.g. 211.0-B-6 or 727.0)")
     ap.add_argument("--color", help="Filter by CCSDS book color (blue, green, pink, red, ...)")
     ap.add_argument("--normative-only", action="store_true", help="Restrict to normative books only")
     ap.add_argument("--shall-only", action="store_true", help="Restrict --search to sentences containing shall")
@@ -328,16 +352,19 @@ def main():
     grp.add_argument("--citations", help="Lookup repository code citations for a clause")
 
     args = ap.parse_args()
-    std_path = os.path.join(args.data_dir, "standard.json")
-    if not os.path.isfile(std_path):
-        print(f"ERROR: missing standard index {std_path}", file=sys.stderr)
+    sqlite_path = os.path.join(args.data_dir, "standard.sqlite")
+    legacy_json_path = os.path.join(args.data_dir, "standard.json")
+    db_paths = [sqlite_path]
+    if args.omnibus:
+        db_paths.append(args.omnibus)
+
+    store = StoreBundle(db_paths, legacy_json_path=legacy_json_path)
+    if not store.summaries:
+        print(f"ERROR: missing standard index in {args.data_dir} (expected standard.sqlite)", file=sys.stderr)
         return 1
-    standard = load_json(std_path)
-    all_books = standard.get("books", [])
-    by_id = {b["id"]: b for b in all_books}
 
     if args.books:
-        filtered = filter_books(all_books, args.book, args.color, args.normative_only)
+        filtered = filter_summaries(store.summaries, args.book, args.color, args.normative_only)
         if not filtered:
             print(f"ERROR: no books matched filters (--book={args.book!r}, --color={args.color!r})", file=sys.stderr)
             return 1
@@ -347,19 +374,19 @@ def main():
         return cmd_list_topics(load_json(args.topics), args.json)
 
     if args.topic:
-        return cmd_topic(load_json(args.topics), by_id, args.topic, args.json)
+        return cmd_topic(load_json(args.topics), store, args.topic, args.json)
 
-    filtered = filter_books(all_books, args.book, args.color, args.normative_only)
+    filtered = filter_summaries(store.summaries, args.book, args.color, args.normative_only)
     if not filtered:
         print(f"ERROR: no books matched filters (--book={args.book!r}, --color={args.color!r})", file=sys.stderr)
         return 1
 
     if args.clause:
-        return cmd_clause(filtered, args.clause, args.json)
+        return cmd_clause(store, filtered, args.clause, args.json)
     if args.pics:
-        return cmd_pics(filtered, args.pics, args.json)
+        return cmd_pics(store, filtered, args.pics, args.json)
     if args.search:
-        return cmd_search(filtered, args.search, args.shall_only, args.limit, args.json)
+        return cmd_search(store, filtered, args.search, args.shall_only, args.limit, args.json)
     if args.citations:
         impl = load_json(os.path.join(args.data_dir, "implementation.json"))
         return cmd_citations(impl, filtered, args.citations, args.json)

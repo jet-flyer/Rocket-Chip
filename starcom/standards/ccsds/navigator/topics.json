@@ -101,6 +101,27 @@
         {"book": "870.0-G-1", "clause": "3.2", "note": "SEDS as an architectural model"},
         {"book": "870.0-G-1", "clause": "3.3", "note": "Validating and authoring SEDS inside a project"}
       ]
+    },
+    "cfdp-file-delivery": {
+      "summary": "CCSDS File Delivery Protocol (CFDP) Class 1 Closure, Class 2 ACK/NAK retransmissions, PDU formats, and filestore TLVs.",
+      "entries": [
+        {"book": "727.0-B-5", "clause": "4.2.2", "note": "Modular and Null checksum computation"},
+        {"book": "727.0-B-5", "clause": "4.6.3", "note": "Class 1 unacknowledged mode and transaction closure"},
+        {"book": "727.0-B-5", "clause": "4.6.4", "note": "Class 2 acknowledged mode sender and receiver procedures"},
+        {"book": "727.0-B-5", "clause": "4.7", "note": "Positive Acknowledgment (ACK) timer and limit procedures"},
+        {"book": "727.0-B-5", "clause": "4.10", "note": "Transaction inactivity monitor procedures"},
+        {"book": "727.0-B-5", "clause": "5.2.4", "note": "ACK PDU format (Table 5-8)"},
+        {"book": "727.0-B-5", "clause": "5.2.6", "note": "NAK PDU and Segment Request format (Tables 5-10 and 5-11)"},
+        {"book": "720.1-G-4", "clause": "2.3", "note": "CFDP design concept and operational overview"}
+      ]
+    },
+    "xtce-telemetry-exchange": {
+      "summary": "XML Telemetric and Command Exchange (XTCE) Version 1.2 specification and conformance.",
+      "entries": [
+        {"book": "660.0-B-2", "clause": "1", "note": "XTCE 1.2 scope"},
+        {"book": "660.0-B-2", "clause": "2", "note": "XTCE 1.2 conformance requirements"},
+        {"book": "660.0-B-2", "clause": "6", "note": "Reference to OMG XTCE 1.2 SpaceSystem.xsd"}
+      ]
     }
   }
 }

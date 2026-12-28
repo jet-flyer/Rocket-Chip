@@ -325,10 +325,12 @@ Issue 6, April 2026 (Editorial Correction 1, May 2026), current issue (checked o
 
 ---
 
-## Not on the shelf (named elsewhere)
+## Active Shelf Additions & Remaining Off-Shelf Books
 
 | Book | Why it appears | Status |
 |------|----------------|--------|
-| 727.0 CFDP | CONFORMANCE deferred; wanted post-mission offload | out of scope for IVP 0–25 |
-| 355.0 SDLS | Named to keep it distinct from CFDP and from 232.0/732.1 ch. 6 | out of scope |
+| `727.0-B-5` CFDP (plus `720.1-G-4` Green) | Post-mission flight-log file delivery (`APID 0x01F`) | **On shelf (`shelf.json`):** Class 1 + Transaction Closure implemented in `starcom::cfdp` (`starcom/docs/CFDP_PICS.md`); Class 2 RF offload in Phase 3 |
+| `660.0-B-2` XTCE 1.2 | Mission database schema (`docs/gcs/yamcs/mdb/rocketchip.xml`) | **On shelf (`shelf.json`)** + official `SpaceSystem.xsd` in SANA cache |
+| `355.0-B-2` SDLS | Data Link security (distinct from CFDP and `232.0`/`732.1` ch. 6) | **On shelf (`shelf.json`)**; implementation deferred |
+| `121.0-B-3` Lossless Data Compression | Future telemetry/log compression | **On shelf (`shelf.json`)**; implementation deferred |
 | ECSS-E-ST-50-12C SpaceWire | URL-only; gated | not in this walk |

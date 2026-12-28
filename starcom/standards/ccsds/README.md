@@ -1,8 +1,8 @@
 # CCSDS multi-color reference shelf
 
-PDF files stay here. Research notes stay in `starcom/docs/`. Primary non-CCSDS index: [`../README.md`](../README.md).
+`shelf.json` (manifest-in-Git) is the authoritative list of Tier 1 CCSDS books and SANA schema artifacts. Raw `.pdf` binaries are **gitignored** (zero PDF redistribution in Git); run `verify_shelf.py --fetch` to populate the local cache from `ccsds.org` with SHA-256 verification. Research notes stay in `starcom/docs/`. Primary non-CCSDS index: [`../README.md`](../README.md).
 
-Last verified against `ccsds.org`: `2026-12-09`.
+Last verified against `ccsds.org` and `sanaregistry.org`: `2026-12-28`.
 
 ## The 9 official CCSDS book categories
 
@@ -33,13 +33,21 @@ Check `ccsds.org` on two triggers:
 1. Twice a year after the Spring and Fall CCSDS Technical Meetings.
 2. When `CCSDS-All` announcements (<https://mailman.ccsds.org/>) publish a new Blue, Green, Red, or Pink issue in our tracked series.
 
-Run the verification script from the repo root to confirm offline file integrity and live URLs:
+Run the verification and local-cache fetch script from the repo root:
 
 ```
-python starcom/standards/ccsds/verify_shelf.py --check-urls
+python starcom/standards/ccsds/verify_shelf.py --fetch --check-sana
+python starcom/standards/ccsds/verify_shelf.py --require-pdfs --check-urls --check-sana
 ```
 
-`shelf.json` holds the machine-readable manifest (`schema_version: 1`, `18` PDFs, `0` Silver books).
+`shelf.json` holds the machine-readable manifest (`schema_version: 2`, `23` Tier 1 books, `0` Silver books, `0` PDFs tracked in Git, plus `SpaceSystem.xsd` in `cache/sana/`). `sana_snapshot.json` provides offline SANA collision checks for CFDP checksum types (`0..15`) and CFDP entity IDs (unmanaged `0..16777215`).
+
+For optional Tier 2 local omnibus indexing of additional non-Silver, non-Yellow CCSDS books outside Git (`tools_external/ccsds_omnibus/`), run:
+
+```
+python starcom/standards/ccsds/build_omnibus.py
+python starcom/standards/ccsds/navigator/query_ccsds.py --omnibus --search "..."
+```
 
 ## Stored Blue Books (`starcom/standards/ccsds/`)
 
@@ -56,6 +64,10 @@ python starcom/standards/ccsds/verify_shelf.py --check-urls
 | `301.0-B-4` | Time Code Formats | Issue 4, November 2010 | EC 1 Feb 2014 | `CCSDS-301.0-B-4-EC1.pdf` | 43 | `d431183dbe57548dd4384d0e0cc4e8cbd9b14317972355d3012d14e72ab897f5` | <https://ccsds.org/Pubs/301x0b4e1.pdf> |
 | `732.1-B-3` | Unified Space Data Link Protocol | Issue 3, June 2024 | EC 1 Oct 2024 | `CCSDS-732.1-B-3-EC1.pdf` | 197 | `3d931ae1b9ffb6a9282fedcc79e619356e61f67729d1e3f9bf433f8e719420ff` | <https://ccsds.org/wp-content/uploads/gravity_forms/5-448e85c647331d9cbaf66c096458bdd5/2025/01/732x1b3e1.pdf> |
 | `876.0-B-1` | Spacecraft Onboard Interface Services—XML Specification for Electronic Data Sheets | Issue 1, April 2019 | none | `CCSDS-876.0-B-1.pdf` | 90 | `c6be84699b667ac1130995adab42f8c10bca7d717133529a9d724886e9b63959` | <https://ccsds.org/Pubs/876x0b1.pdf> |
+| `727.0-B-5` | CCSDS File Delivery Protocol (CFDP) | Issue 5, July 2020 | EC 1 Sep 2024 | `CCSDS-727.0-B-5-EC1.pdf` | 151 | `8b84c694be2312cd7364b39a8fd053a75c1bd48cb477965841750ec46c13108c` | <https://ccsds.org/Pubs/727x0b5e1.pdf> |
+| `660.0-B-2` | XML Telemetric and Command Exchange—Version 1.2 | Issue 2, February 2020 | none | `CCSDS-660.0-B-2.pdf` | 40 | `160c7ac6f40938c5c95b23cd65fbf684fff57230a66d5145eb503b9c39995b64` | <https://ccsds.org/Pubs/660x0b2.pdf> |
+| `355.0-B-2` | Space Data Link Security Protocol | Issue 2, July 2022 | none | `CCSDS-355.0-B-2.pdf` | 74 | `86717aedd33886013333054355b92d2d32ffaf84a4a3eb63b7b6ffc6f17d5818` | <https://ccsds.org/Pubs/355x0b2.pdf> |
+| `121.0-B-3` | Lossless Data Compression | Issue 3, August 2020 | none | `CCSDS-121.0-B-3.pdf` | 45 | `d09d41b718dcb13e9ef915b2b505edcf490de87f47603b9a85959e7f0d03dfa4` | <https://ccsds.org/Pubs/121x0b3.pdf> |
 
 ## Stored Green Books (`[informative]`, `starcom/standards/ccsds/green/`)
 
@@ -64,6 +76,7 @@ python starcom/standards/ccsds/verify_shelf.py --check-urls
 | `210.0-G-2` | Proximity-1 Space Link Protocol—Rationale, Architecture, and Scenarios | Issue 2, December 2013 | EC 1 Jan 2023 | `green/CCSDS-210.0-G-2-EC1.pdf` | 94 | `703019ea5cb9a877f2e63017aba3b4b25352297929afb2fcb245061c5b569922` | <https://ccsds.org/Pubs/210x0g2e1.pdf> |
 | `130.0-G-4` | Overview of Space Communications Protocols | Issue 4, April 2023 | EC 1 Feb 2024 | `green/CCSDS-130.0-G-4-EC1.pdf` | 43 | `5565e0f0fefaa7a48cd24aa084b4a8d9a50dd0f4d54c15962772506714ea9b92` | <https://ccsds.org/Pubs/130x0g4e1.pdf> |
 | `870.0-G-1` | Electronic Data Sheets and Dictionary of Terms for Onboard Devices and Components | Issue 1, March 2024 | none | `green/CCSDS-870.0-G-1.pdf` | 117 | `c83be7daf2a0ad6ea43d184a3da8059c2c9988267fc2a7fb722a3e267c5464ec` | <https://ccsds.org/Pubs/870x0g1.pdf> |
+| `720.1-G-4` | CCSDS File Delivery Protocol (CFDP)—Part 1: Introduction and Overview | Issue 4, May 2021 | none | `green/CCSDS-720.1-G-4.pdf` | 52 | `7ce36999711b7b20b783f79a7ef00f334b94e09226959da83f29b5a30cea05c2` | <https://ccsds.org/Pubs/720x1g4.pdf> |
 
 ## Stored Draft Books (`[draft]`, `starcom/standards/ccsds/drafts/`)
 

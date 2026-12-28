@@ -231,8 +231,7 @@ Protected docs come in two kinds with different edit rules.
 |---|---|
 | `docs/SAD.md` | Architecture-level facts change: AO added/removed/priorities, signal added/renamed/rerouted, queue depths, fault-handling chain, code classification, build-system identity. Implementation refactors that don't change the architecture statement don't count. |
 | `docs/SCAFFOLDING.md` | Directory structure changes (file/folder added/deleted/renamed/moved). Pure file-content edits don't trigger an edit here. |
-| `docs/AO_ARCHITECTURE.md` | The AO inventory or its facts (rate, priority, queue depth, sub/pub list) change. Internal AO logic refactors don't count. |
-| `docs/MULTICORE_RULES.md` | A multi-core rule changes (new lesson learned, new SDK behavior, new fault pattern). Code that *applies* an existing rule doesn't trigger an update. |
+| `docs/AO_ARCHITECTURE.md` | The AO inventory or its facts (rate, priority, queue depth, sub/pub list), or the RP2350 Core 1 SRAM/ACCESSCTRL multicore contract, change. Internal AO logic refactors don't count. |
 | `standards/CODING_STANDARDS.md` | A standard or classification changes. New file added to the file-classification table. New deviation added/resolved (with back-reference to `ACCEPTED_STANDARDS_DEVIATIONS.md`). |
 | `standards/ACCEPTED_STANDARDS_DEVIATIONS.md` (Active section only) | New active deviation added (post user-acceptance). Existing deviation's severity / scope / location changes. (Resolved section is historical-record — see below.) |
 | `standards/RP2350_ERRATA.md` | New erratum encountered. Existing erratum's status (workaround applied / gap / verified) changes. |
