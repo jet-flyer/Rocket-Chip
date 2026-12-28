@@ -1254,7 +1254,10 @@ if(Python3_FOUND)
     add_test(NAME fsk_catalog_validation
         COMMAND ${Python3_EXECUTABLE} -m unittest discover -s ${CMAKE_SOURCE_DIR}/tools/fsk_catalog -p "test_*.py" -v
         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
-    set_tests_properties(fsk_catalog_generated_files fsk_catalog_validation PROPERTIES LABELS "python")
+    add_test(NAME scripts_antigravity_irreversible_guard
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/hooks/test_antigravity_irreversible_guard.py -v
+        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+    set_tests_properties(fsk_catalog_generated_files fsk_catalog_validation scripts_antigravity_irreversible_guard PROPERTIES LABELS "python")
 
     add_test(NAME yamcs_mdb_parity
         COMMAND ${Python3_EXECUTABLE}
