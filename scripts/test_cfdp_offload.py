@@ -165,13 +165,66 @@ def main() -> int:
     assert rx2.complete and not rx2.failed
     assert bytes(rx2.buf[:rx2.eof_size]) == payload
 
-    # 5. RF control packet encode/decode
-    ctrl_req = cfdp.encode_rf_ctrl_request(cfdp.CTRL_OP_START, session_id=5, tx_seq_num=9, auto_delete=False)
-    assert len(ctrl_req) == 8 and ctrl_req[:2] == b"RC"
-    rep_list = cfdp.decode_rf_ctrl_reply(b"RC" + bytes([cfdp.CTRL_OP_SESSION_LIST, 1]) + struct.pack(">HI", 5, 2048))
-    assert rep_list == {"op": "session_list", "sessions": [(5, 2048)]}
+    # 5. RF control packet encode/decode (read-only start, storage-extended list, explicit erase)
+    ctrl_req = cfdp.encode_rf_ctrl_request(cfdp.CTRL_OP_START, session_id=5, tx_seq_num=9)
+    assert len(ctrl_req) == 8 and ctrl_req[:2] == b"RC" and ctrl_req[3] == 0x00
+    erase_req = cfdp.encode_rf_erase_request()
+    assert erase_req == b"RC\x04\x00ERAS"
 
-    print("CFDP 727.0-B-5 CLASS 1 + CLASS 2 PYTHON INTEROP PASS")
+    rep_list = cfdp.decode_rf_ctrl_reply(
+        b"RC" + bytes([cfdp.CTRL_OP_SESSION_LIST, 1]) +
+        struct.pack(">IIHI", 24000, 30608, 5, 2048)
+    )
+    assert rep_list == {
+        "op": "session_list",
+        "used_pages": 24000,
+        "total_pages": 30608,
+        "sessions": [(5, 2048)],
+    }
+    rep_erase = cfdp.decode_rf_ctrl_reply(b"RC" + bytes([cfdp.CTRL_OP_ERASE_REPLY, 0]))
+    assert rep_erase is not None and rep_erase["op"] == "erase_reply" and rep_erase["status"] == 0
+
+    # 6. Storage readout & almost-full advisory + non-TTY hard refusal
+    summary_low, warn_low = cfdp.format_storage_status(5000, 30608, warn_pct=75.0)
+    assert "16.3% used" in summary_low and warn_low is None
+    summary_hi, warn_hi = cfdp.format_storage_status(24000, 30608, warn_pct=75.0)
+    assert "78.4% used" in summary_hi and warn_hi is not None and "WARNING" in warn_hi
+
+    class _FakeStream:
+        def __init__(self, text: str, tty: bool) -> None:
+            self._text = text
+            self._tty = tty
+
+        def isatty(self) -> bool:
+            return self._tty
+
+        def readline(self) -> str:
+            return self._text
+
+    # Non-TTY MUST refuse even if piped "ERASE\n"
+    assert cfdp.confirm_post_offload_erase(
+        [(5, 2048)], 24000, 30608, "sha=abc", "RF", explicit_flag=True,
+        stdin_obj=_FakeStream("ERASE\n", tty=False),
+    ) is False
+    # Interactive TTY requires exact "ERASE"
+    assert cfdp.confirm_post_offload_erase(
+        [(5, 2048)], 24000, 30608, "sha=abc", "RF", explicit_flag=True,
+        stdin_obj=_FakeStream("\n", tty=True),
+    ) is False
+    assert cfdp.confirm_post_offload_erase(
+        [(5, 2048)], 24000, 30608, "sha=abc", "RF", explicit_flag=True,
+        stdin_obj=_FakeStream("ERASE\n", tty=True),
+    ) is True
+
+    # USB CLI 'g' storage parsing
+    usb_g = (
+        "   1       1   v3  24000      6000  -\n"
+        "  Flash: 78.4% used (1 sessions, 6608 pages free, 0 torn)\n"
+    )
+    usess, uused, utot = cfdp.parse_usb_storage_from_list(usb_g)
+    assert usess == [(1, 24000 * 256)] and uused == 24000 and utot == 30608
+
+    print("CFDP 727.0-B-5 CLASS 1 + CLASS 2 + 2-STEP ERASE PYTHON INTEROP PASS")
     return 0
 
 

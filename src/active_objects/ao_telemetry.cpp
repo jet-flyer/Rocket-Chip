@@ -1009,6 +1009,25 @@ static rc::logging::CfdpRfGateInput vehicle_cfdp_gate() {
     return g;
 }
 
+static void vehicle_handle_cfdp_erase(bool magic_ok) {
+    rc::logging::CfdpRfEraseStatus st = rc::logging::CfdpRfEraseStatus::kStarted;
+    if (!AO_Logger_is_initialized()) {
+        st = rc::logging::CfdpRfEraseStatus::kLoggerNotInit;
+    } else if (!magic_ok) {
+        st = rc::logging::CfdpRfEraseStatus::kBadMagic;
+    } else if (g_cfdpRf.active() || AO_Logger_erase_active()) {
+        st = rc::logging::CfdpRfEraseStatus::kBusy;
+    } else if (!rc::logging::cfdp_rf_explicit_erase_permitted(
+                   vehicle_cfdp_gate(), magic_ok, g_cfdpRf.active())) {
+        st = rc::logging::CfdpRfEraseStatus::kStateGateRefused;
+    } else if (!AO_Logger_request_erase()) {
+        st = rc::logging::CfdpRfEraseStatus::kNothingToErase;
+    }
+    g_cfdpCtrlReplyLen = rc::logging::cfdp_rf_encode_erase_reply_sp(
+        g_cfdpCtrlReply.data(), g_cfdpCtrlReply.size(),
+        g_cfdpRf.next_sp_seq(), st);
+}
+
 static void vehicle_handle_cfdp_ctrl(std::span<const std::byte> data) {
     rc::logging::CfdpRfCtrlRequest req{};
     if (!rc::logging::cfdp_rf_decode_ctrl_request(data, &req)) {
@@ -1018,14 +1037,20 @@ static void vehicle_handle_cfdp_ctrl(std::span<const std::byte> data) {
         g_cfdpRf.reset();
         return;
     }
+    if (req.op == rc::logging::CfdpRfCtrlOp::kEraseAll) {
+        vehicle_handle_cfdp_erase(req.erase_magic_ok);
+        return;
+    }
     if (req.op == rc::logging::CfdpRfCtrlOp::kListSessions) {
         std::array<rc::log_store::SessionSpan, rc::log_store::kMaxSessions> spans{};
         const uint16_t cnt = AO_Logger_is_initialized()
             ? AO_Logger_list_sessions(spans.data(), spans.size())
             : 0U;
+        const auto stats = AO_Logger_get_store_stats();
         g_cfdpCtrlReplyLen = rc::logging::cfdp_rf_encode_session_list_sp(
             g_cfdpCtrlReply.data(), g_cfdpCtrlReply.size(),
-            g_cfdpRf.next_sp_seq(), spans.data(), cnt);
+            g_cfdpRf.next_sp_seq(), spans.data(), cnt,
+            stats.used_pages, stats.total_pages);
         return;
     }
     if (req.op != rc::logging::CfdpRfCtrlOp::kStartSession) {
@@ -1052,8 +1077,7 @@ static void vehicle_handle_cfdp_ctrl(std::span<const std::byte> data) {
             reason = rc::logging::CfdpRfRefusalReason::kSessionNotFound;
         } else {
             reason = g_cfdpRf.begin(
-                vehicle_cfdp_gate(), span, req.tx_seq_num,
-                req.request_auto_delete, now_ms());
+                vehicle_cfdp_gate(), span, req.tx_seq_num, now_ms());
         }
     }
     if (reason != rc::logging::CfdpRfRefusalReason::kNone) {
@@ -1121,9 +1145,6 @@ static void vehicle_service_cfdp_rf(bool tx_busy) {
             g_cfdpLastTxMs = t;
             (void)starcom_drain_to_radio();
         }
-    }
-    if (g_cfdpRf.consume_auto_erase(gate)) {
-        (void)AO_Logger_request_erase();
     }
 }
 #endif

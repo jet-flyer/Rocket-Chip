@@ -13,7 +13,9 @@ _HOOK_DIR = os.path.dirname(os.path.abspath(__file__))
 if _HOOK_DIR not in sys.path:
     sys.path.insert(0, _HOOK_DIR)
 
+import antigravity_agents_include_hook as inc_hook  # noqa: E402
 import antigravity_irreversible_guard as guard  # noqa: E402
+import tempfile
 
 
 class TestAntigravityIrreversibleGuard(unittest.TestCase):
@@ -106,6 +108,48 @@ class TestAntigravityIrreversibleGuard(unittest.TestCase):
         )
         out = json.loads(proc.stdout)
         self.assertEqual(out["decision"], "force_ask")
+
+    def test_agents_md_auto_include_session_and_compaction(self) -> None:
+        root = inc_hook.find_repo_root()
+        includes = inc_hook.parse_agents_includes(os.path.join(root, "AGENTS.md"))
+        self.assertIn("docs/agents/IRREVERSIBLE_ACTIONS.md", includes)
+        self.assertIn("docs/agents/PROTECTED_FILES.md", includes)
+
+        # SessionStart injects compact policy includes verbatim
+        start_out = inc_hook.evaluate_hook({"hookEventName": "SessionStart"}, repo_root=root)
+        self.assertIn("injectSteps", start_out)
+        msg = start_out["injectSteps"][0]["systemMessage"]["systemMessage"]
+        self.assertIn("IRREVERSIBLE_ACTIONS.md", msg)
+        self.assertIn("PROTECTED_FILES.md", msg)
+        self.assertIn("LESSONS_LEARNED.md", msg)  # referenced on demand, not inlined
+
+        # PreInvocation injects once per compaction epoch, debounced on invocationNum > 0
+        with tempfile.TemporaryDirectory() as td:
+            tr = os.path.join(td, "transcript.jsonl")
+            with open(tr, "w", encoding="utf-8") as fh:
+                fh.write('{"step": 1}\n')
+            base = {
+                "hookEventName": "PreInvocation",
+                "conversationId": "conv-test",
+                "artifactDirectoryPath": td,
+                "transcriptPath": tr,
+                "invocationNum": 0,
+            }
+            # First turn injects
+            r1 = inc_hook.evaluate_hook(base, repo_root=root)
+            self.assertIn("injectSteps", r1)
+            # Same compaction epoch does NOT re-inject
+            self.assertEqual(inc_hook.evaluate_hook(base, repo_root=root), {})
+            # invocationNum > 0 is debounced
+            self.assertEqual(
+                inc_hook.evaluate_hook({**base, "invocationNum": 1}, repo_root=root), {}
+            )
+            # Compaction marker triggers re-injection automatically
+            with open(tr, "a", encoding="utf-8") as fh:
+                fh.write('{"text": "<CONTEXT_SUMMARY>"}\n')
+            r2 = inc_hook.evaluate_hook(base, repo_root=root)
+            self.assertIn("injectSteps", r2)
+            self.assertEqual(inc_hook.evaluate_hook(base, repo_root=root), {})
 
 
 if __name__ == "__main__":

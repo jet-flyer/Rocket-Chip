@@ -11,10 +11,12 @@ Space Packets:
   - Class 2 Acknowledged Mode (§4.6.4, §4.7, §4.10; Tables 5-8 ACK, 5-10/5-11 NAK)
     over Proximity-1 RF via Station transparent USB relay (`--rf`).
 
-Auto-erase policy:
-  Filestore Delete auto-erase is requested ONLY with explicit `--auto-erase`,
-  and firmware permits it ONLY after CRC-valid Finished(NoError, DataComplete,
-  RetainedSuccessfully) + ACK(Finished) in FlightPhase::kIdle + LOGGER_HSM_IDLE.
+Post-offload erase policy (docs/agents/IRREVERSIBLE_ACTIONS.md Class B):
+  Downloads are ALWAYS read-only. Onboard flash is NEVER erased automatically
+  at the end of a transfer. After a verified download, storage usage is
+  reported (with an almost-full warning when >= --warn-full-pct, default 75%).
+  Clearing onboard flash is a separate second step requiring an interactive
+  human TTY (`sys.stdin.isatty()`) and typing exact 'ERASE' + Enter.
 """
 
 from __future__ import annotations
@@ -23,6 +25,7 @@ import argparse
 from dataclasses import dataclass, field
 import hashlib
 import os
+import re
 import struct
 import sys
 import time
@@ -74,14 +77,30 @@ CTRL_MAGIC = b"RC"
 CTRL_OP_START = 0x01
 CTRL_OP_LIST = 0x02
 CTRL_OP_ABORT = 0x03
+CTRL_OP_ERASE_ALL = 0x04
 CTRL_OP_REFUSED = 0x81
 CTRL_OP_SESSION_LIST = 0x82
+CTRL_OP_ERASE_REPLY = 0x83
+ERASE_MAGIC = b"ERAS"
+
+# Approximate Format 3 logging rate (225 Hz IMU + 31 Hz baro + 10 Hz mag) in 256 B pages/s
+ESTIMATED_LOG_PAGES_PER_SEC = 14.0
+DEFAULT_WARN_FULL_PCT = 75.0
 
 REFUSAL_NAMES = {
     1: "state gate refused (not Idle/Landed/quiescent-Abort or logger active)",
     2: "session not found",
     3: "vehicle CFDP offload busy",
     4: "vehicle logger not initialized",
+}
+
+ERASE_STATUS_NAMES = {
+    0: "started (erasing used sectors in IDLE)",
+    1: "state gate refused (must be in kIdle + LOGGER_HSM_IDLE)",
+    2: "busy (active offload or erase already running)",
+    3: "nothing to erase (flash already empty)",
+    4: "bad erase confirmation magic",
+    5: "vehicle logger not initialized",
 }
 
 
@@ -250,10 +269,15 @@ def encode_nak_pdu(
 
 
 def encode_rf_ctrl_request(
-    op: int, session_id: int = 0, tx_seq_num: int = 1, auto_delete: bool = False
+    op: int, session_id: int = 0, tx_seq_num: int = 1
 ) -> bytes:
-    flags = 0x01 if auto_delete else 0x00
-    return CTRL_MAGIC + struct.pack(">BBHH", op, flags, session_id & 0xFFFF, tx_seq_num & 0xFFFF)
+    """Encode read-only START / LIST / ABORT control request (never bundles erase)."""
+    return CTRL_MAGIC + struct.pack(">BBHH", op, 0x00, session_id & 0xFFFF, tx_seq_num & 0xFFFF)
+
+
+def encode_rf_erase_request() -> bytes:
+    """Encode explicit two-step RF erase request with 4-byte 'ERAS' confirmation magic."""
+    return CTRL_MAGIC + bytes([CTRL_OP_ERASE_ALL, 0x00]) + ERASE_MAGIC
 
 
 def decode_rf_ctrl_reply(user_data: bytes) -> dict | None:
@@ -269,18 +293,71 @@ def decode_rf_ctrl_reply(user_data: bytes) -> dict | None:
             "reason_text": REFUSAL_NAMES.get(reason, f"code {reason}"),
             "session_id": sid,
         }
-    if op == CTRL_OP_SESSION_LIST:
+    if op == CTRL_OP_ERASE_REPLY and len(user_data) >= 4:
+        status = user_data[3]
+        return {
+            "op": "erase_reply",
+            "status": status,
+            "status_text": ERASE_STATUS_NAMES.get(status, f"code {status}"),
+        }
+    if op == CTRL_OP_SESSION_LIST and len(user_data) >= 12:
         cnt = user_data[3]
+        used_pages, total_pages = struct.unpack_from(">II", user_data, 4)
         sessions = []
-        pos = 4
+        pos = 12
         for _ in range(cnt):
             if pos + 6 > len(user_data):
                 break
             sid, total_bytes = struct.unpack_from(">HI", user_data, pos)
             pos += 6
             sessions.append((sid, total_bytes))
-        return {"op": "session_list", "sessions": sessions}
+        return {
+            "op": "session_list",
+            "used_pages": used_pages,
+            "total_pages": total_pages,
+            "sessions": sessions,
+        }
     return None
+
+
+def format_storage_status(
+    used_pages: int,
+    total_pages: int,
+    warn_pct: float = DEFAULT_WARN_FULL_PCT,
+) -> tuple[str, str | None]:
+    """Format storage usage summary and optional almost-full advisory."""
+    if total_pages <= 0:
+        return "[STORAGE] Usage unknown (total_pages=0)", None
+    free_pages = max(0, total_pages - used_pages)
+    used_pct = (100.0 * used_pages) / total_pages
+    free_kb = (free_pages * 256) / 1024.0
+    est_s = free_pages / ESTIMATED_LOG_PAGES_PER_SEC
+    summary = (
+        f"[STORAGE] Flash: {used_pages}/{total_pages} pages ({used_pct:.1f}% used) | "
+        f"Free: {free_pages} pages ({free_kb:.0f} KiB, ~{est_s:.0f} s flight log left)"
+    )
+    warning = None
+    if used_pct >= warn_pct:
+        warning = (
+            f"[STORAGE] WARNING: Flash is {used_pct:.1f}% full "
+            f"({free_pages} pages / ~{est_s:.0f} s remaining) — "
+            "consider archiving remaining sessions and clearing flash space."
+        )
+    return summary, warning
+
+
+def parse_usb_storage_from_list(list_text: str) -> tuple[list[tuple[int, int]], int, int]:
+    """Parse session rows and flash usage from Vehicle CLI 'g' output."""
+    sessions: list[tuple[int, int]] = []
+    for m in re.finditer(r"^\s*\d+\s+(\d+)\s+v\d+\s+(\d+)\s+\d+", list_text, re.MULTILINE):
+        sessions.append((int(m.group(1)), int(m.group(2)) * 256))
+    used_pages = sum(b // 256 for _, b in sessions)
+    free_pages = 0
+    m_free = re.search(r"(\d+)\s+pages\s+free", list_text)
+    if m_free:
+        free_pages = int(m_free.group(1))
+    total_pages = used_pages + free_pages
+    return sessions, used_pages, total_pages
 
 
 def unwrap_usb_sp_frame(frame: bytes) -> bytes:
@@ -641,8 +718,8 @@ def _extract_usb_frames(rx_buf: bytearray) -> list[bytes]:
     return frames
 
 
-def rf_list_sessions(port, timeout_s: float = 10.0) -> list[tuple[int, int]]:
-    """Query Vehicle session list over Station USB -> Proximity-1 RF."""
+def rf_list_sessions(port, timeout_s: float = 10.0) -> dict:
+    """Query Vehicle session list and flash usage over Station USB -> Proximity-1 RF."""
     req = wrap_usb_sp_frame(encode_rf_ctrl_request(CTRL_OP_LIST), seq_count=0, telecommand=True)
     rx_buf = bytearray()
     t0 = time.monotonic()
@@ -662,25 +739,123 @@ def rf_list_sessions(port, timeout_s: float = 10.0) -> list[tuple[int, int]]:
                     continue
                 rep = decode_rf_ctrl_reply(ud)
                 if rep and rep["op"] == "session_list":
-                    return rep["sessions"]
+                    return rep
     raise TimeoutError("Timed out waiting for RF CFDP session list")
+
+
+def rf_erase_all(port, timeout_s: float = 12.0) -> dict:
+    """Send explicit two-step RF erase request (requires human confirmation first)."""
+    req = wrap_usb_sp_frame(encode_rf_erase_request(), seq_count=0, telecommand=True)
+    rx_buf = bytearray()
+    t0 = time.monotonic()
+    last_send = 0.0
+    while (time.monotonic() - t0) < timeout_s:
+        if (time.monotonic() - last_send) >= 2.0:
+            port.write(req)
+            port.flush()
+            last_send = time.monotonic()
+        chunk = port.read(port.in_waiting or 1)
+        if chunk:
+            rx_buf.extend(chunk)
+            for fr in _extract_usb_frames(rx_buf):
+                try:
+                    ud = unwrap_usb_sp_frame(fr)
+                except ValueError:
+                    continue
+                rep = decode_rf_ctrl_reply(ud)
+                if rep and rep["op"] == "erase_reply":
+                    return rep
+    raise TimeoutError("Timed out waiting for RF erase confirmation reply")
+
+
+def usb_erase_all(port) -> bool:
+    """Trigger explicit two-step USB erase ('x' -> 'YES') after human confirmation."""
+    time.sleep(0.2)
+    port.read(port.in_waiting or 2048)
+    port.write(b"x")
+    time.sleep(0.4)
+    prompt = port.read(port.in_waiting or 2048).decode("utf-8", errors="replace")
+    if "YES" not in prompt:
+        print(f"[USB-ERASE] Unexpected response: {prompt.strip()}")
+        return False
+    port.write(b"YES\r\n")
+    time.sleep(0.5)
+    ack = port.read(port.in_waiting or 2048).decode("utf-8", errors="replace")
+    print(f"[USB-ERASE] {ack.strip()}")
+    return "Erasing" in ack or "erased" in ack.lower()
+
+
+def confirm_post_offload_erase(
+    sessions: list[tuple[int, int]],
+    used_pages: int,
+    total_pages: int,
+    verified_summary: str,
+    transport: str,
+    explicit_flag: bool,
+    warn_pct: float = DEFAULT_WARN_FULL_PCT,
+    stdin_obj=None,
+) -> bool:
+    """Interactive two-step confirmation before erasing onboard flash.
+
+    Refuses non-interactive stdin so scripts and agents cannot bypass human
+    approval. Lists ALL sessions on flash because erase clears every session.
+    """
+    stream = sys.stdin if stdin_obj is None else stdin_obj
+    summary, warning = format_storage_status(used_pages, total_pages, warn_pct)
+    print(summary)
+    if warning:
+        print(warning)
+
+    is_tty = bool(getattr(stream, "isatty", lambda: False)())
+    if not is_tty:
+        if explicit_flag:
+            print(
+                "[ERASE] REFUSED: --erase-after requires an interactive human "
+                "terminal (TTY). Flash was NOT erased."
+            )
+        return False
+
+    if not explicit_flag and not warning:
+        # Offer optional confirmation after any interactive offload too.
+        pass
+
+    print(f"\n--- Post-Offload Flash Erase Confirmation ({transport}) ---")
+    print(f"Verified local offload: {verified_summary}")
+    print(
+        f"WARNING: Erasing clears ALL {len(sessions)} session(s) on onboard flash "
+        "(not only the downloaded flight):"
+    )
+    for sid, nbytes in sessions:
+        print(f"  session_id={sid}  bytes={nbytes} ({nbytes // 256} pages)")
+    try:
+        sys.stdout.write(
+            "Type 'ERASE' + Enter to erase ALL onboard flash sessions "
+            "(press Enter or anything else to keep flash): "
+        )
+        sys.stdout.flush()
+        reply = stream.readline().strip()
+    except (EOFError, KeyboardInterrupt):
+        reply = ""
+    if reply != "ERASE":
+        print("[ERASE] Cancelled — onboard flash kept intact.")
+        return False
+    return True
 
 
 def rf_offload_session(
     port,
     session_id: int,
-    auto_erase: bool = False,
     inject_drop: int = 0,
     timeout_s: float = 120.0,
     nak_interval_s: float = 2.0,
     fin_interval_s: float = 2.0,
 ) -> tuple[bytes, CfdpClass2Receiver]:
-    """Download a flight session via CFDP Class 2 over Station USB -> Proximity-1 RF."""
+    """Download a flight session read-only via CFDP Class 2 over Proximity-1 RF."""
     seq_tx = 1
     tx_seq_num = int(time.time()) & 0x7FFF or 1
     start_frame = wrap_usb_sp_frame(
         encode_rf_ctrl_request(CTRL_OP_START, session_id=session_id,
-                               tx_seq_num=tx_seq_num, auto_delete=auto_erase),
+                               tx_seq_num=tx_seq_num),
         seq_count=seq_tx, telecommand=True,
     )
     seq_tx += 1
@@ -781,8 +956,12 @@ def main() -> int:
                     help="List Vehicle flight sessions over Proximity-1 RF via Station USB")
     ap.add_argument("--flight", type=int, default=0,
                     help="Session ID (--rf: 0 = latest) or 1-based flight index (USB)")
-    ap.add_argument("--auto-erase", action="store_true",
-                    help="Request Filestore Delete on Finished OK (Vehicle permits only in kIdle+IDLE)")
+    ap.add_argument("--erase-after", action="store_true",
+                    help="Prompt interactively (TTY required) to erase flash AFTER verified offload")
+    ap.add_argument("--no-erase-prompt", action="store_true",
+                    help="Never prompt to erase after an interactive download (storage status still shown)")
+    ap.add_argument("--warn-full-pct", type=float, default=DEFAULT_WARN_FULL_PCT,
+                    help="Almost-full flash advisory threshold percent (default 75.0)")
     ap.add_argument("--inject-drop", type=int, default=0,
                     help="Drop N inbound FileData PDUs on host to test Class 2 NAK recovery")
     ap.add_argument("--timeout", type=float, default=120.0, help="RF offload timeout seconds")
@@ -790,7 +969,7 @@ def main() -> int:
     ap.add_argument("--raw", help="Output raw SPG1 binary path")
     ap.add_argument("--ccsds-out", help="Output raw .ccsds Space Packet stream path")
     ap.add_argument("--fallback-raw-only", action="store_true",
-                    help="Skip CFDP probe and use raw CRC-32 LOGDUMP fallback (manual erase only)")
+                    help="Skip CFDP probe and use raw CRC-32 LOGDUMP fallback (read-only)")
     args = ap.parse_args()
 
     try:
@@ -812,15 +991,21 @@ def main() -> int:
             time.sleep(0.3)
             port.reset_input_buffer()
             if args.list_rf:
-                sessions = rf_list_sessions(port, timeout_s=min(args.timeout, 15.0))
+                info = rf_list_sessions(port, timeout_s=min(args.timeout, 15.0))
+                sessions = info["sessions"]
                 print(f"[CFDP-RF] {len(sessions)} session(s) on vehicle:")
                 for sid, nbytes in sessions:
                     print(f"  session_id={sid}  bytes={nbytes}")
+                summary, warning = format_storage_status(
+                    info["used_pages"], info["total_pages"], args.warn_full_pct
+                )
+                print(summary)
+                if warning:
+                    print(warning)
                 return 0
             raw_bytes, _rx = rf_offload_session(
                 port,
                 session_id=args.flight,
-                auto_erase=args.auto_erase,
                 inject_drop=args.inject_drop,
                 timeout_s=args.timeout,
             )
@@ -833,8 +1018,30 @@ def main() -> int:
             if args.output or args.ccsds_out:
                 stats = dfl.decode_spg1_pages(raw_bytes, args.output, args.ccsds_out)
                 if stats["bad_pages"] != 0:
-                    print(f"[CFDP-RF] WARNING: {stats['bad_pages']} bad SPG1 pages")
+                    print(f"[CFDP-RF] WARNING: {stats['bad_pages']} bad SPG1 pages — flash NOT erased.")
                     return 1
+            info = rf_list_sessions(port, timeout_s=10.0)
+            if args.no_erase_prompt and not args.erase_after:
+                summary, warning = format_storage_status(
+                    info["used_pages"], info["total_pages"], args.warn_full_pct
+                )
+                print(summary)
+                if warning:
+                    print(warning)
+                return 0
+            verified = f"SHA-256={sha[:16]} ({len(raw_bytes)} B)"
+            if args.raw:
+                verified += f" raw={args.raw}"
+            if args.output:
+                verified += f" csv={args.output}"
+            if confirm_post_offload_erase(
+                info["sessions"], info["used_pages"], info["total_pages"],
+                verified, "Proximity-1 RF", explicit_flag=args.erase_after,
+                warn_pct=args.warn_full_pct,
+            ):
+                rep = rf_erase_all(port)
+                print(f"[CFDP-RF] Erase reply: {rep['status_text']}")
+                return 0 if rep["status"] == 0 else 1
             return 0
 
     if args.flight <= 0:
@@ -849,10 +1056,33 @@ def main() -> int:
     with dfl.open_classified_port(
         port_name, target=dfl.TARGET_VEHICLE_ANY, timeout=0.5
     ) as port:
-        print(f"[CFDP] Falling back to raw CRC-32 LOGDUMP on {port_name} (manual erase only).")
-        return dfl.serial_download_flight(
+        print(f"[CFDP] Using raw CRC-32 LOGDUMP on {port_name} (read-only download).")
+        rc_code = dfl.serial_download_flight(
             port, args.flight, args.output, args.raw, args.ccsds_out
         )
+        if rc_code != 0:
+            return rc_code
+        list_text = dfl.serial_list_flights(port)
+        sessions, used_pages, total_pages = parse_usb_storage_from_list(list_text)
+        if args.no_erase_prompt and not args.erase_after:
+            summary, warning = format_storage_status(
+                used_pages, total_pages, args.warn_full_pct
+            )
+            print(summary)
+            if warning:
+                print(warning)
+            return 0
+        verified = f"flight={args.flight}"
+        if args.raw:
+            verified += f" raw={args.raw}"
+        if args.output:
+            verified += f" csv={args.output}"
+        if confirm_post_offload_erase(
+            sessions, used_pages, total_pages, verified, f"USB {port_name}",
+            explicit_flag=args.erase_after, warn_pct=args.warn_full_pct,
+        ):
+            return 0 if usb_erase_all(port) else 1
+        return 0
 
 
 if __name__ == "__main__":

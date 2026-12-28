@@ -39,17 +39,45 @@ TEST(CfdpRfOffloadTest, TwoInputStateGateAndQuiescentAbortPolicy) {
     EXPECT_FALSE(cfdp_rf_read_permitted({rc::FlightPhase::kLanded, false, LOGGER_HSM_LOGGING}));
     EXPECT_FALSE(cfdp_rf_read_permitted({rc::FlightPhase::kAbort, true, LOGGER_HSM_LOGGING}));
 
-    // Auto-erase strictly kIdle + LOGGER_HSM_IDLE + closure OK + delete requested
-    EXPECT_TRUE(cfdp_rf_auto_erase_permitted(
-        {rc::FlightPhase::kIdle, false, LOGGER_HSM_IDLE}, true, true));
-    EXPECT_FALSE(cfdp_rf_auto_erase_permitted(
-        {rc::FlightPhase::kLanded, false, LOGGER_HSM_STOPPED}, true, true));
-    EXPECT_FALSE(cfdp_rf_auto_erase_permitted(
-        {rc::FlightPhase::kAbort, true, LOGGER_HSM_STOPPED}, true, true));
-    EXPECT_FALSE(cfdp_rf_auto_erase_permitted(
-        {rc::FlightPhase::kIdle, false, LOGGER_HSM_IDLE}, false, true));
-    EXPECT_FALSE(cfdp_rf_auto_erase_permitted(
+    // Explicit two-step erase strictly requires kIdle + LOGGER_HSM_IDLE + magic + not busy
+    EXPECT_TRUE(cfdp_rf_explicit_erase_permitted(
         {rc::FlightPhase::kIdle, false, LOGGER_HSM_IDLE}, true, false));
+    EXPECT_FALSE(cfdp_rf_explicit_erase_permitted(
+        {rc::FlightPhase::kLanded, false, LOGGER_HSM_STOPPED}, true, false));
+    EXPECT_FALSE(cfdp_rf_explicit_erase_permitted(
+        {rc::FlightPhase::kAbort, true, LOGGER_HSM_STOPPED}, true, false));
+    EXPECT_FALSE(cfdp_rf_explicit_erase_permitted(
+        {rc::FlightPhase::kIdle, false, LOGGER_HSM_IDLE}, false, false));
+    EXPECT_FALSE(cfdp_rf_explicit_erase_permitted(
+        {rc::FlightPhase::kIdle, false, LOGGER_HSM_IDLE}, true, true));
+
+    // Session list includes used_pages / total_pages storage readout and fits LoRa MTU
+    rc::log_store::SessionSpan span{};
+    span.session_id = 3U;
+    span.total_bytes = 8192U;
+    std::array<uint8_t, 128> list_sp{};
+    const size_t list_len = cfdp_rf_encode_session_list_sp(
+        list_sp.data(), list_sp.size(), 1U, &span, 1U, 24000U, 30608U);
+    ASSERT_GT(list_len, 18U);
+    EXPECT_LE(12U + list_len, 128U);
+
+    // Explicit erase request requires exact "ERAS" magic
+    const std::array<std::byte, 8> good_erase = {
+        std::byte{'R'}, std::byte{'C'}, std::byte{0x04}, std::byte{0x00},
+        std::byte{'E'}, std::byte{'R'}, std::byte{'A'}, std::byte{'S'},
+    };
+    CfdpRfCtrlRequest req{};
+    ASSERT_TRUE(cfdp_rf_decode_ctrl_request(good_erase, &req));
+    EXPECT_EQ(req.op, CfdpRfCtrlOp::kEraseAll);
+    EXPECT_TRUE(req.erase_magic_ok);
+
+    const std::array<std::byte, 8> bad_erase = {
+        std::byte{'R'}, std::byte{'C'}, std::byte{0x04}, std::byte{0x00},
+        std::byte{'N'}, std::byte{'O'}, std::byte{'P'}, std::byte{'E'},
+    };
+    ASSERT_TRUE(cfdp_rf_decode_ctrl_request(bad_erase, &req));
+    EXPECT_EQ(req.op, CfdpRfCtrlOp::kEraseAll);
+    EXPECT_FALSE(req.erase_magic_ok);
 }
 
 TEST(CfdpRfOffloadTest, ModemMtuReconciliationAndUsbParser) {
@@ -99,7 +127,7 @@ TEST(CfdpRfOffloadTest, ForcedDropClass2RoundTripAndAbortOnArm) {
 
     const CfdpRfGateInput idle_gate{rc::FlightPhase::kIdle, false, LOGGER_HSM_IDLE};
     CfdpRfOffload tx{};
-    ASSERT_EQ(tx.begin(idle_gate, span, 11U, true, 0U), CfdpRfRefusalReason::kNone);
+    ASSERT_EQ(tx.begin(idle_gate, span, 11U, 0U), CfdpRfRefusalReason::kNone);
 
     starcom::cfdp::Class2Receiver rx{};
     starcom::cfdp::Class2ReceiverConfig rcfg{};
@@ -165,11 +193,10 @@ TEST(CfdpRfOffloadTest, ForcedDropClass2RoundTripAndAbortOnArm) {
     EXPECT_EQ(tx.state(), starcom::cfdp::Class2SenderState::kComplete);
     EXPECT_EQ(rx.state(), starcom::cfdp::Class2ReceiverState::kComplete);
     EXPECT_EQ(std::memcmp(src_file.data(), rx_file.data(), src_file.size()), 0);
-    EXPECT_TRUE(tx.consume_auto_erase(idle_gate));
-    EXPECT_FALSE(tx.consume_auto_erase(idle_gate));  // One-shot
+    EXPECT_TRUE(tx.closure_verified_ok());
 
     // Mid-transfer abort immediately if vehicle arms!
-    ASSERT_EQ(tx.begin(idle_gate, span, 12U, false, 1000U), CfdpRfRefusalReason::kNone);
+    ASSERT_EQ(tx.begin(idle_gate, span, 12U, 1000U), CfdpRfRefusalReason::kNone);
     EXPECT_TRUE(tx.active());
     const CfdpRfGateInput armed_gate{rc::FlightPhase::kArmed, false, LOGGER_HSM_ARMED};
     tx.tick(armed_gate, 1050U);

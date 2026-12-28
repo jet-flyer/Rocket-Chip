@@ -76,10 +76,10 @@ bool cfdp_rf_read_permitted(const CfdpRfGateInput& gate) noexcept {
     return (gate.phase == rc::FlightPhase::kAbort) && gate.abort_quiescent;
 }
 
-bool cfdp_rf_auto_erase_permitted(const CfdpRfGateInput& gate,
-                                  bool closure_verified_ok,
-                                  bool delete_requested) noexcept {
-    return closure_verified_ok && delete_requested &&
+bool cfdp_rf_explicit_erase_permitted(const CfdpRfGateInput& gate,
+                                      bool erase_magic_ok,
+                                      bool offload_active) noexcept {
+    return erase_magic_ok && !offload_active &&
            (gate.phase == rc::FlightPhase::kIdle) &&
            (gate.logger_state == LOGGER_HSM_IDLE);
 }
@@ -103,12 +103,16 @@ bool cfdp_rf_decode_ctrl_request(std::span<const std::byte> user_data,
     const uint8_t op_u8 = std::to_integer<uint8_t>(user_data[2]);
     if ((op_u8 != static_cast<uint8_t>(CfdpRfCtrlOp::kStartSession)) &&
         (op_u8 != static_cast<uint8_t>(CfdpRfCtrlOp::kListSessions)) &&
-        (op_u8 != static_cast<uint8_t>(CfdpRfCtrlOp::kAbortOffload))) {
+        (op_u8 != static_cast<uint8_t>(CfdpRfCtrlOp::kAbortOffload)) &&
+        (op_u8 != static_cast<uint8_t>(CfdpRfCtrlOp::kEraseAll))) {
         return false;
     }
     out->op = static_cast<CfdpRfCtrlOp>(op_u8);
-    out->request_auto_delete =
-        (std::to_integer<uint8_t>(user_data[3]) & 0x01U) != 0U;
+    out->erase_magic_ok =
+        (std::to_integer<uint8_t>(user_data[4]) == kCfdpEraseMagic[0]) &&
+        (std::to_integer<uint8_t>(user_data[5]) == kCfdpEraseMagic[1]) &&
+        (std::to_integer<uint8_t>(user_data[6]) == kCfdpEraseMagic[2]) &&
+        (std::to_integer<uint8_t>(user_data[7]) == kCfdpEraseMagic[3]);
     out->session_id = static_cast<uint16_t>(
         (static_cast<uint16_t>(std::to_integer<uint8_t>(user_data[4])) << 8U) |
         static_cast<uint16_t>(std::to_integer<uint8_t>(user_data[5])));
@@ -137,16 +141,25 @@ size_t cfdp_rf_encode_refusal_sp(uint8_t* out_sp, size_t out_cap,
 
 size_t cfdp_rf_encode_session_list_sp(
     uint8_t* out_sp, size_t out_cap, uint16_t sp_seq,
-    const rc::log_store::SessionSpan* spans, size_t span_count) noexcept {
+    const rc::log_store::SessionSpan* spans, size_t span_count,
+    uint32_t used_pages, uint32_t total_pages) noexcept {
     const size_t n = (spans != nullptr)
         ? ((span_count < kMaxListedSessions) ? span_count : kMaxListedSessions)
         : 0U;
-    std::array<std::byte, 4U + (kMaxListedSessions * 6U)> payload{};
+    std::array<std::byte, 12U + (kMaxListedSessions * 6U)> payload{};
     payload[0] = std::byte{kCfdpCtrlMagic0};
     payload[1] = std::byte{kCfdpCtrlMagic1};
     payload[2] = std::byte{static_cast<uint8_t>(CfdpRfCtrlOp::kSessionList)};
     payload[3] = std::byte{static_cast<uint8_t>(n)};
-    size_t pos = 4U;
+    payload[4] = std::byte{static_cast<uint8_t>((used_pages >> 24U) & 0xFFU)};
+    payload[5] = std::byte{static_cast<uint8_t>((used_pages >> 16U) & 0xFFU)};
+    payload[6] = std::byte{static_cast<uint8_t>((used_pages >> 8U) & 0xFFU)};
+    payload[7] = std::byte{static_cast<uint8_t>(used_pages & 0xFFU)};
+    payload[8] = std::byte{static_cast<uint8_t>((total_pages >> 24U) & 0xFFU)};
+    payload[9] = std::byte{static_cast<uint8_t>((total_pages >> 16U) & 0xFFU)};
+    payload[10] = std::byte{static_cast<uint8_t>((total_pages >> 8U) & 0xFFU)};
+    payload[11] = std::byte{static_cast<uint8_t>(total_pages & 0xFFU)};
+    size_t pos = 12U;
     for (size_t i = 0U; i < n; ++i) {
         const uint16_t sid = spans[i].session_id;
         const uint32_t bytes = spans[i].total_bytes;
@@ -159,6 +172,17 @@ size_t cfdp_rf_encode_session_list_sp(
     }
     return wrap_cfdp_tm_space_packet(
         out_sp, out_cap, sp_seq, std::span<const std::byte>(payload.data(), pos));
+}
+
+size_t cfdp_rf_encode_erase_reply_sp(
+    uint8_t* out_sp, size_t out_cap, uint16_t sp_seq,
+    CfdpRfEraseStatus status) noexcept {
+    std::array<std::byte, 4U> payload{};
+    payload[0] = std::byte{kCfdpCtrlMagic0};
+    payload[1] = std::byte{kCfdpCtrlMagic1};
+    payload[2] = std::byte{static_cast<uint8_t>(CfdpRfCtrlOp::kEraseReply)};
+    payload[3] = std::byte{static_cast<uint8_t>(status)};
+    return wrap_cfdp_tm_space_packet(out_sp, out_cap, sp_seq, payload);
 }
 
 // ============================================================================
@@ -226,8 +250,6 @@ void CfdpRfOffload::reset() noexcept {
     sender_.reset();
     session_id_ = 0U;
     total_bytes_ = 0U;
-    request_auto_delete_ = false;
-    auto_erase_consumed_ = false;
 }
 
 uint16_t CfdpRfOffload::next_sp_seq() noexcept {
@@ -240,7 +262,6 @@ CfdpRfRefusalReason CfdpRfOffload::begin(
     const CfdpRfGateInput& gate,
     const rc::log_store::SessionSpan& span,
     uint64_t tx_seq_num,
-    bool request_auto_delete,
     uint32_t now_ms) noexcept {
     if (!cfdp_rf_read_permitted(gate)) {
         return CfdpRfRefusalReason::kStateGateRefused;
@@ -264,7 +285,7 @@ CfdpRfRefusalReason CfdpRfOffload::begin(
     cfg.seq_num_len = 2U;
     cfg.crc_flag = true;
     cfg.checksum_type = starcom::cfdp::ChecksumType::kModular;
-    cfg.request_delete_on_finish = request_auto_delete;
+    cfg.request_delete_on_finish = false;  // Downloads are strictly read-only.
     cfg.ack_timeout_ms = kDefaultRfAckTimeoutMs;
     cfg.ack_limit = kDefaultRfAckLimit;
     cfg.inactivity_timeout_ms = kDefaultRfInactivityMs;
@@ -274,8 +295,6 @@ CfdpRfRefusalReason CfdpRfOffload::begin(
     }
     session_id_ = span.session_id;
     total_bytes_ = span.total_bytes;
-    request_auto_delete_ = request_auto_delete;
-    auto_erase_consumed_ = false;
     return CfdpRfRefusalReason::kNone;
 }
 
@@ -319,18 +338,6 @@ size_t CfdpRfOffload::poll_tx_space_packet(
 bool CfdpRfOffload::on_rx_pdu(std::span<const std::byte> pdu_bytes,
                               uint32_t now_ms) noexcept {
     return sender_.onRxPdu(pdu_bytes, now_ms);
-}
-
-bool CfdpRfOffload::consume_auto_erase(const CfdpRfGateInput& gate) noexcept {
-    if (auto_erase_consumed_) {
-        return false;
-    }
-    if (!cfdp_rf_auto_erase_permitted(
-            gate, sender_.closureVerifiedOk(), request_auto_delete_)) {
-        return false;
-    }
-    auto_erase_consumed_ = true;
-    return true;
 }
 
 }  // namespace rc::logging

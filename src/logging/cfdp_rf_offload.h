@@ -11,11 +11,12 @@
 //       (b) FlightPhase is kIdle, kLanded, or quiescent ground kAbort
 //           (abort_quiescent == true, i.e., post-abort_timeout_ms).
 //     Airborne kAbort and kFault are strictly refused.
-//   - Auto-erase (Filestore Delete) permitted ONLY when:
-//       CRC-valid Finished(NoError, Complete, Retained) + ACK(Finished) emitted
-//       AND delete was explicitly requested
-//       AND FlightPhase == kIdle AND LoggerHsmState == LOGGER_HSM_IDLE.
-//     Never auto-erases in kLanded or kAbort.
+//   - Downloads NEVER bundle auto-erase (IRREVERSIBLE_ACTIONS.md Class B).
+//   - Explicit two-step RF erase (CfdpRfCtrlOp::kEraseAll with 4-byte "ERAS"
+//     confirmation magic) is permitted ONLY when:
+//       FlightPhase == kIdle AND LoggerHsmState == LOGGER_HSM_IDLE
+//       AND no CFDP offload is active.
+//     Never erases in kLanded or kAbort.
 //
 // Modem MTU reconciliation (C-m2):
 //   - LoRa driver cap is sx1276::kLoRaMaxPayload = 128 B PLTU -> 88 B FileData
@@ -49,21 +50,37 @@ inline constexpr size_t kCfdpRfMaxSpacePacketBytes = 240U;
 inline constexpr uint8_t kCfdpCtrlMagic0 = 0x52U;  // 'R'
 inline constexpr uint8_t kCfdpCtrlMagic1 = 0x43U;  // 'C'
 
+// 4-byte confirmation magic ("ERAS") required on kEraseAll TC packets.
+inline constexpr std::array<uint8_t, 4U> kCfdpEraseMagic = {
+    0x45U, 0x52U, 0x41U, 0x53U,
+};
+
 enum class CfdpRfCtrlOp : uint8_t {
     kNone         = 0x00U,
-    kStartSession = 0x01U,  // TC: [0x52,0x43,0x01,flags,sid_hi,sid_lo,seq_hi,seq_lo]
+    kStartSession = 0x01U,  // TC: [0x52,0x43,0x01,0,sid_hi,sid_lo,seq_hi,seq_lo] (always read-only)
     kListSessions = 0x02U,  // TC: [0x52,0x43,0x02,0,0,0,0,0]
     kAbortOffload = 0x03U,  // TC: [0x52,0x43,0x03,0,0,0,0,0]
+    kEraseAll     = 0x04U,  // TC: [0x52,0x43,0x04,0,'E','R','A','S'] (explicit 2-step erase)
     kStartRefused = 0x81U,  // TM: [0x52,0x43,0x81,reason,sid_hi,sid_lo]
-    kSessionList  = 0x82U,  // TM: [0x52,0x43,0x82,count,(sid_be16,bytes_be32)*N]
+    kSessionList  = 0x82U,  // TM: [0x52,0x43,0x82,count,used_be32,total_be32,(sid_be16,bytes_be32)*N]
+    kEraseReply   = 0x83U,  // TM: [0x52,0x43,0x83,status]
 };
 
 enum class CfdpRfRefusalReason : uint8_t {
-    kNone            = 0x00U,
+    kNone             = 0x00U,
     kStateGateRefused = 0x01U,
-    kSessionNotFound = 0x02U,
-    kBusy            = 0x03U,
-    kLoggerNotInit   = 0x04U,
+    kSessionNotFound  = 0x02U,
+    kBusy             = 0x03U,
+    kLoggerNotInit    = 0x04U,
+};
+
+enum class CfdpRfEraseStatus : uint8_t {
+    kStarted          = 0x00U,
+    kStateGateRefused = 0x01U,
+    kBusy             = 0x02U,
+    kNothingToErase   = 0x03U,
+    kBadMagic         = 0x04U,
+    kLoggerNotInit    = 0x05U,
 };
 
 struct CfdpRfGateInput {
@@ -74,16 +91,17 @@ struct CfdpRfGateInput {
 
 struct CfdpRfCtrlRequest {
     CfdpRfCtrlOp op = CfdpRfCtrlOp::kNone;
-    bool request_auto_delete = false;
+    bool erase_magic_ok = false;
     uint16_t session_id = 0U;   // 0 = latest session
     uint16_t tx_seq_num = 1U;
 };
 
 // Two-input state gate helpers.
 [[nodiscard]] bool cfdp_rf_read_permitted(const CfdpRfGateInput& gate) noexcept;
-[[nodiscard]] bool cfdp_rf_auto_erase_permitted(const CfdpRfGateInput& gate,
-                                                bool closure_verified_ok,
-                                                bool delete_requested) noexcept;
+[[nodiscard]] bool cfdp_rf_explicit_erase_permitted(
+    const CfdpRfGateInput& gate,
+    bool erase_magic_ok,
+    bool offload_active) noexcept;
 [[nodiscard]] size_t cfdp_rf_max_chunk_bytes(bool is_fsk) noexcept;
 
 // Control message helpers over APID 0x01F user data.
@@ -96,7 +114,11 @@ struct CfdpRfCtrlRequest {
                                                uint16_t session_id) noexcept;
 [[nodiscard]] size_t cfdp_rf_encode_session_list_sp(
     uint8_t* out_sp, size_t out_cap, uint16_t sp_seq,
-    const rc::log_store::SessionSpan* spans, size_t span_count) noexcept;
+    const rc::log_store::SessionSpan* spans, size_t span_count,
+    uint32_t used_pages, uint32_t total_pages) noexcept;
+[[nodiscard]] size_t cfdp_rf_encode_erase_reply_sp(
+    uint8_t* out_sp, size_t out_cap, uint16_t sp_seq,
+    CfdpRfEraseStatus status) noexcept;
 
 // Incremental [0xCF, 0xDF, len_hi, len_lo][SpacePacket] USB frame parser
 // used on Station USB to transparently relay APID 0x01F uplink frames without
@@ -128,7 +150,7 @@ private:
     std::array<uint8_t, kCfdpRfMaxSpacePacketBytes> buf_{};
 };
 
-// Vehicle-side CFDP Class 2 Proximity-1 RF offload engine.
+// Vehicle-side CFDP Class 2 Proximity-1 RF offload engine (strictly read-only).
 class CfdpRfOffload {
 public:
     void reset() noexcept;
@@ -136,7 +158,6 @@ public:
     CfdpRfRefusalReason begin(const CfdpRfGateInput& gate,
                               const rc::log_store::SessionSpan& span,
                               uint64_t tx_seq_num,
-                              bool request_auto_delete,
                               uint32_t now_ms) noexcept;
 
     [[nodiscard]] bool active() const noexcept { return sender_.active(); }
@@ -170,9 +191,6 @@ public:
     // Feed inbound CFDP PDU (user data of an APID 0x01F TC Space Packet).
     bool on_rx_pdu(std::span<const std::byte> pdu_bytes, uint32_t now_ms) noexcept;
 
-    // True once when transaction finishes cleanly and auto-erase is permitted.
-    [[nodiscard]] bool consume_auto_erase(const CfdpRfGateInput& gate) noexcept;
-
     [[nodiscard]] bool closure_verified_ok() const noexcept {
         return sender_.closureVerifiedOk();
     }
@@ -182,8 +200,6 @@ private:
     uint16_t session_id_ = 0U;
     uint32_t total_bytes_ = 0U;
     uint16_t sp_seq_ = 0U;
-    bool request_auto_delete_ = false;
-    bool auto_erase_consumed_ = false;
 };
 
 }  // namespace rc::logging

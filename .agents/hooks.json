@@ -1,4 +1,20 @@
 {
+  "agents-md-auto-include": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "python ../scripts/hooks/antigravity_agents_include_hook.py",
+        "timeout": 10
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "python ../scripts/hooks/antigravity_agents_include_hook.py",
+        "timeout": 10
+      }
+    ]
+  },
   "irreversible-actions-guard": {
     "PreToolUse": [
       {
