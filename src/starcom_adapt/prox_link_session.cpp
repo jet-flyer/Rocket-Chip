@@ -24,6 +24,7 @@ void ensure_sp_paths(ProxLinkSession& p) noexcept {
   (void)p.sp.registerPath(kCmdApid, starcom::ccsds::ServiceType::octet_string);
   (void)p.sp.registerPath(kCmdAckApid,
                           starcom::ccsds::ServiceType::octet_string);
+  (void)p.sp.registerPath(kCfdpApid, starcom::ccsds::ServiceType::octet_string);
 }
 
 void copy_user(std::span<std::byte> dst, const uint8_t* src,

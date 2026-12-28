@@ -115,6 +115,14 @@ void AO_Telemetry_notify_gcs_heartbeat();
 // IVP-62b: feed USB input byte to MAVLink RX parser (called from rc_os.cpp)
 void AO_Telemetry_feed_usb_byte(uint8_t byte);
 
+// Phase 3: Station transparent APID 0x01F CFDP USB->RF frame feeder.
+// Returns true if the byte was consumed as part of a [0xCF, 0xDF] CFDP frame.
+bool AO_Telemetry_feed_cfdp_usb_byte(uint8_t byte);
+
+// True on Station within the quiet window of active APID 0x01F USB relay traffic
+// (pauses ANSI dashboard repaints so binary CFDP frames stream cleanly).
+bool AO_Telemetry_cfdp_relay_active();
+
 // IVP-62d: check if a GCS is currently connected (suppress CLI routing)
 bool AO_Telemetry_is_gcs_connected();
 

@@ -133,6 +133,11 @@ static void poll_dashboard_keys() {
     while ((ch = getchar_timeout_us(0)) != PICO_ERROR_TIMEOUT) {
         // First MAVLink STX takes USB. Dashboard keys stay off.
         const uint8_t b = static_cast<uint8_t>(ch);
+        if constexpr (job::kRadioModeRx) {
+            if (AO_Telemetry_feed_cfdp_usb_byte(b)) {
+                continue;
+            }
+        }
         if ((b == 0xFDU) || (b == 0xFEU)) {
             AO_RCOS_set_output_mode(StationOutputMode::kMavlink);
             AO_Telemetry_feed_usb_byte(b);
@@ -169,6 +174,7 @@ static void ansi_render_tick(RcosAo* me) {
     if constexpr (!job::kRadioModeRx) { return; }
     if (AO_RCOS_get_output_mode() != StationOutputMode::kAnsi) { return; }
     if (!stdio_usb_connected()) { return; }
+    if (AO_Telemetry_cfdp_relay_active()) { return; }
 
     const auto* rs = AO_Radio_get_state();
     const auto* rx = AO_Telemetry_get_rx_state();

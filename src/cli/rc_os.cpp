@@ -526,6 +526,12 @@ bool rc_os_update() {
         return false;
     }
 
+    if constexpr (job::kRadioModeRx) {
+        if (AO_Telemetry_feed_cfdp_usb_byte(static_cast<uint8_t>(c))) {
+            return true;
+        }
+    }
+
     if (handle_mavlink_lockout(c)) {
         return drain_gcs_exclusive();
     }

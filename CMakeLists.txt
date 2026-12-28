@@ -571,6 +571,7 @@ else()
         src/logging/flight_logger.cpp         # Logging rework Phase 2: STARS-driven Format 3 FlightLogger
         src/logging/log_page_download.cpp     # Logging rework Phase 4: Format 3 LOGDUMP USB download
         src/logging/cfdp_usb_offload.cpp      # Logging rework Phase 6: CFDP Class 1 + Closure USB adapter
+        src/logging/cfdp_rf_offload.cpp       # Phase 3: CFDP Class 2 Proximity-1 RF adapter
 
         # -------------------------------------------------------------------------
         # Stage 7: Radio & Telemetry (IVP-57, IVP-58, IVP-59)
@@ -713,6 +714,7 @@ else()
         src/logging/flight_logger.cpp               # Logging rework Phase 2
         src/logging/log_page_download.cpp           # Logging rework Phase 4
         src/logging/cfdp_usb_offload.cpp            # Logging rework Phase 6
+        src/logging/cfdp_rf_offload.cpp             # Phase 3 CFDP Class 2 RF
         src/cli/rc_os.cpp
         src/cli/cli_actions.cpp
         src/cli/rc_os_dashboard.cpp

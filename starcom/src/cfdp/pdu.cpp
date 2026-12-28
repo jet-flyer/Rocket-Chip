@@ -399,6 +399,78 @@ CfdpResult<std::size_t> encodeFinishedPdu(
   return finalizePdu(out, hdr, df_len);
 }
 
+CfdpResult<std::size_t> encodeAckPdu(
+    std::span<std::byte> out, PduHeader hdr, AckPdu const& ack) noexcept
+{
+  if ((ack.acked_directive != DirectiveCode::kEof) &&
+      (ack.acked_directive != DirectiveCode::kFinished))
+  {
+    return tl::unexpected(CfdpError::kInvalidField);
+  }
+  hdr.pdu_type = PduType::kFileDirective;
+  hdr.direction = (ack.acked_directive == DirectiveCode::kEof)
+      ? Direction::kTowardSender
+      : Direction::kTowardReceiver;
+  const std::uint8_t subtype = (ack.acked_directive == DirectiveCode::kFinished)
+      ? kAckSubtypeFinished
+      : kAckSubtypeOther;
+  const std::size_t hdr_len = pduHeaderSize(hdr);
+  constexpr std::size_t kAckDfLen = 3U;
+  const std::size_t total_need = hdr_len + kAckDfLen + (hdr.crc_flag ? kPduCrcBytes : 0U);
+  if (out.size() < total_need)
+  {
+    return tl::unexpected(CfdpError::kBufferTooSmall);
+  }
+  out[hdr_len] = std::byte{static_cast<std::uint8_t>(DirectiveCode::kAck)};
+  out[hdr_len + 1U] = std::byte{static_cast<std::uint8_t>(
+      (static_cast<std::uint8_t>(ack.acked_directive) << 4U) | (subtype & 0x0FU))};
+  out[hdr_len + 2U] = std::byte{static_cast<std::uint8_t>(
+      (static_cast<std::uint8_t>(ack.condition) << kCondShift) |
+      (static_cast<std::uint8_t>(ack.tx_status) & 0x03U))};
+  return finalizePdu(out, hdr, kAckDfLen);
+}
+
+CfdpResult<std::size_t> encodeNakPdu(
+    std::span<std::byte> out, PduHeader hdr, NakPdu const& nak) noexcept
+{
+  if (nak.segment_count > kMaxNakSegments)
+  {
+    return tl::unexpected(CfdpError::kInvalidField);
+  }
+  for (std::uint8_t i = 0U; i < nak.segment_count; ++i)
+  {
+    const auto& seg = nak.segments[i];
+    const bool is_meta = (seg.start_offset == 0U) && (seg.end_offset == 0U);
+    if (!is_meta && (seg.start_offset >= seg.end_offset))
+    {
+      return tl::unexpected(CfdpError::kInvalidField);
+    }
+  }
+  hdr.pdu_type = PduType::kFileDirective;
+  hdr.direction = Direction::kTowardSender;
+  const std::size_t hdr_len = pduHeaderSize(hdr);
+  const std::size_t df_len = 9U + (8U * static_cast<std::size_t>(nak.segment_count));
+  const std::size_t total_need = hdr_len + df_len + (hdr.crc_flag ? kPduCrcBytes : 0U);
+  if (out.size() < total_need)
+  {
+    return tl::unexpected(CfdpError::kBufferTooSmall);
+  }
+  std::size_t pos = hdr_len;
+  out[pos++] = std::byte{static_cast<std::uint8_t>(DirectiveCode::kNak)};
+  putBe32(out, pos, nak.start_of_scope);
+  pos += 4U;
+  putBe32(out, pos, nak.end_of_scope);
+  pos += 4U;
+  for (std::uint8_t i = 0U; i < nak.segment_count; ++i)
+  {
+    putBe32(out, pos, nak.segments[i].start_offset);
+    pos += 4U;
+    putBe32(out, pos, nak.segments[i].end_offset);
+    pos += 4U;
+  }
+  return finalizePdu(out, hdr, df_len);
+}
+
 CfdpResult<MetadataPdu> decodeMetadataData(
     std::span<const std::byte> data_field) noexcept
 {
@@ -515,6 +587,73 @@ CfdpResult<FinishedPdu> decodeFinishedData(
       out.filestore_status = static_cast<std::uint8_t>(rs & 0x0FU);
     }
     pos += tlv_len;
+  }
+  return out;
+}
+
+CfdpResult<AckPdu> decodeAckData(
+    std::span<const std::byte> data_field) noexcept
+{
+  if (data_field.size() < 3U)
+  {
+    return tl::unexpected(CfdpError::kTruncated);
+  }
+  if (u8At(data_field, 0U) != static_cast<std::uint8_t>(DirectiveCode::kAck))
+  {
+    return tl::unexpected(CfdpError::kBadDirective);
+  }
+  const std::uint8_t b1 = u8At(data_field, 1U);
+  const std::uint8_t b2 = u8At(data_field, 2U);
+  const auto acked = static_cast<DirectiveCode>(b1 >> 4U);
+  if ((acked != DirectiveCode::kEof) && (acked != DirectiveCode::kFinished))
+  {
+    return tl::unexpected(CfdpError::kInvalidField);
+  }
+  AckPdu out{};
+  out.acked_directive = acked;
+  out.directive_subtype = static_cast<std::uint8_t>(b1 & 0x0FU);
+  out.condition = static_cast<ConditionCode>(b2 >> kCondShift);
+  out.tx_status = static_cast<TransactionStatus>(b2 & 0x03U);
+  return out;
+}
+
+CfdpResult<NakPdu> decodeNakData(
+    std::span<const std::byte> data_field) noexcept
+{
+  if (data_field.size() < 9U)
+  {
+    return tl::unexpected(CfdpError::kTruncated);
+  }
+  if (u8At(data_field, 0U) != static_cast<std::uint8_t>(DirectiveCode::kNak))
+  {
+    return tl::unexpected(CfdpError::kBadDirective);
+  }
+  const std::size_t rem = data_field.size() - 9U;
+  if ((rem % 8U) != 0U)
+  {
+    return tl::unexpected(CfdpError::kBadLength);
+  }
+  const std::size_t count = rem / 8U;
+  if (count > kMaxNakSegments)
+  {
+    return tl::unexpected(CfdpError::kBufferTooSmall);
+  }
+  NakPdu out{};
+  out.start_of_scope = getBe32(data_field, 1U);
+  out.end_of_scope = getBe32(data_field, 5U);
+  out.segment_count = static_cast<std::uint8_t>(count);
+  std::size_t pos = 9U;
+  for (std::size_t i = 0U; i < count; ++i)
+  {
+    const std::uint32_t s = getBe32(data_field, pos);
+    const std::uint32_t e = getBe32(data_field, pos + 4U);
+    pos += 8U;
+    const bool is_meta = (s == 0U) && (e == 0U);
+    if (!is_meta && (s >= e))
+    {
+      return tl::unexpected(CfdpError::kInvalidField);
+    }
+    out.segments[i] = SegmentRequest{s, e};
   }
   return out;
 }

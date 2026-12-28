@@ -17,8 +17,10 @@
 #include "ao_rf_manager.h"
 #include "ao_notify.h"
 #include "ao_flight_director.h"
+#include "ao_logger.h"
 #include "flight_director/command_handler.h"
 #include "flight_director/flight_director.h"
+#include "logging/cfdp_rf_offload.h"
 #include "rocketchip/station_output_mode.h"
 #include "rocketchip/ao_signals.h"
 #include "rocketchip/command_ack.h"
@@ -44,6 +46,7 @@
 #ifndef ROCKETCHIP_HOST_TEST
 #include "pico/stdio_usb.h"
 #include "pico/time.h"
+#include "tusb.h"
 #endif
 
 #include "rocketchip/rc_log.h"
@@ -167,6 +170,21 @@ static uint64_t mono_us() {
     return 0ULL;
 #endif
 }
+
+// Phase 3: Proximity-1 RF CFDP Class 2 state (zero heap, static storage).
+#ifndef ROCKETCHIP_JOB_STATION
+static rc::logging::CfdpRfOffload g_cfdpRf{};
+static std::array<uint8_t, rc::logging::kCfdpRfMaxSpacePacketBytes> g_cfdpCtrlReply{};
+static size_t g_cfdpCtrlReplyLen = 0U;
+static uint32_t g_cfdpLastTxMs = 0U;
+static constexpr uint32_t kCfdpRfMinTxGapMs = 60U;
+#else
+static rc::logging::CfdpUsbFrameParser g_cfdpUsbParser{};
+static std::array<uint8_t, rc::logging::kCfdpRfMaxSpacePacketBytes> g_cfdpUplinkBuf{};
+static size_t g_cfdpUplinkLen = 0U;
+static uint32_t g_cfdpRelayLastMs = 0U;
+static constexpr uint32_t kCfdpRelayQuietWindowMs = 3000U;
+#endif
 
 static uint64_t to_tai_us(uint64_t local_us) {
     const int64_t signed_tai = static_cast<int64_t>(local_us) + g_timingState.tai_offset_us;
@@ -859,6 +877,24 @@ static bool fsk_s50_nav_fits_send_duration() {
 #endif
 }
 
+// 211.0 table 6-14: drain NEED_PLCW / seq / exp before submitting a new nav packet.
+// Returns true if nav submission should defer this tick because seq/exp is still queued.
+static bool drain_priority_copp_before_nav() {
+    if ((g_pump.copp.seq_n == 0) && !g_pump.copp.exp_full &&
+        !g_pump.copp.sys.need_plcw) {
+        return false;
+    }
+    (void)starcom_drain_to_radio();
+#ifndef ROCKETCHIP_HOST_TEST
+    if (!AO_Radio_tx_active() &&
+        ((g_pump.copp.seq_n != 0) || g_pump.copp.exp_full ||
+         g_pump.copp.sys.need_plcw)) {
+        (void)starcom_drain_to_radio();
+    }
+#endif
+    return (g_pump.copp.seq_n != 0) || g_pump.copp.exp_full;
+}
+
 static void encode_and_send(TelemAo* me) {
     if (starcom_tx_held_to_spdu()) {
         return;
@@ -867,20 +903,8 @@ static void encode_and_send(TelemAo* me) {
     send_pending_ack_if_any();
     fsk_s50_flush_imminent_plcw();
 
-    // 211.0 table 6-14: NEED_PLCW / seq / exp before a new nav submit.
-    if (g_pump.copp.seq_n != 0 || g_pump.copp.exp_full ||
-        g_pump.copp.sys.need_plcw) {
-        (void)starcom_drain_to_radio();
-#ifndef ROCKETCHIP_HOST_TEST
-        if (!AO_Radio_tx_active() &&
-            (g_pump.copp.seq_n != 0 || g_pump.copp.exp_full ||
-             g_pump.copp.sys.need_plcw)) {
-            (void)starcom_drain_to_radio();
-        }
-#endif
-        if (g_pump.copp.seq_n != 0 || g_pump.copp.exp_full) {
-            return;
-        }
+    if (drain_priority_copp_before_nav()) {
+        return;
     }
 
     if (!me->telem_valid) {
@@ -894,6 +918,13 @@ static void encode_and_send(TelemAo* me) {
         }
         return;
     }
+#ifndef ROCKETCHIP_JOB_STATION
+    // While RF CFDP offload is active on the ground, keep live nav at 2 Hz so
+    // bulk Class 2 PDUs get most of the half-duplex airtime.
+    if (g_cfdpRf.active() && ((now_ms() - me->last_tx_ms) < 500U)) {
+        return;
+    }
+#endif
     if (!g_scTxRing.room()) {
         // Two frames already posted this run: nav waits one tick (still due next tick).
         return;
@@ -920,6 +951,182 @@ static void encode_and_send(TelemAo* me) {
         g_pump, std::span<const std::byte>(pkt, *n), true);
     (void)starcom_drain_to_radio();
 }
+
+// ============================================================================
+// Phase 3: Proximity-1 RF CFDP Class 2 Helpers (APID 0x01F)
+// ============================================================================
+
+#ifdef ROCKETCHIP_JOB_STATION
+static void station_emit_cfdp_usb_frame(std::span<const std::byte> sp) {
+    g_cfdpRelayLastMs = now_ms();
+#ifndef ROCKETCHIP_HOST_TEST
+    if (!tud_ready() || sp.empty() ||
+        (sp.size() > rc::logging::kCfdpRfMaxSpacePacketBytes)) {
+        return;
+    }
+    const size_t total = rc::logging::kCfdpUsbFrameHeaderBytes + sp.size();
+    if (tud_cdc_write_available() < total) {
+        return;
+    }
+    uint8_t hdr[rc::logging::kCfdpUsbFrameHeaderBytes] = {
+        rc::logging::kCfdpUsbSync0,
+        rc::logging::kCfdpUsbSync1,
+        static_cast<uint8_t>((sp.size() >> 8U) & 0xFFU),
+        static_cast<uint8_t>(sp.size() & 0xFFU),
+    };
+    tud_cdc_write(hdr, sizeof(hdr));
+    tud_cdc_write(sp.data(), static_cast<uint32_t>(sp.size()));
+#else
+    (void)sp;
+#endif
+}
+
+static void station_service_cfdp_uplink(bool tx_busy) {
+    if ((g_cfdpUplinkLen == 0U) || tx_busy || starcom_tx_held_to_spdu() ||
+        g_pump.copp.exp_full || !g_scTxRing.room()) {
+        return;
+    }
+    const auto sp_bytes = std::as_bytes(
+        std::span<const uint8_t>(g_cfdpUplinkBuf.data(), g_cfdpUplinkLen));
+    const auto sub = rc::starcom_adapt::pump_submit_sdu(g_pump, sp_bytes, true);
+    if (sub.has_value()) {
+        g_cfdpUplinkLen = 0U;
+        (void)starcom_drain_to_radio();
+    }
+}
+#else
+static rc::logging::CfdpRfGateInput vehicle_cfdp_gate() {
+    rc::logging::CfdpRfGateInput g{};
+    g.logger_state = AO_Logger_state();
+    if (AO_FlightDirector_is_initialized()) {
+        const rc::FlightDirector* fd = AO_FlightDirector_get_director();
+        g.phase = fd->state.current_phase;
+        g.abort_quiescent = (g.phase == rc::FlightPhase::kAbort) &&
+                            (fd->state.markers.landing_ms != 0U);
+    } else {
+        g.phase = rc::FlightPhase::kIdle;
+    }
+    return g;
+}
+
+static void vehicle_handle_cfdp_ctrl(std::span<const std::byte> data) {
+    rc::logging::CfdpRfCtrlRequest req{};
+    if (!rc::logging::cfdp_rf_decode_ctrl_request(data, &req)) {
+        return;
+    }
+    if (req.op == rc::logging::CfdpRfCtrlOp::kAbortOffload) {
+        g_cfdpRf.reset();
+        return;
+    }
+    if (req.op == rc::logging::CfdpRfCtrlOp::kListSessions) {
+        std::array<rc::log_store::SessionSpan, rc::log_store::kMaxSessions> spans{};
+        const uint16_t cnt = AO_Logger_is_initialized()
+            ? AO_Logger_list_sessions(spans.data(), spans.size())
+            : 0U;
+        g_cfdpCtrlReplyLen = rc::logging::cfdp_rf_encode_session_list_sp(
+            g_cfdpCtrlReply.data(), g_cfdpCtrlReply.size(),
+            g_cfdpRf.next_sp_seq(), spans.data(), cnt);
+        return;
+    }
+    if (req.op != rc::logging::CfdpRfCtrlOp::kStartSession) {
+        return;
+    }
+    rc::logging::CfdpRfRefusalReason reason =
+        rc::logging::CfdpRfRefusalReason::kNone;
+    rc::log_store::SessionSpan span{};
+    if (!AO_Logger_is_initialized()) {
+        reason = rc::logging::CfdpRfRefusalReason::kLoggerNotInit;
+    } else {
+        bool found = false;
+        if (req.session_id == 0U) {
+            std::array<rc::log_store::SessionSpan, rc::log_store::kMaxSessions> all{};
+            const uint16_t cnt = AO_Logger_list_sessions(all.data(), all.size());
+            if (cnt > 0U) {
+                span = all[cnt - 1U];
+                found = true;
+            }
+        } else {
+            found = AO_Logger_find_session(req.session_id, &span);
+        }
+        if (!found) {
+            reason = rc::logging::CfdpRfRefusalReason::kSessionNotFound;
+        } else {
+            reason = g_cfdpRf.begin(
+                vehicle_cfdp_gate(), span, req.tx_seq_num,
+                req.request_auto_delete, now_ms());
+        }
+    }
+    if (reason != rc::logging::CfdpRfRefusalReason::kNone) {
+        g_cfdpCtrlReplyLen = rc::logging::cfdp_rf_encode_refusal_sp(
+            g_cfdpCtrlReply.data(), g_cfdpCtrlReply.size(),
+            g_cfdpRf.next_sp_seq(), reason, req.session_id);
+    }
+}
+
+static void vehicle_handle_cfdp_rx(std::span<const std::byte> data) {
+    if (rc::logging::cfdp_rf_is_ctrl_payload(data)) {
+        vehicle_handle_cfdp_ctrl(data);
+        return;
+    }
+    (void)g_cfdpRf.on_rx_pdu(data, now_ms());
+}
+
+static bool vehicle_is_fsk_modem() {
+#ifndef ROCKETCHIP_HOST_TEST
+    const RadioAoState* rs = AO_Radio_get_state();
+    return (rs != nullptr) && (rs->active_modem == Sx1276Modem::kFsk);
+#else
+    return false;
+#endif
+}
+
+static void vehicle_service_cfdp_rf(bool tx_busy) {
+    const uint32_t t = now_ms();
+    const auto gate = vehicle_cfdp_gate();
+    g_cfdpRf.tick(gate, t);
+
+    if (tx_busy || starcom_tx_held_to_spdu() || g_pump.copp.exp_full ||
+        g_vehicleCmd.pending_ack_valid || !g_scTxRing.room()) {
+        return;
+    }
+    if (g_cfdpCtrlReplyLen > 0U) {
+        const auto sp = std::as_bytes(
+            std::span<const uint8_t>(g_cfdpCtrlReply.data(), g_cfdpCtrlReplyLen));
+        if (rc::starcom_adapt::pump_submit_sdu(g_pump, sp, true).has_value()) {
+            g_cfdpCtrlReplyLen = 0U;
+            g_cfdpLastTxMs = t;
+            (void)starcom_drain_to_radio();
+        }
+        return;
+    }
+    if ((t - g_cfdpLastTxMs) < kCfdpRfMinTxGapMs) {
+        return;
+    }
+    std::array<uint8_t, rc::logging::kCfdpRfFskChunkBytes> chunk{};
+    size_t chunk_len = 0U;
+    if (g_cfdpRf.needs_file_chunk()) {
+        const size_t cap = rc::logging::cfdp_rf_max_chunk_bytes(vehicle_is_fsk_modem());
+        const uint32_t rem = g_cfdpRf.next_chunk_max_bytes();
+        const size_t want = (rem < cap) ? static_cast<size_t>(rem) : cap;
+        chunk_len = AO_Logger_read_session(
+            g_cfdpRf.session_id(), g_cfdpRf.next_file_offset(),
+            chunk.data(), want);
+    }
+    std::array<uint8_t, rc::logging::kCfdpRfMaxSpacePacketBytes> sp_buf{};
+    const size_t sp_len = g_cfdpRf.poll_tx_space_packet(
+        gate, sp_buf.data(), sp_buf.size(), chunk.data(), chunk_len, t);
+    if (sp_len > 0U) {
+        const auto sp = std::as_bytes(std::span<const uint8_t>(sp_buf.data(), sp_len));
+        if (rc::starcom_adapt::pump_submit_sdu(g_pump, sp, true).has_value()) {
+            g_cfdpLastTxMs = t;
+            (void)starcom_drain_to_radio();
+        }
+    }
+    if (g_cfdpRf.consume_auto_erase(gate)) {
+        (void)AO_Logger_request_erase();
+    }
+}
+#endif
 
 // ============================================================================
 // Starcom RX Path
@@ -966,6 +1173,18 @@ static bool starcom_handle_sdu(TelemAo* me, std::span<const std::byte> sdu) {
         if (!pkt->fields.telecommand) {
             handle_diag_tm_sdu(pkt->data);
         }
+        return false;
+    }
+    if (pkt->fields.apid == rc::starcom_adapt::kCfdpApid) {
+#ifdef ROCKETCHIP_JOB_STATION
+        if (!pkt->fields.telecommand) {
+            station_emit_cfdp_usb_frame(sdu);
+        }
+#else
+        if (pkt->fields.telecommand) {
+            vehicle_handle_cfdp_rx(pkt->data);
+        }
+#endif
         return false;
     }
     if (pkt->fields.apid == rc::starcom_adapt::kCmdApid) {
@@ -1165,6 +1384,11 @@ static QState telem_ao_running(TelemAo * const me, QEvt const * const e) {
         starcom_poll_mac_radio();
 #endif
         starcom_drain_to_radio();  // 211.0 4.1.3.2: emit while TRANSMIT is on
+#ifdef ROCKETCHIP_JOB_STATION
+        station_service_cfdp_uplink(tx_busy);
+#else
+        vehicle_service_cfdp_rf(tx_busy);
+#endif
         if constexpr (!job::kRadioModeRx) {
             encode_and_send(me);
         }
@@ -1539,6 +1763,40 @@ void AO_Telemetry_cmd_retry_tick(uint32_t t_ms) {
 
 void AO_Telemetry_feed_usb_byte(uint8_t byte) {
     rc::usb_gcs_feed_byte(g_telemAo.usb_gcs, byte, now_ms(), &vehicle_on_usb_cmd);
+}
+
+bool AO_Telemetry_feed_cfdp_usb_byte(uint8_t byte) {
+#ifdef ROCKETCHIP_JOB_STATION
+    bool ready = false;
+    const bool consumed = g_cfdpUsbParser.feed(byte, &ready);
+    if (ready) {
+        const auto sp = g_cfdpUsbParser.frame();
+        const auto dec = starcom::ccsds::decodeSpacePacket(
+            std::as_bytes(sp));
+        if (dec.has_value() &&
+            (dec->fields.apid == rc::starcom_adapt::kCfdpApid) &&
+            (sp.size() <= g_cfdpUplinkBuf.size())) {
+            memcpy(g_cfdpUplinkBuf.data(), sp.data(), sp.size());
+            g_cfdpUplinkLen = sp.size();
+            g_cfdpRelayLastMs = now_ms();
+        }
+    }
+    return consumed;
+#else
+    (void)byte;
+    return false;
+#endif
+}
+
+bool AO_Telemetry_cfdp_relay_active() {
+#ifdef ROCKETCHIP_JOB_STATION
+    if (g_cfdpRelayLastMs == 0U) {
+        return false;
+    }
+    return (now_ms() - g_cfdpRelayLastMs) < kCfdpRelayQuietWindowMs;
+#else
+    return false;
+#endif
 }
 
 bool AO_Telemetry_is_gcs_connected() {

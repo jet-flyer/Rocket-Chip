@@ -118,7 +118,60 @@ def main() -> int:
     _, bad_df = cfdp.decode_cfdp_pdu(rx_bad.finished_pdu)
     assert (bad_df[1] >> 4) == cfdp.COND_FILE_CHECKSUM_FAILURE
 
-    print("CFDP 727.0-B-5 CLASS 1 + CLOSURE PYTHON INTEROP PASS")
+    # 4. Class 2 ACK (Table 5-8) + NAK (Tables 5-10/5-11) + forced-drop recovery
+    c2_hdr = cfdp.CfdpHeader(
+        pdu_type=0, direction=0, tx_mode=0, crc_flag=True, large_file=False,
+        entity_id_len=2, seq_num_len=2, src_entity_id=1, tx_seq_num=77, dst_entity_id=2,
+    )
+    ack_eof = cfdp.encode_ack_pdu(c2_hdr, cfdp.DIR_EOF, cfdp.COND_NO_ERROR, cfdp.TX_STATUS_ACTIVE)
+    assert ack_eof[0] == 0x2A  # Ver=1, Dir=1, AckMode=0, CRC=1
+    assert ack_eof[11] == 0x40  # EOF(4) | subtype 0000
+    ack_fin = cfdp.encode_ack_pdu(c2_hdr, cfdp.DIR_FINISHED, cfdp.COND_NO_ERROR, cfdp.TX_STATUS_TERMINATED)
+    assert ack_fin[0] == 0x22  # Ver=1, Dir=0, AckMode=0, CRC=1
+    assert ack_fin[11] == 0x51  # Finished(5) | subtype 0001
+
+    rx2 = cfdp.CfdpClass2Receiver(local_entity_id=2)
+    # Build Class 2 (tx_mode=0) Metadata, FileData, EOF
+    meta2 = bytearray(_build_metadata_pdu(1, 2, 77, len(payload), "FLT_0077.RCLOG", closure=False))
+    meta2[0] = 0x22  # tx_mode=0 (Acknowledged)
+    meta2[-2:] = struct.pack(">H", cfdp.crc16_ccitt(bytes(meta2[:-2])))
+    fd0 = bytearray(_build_file_data_pdu(1, 2, 77, 0, payload[:256]))
+    fd0[0] = 0x32
+    fd0[-2:] = struct.pack(">H", cfdp.crc16_ccitt(bytes(fd0[:-2])))
+    fd1 = bytearray(_build_file_data_pdu(1, 2, 77, 256, payload[256:]))
+    fd1[0] = 0x32
+    fd1[-2:] = struct.pack(">H", cfdp.crc16_ccitt(bytes(fd1[:-2])))
+    eof2 = bytearray(_build_eof_pdu(1, 2, 77, cksum, len(payload)))
+    eof2[0] = 0x22
+    eof2[-2:] = struct.pack(">H", cfdp.crc16_ccitt(bytes(eof2[:-2])))
+
+    # Deliver fd0 + duplicate fd0 + eof2 (Metadata and fd1 dropped!)
+    rx2.feed_pdu(bytes(fd0))
+    rx2.feed_pdu(bytes(fd0))  # Duplicate must not corrupt modular checksum!
+    assert rx2.dup_bytes_skipped == 256
+    rx2.feed_pdu(bytes(eof2))
+    out_pdus = rx2.pop_outbound()
+    assert len(out_pdus) == 2  # ACK(EOF) + NAK([meta (0,0), (256,512)])
+    assert out_pdus[0][10] == cfdp.DIR_ACK
+    assert out_pdus[1][10] == cfdp.DIR_NAK
+    assert rx2.missing_segments() == [(0, 0), (256, 512)]
+
+    # Retransmit missing Metadata and fd1 -> emits Finished OK -> ACK(Finished) completes!
+    rx2.feed_pdu(bytes(meta2))
+    rx2.feed_pdu(bytes(fd1))
+    out_fin = rx2.pop_outbound()
+    assert len(out_fin) == 1 and out_fin[0][10] == cfdp.DIR_FINISHED
+    rx2.feed_pdu(ack_fin)
+    assert rx2.complete and not rx2.failed
+    assert bytes(rx2.buf[:rx2.eof_size]) == payload
+
+    # 5. RF control packet encode/decode
+    ctrl_req = cfdp.encode_rf_ctrl_request(cfdp.CTRL_OP_START, session_id=5, tx_seq_num=9, auto_delete=False)
+    assert len(ctrl_req) == 8 and ctrl_req[:2] == b"RC"
+    rep_list = cfdp.decode_rf_ctrl_reply(b"RC" + bytes([cfdp.CTRL_OP_SESSION_LIST, 1]) + struct.pack(">HI", 5, 2048))
+    assert rep_list == {"op": "session_list", "sessions": [(5, 2048)]}
+
+    print("CFDP 727.0-B-5 CLASS 1 + CLASS 2 PYTHON INTEROP PASS")
     return 0
 
 

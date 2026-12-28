@@ -731,6 +731,16 @@ target_include_directories(test_cfdp_usb_offload PRIVATE
     ${CMAKE_SOURCE_DIR}/include)
 gtest_discover_tests(test_cfdp_usb_offload)
 
+# Phase 3: CFDP 727.0-B-5 Class 2 Proximity-1 RF offload adapter
+add_executable(test_cfdp_rf_offload
+    test_cfdp_rf_offload.cpp
+    ${CMAKE_SOURCE_DIR}/src/logging/cfdp_rf_offload.cpp)
+target_link_libraries(test_cfdp_rf_offload PRIVATE Starcom::starcom GTest::gtest_main)
+target_include_directories(test_cfdp_rf_offload PRIVATE
+    ${CMAKE_SOURCE_DIR}/src
+    ${CMAKE_SOURCE_DIR}/include)
+gtest_discover_tests(test_cfdp_rf_offload)
+
 # Non-blocking PA1010D GPS init state machine (against i2c_master link seam)
 add_executable(test_gps_pa1010d_init_service
     test_gps_pa1010d_init_service.cpp

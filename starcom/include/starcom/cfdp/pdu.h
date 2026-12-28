@@ -21,9 +21,12 @@ inline constexpr std::uint8_t kCfdpVersionIssue5 = 1U;  // Table 5-1: binary 001
 inline constexpr std::size_t kFixedHeaderBytes = 4U;
 inline constexpr std::size_t kPduCrcBytes = 2U;
 inline constexpr std::size_t kMaxFileNameBytes = 64U;
+inline constexpr std::size_t kMaxNakSegments = 16U;
 inline constexpr std::uint8_t kMetadataClosureMask = 0x40U;  // Table 5-9 bit 6 (NOT 0x80)
 inline constexpr std::uint8_t kTlvFilestoreRequest = 0x00U;  // Table 5-15/5-16
-inline constexpr std::uint8_t kTlvFilestoreResponse = 0x01U; // Table 5-15/5-17
+inline constexpr std::uint8_t kTlvFilestoreResponse = 0x01U; // Table 5-17/5-18
+inline constexpr std::uint8_t kAckSubtypeOther = 0x00U;      // Table 5-8: 0000 for EOF
+inline constexpr std::uint8_t kAckSubtypeFinished = 0x01U;   // Table 5-8: 0001 for Finished
 
 enum class CfdpError : std::uint8_t
 {
@@ -92,6 +95,15 @@ enum class FileStatus : std::uint8_t
   kDiscardedFilestoreRejection = 1U,
   kRetainedSuccessfully = 2U,
   kUnreported = 3U,
+};
+
+// CCSDS 727.0-B-5 §5.2.4 Transaction Status parameter (2 bits).
+enum class TransactionStatus : std::uint8_t
+{
+  kUndefined = 0U,
+  kActive = 1U,
+  kTerminated = 2U,
+  kUnrecognized = 3U,
 };
 
 enum class FilestoreAction : std::uint8_t
@@ -164,7 +176,7 @@ struct FileDataPdu
   std::span<const std::byte> data{};
 };
 
-// Table 5-5 EOF PDU (small file, 32-bit size).
+// Table 5-6 EOF PDU (small file, 32-bit size; Condition Code Table 5-5).
 struct EofPdu
 {
   ConditionCode condition = ConditionCode::kNoError;
@@ -172,7 +184,7 @@ struct EofPdu
   std::uint32_t file_size = 0U;
 };
 
-// Table 5-7 Finished PDU (+ optional Table 5-17 Filestore Response TLV).
+// Table 5-7 Finished PDU (+ optional Table 5-17/5-18 Filestore Response TLV).
 struct FinishedPdu
 {
   ConditionCode condition = ConditionCode::kNoError;
@@ -181,6 +193,31 @@ struct FinishedPdu
   bool has_filestore_resp = false;
   FilestoreAction filestore_action = FilestoreAction::kDeleteFile;
   std::uint8_t filestore_status = 0U;
+};
+
+// Table 5-8 ACK PDU (§5.2.4). Only EOF and Finished PDUs are acknowledged.
+struct AckPdu
+{
+  DirectiveCode acked_directive = DirectiveCode::kEof;
+  std::uint8_t directive_subtype = kAckSubtypeOther;
+  ConditionCode condition = ConditionCode::kNoError;
+  TransactionStatus tx_status = TransactionStatus::kActive;
+};
+
+// Table 5-11 Segment Request Form (§5.2.6.2). (0, 0) requests Metadata PDU.
+struct SegmentRequest
+{
+  std::uint32_t start_offset = 0U;
+  std::uint32_t end_offset = 0U;
+};
+
+// Table 5-10 NAK PDU (§5.2.6.1, small file 32-bit offsets).
+struct NakPdu
+{
+  std::uint32_t start_of_scope = 0U;
+  std::uint32_t end_of_scope = 0U;
+  std::array<SegmentRequest, kMaxNakSegments> segments{};
+  std::uint8_t segment_count = 0U;
 };
 
 [[nodiscard]] std::size_t pduHeaderSize(PduHeader const& hdr) noexcept;
@@ -197,6 +234,10 @@ struct FinishedPdu
     std::span<std::byte> out, PduHeader hdr, EofPdu const& eof) noexcept;
 [[nodiscard]] CfdpResult<std::size_t> encodeFinishedPdu(
     std::span<std::byte> out, PduHeader hdr, FinishedPdu const& fin) noexcept;
+[[nodiscard]] CfdpResult<std::size_t> encodeAckPdu(
+    std::span<std::byte> out, PduHeader hdr, AckPdu const& ack) noexcept;
+[[nodiscard]] CfdpResult<std::size_t> encodeNakPdu(
+    std::span<std::byte> out, PduHeader hdr, NakPdu const& nak) noexcept;
 
 // Inner PDU data-field decoders (pass DecodedPdu::data_field).
 [[nodiscard]] CfdpResult<MetadataPdu> decodeMetadataData(
@@ -206,6 +247,10 @@ struct FinishedPdu
 [[nodiscard]] CfdpResult<EofPdu> decodeEofData(
     std::span<const std::byte> data_field) noexcept;
 [[nodiscard]] CfdpResult<FinishedPdu> decodeFinishedData(
+    std::span<const std::byte> data_field) noexcept;
+[[nodiscard]] CfdpResult<AckPdu> decodeAckData(
+    std::span<const std::byte> data_field) noexcept;
+[[nodiscard]] CfdpResult<NakPdu> decodeNakData(
     std::span<const std::byte> data_field) noexcept;
 
 }  // namespace starcom::cfdp

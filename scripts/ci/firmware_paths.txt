@@ -557,6 +557,8 @@ src/diag/station_dio_pending.h
 # Flight-log payload and flash-log tooling: mission-critical, not safety-critical
 # (the Tier 4 flash writers and psram_init are listed above).
 include/rocketchip/psram_check_policy.h
+src/logging/cfdp_rf_offload.cpp
+src/logging/cfdp_rf_offload.h
 src/logging/cfdp_usb_offload.cpp
 src/logging/cfdp_usb_offload.h
 src/logging/data_convert.cpp
@@ -662,6 +664,7 @@ starcom/src/ccsds/ldpc.cpp
 starcom/src/ccsds/plcw.cpp
 starcom/src/ccsds/uslp.cpp
 starcom/src/cfdp/checksum.cpp
+starcom/src/cfdp/class2.cpp
 starcom/src/cfdp/entity.cpp
 starcom/src/cfdp/pdu.cpp
 starcom/third_party/tl/expected.hpp

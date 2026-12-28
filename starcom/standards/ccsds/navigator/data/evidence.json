@@ -2376,5 +2376,125 @@
       "date": "2026-12-17",
       "by": "Rocket-Chip Stage 5"
     }
+  ],
+  "727.0-B-5 4.2.5": [
+    {
+      "level": "host-test",
+      "ref": "starcom/tests/unit/test_cfdp.cpp test_modular_checksum_spec_vector & scripts/test_cfdp_offload.py",
+      "date": "2026-12-28",
+      "by": "Rocket-Chip Phase 3"
+    }
+  ],
+  "727.0-B-5 4.6.3": [
+    {
+      "level": "host-test",
+      "ref": "starcom/tests/unit/test_cfdp.cpp test_class1_closure_roundtrip_and_zero_heap & test_class1_checksum_mismatch",
+      "date": "2026-12-28",
+      "by": "Rocket-Chip Phase 3"
+    }
+  ],
+  "727.0-B-5 4.6.4": [
+    {
+      "level": "host-test",
+      "ref": "starcom/tests/unit/test_cfdp.cpp test_class2_forced_drops_reordering_and_zero_heap & test/test_cfdp_rf_offload.cpp",
+      "date": "2026-12-28",
+      "by": "Rocket-Chip Phase 3"
+    }
+  ],
+  "727.0-B-5 4.6.4.2": [
+    {
+      "level": "host-test",
+      "ref": "starcom/tests/unit/test_cfdp.cpp test_class2_forced_drops_reordering_and_zero_heap (Class2Sender coalesced NAK retransmit)",
+      "date": "2026-12-28",
+      "by": "Rocket-Chip Phase 3"
+    }
+  ],
+  "727.0-B-5 4.6.4.3": [
+    {
+      "level": "host-test",
+      "ref": "starcom/tests/unit/test_cfdp.cpp test_class2_forced_drops_reordering_and_zero_heap (Class2Receiver duplicate-safe extents & missing metadata)",
+      "date": "2026-12-28",
+      "by": "Rocket-Chip Phase 3"
+    }
+  ],
+  "727.0-B-5 4.6.4.7": [
+    {
+      "level": "host-test",
+      "ref": "starcom/tests/unit/test_cfdp.cpp test_class2_timer_limits (NAK limit expiry)",
+      "date": "2026-12-28",
+      "by": "Rocket-Chip Phase 3"
+    }
+  ],
+  "727.0-B-5 4.7.1": [
+    {
+      "level": "host-test",
+      "ref": "starcom/tests/unit/test_cfdp.cpp test_class2_timer_limits (EOF/Finished Positive ACK timer & limit)",
+      "date": "2026-12-28",
+      "by": "Rocket-Chip Phase 3"
+    }
+  ],
+  "727.0-B-5 4.7.2": [
+    {
+      "level": "host-test",
+      "ref": "starcom/tests/unit/test_cfdp.cpp test_class2_forced_drops_reordering_and_zero_heap (ACK(EOF), ACK(Finished), duplicate Finished re-ACK)",
+      "date": "2026-12-28",
+      "by": "Rocket-Chip Phase 3"
+    }
+  ],
+  "727.0-B-5 4.10.1": [
+    {
+      "level": "host-test",
+      "ref": "starcom/tests/unit/test_cfdp.cpp test_class2_timer_limits (Inactivity monitor)",
+      "date": "2026-12-28",
+      "by": "Rocket-Chip Phase 3"
+    }
+  ],
+  "727.0-B-5 5.2.2": [
+    {
+      "level": "host-test",
+      "ref": "starcom/tests/unit/test_cfdp.cpp test_eof_finished_and_filestore_codecs",
+      "date": "2026-12-28",
+      "by": "Rocket-Chip Phase 3"
+    }
+  ],
+  "727.0-B-5 5.2.3": [
+    {
+      "level": "host-test",
+      "ref": "starcom/tests/unit/test_cfdp.cpp test_eof_finished_and_filestore_codecs",
+      "date": "2026-12-28",
+      "by": "Rocket-Chip Phase 3"
+    }
+  ],
+  "727.0-B-5 5.2.4": [
+    {
+      "level": "host-test",
+      "ref": "starcom/tests/unit/test_cfdp.cpp test_ack_and_nak_table58_table510_codecs (Table 5-8 subtype 0000 EOF / 0001 Finished)",
+      "date": "2026-12-28",
+      "by": "Rocket-Chip Phase 3"
+    }
+  ],
+  "727.0-B-5 5.2.5": [
+    {
+      "level": "host-test",
+      "ref": "starcom/tests/unit/test_cfdp.cpp test_header_and_metadata_codecs",
+      "date": "2026-12-28",
+      "by": "Rocket-Chip Phase 3"
+    }
+  ],
+  "727.0-B-5 5.2.6": [
+    {
+      "level": "host-test",
+      "ref": "starcom/tests/unit/test_cfdp.cpp test_ack_and_nak_table58_table510_codecs (Tables 5-10/5-11 NAK & Segment Requests)",
+      "date": "2026-12-28",
+      "by": "Rocket-Chip Phase 3"
+    }
+  ],
+  "727.0-B-5 5.3": [
+    {
+      "level": "host-test",
+      "ref": "starcom/tests/unit/test_cfdp.cpp test_file_data_and_crc_tamper",
+      "date": "2026-12-28",
+      "by": "Rocket-Chip Phase 3"
+    }
   ]
 }

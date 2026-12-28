@@ -41,11 +41,12 @@ inline constexpr starcom::ccsds::Apid kNavApid{0x001};
 inline constexpr starcom::ccsds::Apid kDiagApid{0x002};
 inline constexpr starcom::ccsds::Apid kCmdApid{0x003};
 inline constexpr starcom::ccsds::Apid kCmdAckApid{0x006};
+inline constexpr starcom::ccsds::Apid kCfdpApid{0x01F};
 // 133.0-B-2 §4.1.3.4.3.4: Packet Sequence Count is continuous modulo 16384.
 inline constexpr std::uint16_t kSpaceSeqMask = starcom::ccsds::kSpacePacketSeqMask;
 
-// Bounded managed Space Packet endpoint capacity (Nav, Cmd, CmdAck + Diag room).
-inline constexpr std::size_t kProxSpPathCap = 4U;
+// Bounded managed Space Packet endpoint capacity (Nav, Diag, Cmd, CmdAck, CFDP).
+inline constexpr std::size_t kProxSpPathCap = 5U;
 
 // 211.0-B-6 DLL-167 per-modem V-3 Maximum_Frame_Length (C5 / §4.3).
 inline constexpr std::uint16_t kLoRaMaxFrameLength = 248U;

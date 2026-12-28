@@ -49,6 +49,7 @@ add_library(starcom STATIC
   src/cfdp/checksum.cpp
   src/cfdp/pdu.cpp
   src/cfdp/entity.cpp
+  src/cfdp/class2.cpp
 )
 add_library(Starcom::starcom ALIAS starcom)
 
