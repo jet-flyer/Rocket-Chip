@@ -75,17 +75,6 @@ Moved from RC board. CCSDS 355.0 for the Rocket profile — frame auth, not CFDP
 
 ---
 
-## CFDP post-mission offload (ACTIVE / NEXT) (2026-08-27; updated 2026-12-24)
-
-Owner-approved (`docs/plans/active/LOGGING_REWORK_PLAN_2026-12-24.md`, Phase 6). **CCSDS 727.0-B-5** file delivery with end-to-end file checksum and filestore requests — data offload after a mission, not live TM. Rides in Space Packet user data (`APID 0x01F`). Own zero-heap, sans-I/O stack module (`starcom::cfdp`) above `starcom::ccsds`.
-
-- **In progress (Logging Rework Phase 6):** Class 1 (Unacknowledged) + Transaction Closure (`Finished` PDU Table 5-7, spec-correct `0x40` closure-requested bit, mandatory PDU CRC-16 `CFDP-1S-06`, modular + null checksum `CFDP-1S-25`, Filestore Delete `§3.2.15`), verified against Annex A PICS (`CFDP_PICS.md` + Master `PICS.md` + `CONFORMANCE.md` + Navigator `SHALL_MATRIX.md`) and `cfdp-py` host interop for USB offload.
-- **Queued immediately after Logging Rework:** **Class 2 (`727.0-B-5 §4.6.4` Acknowledged Mode — NAK segment retransmissions, EOF/Finished ACKs, inactivity timers)** over Proximity-1 FSK/LoRa RF, reusing the same `starcom::cfdp` PDU/checksum/filestore layer and RocketChip's `O(1)` `LogStore::read_session(id, offset, span)` virtual-file view.
-
-Magenta 722.1-M-2 (CFDP Unitdata Transfer Layers) remains draft guidance (`DRAFT RECOMMENDED PRACTICE`, UNVERIFIED as final). Green Book `720.1-G-4` provides informative operational flows.
-
----
-
 ## Magenta Books triage (REFERENCE) (2026-10-03)
 
 CCSDS A02.1-Y-4 6.1.4.3 (p. 6-5) calls a Magenta Book "a full-fledged specification at a peer level with Recommended Standards (Blue Books)" but "typically not directly implementable for interoperability or cross support". Its Statement of Intent is not identical to Blue: it adds "more descriptive in nature ... general guidance" and drops Blue's "following understandings" bullets. Where a Magenta Book uses shall, it defines it as "binding and verifiable", same as Blue. 211.0-B-6 lists 320.0-M-7 among provisions that "constitute provisions of this document".
