@@ -9,6 +9,7 @@
 // ALWAYS-ON block: T=0 preconditions for soak procedures
 // -------------------------------------------------------------------
 
+#include "hardware/structs/accessctrl.h"
 #include "rocketchip/version.h"
 #include "rocketchip/job.h"
 #include "drivers/spi_bus.h"
@@ -209,10 +210,12 @@ static void dump_station_section() {
     }
     rc::rc_log("  cmd_pending=%s\n",
            AO_Telemetry_is_cmd_pending() ? "YES" : "NO");
+    best_gps_fix_t best{};
+    const bool best_valid = core1_read_best_gps_fix(&best);
     rc::rc_log("  station_gps: valid=%s sats=%u fix_type=%u\n",
-           g_bestGpsValid.load() ? "YES" : "NO",
-           (unsigned)g_bestGpsFix.satellites,
-           (unsigned)g_bestGpsFix.fix_type);
+           best_valid ? "YES" : "NO",
+           (unsigned)best.satellites,
+           (unsigned)best.fix_type);
 }
 
 static void dump_cmd_retry_stats() {
@@ -279,11 +282,20 @@ static void dump_sensors() {
     }
 }
 
+static void dump_accessctrl() {
+    rc::rc_log("[ACCESSCTRL] xip_main=0x%02lx xip_qmi=0x%02lx lock=0x%02lx core1_vtor=0x%08lx\n",
+               (unsigned long)accessctrl_hw->xip_main,
+               (unsigned long)accessctrl_hw->xip_qmi,
+               (unsigned long)accessctrl_hw->lock,
+               (unsigned long)g_core1VtorAddr.load(std::memory_order_acquire));
+}
+
 extern "C" __attribute__((used))
 void diag_stats_dump() {
     diag_stats_t0_preconditions();
     rc::rc_log("\n=== Diagnostic Stats ===\n");
     dump_msp();
+    dump_accessctrl();
     dump_core0_wcet();
     dump_ao_queues();
     dump_radio();

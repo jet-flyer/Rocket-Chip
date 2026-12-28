@@ -19,13 +19,15 @@
 // Core 1 Entry Point
 // ============================================================================
 
-// Launch target for multicore_launch_core1(). Sets up MPU stack guard,
-// registers as multicore lockout victim, waits for sensor phase signal,
+// Launch target for multicore_launch_core1(). Installs SRAM vector table,
+// locks ACCESSCTRL.xip_main/xip_qmi against Core 1 XIP fetches, sets up MPU
+// stack guard, signals g_core1LockoutReady, waits for sensor phase signal,
 // then enters the sensor loop (never returns).
-// WS2812: Core 1 writes orange/blue only during I2C pause. AO_LedEngine owns the rest.
 void core1_entry();
 
-// Best-GPS diagnostic (non-atomic). Mutator: core1_update_best_gps_fix. Flag is visibility only.
+// Best-GPS diagnostic snapshot. Single writer: core1_update_best_gps_fix().
+// Readers must use core1_read_best_gps_fix() (seqlock-protected snapshot).
+// g_bestGpsValid may also be cleared by station_fault_inject.cpp (DEV_MODE).
 struct best_gps_fix_t {
     int32_t lat_1e7;
     int32_t lon_1e7;
@@ -35,8 +37,11 @@ struct best_gps_fix_t {
     uint8_t fix_type;
 };
 
-extern best_gps_fix_t g_bestGpsFix;
 extern std::atomic<bool> g_bestGpsValid;
+
+// Copy a tear-free snapshot of the best GPS fix into *out.
+// Returns true iff a valid, consistent snapshot was read.
+bool core1_read_best_gps_fix(best_gps_fix_t* out);
 
 // I2C PA1010D snapshot when UART is the flight GPS. Not fused.
 struct i2c_gps_sidecar_t {

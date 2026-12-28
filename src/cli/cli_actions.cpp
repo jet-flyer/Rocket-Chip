@@ -536,6 +536,16 @@ void run_action(ActionId act) {
                 AO_Logger_dev_toggle_manual();
             }
             break;
+        case ActionId::kDebugCore1XipTrap:
+            if constexpr (!job::kRadioModeRx) {
+                if (!inject_allowed()) {
+                    break;
+                }
+            }
+            rc::rc_log("[ACCESSCTRL] Triggering Core 1 XIP read probe...\n");
+            g_core1XipTrapProbe.store(true, std::memory_order_release);
+            __sev();
+            break;
 #else
         case ActionId::kDebugSensors:
         case ActionId::kDebugI2cScan:

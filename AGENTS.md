@@ -56,7 +56,6 @@
 
 ## Architecture & Cross-Agent Coordination
 
-@docs/MULTICORE_RULES.md
 @AGENT_WHITEBOARD.md
 @COUNCIL_PROCESS.md
 @CROSS_AGENT_REVIEW.md

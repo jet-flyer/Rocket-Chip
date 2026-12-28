@@ -140,18 +140,18 @@ static bool write_and_verify_fs(icm20948_t* dev, uint8_t reg, uint8_t desired) {
     for (uint8_t i = 0; i < kFsWriteTries; i++) {
         uint8_t cfg = 0;
         if (!read_bank(dev, 2, reg, &cfg)) {
-            sleep_ms(kStepDelayMs);
+            busy_wait_ms(kStepDelayMs);
             continue;
         }
         cfg = static_cast<uint8_t>(
             (cfg & kFsSelMask) | static_cast<uint8_t>(desired << kFsSelShift));
         if (!write_bank(dev, 2, reg, cfg)) {
-            sleep_ms(kStepDelayMs);
+            busy_wait_ms(kStepDelayMs);
             continue;
         }
         // Cache can say bank 2 while the chip is not — force BANK_SEL.
         dev->current_bank = kUnknownBank;
-        sleep_ms(kStepDelayMs);
+        busy_wait_ms(kStepDelayMs);
         uint8_t got = 0;
         if (read_bank(dev, 2, reg, &got) && fs_sel_bits(got) == desired) {
             return true;
@@ -205,7 +205,7 @@ static bool enable_bypass(icm20948_t* dev) {
     if (!write_bank(dev, 0, bank0::kIntPinCfg, bit::kBypassEn)) {
         return false;
     }
-    sleep_ms(kStepDelayMs);
+    busy_wait_ms(kStepDelayMs);
     return true;
 }
 
@@ -213,7 +213,7 @@ static bool enable_bypass(icm20948_t* dev) {
 static bool set_mag_continuous() {
     (void)i2c_master_write_reg(kI2cAddrAk09916, ak::kCntl2, ak::kModePwrDown,
                                kXferUs);
-    sleep_ms(1);
+    busy_wait_ms(1);
     return i2c_master_write_reg(kI2cAddrAk09916, ak::kCntl2, ak::kModeCont100,
                                 kXferUs) == 0;
 }
@@ -225,7 +225,7 @@ static bool init_mag(icm20948_t* dev) {
     if (i2c_master_write_reg(kI2cAddrAk09916, ak::kCntl3, ak::kSrst, kXferUs) != 0) {
         return false;
     }
-    sleep_ms(kResetSettleMs);
+    busy_wait_ms(kResetSettleMs);
     bool found = false;
     for (uint8_t i = 0; i < kMagWiaTries; i++) {
         uint8_t wia = 0;
@@ -234,7 +234,7 @@ static bool init_mag(icm20948_t* dev) {
             found = true;
             break;
         }
-        sleep_ms(kStepDelayMs);
+        busy_wait_ms(kStepDelayMs);
     }
     if (!found) {
         return false;
@@ -264,7 +264,7 @@ static bool reset_and_wake(icm20948_t* dev) {
     if (!write_bank(dev, 0, bank0::kPwrMgmt1, bit::kClkselAuto)) {
         return false;
     }
-    sleep_ms(kWakeSettleMs);
+    busy_wait_ms(kWakeSettleMs);
     return write_bank(dev, 0, bank0::kPwrMgmt2, kPwrMgmt2On);
 }
 
@@ -460,7 +460,7 @@ static bool write_verify(icm20948_t* dev, uint8_t bank, uint8_t reg, uint8_t val
                 return true;
             }
         }
-        sleep_ms(kStepDelayMs);
+        busy_wait_ms(kStepDelayMs);
     }
     return false;
 }

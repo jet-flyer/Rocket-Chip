@@ -138,8 +138,8 @@ static_assert(sizeof(kPmtk2205HzSentence) - 1 == 17,
 //
 // Thread safety:
 //   - std::atomic head/tail with release on publish / acquire on consume.
-//     Payload stores/loads are ordered by those operations (MULTICORE_RULES:
-//     volatile is not a cross-core barrier; same shape as the sensor seqlock).
+//     Payload stores/loads are ordered by those operations (plain volatile
+//     is not a cross-core barrier on Cortex-M33; same shape as sensor seqlock).
 //   - lwGPS state (g_gps, g_data) only touched by Core 1 — no cross-core
 //     access on parser state
 //

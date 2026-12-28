@@ -274,14 +274,15 @@ static void print_flash_status() {
 }
 
 static void print_gps_status_boot() {
-    if (g_bestGpsValid.load(std::memory_order_acquire)) {
+    best_gps_fix_t best{};
+    if (core1_read_best_gps_fix(&best)) {
         rc::rc_log("  Best GPS: Fix=%u Sats=%u HDOP=%.2f\n",
-               g_bestGpsFix.fix_type, g_bestGpsFix.satellites,
-               (double)g_bestGpsFix.hdop);
+               best.fix_type, best.satellites,
+               (double)best.hdop);
         rc::rc_log("            %.7f, %.7f, %.1f m MSL\n",
-               g_bestGpsFix.lat_1e7 / kGpsCoordScale,
-               g_bestGpsFix.lon_1e7 / kGpsCoordScale,
-               (double)g_bestGpsFix.alt_msl_m);
+               best.lat_1e7 / kGpsCoordScale,
+               best.lon_1e7 / kGpsCoordScale,
+               (double)best.alt_msl_m);
     } else if (g_gpsInitialized.load(std::memory_order_acquire)) {
         rc::rc_log("  Best GPS: no fix acquired yet\n");
     }

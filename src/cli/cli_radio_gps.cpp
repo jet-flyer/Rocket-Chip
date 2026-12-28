@@ -337,13 +337,17 @@ void cmd_station_gps() {
     if (!inited) {
         return;
     }
+    best_gps_fix_t best{};
+    if (!core1_read_best_gps_fix(&best)) {
+        best = {};
+    }
     rc::rc_log("  Best fix=%u sats=%u hdop=%.1f\n",
-           g_bestGpsFix.fix_type, g_bestGpsFix.satellites,
-           static_cast<double>(g_bestGpsFix.hdop));
+           best.fix_type, best.satellites,
+           static_cast<double>(best.hdop));
     rc::rc_log("  Lat=%.7f Lon=%.7f Alt=%.1fm\n",
-           static_cast<double>(g_bestGpsFix.lat_1e7) / 1e7,
-           static_cast<double>(g_bestGpsFix.lon_1e7) / 1e7,
-           static_cast<double>(g_bestGpsFix.alt_msl_m));
+           static_cast<double>(best.lat_1e7) / 1e7,
+           static_cast<double>(best.lon_1e7) / 1e7,
+           static_cast<double>(best.alt_msl_m));
 }
 
 // Bearing station → vehicle, degrees 0-360.
@@ -366,8 +370,10 @@ static float bearing_deg(int32_t lat1_e7, int32_t lon1_e7,
 
 void cmd_station_distance() {
     if constexpr (!job::kRadioModeRx) { return; }
+    best_gps_fix_t best{};
     if (!g_gpsInitialized.load(std::memory_order_acquire) ||
-        g_bestGpsFix.fix_type < 2) {
+        !core1_read_best_gps_fix(&best) ||
+        best.fix_type < 2) {
         rc::rc_log("Distance: station GPS has no fix\n");
         return;
     }
@@ -389,9 +395,9 @@ void cmd_station_distance() {
         return;
     }
 
-    float dist = haversine_m(g_bestGpsFix.lat_1e7, g_bestGpsFix.lon_1e7,
+    float dist = haversine_m(best.lat_1e7, best.lon_1e7,
                              rx->telem.lat_1e7, rx->telem.lon_1e7);
-    float brg = bearing_deg(g_bestGpsFix.lat_1e7, g_bestGpsFix.lon_1e7,
+    float brg = bearing_deg(best.lat_1e7, best.lon_1e7,
                             rx->telem.lat_1e7, rx->telem.lon_1e7);
     rc::rc_log("Distance: %.0f m  Bearing: %.0f deg\n",
            static_cast<double>(dist), static_cast<double>(brg));

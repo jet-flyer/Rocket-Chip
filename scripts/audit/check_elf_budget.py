@@ -31,6 +31,7 @@ class ElfSize:
     data: int
     bss: int
     flash_binary_end: Optional[int] = None
+    sram_data_bytes: Optional[int] = None
 
     @property
     def flash_bytes(self) -> int:
@@ -38,7 +39,8 @@ class ElfSize:
 
     @property
     def sram_bytes(self) -> int:
-        return self.data + self.bss
+        data_term = self.sram_data_bytes if self.sram_data_bytes is not None else self.data
+        return data_term + self.bss
 
     @property
     def sram_pct(self) -> float:
@@ -94,22 +96,45 @@ def parse_size_output(text: str) -> List[ElfSize]:
     return rows
 
 
-def parse_flash_binary_end(nm_output: str) -> int:
-    """Extract the __flash_binary_end address from arm-none-eabi-nm output."""
+def parse_nm_layout(nm_output: str) -> Tuple[int, Optional[int]]:
+    """Extract (__flash_binary_end, __data_end__ - __data_start__) from nm output."""
+    flash_end: Optional[int] = None
+    data_start: Optional[int] = None
+    data_end: Optional[int] = None
     for raw in nm_output.splitlines():
         parts = raw.strip().split()
-        if len(parts) >= 3 and parts[2] == "__flash_binary_end":
+        if len(parts) < 3:
+            continue
+        sym = parts[2]
+        if sym in ("__flash_binary_end", "__data_start__", "__data_end__"):
             try:
-                return int(parts[0], 16)
+                val = int(parts[0], 16)
             except ValueError as exc:
-                raise ValueError(
-                    f"Malformed __flash_binary_end address in line: {raw!r}"
-                ) from exc
-    raise ValueError("Symbol '__flash_binary_end' not found in nm output.")
+                raise ValueError(f"Malformed {sym} address in line: {raw!r}") from exc
+            if sym == "__flash_binary_end":
+                flash_end = val
+            elif sym == "__data_start__":
+                data_start = val
+            elif sym == "__data_end__":
+                data_end = val
+    if flash_end is None:
+        raise ValueError("Symbol '__flash_binary_end' not found in nm output.")
+    sram_data = (
+        (data_end - data_start)
+        if (data_start is not None and data_end is not None and data_end >= data_start)
+        else None
+    )
+    return flash_end, sram_data
 
 
-def run_nm_flash_end(nm_bin: str, elf: Path) -> int:
-    """Run arm-none-eabi-nm on one ELF and return __flash_binary_end."""
+def parse_flash_binary_end(nm_output: str) -> int:
+    """Extract the __flash_binary_end address from arm-none-eabi-nm output."""
+    flash_end, _ = parse_nm_layout(nm_output)
+    return flash_end
+
+
+def run_nm_layout(nm_bin: str, elf: Path) -> Tuple[int, Optional[int]]:
+    """Run arm-none-eabi-nm on one ELF and return (flash_end, sram_data_bytes)."""
     if not elf.is_file():
         raise FileNotFoundError(f"ELF not found: {elf}")
     proc = subprocess.run(
@@ -123,7 +148,7 @@ def run_nm_flash_end(nm_bin: str, elf: Path) -> int:
     if proc.returncode != 0:
         err = proc.stderr.strip() or proc.stdout.strip()
         raise RuntimeError(f"arm-none-eabi-nm failed on {elf}: {err}")
-    return parse_flash_binary_end(proc.stdout)
+    return parse_nm_layout(proc.stdout)
 
 
 def evaluate_sizes(
@@ -160,11 +185,12 @@ def evaluate_sizes(
             )
             if log_overlap:
                 end_note += " [OVERLAPS kFlashLogStart!]"
+        data_disp = row.sram_data_bytes if row.sram_data_bytes is not None else row.data
         lines.append(
             f"[{tag}] {row.filename}: "
             f"Flash={row.flash_bytes / 1024.0:.1f} KiB ({row.flash_pct:.1f}% of 4 MiB)  "
             f"SRAM={row.sram_bytes / 1024.0:.1f} KiB ({row.sram_pct:.1f}% of 520 KiB; "
-            f"text={row.text} data={row.data} bss={row.bss}){end_note}"
+            f"text={row.text} data={data_disp} bss={row.bss}){end_note}"
         )
     return ok, lines
 
@@ -219,16 +245,19 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             raise ValueError(
                 f"Expected {len(args.elfs)} size rows, got {len(parsed)}"
             )
-        rows = [
-            ElfSize(
-                filename=row.filename,
-                text=row.text,
-                data=row.data,
-                bss=row.bss,
-                flash_binary_end=run_nm_flash_end(nm_bin, elf),
+        rows = []
+        for row, elf in zip(parsed, args.elfs):
+            flash_end, sram_data = run_nm_layout(nm_bin, elf)
+            rows.append(
+                ElfSize(
+                    filename=row.filename,
+                    text=row.text,
+                    data=row.data,
+                    bss=row.bss,
+                    flash_binary_end=flash_end,
+                    sram_data_bytes=sram_data,
+                )
             )
-            for row, elf in zip(parsed, args.elfs)
-        ]
     except (FileNotFoundError, RuntimeError, ValueError) as exc:
         print(f"check_elf_budget: ERROR: {exc}", file=sys.stderr)
         return 1

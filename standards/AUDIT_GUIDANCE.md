@@ -248,7 +248,7 @@ Project: Aspirational. Pico SDK and QP/C provide some assertion infrastructure (
 
 **Rule 6.** *"Declare all data objects at the smallest possible level of scope."*
 
-Project: Complies. Globals are file-scope `static` where possible; minimal use of namespace-scope mutable globals. Cross-core globals (e.g., `g_bestGpsFix`) are intentional and documented in `docs/MULTICORE_RULES.md`.
+Project: Complies. Globals are file-scope `static` where possible; minimal use of namespace-scope mutable globals. Cross-core globals (e.g., `g_sensorSeqlock`, `g_bestGpsFix` via `core1_read_best_gps_fix()`) are intentional and documented in `docs/AO_ARCHITECTURE.md`.
 
 **Rule 7.** *"Each calling function must check the return value of nonvoid functions, and each called function must check the validity of all parameters provided by the caller."*
 
@@ -306,7 +306,7 @@ FAIL: an error return that just propagates upward with no caller actually handli
 
 **Rule K5: Backup paths (watchdog, PIO WDT) are exercised in every safety-critical sequence.**
 
-Grep: `watchdog_update()` calls in main loop and Core 1 loop. PIO watchdog (if active per `docs/MULTICORE_RULES.md`) should be kicked by the same paths.
+Grep: `watchdog_update()` calls in main loop and Core 1 loop. PIO watchdog (if active per `docs/hardware/PIO_BUDGET.md`) should be kicked by the same paths.
 
 PASS: `watchdog_update()` called every iteration of Core 1's sensor loop at ~1kHz; documented 5s timeout per IVP-30.
 

@@ -162,12 +162,18 @@ const char* flight_phase_name(FlightPhase phase) {
 // "uninitialized" case (we don't know what phase we're in yet).
 static volatile uint32_t g_phaseObservablePair = 0xFFFFFFFFU;
 
+#ifndef ROCKETCHIP_HOST_TEST
+__attribute__((section(".time_critical.core1")))
+#endif
 void flight_phase_observable_set(FlightPhase phase) {
     const uint8_t p = static_cast<uint8_t>(phase);
     const uint8_t cp = static_cast<uint8_t>(~p);
     g_phaseObservablePair = (static_cast<uint32_t>(cp) << 8) | p;
 }
 
+#ifndef ROCKETCHIP_HOST_TEST
+__attribute__((section(".time_critical.core1")))
+#endif
 FlightPhase flight_phase_observable_get() {
     const uint32_t raw = g_phaseObservablePair;
     const uint8_t p = static_cast<uint8_t>(raw & 0xFFU);

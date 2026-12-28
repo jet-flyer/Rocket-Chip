@@ -365,6 +365,7 @@ src/safety/pio_watchdog.cpp
 src/safety/pio_watchdog.h
 pio/heartbeat_watchdog.pio
 CMakeLists.txt
+cmake/memmap_core1_sram.ld
 # CMakePresets.json is a configure input. No build reads it as a compiled
 # file, so scf_graph.py reports it STALE (NOT BUILT).
 CMakePresets.json

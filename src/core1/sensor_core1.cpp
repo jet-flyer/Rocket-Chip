@@ -14,11 +14,8 @@
 #include "safety/crash_record.h"
 #include "pico/stdlib.h"
 #include "pico/time.h"
-#include "pico/multicore.h"
 #include "hardware/sync.h"
 #include "hardware/structs/mpu.h"
-#include "drivers/ws2812_status.h"
-#include "drivers/status_led.h"
 #include "drivers/i2c_master.h"
 #include "drivers/icm20948.h"
 #include "drivers/icm20948_fs.h"
@@ -70,7 +67,8 @@ static constexpr uint32_t kGpsStalenessTimeoutUs = 10000000;    // 10s
 // Cross-Core Globals (written by Core 1, read by Core 0)
 // ============================================================================
 
-best_gps_fix_t g_bestGpsFix = {};
+static best_gps_fix_t g_bestGpsFix = {};
+static std::atomic<uint32_t> g_bestGpsSeq{0};
 std::atomic<bool> g_bestGpsValid{false};
 i2c_gps_sidecar_t g_i2cGpsSidecar = {};
 static uint32_t g_imuZeroRejectCount = 0;
@@ -429,6 +427,7 @@ static void core1_read_baro(shared_sensor_data_t* local_data) {
 
 // Update best-fix diagnostic when satellite count or HDOP improves.
 // Public (sensor_core1.h) — shared with station idle-bridge tick (IVP-141).
+// Protected by g_bestGpsSeq seqlock so Core 0 CLI/diag reads are tear-free.
 void core1_update_best_gps_fix(const shared_sensor_data_t* local_data) {
     if (local_data->gps_valid && local_data->gps_fix_type >= 2) {
         bool better = !g_bestGpsValid.load(std::memory_order_relaxed)
@@ -437,15 +436,44 @@ void core1_update_best_gps_fix(const shared_sensor_data_t* local_data) {
                           local_data->gps_hdop > 0.0F &&
                           local_data->gps_hdop < g_bestGpsFix.hdop);
         if (better) {
+            const uint32_t seq = g_bestGpsSeq.load(std::memory_order_relaxed);
+            g_bestGpsSeq.store(seq + 1U, std::memory_order_release);
+            __dmb();
             g_bestGpsFix.lat_1e7     = local_data->gps_lat_1e7;
             g_bestGpsFix.lon_1e7     = local_data->gps_lon_1e7;
             g_bestGpsFix.alt_msl_m   = local_data->gps_alt_msl_m;
             g_bestGpsFix.hdop        = local_data->gps_hdop;
             g_bestGpsFix.satellites  = local_data->gps_satellites;
             g_bestGpsFix.fix_type    = local_data->gps_fix_type;
+            __dmb();
+            g_bestGpsSeq.store(seq + 2U, std::memory_order_release);
             g_bestGpsValid.store(true, std::memory_order_release);
         }
     }
+}
+
+bool core1_read_best_gps_fix(best_gps_fix_t* out) {
+    if (out == nullptr || !g_bestGpsValid.load(std::memory_order_acquire)) {
+        return false;
+    }
+    for (uint32_t attempt = 0U; attempt < kSeqlockMaxRetries; ++attempt) {
+        const uint32_t seq1 = g_bestGpsSeq.load(std::memory_order_acquire);
+        if ((seq1 & 1U) != 0U) {
+            continue;
+        }
+        __dmb();
+        const best_gps_fix_t snap = g_bestGpsFix;
+        __dmb();
+        const uint32_t seq2 = g_bestGpsSeq.load(std::memory_order_acquire);
+        if (seq1 == seq2) {
+            if (!g_bestGpsValid.load(std::memory_order_acquire)) {
+                return false;
+            }
+            *out = snap;
+            return true;
+        }
+    }
+    return false;
 }
 
 // GPS UART staleness watchdog. After 10 s with no valid parse, request a
@@ -634,37 +662,51 @@ void core1_accept_i2c_gps(shared_sensor_data_t* local_data, bool count_read) {
 // if the caller should skip the rest of the loop iteration (continue).
 static bool core1_check_pause_and_reload(calibration_store_t* local_cal) {
     if (g_calReloadPending.load(std::memory_order_acquire)) {
-        calibration_load_into(local_cal);
+        if (g_core1CalStagingValid.load(std::memory_order_acquire)) {
+            *local_cal = g_core1CalStaging;
+        }
         g_calReloadPending.store(false, std::memory_order_release);
     }
 
     if (g_core1PauseI2C.load(std::memory_order_acquire)) {
         g_core1I2CPaused.store(true, std::memory_order_release);
-        status_led_set_mode(WS2812_MODE_SOLID, kColorOrange);
-        status_led_update();
         while (g_core1PauseI2C.load(std::memory_order_acquire)) {
-            sleep_ms(1);
+            busy_wait_ms(1);
         }
         g_core1I2CPaused.store(false, std::memory_order_release);
-        status_led_set_mode(WS2812_MODE_SOLID, kColorBlue);
-        status_led_update();
         return true;
     }
     return false;
 }
 
-// Load calibration from flash, or set identity defaults if unavailable.
+// Copy initial calibration from Core 0 SRAM staging, or set identity defaults.
 static void core1_load_cal_or_defaults(calibration_store_t* local_cal) {
-    if (!calibration_load_into(local_cal)) {
-        memset(local_cal, 0, sizeof(*local_cal));
-        local_cal->accel.scale.x = 1.0F;
-        local_cal->accel.scale.y = 1.0F;
-        local_cal->accel.scale.z = 1.0F;
-        local_cal->board_rotation.m[0 * rc::kDcmRows + 0] = 1.0F;
-        local_cal->board_rotation.m[1 * rc::kDcmRows + 1] = 1.0F;
-        local_cal->board_rotation.m[2 * rc::kDcmRows + 2] = 1.0F;
+    if (g_core1CalStagingValid.load(std::memory_order_acquire)) {
+        *local_cal = g_core1CalStaging;
+        return;
+    }
+    memset(local_cal, 0, sizeof(*local_cal));
+    local_cal->accel.scale.x = 1.0F;
+    local_cal->accel.scale.y = 1.0F;
+    local_cal->accel.scale.z = 1.0F;
+    local_cal->board_rotation.m[0 * rc::kDcmRows + 0] = 1.0F;
+    local_cal->board_rotation.m[1 * rc::kDcmRows + 1] = 1.0F;
+    local_cal->board_rotation.m[2 * rc::kDcmRows + 2] = 1.0F;
+}
+
+#if defined(ROCKETCHIP_DEV_MODE)
+// DEV_MODE positive-control probe: triggers an intentional XIP_BASE read from
+// Core 1 to verify ACCESSCTRL.xip_main.CORE1 = 0 shoots it down in hardware.
+static void core1_check_xip_trap_probe() {
+    if (g_core1XipTrapProbe.load(std::memory_order_acquire)) {
+        g_core1XipTrapProbe.store(false, std::memory_order_release);
+        const volatile uint32_t* xip_probe =
+            reinterpret_cast<const volatile uint32_t*>(XIP_BASE);
+        const uint32_t val = *xip_probe;
+        (void)val;
     }
 }
+#endif
 
 // Per-sensor rate dividers and consecutive-failure counter shared across
 // every iteration of the Core 1 sensor loop. Extracted so core1_sensor_loop
@@ -732,6 +774,10 @@ static void core1_sensor_loop() {
         uint32_t cycle_start_us = time_us_32();
         loop_count++;
 
+#if defined(ROCKETCHIP_DEV_MODE)
+        core1_check_xip_trap_probe();
+#endif
+
         if (!core1_check_pause_and_reload(&local_cal)) {
             core1_sensor_pass(&local_data, &local_cal, &cyc);
 
@@ -740,7 +786,7 @@ static void core1_sensor_loop() {
             seqlock_write(&g_sensorSeqlock, &local_data);
 
             // PIO heartbeat watchdog monitors both cores via FIFO feed from Core 0.
-            // WS2812: pause path above writes orange/blue; AO_LedEngine owns the rest.
+            // AO_LedEngine on Core 0 owns the WS2812 chain exclusively.
 
             uint32_t elapsed = time_us_32() - cycle_start_us;
             if (elapsed < kCore1TargetCycleUs) {
@@ -757,9 +803,12 @@ static void core1_sensor_loop() {
 void core1_entry() {
     mpu_setup_stack_guard(reinterpret_cast<uintptr_t>(&__StackOneBottom));
 
-    // Always register as lockout victim -- flash_safe_execute() needs this
-    // even in station/relay mode (calibration storage init uses flash).
-    multicore_lockout_victim_init();
+    // Stage 2B (all roles): relocate Core 1 VTOR to SRAM and hardware-lock
+    // Core 1 out of XIP_MAIN/QMI/CTRL/AUX via ACCESSCTRL before signaling
+    // readiness to Core 0 (PICO_FLASH_ASSUME_CORE1_SAFE=1).
+    g_core1VtorAddr.store(core1_install_sram_vector_table(),
+                          std::memory_order_release);
+    core1_lock_xip_accessctrl();
     g_core1LockoutReady.store(true, std::memory_order_release);
 
     // Wait for Core 0 to signal sensor phase start.
@@ -786,7 +835,7 @@ void core1_entry() {
             if (g_startSensorPhase.load(std::memory_order_acquire)) {
                 break;
             }
-            sleep_ms(kCore1BootWaitTickMs);
+            busy_wait_ms(kCore1BootWaitTickMs);
         }
         if (!g_startSensorPhase.load(std::memory_order_acquire)) {
             // Timeout — Core 0 didn't signal sensor phase start in 10 s.
@@ -799,9 +848,12 @@ void core1_entry() {
     } else {
         // Station/Relay: Holzmann scheduler exemption. Statically provable
         // non-terminating: the flag is never set on these roles, by
-        // construction in their init paths.
+        // construction in their init paths. Runs in SRAM with XIP locked out.
         while (!g_startSensorPhase.load(std::memory_order_acquire)) {
-            sleep_ms(10);
+#if defined(ROCKETCHIP_DEV_MODE)
+            core1_check_xip_trap_probe();
+#endif
+            __wfe();
         }
     }
 

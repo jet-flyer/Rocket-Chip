@@ -145,6 +145,18 @@
  *   bash tools/spin/run_stage_o_ao_spin.sh
  */
 
+/* Stage 2B update (2026-12-27):
+ *   Core 1 now executes 100% from SRAM (`cmake/memmap_core1_sram.ld`, gated
+ *   by `scripts/audit/check_core1_no_xip.py`) with dedicated 512B-aligned SRAM
+ *   VTOR, `ACCESSCTRL.{xip_main,xip_ctrl,xip_qmi,xip_aux}.CORE1 = 0` +
+ *   `LOCK.CORE1 = 1` across all roles, and `PICO_FLASH_ASSUME_CORE1_SAFE = 1`.
+ *   Empirical Feather A2 A/B test proved `TargetNorFlashBackend` runs zero
+ *   `core1_i2c_pause()` / `i2c_master_reset()` with 0 I2C/IMU/baro errors across
+ *   179 sector erases and 213 page programs. This Promela model retains the
+ *   pre-Stage-2B R-17 cooperative-pause model for `cal_ui_wizard` / `flash_scratch`
+ *   callsites and verifies `p_erase_only_in_idle` and `p_no_flash_in_armed`.
+ */
+
 /* =============================================================
  * Constants
  * ============================================================= */

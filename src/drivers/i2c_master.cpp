@@ -273,9 +273,9 @@ static void clock_sda_stuck() {
             return;
         }
         drive_low(kI2cMasterSclPin);
-        sleep_us(kRecoverPulseUs);
+        busy_wait_us(kRecoverPulseUs);
         release_line(kI2cMasterSclPin);
-        sleep_us(kRecoverPulseUs);
+        busy_wait_us(kRecoverPulseUs);
     }
 }
 
@@ -286,13 +286,13 @@ static void clock_sda_stuck() {
 // (UM10204 §3.1.4), and the single SCL pulse avoids a void START+STOP (§3.1.10).
 static void bitbang_stop() {
     drive_low(kI2cMasterSdaPin);
-    sleep_us(kRecoverPulseUs);
+    busy_wait_us(kRecoverPulseUs);
     drive_low(kI2cMasterSclPin);
-    sleep_us(kRecoverPulseUs);
+    busy_wait_us(kRecoverPulseUs);
     release_line(kI2cMasterSclPin);
-    sleep_us(kRecoverPulseUs);
+    busy_wait_us(kRecoverPulseUs);
     release_line(kI2cMasterSdaPin);
-    sleep_us(kRecoverPulseUs);
+    busy_wait_us(kRecoverPulseUs);
 }
 
 static void wait_abort_clear() {
@@ -694,7 +694,7 @@ void i2c_master_abort_and_idle() {
     join_async();
     abort_controller();
     sio_pads();
-    sleep_us(kRecoverPulseUs);
+    busy_wait_us(kRecoverPulseUs);
     const bool sda_low = !gpio_get(kI2cMasterSdaPin);
     const bool scl_high = gpio_get(kI2cMasterSclPin);
     if (sda_low && scl_high) {
@@ -719,7 +719,7 @@ static int on_timeout() {
         return PICO_ERROR_TIMEOUT;
     }
     sio_pads();
-    sleep_us(kRecoverPulseUs);
+    busy_wait_us(kRecoverPulseUs);
     const bool sda_low = !gpio_get(kI2cMasterSdaPin);
     const bool scl_high = gpio_get(kI2cMasterSclPin);
     if (sda_low && scl_high) {
@@ -874,7 +874,7 @@ bool i2c_master_init() {
     }
     recursive_mutex_init(&g_busMutex);
     sio_pads();
-    sleep_us(kRecoverPulseUs);
+    busy_wait_us(kRecoverPulseUs);
     const bool sda_low = !gpio_get(kI2cMasterSdaPin);
     const bool scl_high = gpio_get(kI2cMasterSclPin);
     if (sda_low && scl_high) {

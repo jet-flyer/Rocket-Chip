@@ -86,6 +86,11 @@ public:
     }
 
     // Producer (Core 1): non-blocking push. Returns false and increments drops on full.
+    // Stage 2B: pinned to SRAM (.time_critical.core1) so COMDAT deduplication
+    // with Core 0 TUs never leaves Core 1's push() in XIP flash.
+#ifndef ROCKETCHIP_HOST_TEST
+    __attribute__((section(".time_critical.core1")))
+#endif
     bool push(const T& item) noexcept {
         const uint32_t h = head_.load(std::memory_order_relaxed);
         const uint32_t next_h = (h + 1U) & static_cast<uint32_t>(kMask);

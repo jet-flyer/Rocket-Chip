@@ -1,7 +1,7 @@
 # Active Object Architecture
 
 **Status:** Active — update as modules are extracted
-**Last Updated:** 2026-12-27 (Phase 1 stand-in pyro retirement sync)
+**Last Updated:** 2026-12-27 (Phase 2 RP2350 Stage 2B Core 1 SRAM + `ACCESSCTRL` sync)
 **Council Reviewed:** 2026-04-04 (5 personas: ArduPilot, JPL, Professor, Student, Hobbyist)
 **Plan:** `.claude/plans/idempotent-cooking-metcalfe.md`
 
@@ -39,7 +39,7 @@ RocketChip uses the QP/C QV cooperative scheduler for event-driven subsystem man
 |--------|------|-----------|----------|------|
 | eskf_runner | `src/fusion/eskf_runner.cpp` | `eskf_runner_tick()`, `eskf_runner_get_*()` | Idle bridge (200Hz effective) | ESKF, Mahony, ConfidenceGate, bench stats, epoch, state buffer |
 | health_monitor | `src/safety/health_monitor.cpp` | `health_monitor_tick()`, `health_monitor_get_state()` | AO_HealthMonitor (10Hz) | 2-bit health state, sliding windows, fault latch, Go/No-Go |
-| sensor_core1 | `src/core1/sensor_core1.cpp` | `core1_entry()` | main.cpp (multicore_launch) | Core 1 sensor loop, seqlock write, IMU/baro/GPS reads |
+| sensor_core1 | `src/core1/sensor_core1.cpp` | `core1_entry()` | main.cpp (multicore_launch) | Core 1 SRAM sensor loop (`cmake/memmap_core1_sram.ld`), dedicated 512B-aligned SRAM VTOR, `ACCESSCTRL.{xip_main,xip_ctrl,xip_qmi,xip_aux}.CORE1=0` + `LOCK.CORE1=1` (all roles), SRAM calibration copy from `g_core1CalStaging`, seqlock write, IMU/baro/GPS reads |
 | sensor_seqlock | `include/rocketchip/sensor_seqlock.h` | `seqlock_read()`, `seqlock_write()`, types | sensor_core1 (write), eskf_runner + AOs (read) | shared_sensor_data_t, cross-core atomics |
 | led_patterns | `include/rocketchip/led_patterns.h` | Pattern constants, LedLayer enum | AO_LedEngine, rc_os.cpp, flight_actions.h | kCalNeo*, kRxNeo*, kFdNeo* constants |
 | cal_hooks | `src/calibration/cal_hooks.cpp` | `cal_pre_hook()`, `cal_post_hook()` | rc_os.cpp callbacks | Cross-core I2C pause/resume, mag read |
@@ -287,6 +287,14 @@ Originally a module called from FD at 10Hz (Council A2). Promoted to standalone 
 
 ### Read-Only Accessor Pattern (Council A6)
 All module/AO public APIs that return `const*` to internal state are safe under QV cooperative scheduling (single-threaded Core 0). If the project ever migrates to QK preemptive scheduling, these accessors become data races and must be replaced with event-based request/reply or protected with critical sections. Each header documents which functions are read-only accessors.
+
+### Core 1 Stage 2B SRAM & `ACCESSCTRL` Contract (All Roles, 2026-12-27)
+Core 1 executes 100% from SRAM across all roles (Vehicle, Station, Relay, Tiny) via the OEM-derived linker script `cmake/memmap_core1_sram.ld` and `.time_critical.core1` annotations, enforced fail-closed at link time by `scripts/audit/check_core1_no_xip.py` (pre-commit Gate 4):
+
+- **Zero XIP / Zero PSRAM:** Core 1 must never call `printf()`, `rc_log()`, `sleep_ms()`, `alarm_pool`, `status_led_*`, or flash reads (all live in XIP flash). Use `busy_wait_us()` / `busy_wait_ms()` / `__wfe()`, C++20 acquire/release atomics (`sensor_seqlock.h`, `raw_sample_ring.h`), and Core 0 SRAM staging (`g_core1CalStaging`) for calibration.
+- **Dedicated SRAM VTOR & Hardware XIP Lockout:** Inside `core1_entry()`, Core 1 installs its 512-byte-aligned SRAM vector table (`g_core1VectorTable` -> SRAM `core1_fault_handler()`), clears `ACCESSCTRL.{xip_main,xip_ctrl,xip_qmi,xip_aux}.CORE1 = 0`, and sets `ACCESSCTRL.lock.CORE1 = 1` using the RP2350 `0xACCE0000` write password (`docs/hardware/datasheets/rp2350-datasheet.pdf` §10.6, p. 824) before signaling `g_core1LockoutReady`.
+- **Concurrent Flash Ops (`PICO_FLASH_ASSUME_CORE1_SAFE = 1`):** Core 0 `flash_safe_execute()` uses IRQ-only mode without SDK multicore lockout. `TargetNorFlashBackend` writes and erases NOR pages while Core 1 runs I2C concurrently (empirically verified on Feather A2: 0 IMU/baro/GPS errors across 179 sector erases and 213 page programs). Core 1 still owns I2C exclusively during sensor phase; Core 0 CLI calibration / reboot park use `core1_i2c_pause()` / `core1_i2c_resume()`.
+- **Core 1 Fault Reset:** Because RP2350 `AIRCR.SYSRESETREQ` on Core 1 only resets Core 1, `core1_fault_handler()` triggers a chip-wide reset on ground (`kIdle`) via `PSM_WDSEL` + `WATCHDOG_CTRL_TRIGGER` from SRAM (matching OEM Pico SDK `hardware_watchdog/watchdog.c:53-70`).
 
 ---
 

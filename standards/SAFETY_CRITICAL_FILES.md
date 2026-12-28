@@ -339,7 +339,8 @@ Boot order, Core 1 launch, QF tick, QV scheduler, watchdog, build logic, and all
 | `src/safety/pio_watchdog.cpp` | PIO heartbeat watchdog | H5 | safety-critical | 1 | `src/safety/pio_watchdog.cpp:48` |
 | `src/safety/pio_watchdog.h` | interface | H5 | safety-critical | 1 | `src/safety/pio_watchdog.h:20` |
 | `pio/heartbeat_watchdog.pio` | watchdog PIO program | H5 | safety-critical | 1 | `pio/heartbeat_watchdog.pio:25` |
-| `CMakeLists.txt` | build logic: source list, DEV_MODE option (default ON) | H5, H3 | safety-critical | 1 | `CMakeLists.txt:14: option(ROCKETCHIP_DEV_MODE` default ON |
+| `CMakeLists.txt` | build logic: source list, DEV_MODE option (default ON), `PICO_FLASH_ASSUME_CORE1_SAFE=1` | H5, H3 | safety-critical | 1 | `CMakeLists.txt:14`, `CMakeLists.txt:421` |
+| `cmake/memmap_core1_sram.ld` | Stage 2B RP2350 linker script placing Core 1 code and `.rodata` in SRAM (all roles; enforced by `check_core1_no_xip.py`) | H5 | safety-critical | 1 | `CMakeLists.txt` `pico_set_linker_script` |
 | `CMakePresets.json` | flight presets (do not set DEV_MODE; they inherit the CMake default) | H5 | safety-critical | 1 | `CMakePresets.json:6: "name": "vehicle-flight"` |
 | `src/diag/tick_skip.cpp` | tick skip counting used by the QF tick | H5 | safety-critical | 1 | included by `qf_tick.h:20` |
 | `src/diag/tick_skip.h` | interface | H5 | safety-critical | 1 | `src/diag/qf_tick.h:20` |
@@ -371,7 +372,7 @@ Boot order, Core 1 launch, QF tick, QV scheduler, watchdog, build logic, and all
 | `starcom/adapters/rp2350/CMakeLists.txt` | Build logic for the RP2350 adapters | H5 | safety-critical | 1 | regen input of both builds |
 | `starcom/cmake/CompilerWarnings.cmake` | Compile flags of the Starcom library | H5 | safety-critical | 1 | regen input of both builds |
 
-`include/rocketchip/linker_symbols.h` is removed from this tier. There is no linker script in the repo. The build uses the SDK default memmap. That header only names toolchain symbols.
+`include/rocketchip/linker_symbols.h` only names toolchain symbols (not executable code); the Stage 2B Core 1 SRAM linker script `cmake/memmap_core1_sram.ld` is tracked in Tier 3 above.
 
 `lib/qep/LICENSE.txt` is a license file, not compiled, and is not listed.
 

@@ -8,8 +8,15 @@
 #include "flight_director/flight_state.h"  // FlightPhase + flight_phase_observable_get
 
 #include "hardware/regs/addressmap.h"
+#include "hardware/regs/accessctrl.h"
+#include "hardware/regs/psm.h"
+#include "hardware/regs/watchdog.h"
+#include "hardware/structs/accessctrl.h"
 #include "hardware/structs/mpu.h"
-#include "hardware/structs/scb.h"  // for SHCSR.MEMFAULTENA write in stack-guard setup
+#include "hardware/structs/psm.h"
+#include "hardware/structs/scb.h"  // for SHCSR.MEMFAULTENA + VTOR
+#include "hardware/structs/watchdog.h"
+#include "hardware/platform_defs.h"  // NUM_IRQS
 #include "pico/time.h"   // for busy_wait_us in fault handler delay
 #include "rocketchip/flash_layout.h"
 #include "rocketchip/linker_symbols.h"
@@ -300,3 +307,131 @@ void mpu_setup_stack_guard(uintptr_t stack_bottom) {
     __dsb();
     __isb();
 }
+
+// ============================================================================
+// Core 1 Stage 2B: Dedicated SRAM Vector Table & ACCESSCTRL XIP Lockout
+// ============================================================================
+
+#ifndef ROCKETCHIP_HOST_TEST
+static constexpr uint32_t kCore1VecCount = 16U + NUM_IRQS;
+// ARMv8-M VTOR requires power-of-2 alignment >= 4 * kCore1VecCount (272 -> 512).
+alignas(512) static uint32_t g_core1VectorTable[kCore1VecCount];
+
+// RP2350 datasheet §10.6 (p. 824): all ACCESSCTRL writes (except GPIO_NSMASK)
+// must carry 0xacce in bits [31:16] (including atomic SET/CLR aliases).
+static constexpr uint32_t kAccessctrlPassword = 0xACCE0000U;
+static constexpr uint32_t kCfsrMemManageMask  = 0x000000FFU;
+
+// Helper: chip-wide watchdog trigger from SRAM (RP2350: AIRCR.SYSRESETREQ on
+// Core 1 only resets Core 1, leaving Core 0 running; PSM_WDSEL + WATCHDOG
+// TRIGGER resets both cores cleanly per OEM Pico SDK watchdog.c:53-70).
+[[noreturn]] static inline void fault_trigger_chip_reset() {
+    hw_clear_bits(&watchdog_hw->ctrl, WATCHDOG_CTRL_ENABLE_BITS);
+    watchdog_hw->scratch[4] = 0U;
+    hw_set_bits(&psm_hw->wdsel,
+                PSM_WDSEL_BITS & ~(PSM_WDSEL_ROSC_BITS | PSM_WDSEL_XOSC_BITS));
+    __dsb();
+    hw_set_bits(&watchdog_hw->ctrl, WATCHDOG_CTRL_TRIGGER_BITS);
+    __dsb();
+    while (true) {
+        __asm volatile ("wfe");
+    }
+}
+
+__attribute__((used))
+void core1_fault_handler(void) {
+    fault_begin();
+
+    uint32_t cfsr = 0U;
+    uint32_t hfsr = 0U;
+    __asm volatile (
+        "ldr %0, =0xE000ED28\n"
+        "ldr %0, [%0]\n"
+        "ldr %1, =0xE000ED2C\n"
+        "ldr %1, [%1]\n"
+        : "=&r"(cfsr), "=&r"(hfsr)
+    );
+    uint32_t msp = 0U;
+    __asm volatile ("mrs %0, msp" : "=r"(msp));
+    uint32_t stacked_pc = 0U;
+    uint32_t stacked_lr = 0U;
+    if (msp != 0U) {
+        stacked_lr = *reinterpret_cast<volatile uint32_t*>(msp + 20U);
+        stacked_pc = *reinterpret_cast<volatile uint32_t*>(msp + 24U);
+    }
+    fault_store_regs(cfsr, hfsr, stacked_pc, stacked_lr);
+    const uint32_t reason =
+        ((cfsr & ~kCfsrMemManageMask) != 0U || hfsr != 0U)
+            ? static_cast<uint32_t>(rc::kCrashReasonHardFault)
+            : static_cast<uint32_t>(rc::kCrashReasonMemManage);
+    fault_commit_record(reason, scb_hw->bfar, scb_hw->mmfar);
+    const rc::FlightPhase phase = rc::flight_phase_observable_get();
+    if (phase == rc::FlightPhase::kIdle) {
+        busy_wait_us(50000U);
+        fault_trigger_chip_reset();
+    }
+    fault_degrade_in_place();
+}
+
+uint32_t core1_install_sram_vector_table() {
+    const uint32_t handler_addr =
+        reinterpret_cast<uintptr_t>(&core1_fault_handler) | 1U;
+    // Slot 0 (initial MSP on reset) is unused after boot; keep aligned Core 1 top.
+    g_core1VectorTable[0] =
+        static_cast<uint32_t>(reinterpret_cast<uintptr_t>(&__StackOneBottom)) +
+        4096U;
+    for (uint32_t i = 1U; i < kCore1VecCount; ++i) {
+        g_core1VectorTable[i] = handler_addr;
+    }
+    const uint32_t vtor_addr =
+        static_cast<uint32_t>(reinterpret_cast<uintptr_t>(g_core1VectorTable));
+    __dsb();
+    scb_hw->vtor = vtor_addr;
+    __dsb();
+    __isb();
+    return vtor_addr;
+}
+
+void core1_lock_xip_accessctrl() {
+    hw_clear_bits(&accessctrl_hw->xip_main,
+                  kAccessctrlPassword | ACCESSCTRL_XIP_MAIN_CORE1_BITS);
+    hw_clear_bits(&accessctrl_hw->xip_ctrl,
+                  kAccessctrlPassword | ACCESSCTRL_XIP_CTRL_CORE1_BITS);
+    hw_clear_bits(&accessctrl_hw->xip_qmi,
+                  kAccessctrlPassword | ACCESSCTRL_XIP_QMI_CORE1_BITS);
+    hw_clear_bits(&accessctrl_hw->xip_aux,
+                  kAccessctrlPassword | ACCESSCTRL_XIP_AUX_CORE1_BITS);
+    __dsb();
+    __isb();
+
+    hw_set_bits(&accessctrl_hw->lock,
+                kAccessctrlPassword | ACCESSCTRL_LOCK_CORE1_BITS);
+    __dsb();
+    __isb();
+
+    const bool xip_cleared =
+        (accessctrl_hw->xip_main & ACCESSCTRL_XIP_MAIN_CORE1_BITS) == 0U &&
+        (accessctrl_hw->xip_ctrl & ACCESSCTRL_XIP_CTRL_CORE1_BITS) == 0U &&
+        (accessctrl_hw->xip_qmi  & ACCESSCTRL_XIP_QMI_CORE1_BITS)  == 0U &&
+        (accessctrl_hw->xip_aux  & ACCESSCTRL_XIP_AUX_CORE1_BITS)  == 0U;
+    const bool locked =
+        (accessctrl_hw->lock & ACCESSCTRL_LOCK_CORE1_BITS) != 0U;
+    if (!xip_cleared || !locked) {
+        rc::crash_record_capture(rc::kCrashReasonAccessCtrlFail,
+                                 accessctrl_hw->xip_main,
+                                 accessctrl_hw->lock);
+    }
+}
+
+// Strong SRAM override of OEM Pico SDK __weak __assert_func (newlib_interface.c).
+// Avoids pulling flash stdio/printf into Core 1 (e.g., SDK mutex.c Debug asserts)
+// and routes any C assert() through the phase-aware SRAM crash handler.
+extern "C" [[noreturn]] void __assert_func(  // NOLINT(bugprone-reserved-identifier)
+    const char* /*file*/, int line, const char* /*func*/, const char* /*expr*/) {
+    fault_begin();
+    fault_store_regs(0U, 0U, 0U, 0U);
+    fault_commit_record(static_cast<uint32_t>(rc::kCrashReasonHardFault),
+                        static_cast<uint32_t>(line), 0U);
+    fault_dispatch_by_phase();
+}
+#endif  // ROCKETCHIP_HOST_TEST

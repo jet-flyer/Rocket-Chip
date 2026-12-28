@@ -325,6 +325,8 @@ void health_monitor_init() {
             case kCrashReasonMpuConfigFail: reason_str = "MpuConfigFail"; break;
             case kCrashReasonCore1BootWait: reason_str = "Core1BootWait"; break;
             case kCrashReasonQpAssert:      reason_str = "QpAssert";      break;
+            case kCrashReasonHardFault:     reason_str = "HardFault";     break;
+            case kCrashReasonAccessCtrlFail: reason_str = "AccessCtrlFail"; break;
             case kCrashReasonNone:          reason_str = "none";          break;
         }
         DBG_PRINT("HEALTH: prior-boot hardfault (%s) cfsr=0x%08lx hfsr=0x%08lx pc=0x%08lx lr=0x%08lx",

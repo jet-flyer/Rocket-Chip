@@ -5,6 +5,7 @@
 //============================================================================
 
 #include "cal_hooks.h"
+#include "calibration/calibration_manager.h"
 #include "rocketchip/shared_state.h"
 #include "rocketchip/rc_log.h"
 
@@ -65,6 +66,10 @@ bool cal_read_mag(float* mx, float* my, float* mz) {
 // TU (shared_state). Called from ao_rcos.cpp cal_save_to_flash().
 
 void cal_post_hook() {
+    const calibration_store_t* cal = calibration_manager_get();
+    if (cal != nullptr) {
+        rc::core1_stage_calibration(*cal);
+    }
     if (g_sensorPhaseActive) {
         g_calReloadPending.store(true, std::memory_order_release);
     }

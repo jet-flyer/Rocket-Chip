@@ -62,8 +62,20 @@ class CheckElfBudgetTest(unittest.TestCase):
         nm_out = (
             "10000000 T __flash_binary_start\n"
             "100566e4 A __flash_binary_end\n"
+            "20000158 T __data_start__\n"
+            "20018d28 T __data_end__\n"
         )
         self.assertEqual(budget.parse_flash_binary_end(nm_out), 0x100566E4)
+        flash_end, sram_data = budget.parse_nm_layout(nm_out)
+        self.assertEqual(flash_end, 0x100566E4)
+        self.assertEqual(sram_data, 0x18BD0)
+
+    def test_sram_data_bytes_counts_toward_sram_budget(self) -> None:
+        # arm-none-eabi-size puts executable .data into text (data=0);
+        # sram_data_bytes captures __data_end__ - __data_start__ accurately.
+        row = budget.ElfSize("sram_code.elf", text=350000, data=0, bss=130000,
+                             sram_data_bytes=100000)
+        self.assertEqual(row.sram_bytes, 230000)
 
     def test_parse_flash_binary_end_missing_raises(self) -> None:
         with self.assertRaises(ValueError):

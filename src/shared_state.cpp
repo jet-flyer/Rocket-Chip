@@ -33,11 +33,16 @@ icm20948_t g_imu{};
 sensor_seqlock_t g_sensorSeqlock{};
 
 std::atomic<bool> g_startSensorPhase{false};
-std::atomic<bool> g_sensorPhaseDone{false};
 std::atomic<bool> g_calReloadPending{false};
 std::atomic<bool> g_core1PauseI2C{false};
 std::atomic<bool> g_core1I2CPaused{false};
 std::atomic<bool> g_core1LockoutReady{false};
+calibration_store_t g_core1CalStaging{};
+std::atomic<bool> g_core1CalStagingValid{false};
+std::atomic<uint32_t> g_core1VtorAddr{0U};
+#if defined(ROCKETCHIP_DEV_MODE)
+std::atomic<bool> g_core1XipTrapProbe{false};
+#endif
 
 bool g_sensorPhaseActive = false;
 
@@ -48,6 +53,18 @@ namespace rc {
 
 namespace {
 constexpr uint32_t kPauseAckMaxMs = 100;  // Matches prior cal_hooks kCore1PauseAckMaxMs.
+}
+
+void core1_stage_calibration(const calibration_store_t& cal) {
+    // Wait briefly if Core 1 is mid-copy of a previous reload.
+    for (uint32_t i = 0U; i < kPauseAckMaxMs; ++i) {
+        if (!g_calReloadPending.load(std::memory_order_acquire)) {
+            break;
+        }
+        sleep_ms(1);
+    }
+    g_core1CalStaging = cal;
+    g_core1CalStagingValid.store(true, std::memory_order_release);
 }
 
 void core1_i2c_pause() {

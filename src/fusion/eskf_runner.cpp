@@ -666,6 +666,9 @@ bool eskf_runner_is_initialized() {
     return g_eskfInitialized;
 }
 
+#ifndef ROCKETCHIP_HOST_TEST
+__attribute__((section(".time_critical.core1")))
+#endif
 bool eskf_runner_probably_flying() {
     return g_probablyFlying.load(std::memory_order_acquire);
 }

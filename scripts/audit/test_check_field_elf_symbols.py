@@ -24,6 +24,7 @@ CLEAN_DESK_NM = [
     "10023404 T AO_RCOS_start_cal_reset()",
     "1000cbf8 T cli_debug_start_eskf_live()",
     "10022470 W post_tx_lock_note_poll(PostTxLockStats&, bool, bool, bool, unsigned long)",
+    "20020000 B g_core1XipTrapProbe",
 ]
 
 
@@ -64,6 +65,12 @@ class CheckFieldElfSymbolsTest(unittest.TestCase):
         ok, msgs = checker.analyze_nm_lines(leaked, CLEAN_DESK_NM)
         self.assertFalse(ok)
         self.assertTrue(any("fd_effect_log_pyro" in m for m in msgs))
+
+    def test_leaked_core1_xip_trap_probe_fails(self) -> None:
+        leaked = CLEAN_FIELD_NM + ["20020000 B g_core1XipTrapProbe"]
+        ok, msgs = checker.analyze_nm_lines(leaked, CLEAN_DESK_NM)
+        self.assertFalse(ok)
+        self.assertTrue(any("g_core1XipTrapProbe" in m for m in msgs))
 
     def test_missing_desk_positive_control_fails(self) -> None:
         incomplete_desk = [

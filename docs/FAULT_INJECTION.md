@@ -133,7 +133,7 @@ Compiled into the single flight binary post-R-25-exec (2026-05-13). Every entry 
 
 | Script | Scenario |
 |--------|----------|
-| `scripts/opt_ivp01_row10_dualcore_watch.gdb` | Passive dual-core sanity + **`SCB` fault registers** (`reset` → `load` → long free‑run → single halt). Intended to **disambiguate** periodic Tier‑1 `soak_gdb.gdb` halts vs real MPU/stack faults; see **`docs/MULTICORE_RULES.md` §MPU**. |
+| `scripts/opt_ivp01_row10_dualcore_watch.gdb` | Passive dual-core sanity + **`SCB` fault registers** (`reset` → `load` → long free‑run → single halt). Intended to **disambiguate** periodic Tier‑1 `soak_gdb.gdb` halts vs real MPU/stack faults; see **`docs/AO_ARCHITECTURE.md`** (and archived `docs/deprecated/MULTICORE_RULES.md` §MPU). |
 
 ---
 

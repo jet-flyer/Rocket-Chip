@@ -21,6 +21,11 @@ inline void busy_wait_us(uint64_t us) {
     host_stub::g_busyWaitCalls++;
 }
 
+inline void busy_wait_ms(uint32_t ms) {
+    host_stub::g_busyWaitCalls++;
+    host_stub::g_sleepMsTotal += ms;
+}
+
 inline uint64_t time_us_64() { return host_stub::g_nowUs; }
 inline uint32_t time_us_32() { return static_cast<uint32_t>(host_stub::g_nowUs); }
 inline absolute_time_t make_timeout_time_us(uint64_t us) {

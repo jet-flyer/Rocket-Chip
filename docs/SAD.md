@@ -432,7 +432,7 @@ In the bare-metal dual-core architecture, inter-module communication uses two pa
 
 **Same-core (Core 0):** Event-driven Active Objects (AOs) under the QP/C QV cooperative scheduler. AOs communicate via publish-subscribe signals dispatched by QV — handlers run to completion, no preemption, no locking between AOs. Non-AO modules (ESKF runner, health monitor tick, sensor seqlock reader) execute in the QV idle callback between AO dispatches. See `docs/AO_ARCHITECTURE.md` for the complete AO list, signal map, and priority ordering.
 
-**Cross-core (Core 1 → Core 0):** Seqlock double-buffer for sensor data. See `docs/decisions/SEQLOCK_DESIGN.md` for the full design rationale. See `docs/MULTICORE_RULES.md` for RP2350-specific inter-core rules.
+**Cross-core (Core 1 → Core 0):** Seqlock double-buffer for sensor data. See `docs/decisions/SEQLOCK_DESIGN.md` for the full design rationale. See `docs/AO_ARCHITECTURE.md` (Stage 2B Core 1 SRAM/`ACCESSCTRL` contract) and OEM `docs/hardware/datasheets/rp2350-datasheet.pdf` for RP2350 inter-core rules (`docs/deprecated/MULTICORE_RULES.md` is superseded).
 
 #### Seqlock Pattern
 

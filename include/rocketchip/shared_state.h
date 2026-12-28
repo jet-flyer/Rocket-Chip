@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "calibration/calibration_data.h"
 #include "drivers/icm20948.h"
 #include "drivers/gps.h"
 #include "rocketchip/sensor_seqlock.h"
@@ -71,10 +72,27 @@ extern std::atomic<bool> g_mag_cal_active;
 // Sensor phase flag. Core 0 write, Core 0 read (pause, ESKF tick, cal_hooks).
 extern bool g_sensorPhaseActive;
 
+// Core 0 -> Core 1 calibration SRAM staging (Stage 2B, zero-XIP Core 1).
+// Core 0 copies active calibration into g_core1CalStaging and publishes
+// g_core1CalStagingValid / g_calReloadPending with release semantics.
+// Core 1 copies from SRAM and never reads calibration flash.
+extern calibration_store_t g_core1CalStaging;
+extern std::atomic<bool> g_core1CalStagingValid;
+
+// Core 1 relocated SRAM vector table address (set once in core1_entry()).
+extern std::atomic<uint32_t> g_core1VtorAddr;
+
+#if defined(ROCKETCHIP_DEV_MODE)
+// DEV_MODE positive-control probe: triggers an intentional Core 1 XIP read
+// to prove ACCESSCTRL.xip_main.CORE1 = 0 raises a hardware BusFault/HardFault.
+extern std::atomic<bool> g_core1XipTrapProbe;
+#endif
+
 // Pause Core 1 I2C around runtime flash_safe_execute (R-17 / LL 31).
 // Not nestable. May return after ~100 ms without ack; callers abort/reattach.
 // Wrapped: cal save (including AO_RCOS_start_cal_save), flight erase/download.
 namespace rc {
+void core1_stage_calibration(const calibration_store_t& cal);
 void core1_i2c_pause();
 void core1_i2c_resume();
 }

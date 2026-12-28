@@ -37,6 +37,8 @@ FORBIDDEN_FIELD_PATTERNS: Tuple[str, ...] = (
     "fd_effect_log_pyro",
     "radio_tx_force",
     "force_tx_timeout",
+    "g_core1XipTrapProbe",
+    "core1_check_xip_trap_probe",
 )
 
 # Positive-control patterns expected in desk ELFs (ROCKETCHIP_DEV_MODE=ON)
@@ -47,6 +49,7 @@ DESK_POSITIVE_CONTROLS: Tuple[str, ...] = (
     "AO_RCOS_start_cal_reset",
     "cli_debug_start_eskf_live",
     "post_tx_lock_note_poll",
+    "g_core1XipTrapProbe",
 )
 
 # Approach A GDB inject symbols (AGENT_WHITEBOARD "First-flight prod strip").

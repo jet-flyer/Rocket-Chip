@@ -92,6 +92,22 @@ extern "C" void Q_onError(
 // hardware-interface conversion for the numeric MPU RBAR; provably lossless on the
 // 32-bit target). See standards/ACCEPTED_STANDARDS_DEVIATIONS.md (CAST-1).
 void mpu_setup_stack_guard(uintptr_t stackBottom);
+
+// Stage 2B (Core 1 SRAM isolation, all roles):
+// Relocates Core 1's VTOR to a dedicated 512-byte-aligned SRAM vector table
+// whose exception and IRQ slots all route to SRAM core1_fault_handler().
+// Returns the installed VTOR address (0x2000xxxx).
+uint32_t core1_install_sram_vector_table();
+
+// Stage 2B (Core 1 hardware XIP lockout, all roles):
+// Clears ACCESSCTRL.{xip_main,xip_ctrl,xip_qmi,xip_aux}.CORE1 = 0 and sets
+// ACCESSCTRL.lock.CORE1 = 1 using the RP2350 0xacce0000 write password
+// (RP2350 datasheet §10.6 p. 824), then verifies readback.
+void core1_lock_xip_accessctrl();
+
+// Core 1 SRAM fault handler (HardFault, MemManage, BusFault, UsageFault, NMI,
+// unexpected IRQ). Installed into g_core1VectorTable.
+void core1_fault_handler(void);
 #endif  // ROCKETCHIP_HOST_TEST
 
 #endif  // ROCKETCHIP_FAULT_PROTECTION_H

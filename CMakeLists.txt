@@ -416,8 +416,12 @@ else()
     # it does.
     if(PICO_PLATFORM STREQUAL "rp2350" OR PICO_PLATFORM STREQUAL "rp2350-arm-s"
        OR PICO_PLATFORM STREQUAL "rp2350-riscv")
-        add_compile_definitions(PICO_SW_SPIN_LOCKS_NO_EXTEXCLALL=1)
+        add_compile_definitions(
+            PICO_SW_SPIN_LOCKS_NO_EXTEXCLALL=1
+            PICO_FLASH_ASSUME_CORE1_SAFE=1
+        )
         message(STATUS "RP2350-E2 workaround enabled: PICO_SW_SPIN_LOCKS_NO_EXTEXCLALL=1")
+        message(STATUS "RP2350 Stage 2B Core 1 SRAM isolation enabled: PICO_FLASH_ASSUME_CORE1_SAFE=1")
     endif()
 
     # Compiler warnings — applied globally (includes SDK sources)
@@ -1110,6 +1114,9 @@ else()
         PICO_STDIO_USB_ENABLE_RESET_VIA_BAUD_RATE=0
         PICO_STDIO_USB_CONNECTION_WITHOUT_DTR=1
     )
+
+    # Stage 2B: place Core 1 call graph + .rodata in SRAM across all roles.
+    pico_set_linker_script(rocketchip ${CMAKE_CURRENT_SOURCE_DIR}/cmake/memmap_core1_sram.ld)
 
     # Generate UF2 file for easy flashing
     pico_add_extra_outputs(rocketchip)

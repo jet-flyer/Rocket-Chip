@@ -28,7 +28,8 @@ enum CrashReason : uint32_t {
     kCrashReasonMpuConfigFail  = 2,  // R-4: mpu_setup_stack_guard() couldn't configure
     kCrashReasonCore1BootWait  = 3,  // R-1: Core 1 boot-wait loop exceeded vehicle-path bound
     kCrashReasonQpAssert       = 4,  // Q_onError (QP assert). reserved[] holds id/mask/module
-    // Reserved for future fault categories (hardfault, busfault, usagefault).
+    kCrashReasonHardFault      = 5,  // Core 1 HardFault/BusFault (incl. ACCESSCTRL XIP trap)
+    kCrashReasonAccessCtrlFail = 6,  // Core 1 ACCESSCTRL XIP lockout readback mismatch
 };
 
 // Crash record laid out in .uninitialized_data — survives NVIC_SystemReset().

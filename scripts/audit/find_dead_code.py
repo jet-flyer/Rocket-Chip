@@ -52,7 +52,6 @@ PROTECTED_DOCS = [
     "docs/SAD.md",
     "docs/SCAFFOLDING.md",
     "docs/AO_ARCHITECTURE.md",
-    "docs/MULTICORE_RULES.md",
     "standards/CODING_STANDARDS.md",
     "README.md",
     "docs/PROJECT_STATUS.md",

@@ -211,12 +211,13 @@ static void print_gps_status(const shared_sensor_data_t& snap) {
                        (unsigned long)gps_uart_get_overflow_count());
             }
             rc::rc_log("\n");
-            if (g_bestGpsValid.load(std::memory_order_relaxed)) {
+            best_gps_fix_t best{};
+            if (core1_read_best_gps_fix(&best)) {
                 rc::rc_log("     Best: %.7f, %.7f  Sats=%u HDOP=%.2f\n",
-                       g_bestGpsFix.lat_1e7 / kGpsCoordScale,
-                       g_bestGpsFix.lon_1e7 / kGpsCoordScale,
-                       g_bestGpsFix.satellites,
-                       (double)g_bestGpsFix.hdop);
+                       best.lat_1e7 / kGpsCoordScale,
+                       best.lon_1e7 / kGpsCoordScale,
+                       best.satellites,
+                       (double)best.hdop);
             } else if (snap.gps_lat_1e7 != 0 || snap.gps_lon_1e7 != 0) {
                 rc::rc_log("     Last fix: %.7f, %.7f\n",
                        snap.gps_lat_1e7 / kGpsCoordScale,

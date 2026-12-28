@@ -49,7 +49,8 @@ rocketchip/
 │   ├── ROCKETCHIP_OS.md           # CLI design
 │   ├── SENSOR_ARCHITECTURE.md     # Transport-neutral sensor backend design
 │   ├── SEQLOCK_STRUCT_LAYOUT.md   # Cross-core data sharing layout
-│   ├── MULTICORE_RULES.md         # RP2350 dual-core programming rules
+│   ├── AO_ARCHITECTURE.md         # Active Object + Core 1 SRAM/ACCESSCTRL contract
+│   ├── deprecated/MULTICORE_RULES.md  # Archived legacy multicore rules (superseded)
 │   ├── PHASE5_ESKF_PLAN.md        # ESKF implementation plan
 │   ├── DYNAMIC_VALIDATION.md      # Physical ESKF verification test methods
 │   ├── ESKF_TESTING_GUIDE.md      # ESKF test and replay harness guide
@@ -493,6 +494,6 @@ Previous ArduPilot integration preserved in `AP_FreeRTOS` and `AP_ChibiOS` branc
 - **docs/PROJECT_STATUS.md** — Current phase and blockers
 - **docs/SENSOR_ARCHITECTURE.md** — Transport-neutral sensor backend design
 - **docs/decisions/SEQLOCK_DESIGN.md** — Cross-core data sharing rationale
-- **docs/MULTICORE_RULES.md** — RP2350 dual-core programming rules
+- **docs/AO_ARCHITECTURE.md** — Active Object + RP2350 Core 1 SRAM/`ACCESSCTRL` contract (supersedes `docs/deprecated/MULTICORE_RULES.md`)
 - **standards/CODING_STANDARDS.md** — Code style and safety rules
 - **docs/hardware/HARDWARE.md** — Hardware specifications

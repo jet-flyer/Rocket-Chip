@@ -3,13 +3,14 @@
 // Target-only, vtable-free (P10 Rule 9) RP2350 QSPI NOR flash backend for
 // rc::log_store::NorFlashLogStore<TargetNorFlashBackend>.
 //
-// Enforces every RP2350 multicore flash invariant:
+// Enforces every RP2350 Stage 2B multicore flash invariant:
 //   - Single write gate via rc::spl::store_flash_write() (bounds + blank-check)
-//   - Core 1 I2C pause BEFORE flash_safe_execute (R-17)
+//   - PICO_FLASH_ASSUME_CORE1_SAFE=1 + Core 1 SRAM execution +
+//     ACCESSCTRL.{xip_main,xip_ctrl,xip_qmi,xip_aux}.CORE1=0 (no SDK multicore
+//     lockout; empirical A/B proof on Feather A2: 0 IMU/baro/GPS errs across
+//     179 sector erases + 213 page programs with concurrent 1 kHz Core 1 I2C)
 //   - flash_gate_begin() / flash_gate_end() stall timing (FSK item 2)
-//   - i2c_master_reset() AFTER every flash op (LL Entry 31)
-//   - Core 1 I2C resume AFTER I2C recovery
-//   - Reports page-program duration to Core0WcetTracker (Stage 2A budget)
+//   - Reports page-program duration to Core0WcetTracker (Stage 2A/2B budget)
 
 #ifndef ROCKETCHIP_LOGGING_TARGET_NOR_BACKEND_H
 #define ROCKETCHIP_LOGGING_TARGET_NOR_BACKEND_H
@@ -18,13 +19,10 @@
 #include <cstring>
 
 #include "diag/core0_wcet.h"
-#include "drivers/i2c_master.h"
 #include "logging/flash_gate.h"
 #include "logging/sensor_page_store.h"
 #include "pico/error.h"
 #include "pico/time.h"
-#include "rocketchip/rc_log.h"
-#include "rocketchip/shared_state.h"
 
 namespace rc::logging {
 
@@ -76,17 +74,14 @@ public:
         const uint32_t offset =
             rc::spl::kStoreStart + (page_idx * rc::spl::kPageBytes);
 
-        rc::core1_i2c_pause();
+        // Stage 2B: Core 1 runs in SRAM with ACCESSCTRL.xip_main.CORE1=0 and
+        // PICO_FLASH_ASSUME_CORE1_SAFE=1 — no multicore lockout, so Core 1 I2C
+        // runs concurrently without pause/reset.
         const uint64_t t0 = rc::flash_gate_begin();
         const int res = rc::spl::store_flash_write(
             rc::spl::StoreOp::kProgramPage, offset, page);
         const uint64_t t1 = time_us_64();
         rc::flash_gate_end(rc::FlashOpType::kProgram, t0, res);
-
-        if (!i2c_master_reset()) {
-            rc::rc_log("[WARN] I2C reset failed after log page program\n");
-        }
-        rc::core1_i2c_resume();
 
         if (wcet_ != nullptr) {
             const uint32_t dt_us = (t1 >= t0)
@@ -104,16 +99,10 @@ public:
         const uint32_t offset =
             rc::spl::kStoreStart + (sector_idx * FLASH_SECTOR_SIZE);
 
-        rc::core1_i2c_pause();
         const uint64_t t0 = rc::flash_gate_begin();
         const int res = rc::spl::store_flash_write(
             rc::spl::StoreOp::kEraseSector, offset, nullptr);
         rc::flash_gate_end(rc::FlashOpType::kErase, t0, res);
-
-        if (!i2c_master_reset()) {
-            rc::rc_log("[WARN] I2C reset failed after log sector erase\n");
-        }
-        rc::core1_i2c_resume();
 
         return res == PICO_OK;
     }

@@ -159,7 +159,7 @@ fi
 eval "${MATRIX_OUT}"
 # A change to the list, its checker, or the ELF symbol/budget audits changes
 # what the check accepts, so it runs the builds and checks too.
-if git diff --cached --name-only | grep -qxE 'scripts/(ci/(firmware_paths\.txt|check_elf_paths\.py)|audit/(check_field_elf_symbols|check_elf_budget)\.py)'; then
+if git diff --cached --name-only | grep -qxE 'scripts/(ci/(firmware_paths\.txt|check_elf_paths\.py)|audit/(check_field_elf_symbols|check_elf_budget|check_core1_no_xip)\.py)'; then
     TRIGGER_TARGET_BUILD=1
 fi
 
@@ -233,6 +233,16 @@ if [[ "${TRIGGER_TARGET_BUILD}" == "1" ]]; then
         echo ""
         echo "PRE-COMMIT BLOCKED: ELF exceeded RP2350 Flash or SRAM budget ceiling."
         echo "Fix the cause, stage again, and run the same commit again. Do not use --no-verify."
+        exit 1
+    fi
+    if ! python "${REPO_ROOT}/scripts/audit/check_core1_no_xip.py" \
+            "${REPO_ROOT}/build_flight/rocketchip.elf" \
+            "${REPO_ROOT}/build_station_flight/rocketchip.elf" \
+            "${REPO_ROOT}/build_flight_field/rocketchip.elf" \
+            "${REPO_ROOT}/build_station_flight_field/rocketchip.elf"; then
+        echo ""
+        echo "PRE-COMMIT BLOCKED: Core 1 call graph reached XIP flash or PSRAM."
+        echo "Move the flagged code/data into SRAM (cmake/memmap_core1_sram.ld or .time_critical.core1) and re-commit. Do not use --no-verify."
         exit 1
     fi
 fi

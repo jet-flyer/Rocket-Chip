@@ -64,6 +64,13 @@ If future work tightens the PIO budget (`PIO1` currently holds `2` SMs and `13 /
 No pyro on first flight. Backup timer SMs may still init but are not load-bearing for chute.
 Do not casually free PIO2 SMs without a profile gate; do not use that as an excuse to crowd PIO2 with beacon work — the beacon is never on **PIO2**.
 
+## PIO Program & Pin Lifecycle Rules (LL Entry 42)
+
+1. **`pio_add_program` / `pio_remove_program` pair with driver init/teardown — NEVER arm/disarm.** Removing an already-removed offset asserts inside Pico SDK `hardware_pio/pio.c` (`_used_instruction_space` bitmap). Start/stop SMs via `pio_sm_set_enabled(pio, sm, true/false)`.
+2. **Restore PIO pin function on re-arm** if disarm switched the pin back to `GPIO_FUNC_SIO`. Re-calling the generated `<program>_program_init()` is idempotent.
+3. **Clear SM state before re-enabling** when starting a fresh cycle (`pio_sm_restart()` + `pio_sm_clear_fifos()` or full `pio_sm_init()`), because `pio_sm_set_enabled(false)` freezes mid-instruction without resetting shift registers or FIFOs.
+4. **OEM primary sources:** RP2350 Datasheet §11.7 (`docs/hardware/datasheets/rp2350-datasheet.pdf`) and Pico SDK `hardware/pio.h` / `hardware_pio/pio.c`.
+
 ## Related
 
 - WB: *Fault beacon last-gasp (HELD)*; research row *PIO beacon + SPI last-gasp*.

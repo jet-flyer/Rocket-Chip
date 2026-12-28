@@ -254,6 +254,9 @@ static void init_peripherals() {
     // Calibration storage init (before USB per LL Entry 4/12)
     g_calStorageInitialized = calibration_storage_init();
     calibration_manager_init();
+    if (const calibration_store_t* cal = calibration_manager_get(); cal != nullptr) {
+        rc::core1_stage_calibration(*cal);
+    }
 
     // Radio config storage init (before USB, same flash-safety rule).
     // Sector scan here. AO_Radio boots on kDefaultRocketRadioConfig (HC1)
@@ -286,6 +289,11 @@ static void init_hardware() {
     // See docs/decisions/CORE1_PSM_RESET_BEFORE_LAUNCH.md.
     multicore_reset_core1();
     multicore_launch_core1(core1_entry);
+    // Stage 2B: wait for Core 1 to relocate VTOR to SRAM and lock
+    // ACCESSCTRL.xip_main.CORE1 = 0 before any Core 0 flash operation runs.
+    while (!g_core1LockoutReady.load(std::memory_order_acquire)) {
+        sleep_ms(1);
+    }
 
     // Launch abort visual — solid red NeoPixel if flag is latched
     // (e.g. previous boot within same powered session detected a critical
@@ -309,11 +317,14 @@ static void init_hardware() {
         // watchdog reason and the crash record (consumed later by health).
         const volatile rc::CrashRecord& rec = rc::g_crash_record;
         const bool has_rec = (rec.magic == rc::kCrashRecordMagic);
-        rc::rc_log("[RESET] wd_reason=0x%lx wd_caused=%d crash_rec=%d crash_reason=%lu aux=0x%08lx\n",
+        rc::rc_log("[RESET] wd_reason=0x%lx wd_caused=%d crash_rec=%d crash_reason=%lu cfsr=0x%08lx hfsr=0x%08lx pc=0x%08lx aux=0x%08lx\n",
                    static_cast<unsigned long>(watchdog_hw->reason),
                    watchdog_caused_reboot() ? 1 : 0,
                    has_rec ? 1 : 0,
                    static_cast<unsigned long>(has_rec ? rec.reason : 0U),
+                   static_cast<unsigned long>(has_rec ? rec.cfsr : 0U),
+                   static_cast<unsigned long>(has_rec ? rec.hfsr : 0U),
+                   static_cast<unsigned long>(has_rec ? rec.stacked_pc : 0U),
                    static_cast<unsigned long>(has_rec ? rec.reserved[0] : 0U));
     }
     g_i2cInitialized = i2c_master_init();
@@ -369,6 +380,7 @@ static void init_core1_role() {
     if constexpr (job::kRole == job::DeviceRole::kVehicle) {
         g_sensorPhaseActive = true;
         g_startSensorPhase.store(true, std::memory_order_release);
+        __sev();
         g_i2c_scan_allowed = false;  // LL Entry 23
     } else {
         g_i2c_scan_allowed = true;
@@ -545,6 +557,10 @@ static void start_active_objects() {
     AO_Radio_start(8U, g_spiInitialized);  // 100Hz — owns radio hardware init
     if constexpr (job::kRole == job::DeviceRole::kVehicle) {
         AO_FlightDirector_start(9U); // 100Hz — top priority; station has no FD
+    } else {
+        // Station/Relay have no FlightDirector; mark ground kIdle once past
+        // early boot so fault handlers capture CrashRecord and reset cleanly.
+        rc::flight_phase_observable_set(rc::FlightPhase::kIdle);
     }
     // HealthMonitor on every role with a health pipeline. Station uses
     // job.h capability masks so unused sensors report kHealthAbsent.
