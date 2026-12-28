@@ -139,10 +139,21 @@ size_t cfdp_rf_encode_refusal_sp(uint8_t* out_sp, size_t out_cap,
     return wrap_cfdp_tm_space_packet(out_sp, out_cap, sp_seq, payload);
 }
 
+namespace {
+
+void put_be32(std::byte* dst, uint32_t v) noexcept {
+    dst[0] = std::byte{static_cast<uint8_t>((v >> 24U) & 0xFFU)};
+    dst[1] = std::byte{static_cast<uint8_t>((v >> 16U) & 0xFFU)};
+    dst[2] = std::byte{static_cast<uint8_t>((v >> 8U) & 0xFFU)};
+    dst[3] = std::byte{static_cast<uint8_t>(v & 0xFFU)};
+}
+
+}  // namespace
+
 size_t cfdp_rf_encode_session_list_sp(
     uint8_t* out_sp, size_t out_cap, uint16_t sp_seq,
     const rc::log_store::SessionSpan* spans, size_t span_count,
-    uint32_t used_pages, uint32_t total_pages) noexcept {
+    CfdpRfStorageUsage storage) noexcept {
     const size_t n = (spans != nullptr)
         ? ((span_count < kMaxListedSessions) ? span_count : kMaxListedSessions)
         : 0U;
@@ -151,24 +162,15 @@ size_t cfdp_rf_encode_session_list_sp(
     payload[1] = std::byte{kCfdpCtrlMagic1};
     payload[2] = std::byte{static_cast<uint8_t>(CfdpRfCtrlOp::kSessionList)};
     payload[3] = std::byte{static_cast<uint8_t>(n)};
-    payload[4] = std::byte{static_cast<uint8_t>((used_pages >> 24U) & 0xFFU)};
-    payload[5] = std::byte{static_cast<uint8_t>((used_pages >> 16U) & 0xFFU)};
-    payload[6] = std::byte{static_cast<uint8_t>((used_pages >> 8U) & 0xFFU)};
-    payload[7] = std::byte{static_cast<uint8_t>(used_pages & 0xFFU)};
-    payload[8] = std::byte{static_cast<uint8_t>((total_pages >> 24U) & 0xFFU)};
-    payload[9] = std::byte{static_cast<uint8_t>((total_pages >> 16U) & 0xFFU)};
-    payload[10] = std::byte{static_cast<uint8_t>((total_pages >> 8U) & 0xFFU)};
-    payload[11] = std::byte{static_cast<uint8_t>(total_pages & 0xFFU)};
+    put_be32(payload.data() + 4U, storage.used_pages);
+    put_be32(payload.data() + 8U, storage.total_pages);
     size_t pos = 12U;
     for (size_t i = 0U; i < n; ++i) {
         const uint16_t sid = spans[i].session_id;
-        const uint32_t bytes = spans[i].total_bytes;
         payload[pos++] = std::byte{static_cast<uint8_t>((sid >> 8U) & 0xFFU)};
         payload[pos++] = std::byte{static_cast<uint8_t>(sid & 0xFFU)};
-        payload[pos++] = std::byte{static_cast<uint8_t>((bytes >> 24U) & 0xFFU)};
-        payload[pos++] = std::byte{static_cast<uint8_t>((bytes >> 16U) & 0xFFU)};
-        payload[pos++] = std::byte{static_cast<uint8_t>((bytes >> 8U) & 0xFFU)};
-        payload[pos++] = std::byte{static_cast<uint8_t>(bytes & 0xFFU)};
+        put_be32(payload.data() + pos, spans[i].total_bytes);
+        pos += 4U;
     }
     return wrap_cfdp_tm_space_packet(
         out_sp, out_cap, sp_seq, std::span<const std::byte>(payload.data(), pos));

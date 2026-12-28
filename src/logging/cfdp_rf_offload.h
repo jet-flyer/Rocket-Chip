@@ -112,10 +112,15 @@ struct CfdpRfCtrlRequest {
                                                uint16_t sp_seq,
                                                CfdpRfRefusalReason reason,
                                                uint16_t session_id) noexcept;
+struct CfdpRfStorageUsage {
+    uint32_t used_pages = 0U;
+    uint32_t total_pages = 0U;
+};
+
 [[nodiscard]] size_t cfdp_rf_encode_session_list_sp(
     uint8_t* out_sp, size_t out_cap, uint16_t sp_seq,
     const rc::log_store::SessionSpan* spans, size_t span_count,
-    uint32_t used_pages, uint32_t total_pages) noexcept;
+    CfdpRfStorageUsage storage) noexcept;
 [[nodiscard]] size_t cfdp_rf_encode_erase_reply_sp(
     uint8_t* out_sp, size_t out_cap, uint16_t sp_seq,
     CfdpRfEraseStatus status) noexcept;

@@ -57,7 +57,7 @@ TEST(CfdpRfOffloadTest, TwoInputStateGateAndQuiescentAbortPolicy) {
     span.total_bytes = 8192U;
     std::array<uint8_t, 128> list_sp{};
     const size_t list_len = cfdp_rf_encode_session_list_sp(
-        list_sp.data(), list_sp.size(), 1U, &span, 1U, 24000U, 30608U);
+        list_sp.data(), list_sp.size(), 1U, &span, 1U, {24000U, 30608U});
     ASSERT_GT(list_len, 18U);
     EXPECT_LE(12U + list_len, 128U);
 

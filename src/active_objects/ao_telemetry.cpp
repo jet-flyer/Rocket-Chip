@@ -1050,7 +1050,7 @@ static void vehicle_handle_cfdp_ctrl(std::span<const std::byte> data) {
         g_cfdpCtrlReplyLen = rc::logging::cfdp_rf_encode_session_list_sp(
             g_cfdpCtrlReply.data(), g_cfdpCtrlReply.size(),
             g_cfdpRf.next_sp_seq(), spans.data(), cnt,
-            stats.used_pages, stats.total_pages);
+            {stats.used_pages, stats.total_pages});
         return;
     }
     if (req.op != rc::logging::CfdpRfCtrlOp::kStartSession) {
