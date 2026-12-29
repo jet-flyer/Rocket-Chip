@@ -1,9 +1,9 @@
 # RP2350 Silicon Errata — Compliance Matrix
 
-**Status:** Initial sweep complete 2026-04-22. This doc covers E1-E28: 28 of the 31 errata in datasheet build 80d627281ed5. E29-E31 are not covered (Nathan judged them not relevant, 2026-10-08).
-**Last datasheet revision checked:** RP2350 datasheet build 80d627281ed5 (01/10/2026), Appendix D. Checked by Duke 2026-10-08 (stepping and section/page only). Before that: local `docs/hardware/datasheets/rp2350-datasheet.pdf` as of 2026-04-22.
-**Last pico-sdk version checked:** 2.2.0.
-**Last full-sweep date:** 2026-04-22.
+**Status:** Full 6-month sweep complete 2026-12-29. Covers all 31 errata (`E1`–`E31`) in [RP2350 Datasheet Release 9](https://datasheets.raspberrypi.com/rp2350/rp2350-datasheet.pdf) build `f6dffdf503a8` (19/11/2026).
+**Last datasheet revision checked:** [RP2350 Datasheet Release 9](https://datasheets.raspberrypi.com/rp2350/rp2350-datasheet.pdf), build `f6dffdf503a8` (19/11/2026), Appendix D (`E1`–`E31`).
+**Last pico-sdk version checked:** `2.2.0` (installed locally); upstream `2.3.1` (2026-09-04) release notes reviewed (adds `E30` wrapper, `hardware_flash` QSPI pad preservation, and `PICO_SYNC_EXCLUSIVE_ACCESS_EVENT_WORKAROUND`).
+**Last full-sweep date:** 2026-12-29.
 
 **Scope:** All documented RP2350 silicon errata, their applicability to
 our hardware (RP2350A on the Adafruit Feather, RP2350B on the Adafruit
@@ -114,10 +114,10 @@ only).
 
 ## Summary — Our applicable errata
 
-Of 28 documented errata, one requires active attention from our code
+Of 31 documented errata, one requires active attention from our code
 (with incident tracking for its gap cases), one was audited and found
 to have only low residual risk, two are fully handled by the SDK /
-default clock config, and 24 are not applicable:
+default clock config, and 27 are not applicable:
 
 | ID | Silicon block | Our status | One-line |
 |---|---|---|---|
@@ -126,8 +126,8 @@ default clock config, and 24 are not applicable:
 | **E11** | XIP cache | SDK-handles | Cache clean-by-set/way modifies dirty line tag |
 | **E12** | USB | SDK-handles (via default clock config) | USB status signal sync — default `clk_sys` > `clk_usb` margin satisfies datasheet workaround |
 
-The remaining 24 errata are listed in the **Not-Applicable Table** at
-the bottom, each with the one-line reason we're not at risk.
+The remaining 27 errata are listed in the **Not-Applicable Table** at
+the bottom, each with a short datasheet reference and reason we're not at risk.
 
 ---
 
@@ -218,7 +218,7 @@ datasheet-gap report.
 | **Our status** | `workaround-applied` by-construction — per-pin audit 2026-04-22 (see table below) finds zero pins with actual E9 exposure that affects functionality. Two pins (SPI MISO on each board) are technically exposed during CS-high idle periods but the SPI peripheral doesn't sample during those windows, so leakage-induced voltage has no functional impact. Every other pin is either (a) left at reset IE=0 by our firmware never touching it, (b) actively driven by us or an external device, or (c) externally pulled by Adafruit board-level resistors. |
 | **Workaround reference** | Per-pin audit tables below. If a new pin is configured in the future as a floating input (IE=1, no driver, no pull), a new row must be added to the at-risk table and either (a) an external ≤8.2kΩ pull added, (b) the input disabled when not actively reading, or (c) the pin moved to an A4-silicon board. |
 | **Fixed in stepping** | A3 |
-| **Notes** | Measured 2026-10-08: the vehicle Feather is A2 (affected); the Fruit Jam (station setup) is A4 (not affected). Stepping is per board. Shop note: the Adafruit product page for the Feather HSTX says A4 ships after 2026-03-20; a new Feather can be A4, so read its stepping. The Feather audit table below is the authoritative check for A2 boards. The Fruit Jam table is historical. The Tiny 2350 (A2) has no per-pin audit yet (no firmware bring-up). |
+| **Notes** | Measured 2026-10-08: the vehicle Feather is A2 (affected); the Fruit Jam (station setup) is A4 (not affected). Stepping is per board. Shop note: the Adafruit product page for the Feather HSTX says A4 ships after 2026-03-20; a new Feather can be A4, so read its stepping. The Feather and Tiny 2350 audit tables below are the authoritative checks for A2 boards. The Fruit Jam table is historical. |
 
 **Per-pin E9 audit — Feather RP2350 HSTX (vehicle, RP2350A QFN60, GPIOs 0-29)**
 
@@ -286,6 +286,18 @@ GitHub repo (R-designators R7/R15/R16/R17 verified via schematic fetch
 
 **Fruit Jam verdict:** Zero functionally-exposed pins. Safe without action.
 
+**Per-pin E9 audit — Pimoroni Tiny 2350 (Core stand-in, RP2350A QFN60, A2, GPIOs 0–29, audited 2026-12-29)**
+
+Source: `include/rocketchip/board_tiny_2350.h` and `src/` init paths (`kRadioAvailable`, `kPyroAvailable`, `kUartGpsAvailable`, `kPsramAvailable` all `false`; `kNeoPixelCount = 0`).
+
+| GPIO | Our config | IE after config | Idle driver / pull | E9 exposure | Notes |
+|---|---|---|---|---|---|
+| 12, 13 | I2C0 SDA / SCL (Qw/ST) | 1 (`FUNC_I2C`) | Qw/ST module pull-ups + internal pull-up | None | Always pulled — E9-safe |
+| 18, 19, 20 | Onboard RGB LED (R/G/B, active low) | 1 (`FUNC_PWM`) | RP2350 PWM push-pull drives | None | Actively driven (`status_led.cpp`) |
+| 0–11, 14–17, 21–29 | Not configured | 0 (reset default) | — | **None by IE=0** | Unused / unpopulated expansion pins; `mcu_temp.cpp` uses internal ADC ch 4 (not Bank 0) |
+
+**Tiny 2350 verdict:** Zero functionally-exposed pins. Safe without action.
+
 **Current ADC usage — internal temperature sensor only.** We call `adc_init()` + `adc_set_temp_sensor_enabled(true)` + `adc_select_input()` in `src/drivers/mcu_temp.cpp` against the die-internal temperature sensor channel (ADC input 4 on Feather/RP2350A, ADC input 8 on Fruit Jam/RP2350B). These channels are **not Bank 0 GPIO pads** — they're dedicated internal analog sources. No GPIO-level E9 concern from `mcu_temp`. The `adc_init()` call itself does not touch GPIO pad IE bits; only `adc_gpio_init()` (which we do not call) configures external ADC-capable pins.
 
 **Audit triggers for re-assessment.** This audit must be re-run if any of the following change:
@@ -340,18 +352,12 @@ GitHub repo (R-designators R7/R15/R16/R17 verified via schematic fetch
 
 ---
 
-## Not-Applicable Table — 24 errata
+## Not-Applicable Table — 27 errata
 
 (E9 moved to active rows after the per-pin audit 2026-04-22 found one
 low-residual-risk pin category worth tracking — see E9 row above.)
 
-For each, the datasheet section, start page and affected steppings
-(build 80d627281ed5, Appendix D), and the one-line reason we're not at risk.
-Rows with "A2 only" or "A2, A3" affect the Feather (vehicle) and the
-Tiny 2350 (A2). They do not affect the Fruit Jam (station) or the
-Forgix (A4). Rows with "A2, A3, A4" affect all four boards. If any of these conditions
-change (we start using the affected silicon block, switch steppings, change
-security posture), the row must be re-promoted to the active matrix above.
+Short pointer to [RP2350 Datasheet Release 9](https://datasheets.raspberrypi.com/rp2350/rp2350-datasheet.pdf) Appendix D (build `f6dffdf503a8`, 19/11/2026; local copy `docs/hardware/datasheets/rp2350-datasheet.pdf`) and why each row does not apply. Rows with "A2 only" or "A2, A3" affect the Feather (vehicle) and Tiny 2350 (A2), not the Fruit Jam (station) or Forgix (A4). Rows with "A2, A3, A4" affect all four boards. Re-promote any row to the active matrix if we adopt the affected silicon block or change security posture.
 
 | ID | Silicon block | Datasheet ref; steppings | Why not applicable to us |
 |---|---|---|---|
@@ -379,6 +385,9 @@ security posture), the row must be re-promoted to the active matrix above.
 | E26 | RCP delay side-channel | D.8.1 p.1364; A2, A3, A4 | We don't use the Redundancy Coprocessor. |
 | E27 | BUS_PRIORITY wrong-wire | D.3.1 p.1356; A2, A3, A4 | We don't set bus priorities (`BUSCTRL`). Default round-robin arbitration. |
 | E28 | OTP lock-word key protection | D.7.3 p.1363; A2, A3, A4 | No OTP use. |
+| E29 | Hazard3 (RISC-V) | D.6.4 p.1362; A2, A3, A4 | RISC-V hardware-breakpoint CSR erratum — we build ARM only (`rp2350-arm-s`). |
+| E30 | Bootrom `reboot()` | D.2.13 p.1357; A2, A3, A4 | `reboot()` fails for `delay_ms == 0` — firmware never calls `rom_reboot(..., 0)` (`src/cli/cli_actions.cpp:441` uses non-zero `watchdog_reboot`); SDK `2.3.0+` wraps automatically. |
+| E31 | Hazard3 (RISC-V) | D.6.5 p.1363; A2, A3, A4 | RISC-V `cm.popret*` `mepc` erratum — we build ARM only (`rp2350-arm-s`). |
 
 ---
 

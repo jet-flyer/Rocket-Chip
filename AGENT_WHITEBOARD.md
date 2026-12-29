@@ -44,6 +44,8 @@ Short index of live parallel work that `git worktree list` alone may not explain
 
 ## Open — Hardware, Bench & Field
 
+> **Consolidated first-flight gates:** One-time engineering gates before first flight are tracked in [`docs/FLIGHT_READINESS_CHECKLIST.md`](docs/FLIGHT_READINESS_CHECKLIST.md); repeatable launch-day pad procedures live in [`docs/PRE_FLIGHT_CHECKLIST.md`](docs/PRE_FLIGHT_CHECKLIST.md).
+
 ### Post-FSK Field & Bench Follow-Ups (2026-12-17, bumped off archived FSK overhaul plan)
 
 Bumped off `docs/plans/historical/FSK_BITSTREAM_PICS_OVERHAUL_PLAN_2026-12-16.md` by owner decision (`2026-12-17`); all non-field software, hardware bench, PICS, and documentation items on that plan are closed. Remaining items to be done:
@@ -100,7 +102,7 @@ Modules to rewrite from scratch rather than patch. Add rows as they turn up.
 - **+20 dBm output-power & duty-limit check:** `RegOcp = 0x31` (140 mA), opt-in `+20 dBm` (`18-19 dBm` rejected), and the `99x` cooldown are now implemented in `sx1276_core.cpp`. Still open: bench-check actual `+20 dBm` RF output power (not measured), and confirm from a Semtech primary source whether the 1% duty limit is thermal-only or can damage the chip another way. Bench power stays `2 dBm` until a field test.
 - **RCOS CLI menu system** (`src/cli/cli_menus.h`, `src/cli/rc_os*`, `src/active_objects/ao_rcos.cpp`): full menu UX and dispatch overhaul deferred until after the FSK pivot (Nathan, 2026-12-10). Pre-FSK Item 4 Step 4.5 performs structural file splits (`rc_os_commands.cpp` screens + `cal_ui_wizard` extraction from `ao_rcos.cpp`) and surfaced code cleanups only.
 - **Calibration Manager** (`src/calibration/*`): overall functional calibration rework deferred until after the FSK pivot (Nathan, 2026-12-10). Pre-FSK Item 4 Step 4.6 performs structural file splits separating Tier 1 apply, Tier 4 flash storage, and solvers only.
-- **ESKF and IMU fusion evaluation & modernization (`src/fusion/*`, `src/drivers/icm20948*`; see `docs/PROBLEM_REPORTS.md` `R-59`):** Active reminder (Nathan, 2026-12-13) to evaluate the older ESKF and IMU fusion code for newer techniques: add multi-column vector-`H` Bierman support (`ud_factor.cpp` / `eskf_meas.cpp`) with full `3×3` attitude Jacobian `H_att = [R(q)^T * B_earth]_x` for tilt-free 3-axis mag fusion (removing the `60°` Euler tilt reject and resolving `R-59`), and review older IMU/ESKF assumptions in a dedicated post-FSK PR.
+- **ESKF and IMU fusion evaluation & modernization (`src/fusion/*`, `src/drivers/icm20948*`; see `docs/PROBLEM_REPORTS.md` `R-33`, `R-59`):** Active reminder (Nathan, 2026-12-13; expanded 2026-12-29) to evaluate the older ESKF and IMU fusion code in a dedicated post-FSK PR: (1) add multi-column vector-`H` Bierman support (`ud_factor.cpp` / `eskf_meas.cpp`) with full `3×3` attitude Jacobian `H_att = [R(q)^T * B_earth]_x` for tilt-free 3-axis mag fusion (removing the `60°` Euler tilt reject and resolving `R-59` + regenerating `banked_turn_10s` glibc refs); (2) complete `R-33` Phase B (re-evaluate the ESKF rate target against the `225 Hz` IMU FIFO — currently `128.4 Hz` avg / `3.58 ms` full-tick in `cla_2026-12-29.md` — and remove the one-shot `72 ms` `service_wmm_persist()` NOR-erase stall from `qv_idle_bridge`).
 
 ### First-flight prod strip of test/inject (2026-08-23)
 
@@ -327,6 +329,10 @@ A host-testable unique-PHY stepper is on main: `src/safety/station_phy_scan.h` a
 
 Owner-wanted after LoRa Pass A. Not hail. Boot is 2 dBm on both boards now; waits on a SET sender (Power SET row) and the driver rewrite (AO / QEP row).
 
+### Transport-agnostic pad-position push (`IVP-103`) (LATER) (2026-12-29)
+
+Deferred from Stage 3D (`docs/IVP.md`). Push launch-site coordinates (lat/lon/alt) to a vehicle that has no onboard GPS (or no pre-launch lock) so it can run WMM2025 lookup, persist the site to calibration storage, and set the ESKF origin without recompiling firmware. Keep the message decoupled from the delivery medium: define one transport-agnostic CCSDS Space Packet / `CmdTc` command in SEDS (`tools/eds_codegen/rocketchip_packets.eds.xml`) so the same packet works over Starcom Proximity-1 RF, USB, or any future pad umbilical.
+
 ### Hobby secondary link (BT / Wi‑Fi) (WANTED) (2026-09-18)
 
 CCSDS-style split: high-rate TM stays on the Prox-1 LoRa air; a **second physical path** for low-latency ground commands (pad ARM/DISARM, settings) and other short important traffic. Hobby-grade Bluetooth or Wi‑Fi, not a second Starcom MAC. FTS/abort stays onboard. LoRa remains the book range link. PHY/chip TBD.
@@ -341,7 +347,7 @@ Dedicated refresh pass covering all host GCS stacks (permanent scope note in `do
 
 - **Yamcs TM/TC live station bridge** (moved from Pre-FSK Item 4 optional Step `4.4c`; XTCE `660.0-B-2` MDB + Docker oracle remain active from Step `4.4b` in `docs/gcs/yamcs/`).
 - **Open MCT (`oMCT`)** — wire `akhenry/openmct-yamcs` alongside the CSV fallback and resolve the open `docs/gcs/openmct/` ingest/layout items below.
-- **ArduPilot-based GCS** — Mission Planner and QGroundControl MAVLink USB bridge (`docs/gcs/qgcs/`, `src/station/gcs_mavlink.{h,cpp}`, toggle-only MAVLink CDC lock item below).
+- **ArduPilot-based GCS** — Mission Planner and QGroundControl MAVLink USB bridge (`docs/gcs/qgcs/`, `src/station/gcs_mavlink.{h,cpp}`, toggle-only MAVLink CDC lock item below, coordinated with `R-69` and `R-76`).
 - **Space Packet as the core unit (RC side; design/SLE options in `starcom/AGENT_WHITEBOARD.md`):** air is Starcom CCSDS Space Packets only (`sc_air.h`), while the station still translates to MAVLink for USB (`gcs_mavlink.cpp`, `kMavlink`, `stream_mavlink_station.py`). Remaining USB-GCS MAVLink paths to sort (over-air MAVLink, `ao_radio` pass-through, `ROCKETCHIP_STAGE_T3_MAVLINK`, `EncoderType::kMavlink`, and `mavlink_rx.*` are already retired): `src/station/gcs_mavlink.{h,cpp}`, `src/station/usb_gcs_bridge.{h,cpp}`, `MavlinkEncoder` (`include/rocketchip/mavlink_encoder.h`, `src/telemetry/mavlink_encoder.cpp`), `StationOutputMode::kMavlink` (`station_output_mode.h`, `rc_os.cpp`, `ao_telemetry.cpp`), `lib/mavlink`, `test/test_gcs_mavlink.cpp`, `test/test_mavlink_encoder.cpp`, and related GCS docs.
 
 ### GCS standalone app (2026-10-01)
@@ -377,7 +383,7 @@ Non-blocking UX and CLI items surfaced during Pre-FSK Item 4 physical walkthroug
 - **Advanced Settings submenu (field images):** Entire `[debug]` (`q`) submenu is now `ROCKETCHIP_DEV_MODE`-only; expose regular-use readouts (e.g., `boot/HW`, `sensors` / `RX status`) under an Advanced Settings menu inside `[settings]` for field builds.
 - **Calibration wizard (`cal_ui_wizard.cpp`, `cal_solvers_imu_baro.cpp`):** Drop redundant Level step before 6-pos Accel (or separate ArduPilot-style attitude trim) and fix `Level: --` appearing after `Passed: 4`.
 - **`q -> e` ESKF live dashboard:** Upgrade raw text stream to a live ANSI dashboard inspired by the Station pad.
-- **Station bugs (`R-76`, `R-77`):** Fix `m` output-mode cycle (`R-76`, coordinated with GCS refresh pass MAVLink toggle-only) and send vehicle clear on `c -> c` `clear T-` (`R-77`).
+- **Station bugs & command queueing (`R-69`, `R-76`, `R-77`):** Fix `m` output-mode cycle (`R-76`, coordinated with GCS refresh pass MAVLink toggle-only), send vehicle clear on `c -> c` `clear T-` (`R-77`), and evaluate replacing the single-slot tracked-command latch in `src/station/cmd_latch.cpp` with a bounded pending list (`R-69`, coordinated with GCS refresh pass).
 - **Sensor temperature check:** Follow up on RP2350 MCU die temp (`~34 °C` Feather vs `21.5 °C` Fruit Jam) and open DPS310 temperature-bias errata (`docs/hardware/PERIPHERAL_ERRATA.md` §3 `0x0E`/`0x0F`/`0x62`).
 
 ### RC_OS / station pad UX (WANTED) (2026-09-18)

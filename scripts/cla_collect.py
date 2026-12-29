@@ -90,7 +90,7 @@ def _send_key(ser, key: bytes, timeout_s: float = READ_TIMEOUT_S) -> str:
 
 def _enter_debug(ser) -> str:
     text = _send_key(ser, b'q', timeout_s=2.0)
-    if '--- Debug ---' in text or 's-Sensors' in text:
+    if '[debug]' in text or '--- Debug ---' in text or 's-Sensors' in text:
         return text
     raise RuntimeError(
         'did not reach debug menu after q '
@@ -103,7 +103,7 @@ def parse_sensor_status(text: str) -> dict:
 
     m = re.search(
         r'Reads:\s+I=(\d+)\s+M=(\d+)\s+B=(\d+)\s+G=(\d+)\s+'
-        r'Errors:\s+I=(\d+)\s+B=(\d+)\s+G=(\d+)',
+        r'Errors:\s+I=(\d+)\s+(?:Z=\d+\s+R=\d+\s+)?B=(\d+)\s+G=(\d+)',
         text)
     if m:
         data['imu_reads'] = int(m.group(1))
@@ -179,10 +179,10 @@ def parse_diag(text: str) -> dict:
     m = re.search(r'board=(.+)$', text, re.M)
     if m:
         data['board'] = m.group(1).strip()
-    m = re.search(r'git=(\S+)\s+build_tag=(\S+)', text)
+    m = re.search(r'git=(\S+)\s+(?:build_tag|identity)=(\S+)', text)
     if m:
         data['git'] = m.group(1)
-        data['build_tag'] = m.group(2)
+        data['identity'] = m.group(2)
     m = re.search(r'RegVersion=(0x[0-9a-fA-F]+)', text)
     if m:
         data['reg_version'] = m.group(1)
@@ -227,6 +227,19 @@ def parse_diag(text: str) -> dict:
         data['radio_rx'] = int(m.group(2))
         data['radio_crc'] = int(m.group(3))
         data['radio_tx_fail'] = int(m.group(4))
+
+    wcet_rows = re.findall(
+        r'^\s+prio=(\d+)\s+(\S+)\s+max_us=(\d+)\s+bursts=(\d+)',
+        text, re.M)
+    if wcet_rows:
+        data['core0_wcet'] = [
+            {'prio': int(p), 'name': n, 'max_us': int(mx), 'bursts': int(b)}
+            for p, n, mx, b in wcet_rows
+        ]
+    m = re.search(r'qv_idle_bridge max_us=(\d+) ticks=(\d+)', text)
+    if m:
+        data['idle_bridge_max_us'] = int(m.group(1))
+        data['idle_bridge_ticks'] = int(m.group(2))
     return data
 
 
@@ -265,7 +278,7 @@ def format_markdown(port: str, duration_s: int, banner: Banner,
             '|-------|-------|',
         ]
         for k in ('fw_version', 'build_config', 'job_role', 'board',
-                  'git', 'build_tag', 'reg_version', 'go_nogo', 'uptime_ms'):
+                  'git', 'identity', 'reg_version', 'go_nogo', 'uptime_ms'):
             if k in diag:
                 lines.append(f'| {k} | {diag[k]} |')
         lines.append('')
@@ -385,6 +398,21 @@ def format_markdown(port: str, duration_s: int, banner: Banner,
             '`AO_RfManager` is not printed by `diag_stats_dump()` '
             '(gap vs 9-AO inventory).')
         lines.append('')
+    if 'core0_wcet' in diag or 'idle_bridge_max_us' in diag:
+        lines += [
+            '## Core 0 cooperative WCET (`d`)',
+            '',
+            '| Prio | AO / Loop | max µs | bursts / ticks |',
+            '|------|-----------|--------|----------------|',
+        ]
+        for w in diag.get('core0_wcet', []):
+            lines.append(
+                f"| {w['prio']} | {w['name']} | {w['max_us']} | {w['bursts']} |")
+        if 'idle_bridge_max_us' in diag:
+            lines.append(
+                f"| idle | qv_idle_bridge | {diag['idle_bridge_max_us']} | "
+                f"{diag['idle_bridge_ticks']} |")
+        lines.append('')
     if 'rclog_high_water' in diag:
         lines += [
             '## rc_log / radio (`d`)',
@@ -413,7 +441,11 @@ def format_markdown(port: str, duration_s: int, banner: Banner,
     lines += [
         '## Not measured this sitting',
         '',
-        '- Per-AO handler WCET / QV coincidence (would need new probes).',
+    ]
+    if 'core0_wcet' not in diag:
+        lines.append(
+            '- Per-AO handler WCET / QV coincidence (would need new probes).')
+    lines += [
         '- ESKF period jitter (σ of epoch spacing).',
         '- Core 1 stack HWM.',
         '- Station `station_idle_tick` (vehicle snapshot only).',

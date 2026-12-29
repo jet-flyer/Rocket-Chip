@@ -1,91 +1,51 @@
-# RocketChip Pre-Flight Checklist
+# RocketChip Pre-Flight Checklist (Launch-Day Pad Procedure)
 
-**Purpose:** Walkthrough procedure for preparing the vehicle and station for
-field test. Formalizes the `p` command (Go/No-Go check) into a written
-sequence usable at the launch site, plus bench-side verification steps,
-field kit checklist, and fail-response procedures.
+**Purpose:** Repeatable walkthrough for preparing the vehicle and ground station on flight day. Formalizes the `p` Go/No-Go check, kit packing, arming, recovery, and Format 3 CFDP log offload.
 
-**Status:** Stage 17 entry document. Update from experience each flight.
+**Companion document:** One-time engineering gates before the first flight live in [`docs/FLIGHT_READINESS_CHECKLIST.md`](FLIGHT_READINESS_CHECKLIST.md).
 
-**Scope:** Low-power passive-recovery flights (F/G motor, stock chute, no
-live pyro). Not yet certified for live-charge or mission-class flights
-(see `docs/IVP.md` Stage 17 gate milestone).
+**Scope:** Low-power passive-recovery flights (`profiles/passive.cfg`, F/G motor, stock parachute, no live pyro). Not certified for live pyrotechnic charges or mission-class flights.
 
 ---
 
 ## Before Leaving for the Launch Site
 
-### 1. Vehicle Firmware Verification
+### 1. Firmware Verification
 
-Use the debug probe on the bench to confirm the flight binary is ready:
+Confirm the exact tagged flight release (`flight-YYYY-MM-DD`, `-DROCKETCHIP_DEV_MODE=OFF`, `usb_arm_inhibit=ON`) is flashed on both boards over USB via `picotool` (see [`docs/FLASHING.md`](FLASHING.md)):
 
-```powershell
-# Start OpenOCD + flash the flight binary. Full rules: docs/FLASHING.md
-# (never program / reset halt; STEMMA 3V3 stays up across SYSRESETREQ).
-cmake --build build_flight --target rocketchip
-powershell -ExecutionPolicy Bypass -File scripts/start_openocd_pico_sdk.ps1
-python scripts/flash_elf_halt_write.py --elf build_flight/rocketchip.elf
-```
+- [ ] Vehicle field binary flashed (`build_flight_field/rocketchip.uf2`) to Feather (`02FBDDB8E1CA1281`)
+- [ ] Station field binary flashed (`build_station_flight_field/rocketchip.uf2`) to Fruit Jam (`BEC71B8EDC6AEBD1`)
+- [ ] Cold USB power-cycle completed on both boards after flash (clears any warm-reset I2C slave latch; `docs/FLASHING.md`)
+- [ ] Serial boot banners match the exact release tag and git commit hash on both boards
+- [ ] Vehicle banner confirms `USB_ARM_INH ON` and expected hardware count (no `[FAIL]` sensors)
 
-- [ ] Flight binary flashes without errors
-- [ ] Build tag printed on serial banner matches the release being flown
-- [ ] Git hash in version string matches the expected commit
+### 2. Calibration and Storage Check
 
-### 2. Bench 5-Minute Diagnostic Soak
+Connect to the vehicle serial CLI (`COM5`):
 
-Run the Tier 1 soak per `docs/BENCH_TEST_PROCEDURE.md`:
+- [ ] Press `p` -> confirm `VERDICT: GO` (verify calibrated accel magnitude ~`9.8 m/s²`, low rest gyro bias, valid baro, ESKF healthy)
+- [ ] Confirm Format 3 NOR log storage has sufficient free space for the flight (list sessions via `l` or `python scripts/cfdp_offload.py --usb --list`)
+- [ ] If storage is near full (`>= 75%`), offload existing logs first, verify SHA-256 checksums, then run the explicit two-step erase (`x` -> `YES` over USB or `--erase-all` over RF; Class B action per `docs/agents/IRREVERSIBLE_ACTIONS.md`)
 
-```bash
-python scripts/bench_sim.py
-```
+### 3. Mission Profile Verification
 
-Pass criteria:
-- [ ] IMU read rate ≥ 990 Hz
-- [ ] Baro read rate ≥ 30 Hz
-- [ ] Zero IMU errors, zero baro errors after 5 min
-- [ ] Zero watchdog resets
-- [ ] MSP stays above 0x20081800
+- [ ] Active profile matches the flight (`profiles/passive.cfg` for passive Estes / F-G flights, `HAS_PYRO 0`, `usb_arm_inhibit=ON`)
+- [ ] WMM2025 site coordinates match the launch field (GPS fix, stored calibration site, or profile `DEFAULT_LAT`/`DEFAULT_LON`)
 
-If any criterion fails, **do not go to the field.** Diagnose first.
+### 4. Indoors Two-Board Radio Link Check
 
-### 3. Calibration Check
+- [ ] Power both boards indoors at desk range (`>= 1 m` apart, clear of metal or anti-static bags; [`docs/hardware/BENCH_SETUP.md`](hardware/BENCH_SETUP.md))
+- [ ] Confirm station pad dashboard locks onto the vehicle (`AO_RfManager` active synced, live `NavTm` frames arriving, `0` CRC errors)
+- [ ] Test a safe round-trip command (for example beacon toggle or clock check) and verify `[CMD] ACK'd`
 
-Confirm calibration is loaded and sane:
+### 5. Field Kit Packing
 
-Serial CLI sequence:
-- Press `s` → view sensor status. Accel magnitude should read ~9.8 m/s² at
-  rest. Gyro bias should be under 0.01 rad/s on each axis at rest.
-- Press `q` → `s` → view ESKF state. Velocity should be < 0.1 m/s at rest.
-  If drifting, **redo calibration** before leaving.
-
-### 4. Mission Profile Verification
-
-- [ ] `rocket.cfg` (or configured mission profile) matches the flight:
-      motor class, expected apogee, pyro channel assignments
-- [ ] Drogue / main timeouts in `mission_profile_data.h` are appropriate
-      for expected flight duration (default: 15s drogue backup, 45s main
-      backup after BOOST detection)
-- [ ] `abort_fires_drogue_from_boost/coast` flags match intent
-
-### 5. Station Firmware + Link Check
-
-- [ ] Station flight binary flashed (`build_station_flight/rocketchip.elf`)
-- [ ] Station boots, USB CDC banner shows version match
-- [ ] Bench radio link test: power up both boards indoors at close range,
-      confirm station shows vehicle telemetry frames arriving. Acceptance:
-      any valid `[CMD]` or `nav_seq` output within 30 s.
-
-### 6. Field Kit Packing
-
-- [ ] Both boards + USB cables
-- [ ] Laptop with build environment + OpenOCD + probe
-- [ ] Debug probe with SWD cable (for emergency reflash)
-- [ ] LiPo batteries — **fully charged** (multimeter to confirm ≥ 3.9 V)
-- [ ] Spare LiPo (400 mAh minimum, same or larger capacity)
-- [ ] Spare USB-C cables
-- [ ] Motors per mission profile + backup igniter
-- [ ] Launch rail / pad (1010 recommended for modified Big Daddy, see IVP-135)
-- [ ] Recovery wadding, chute (stock for first flights)
+- [ ] Vehicle Feather + RFM95W + antenna + sensor chain, and Fruit Jam station + RFM95W + antenna + GPS
+- [ ] Laptop with USB cables, terminal client, and `scripts/cfdp_offload.py` (plus golden known-good UF2 pair on disk)
+- [ ] Debug probe + SWD cable (emergency bench recovery only)
+- [ ] Fully charged LiPo battery (confirm voltage with multimeter before flight) + spare LiPo
+- [ ] Motors, igniters, recovery wadding, stock parachute, launch rail / pad (1010 rail if required)
 - [ ] Multimeter / continuity tester
 - [ ] Printed copy of this checklist
 
@@ -93,142 +53,86 @@ Serial CLI sequence:
 
 ## At the Launch Site
 
-### 7. Power-Up Sequence
+### 6. Power-Up Sequence
 
-1. **Vehicle:** connect LiPo. Status LED should flash boot pattern, then
-   settle into the IDLE pattern.
-2. **Station:** connect USB to laptop, open serial terminal on COM7.
-3. **Verify station receives vehicle telemetry** — some valid nav frames
-   within 60 seconds. If no frames:
-   - Check vehicle is actually powered (LED visible)
-   - Check station radio init printed in banner (`AO_Radio RX continuous`)
-   - Move boards closer (≤ 1 m) and retry
-4. **Station GPS** — press `q` → `s` → view station GPS satellites. Wait
-   up to 60 s for cold start fix (PA1010D datasheet typical). Outdoor
-   sky view required.
+1. **Vehicle:** Connect LiPo (no USB tether). Confirm boot LED pattern settles into `IDLE`.
+2. **Station:** Connect USB to laptop and open the ANSI pad dashboard (`COM7`).
+3. **Verify RF link:** Confirm station transitions `hailing -> active_synced` and receives live `NavTm` packets within `30 s`.
+   - If no frames arrive: confirm vehicle power/LED, confirm antennas are secure, and check `AO_Radio` status on station.
+4. **GPS fix:** Wait outdoors with clear sky view for GPS 3D lock (`>= 6` sats, `HDOP <= 5`, up to `60–180 s` cold start).
 
-### 8. Pre-Arm Preflight (`p` Command)
+### 7. Pre-Arm Preflight (`p` Command / Status Check)
 
-On the vehicle serial CLI, press `p`. Expected output:
+Confirm every mandatory (`T1`) check is `GO` before loading the vehicle:
 
-```
-=== PREFLIGHT ===
-IMU:      GO
-Baro:     GO
-ESKF:     GO
-GPS:      GO
-Radio:    GO
-Flash:    GO
-Watchdog: GO
-PIO WDT:  GO
-----------------
-VERDICT:  GO
-```
+| Subsystem | Action if not `GO` |
+|---|---|
+| **IMU (`T1`)** | Cold power-cycle vehicle. If still `FAULT` or `DEGRADED`, **abort flight** and debug on bench. |
+| **Baro (`T1`)** | Cold power-cycle vehicle; verify static vent port is unobstructed. If still `FAULT`, **abort flight**. |
+| **ESKF (`T1`)** | Wait `10–20 s` for startup convergence. If `FAULT` or diverging, **abort flight**. |
+| **Flash / Logger (`T1`)** | Check storage free space (`l` or `--list`). If `FAULT` or full, offload/clear or **abort flight**. |
+| **Radio (`T1`)** | Verify antenna and power. If `ABSENT`/`FAULT`, **abort flight**. |
+| **Core 1 / Heartbeat (`T1`)** | If `FAULT`, **abort flight**. |
+| **GPS (`T2` advisory)** | Wait up to `3 min` for outdoor lock. Short line-of-sight hops may fly without GPS only if explicitly logged as a no-GPS flight (see Fallback below). |
 
-**Every line must say GO.** If any is not GO:
+**Hard rule: Any mandatory (`T1`) `NO-GO` = no ARM.**
 
-| Symptom | Likely cause | Action |
-|---------|--------------|--------|
-| `IMU: FAULT` | ICM-20948 not responding on I2C | Power-cycle vehicle, recheck. If persistent, abort flight, bench-debug. |
-| `IMU: DEGRADED` | High error rate, sensor stuck returning zeros (LL Entry 29) | Let it stabilize 30 s. If no recovery, abort. |
-| `Baro: FAULT` | DPS310 not responding | Same as IMU. Check wadding isn't blocking baro port. |
-| `ESKF: NOT_READY` | Filter still converging (normal for first 10 s) | Wait, recheck `p`. |
-| `ESKF: FAULT` | Velocity divergence detected (LL Entry 29) | Abort. Debug on bench. |
-| `GPS: NOT_READY` | No fix yet (< 6 sats or HDOP > 5) | Wait up to 3 min for outdoor lock. |
-| `GPS: FAULT` | GPS driver not responding | Power-cycle. If persistent, can fly WITHOUT GPS for short flights — document as caveat. |
-| `Radio: ABSENT` | SX1276 init failed | Abort. Check antenna + power. |
-| `Flash: FAULT` | PSRAM/flash log init failed | Abort. Flash storage is needed for post-flight log download. |
-| `Watchdog: FAULT` | Hardware watchdog not armed | Abort. System can't self-recover on hang. |
-| `PIO WDT: FAULT` | PIO backup timer not running | Abort. Pyro backup unavailable. |
+### 8. Arm Sequence
 
-**Hard rule: No "GO" verdict = no ARM.**
+1. Load vehicle into avionics bay, secure battery and wires, close bay, and verify static vents are clear.
+2. Mount rocket on launch rail.
+3. Range safety officer clears the launch area.
+4. **On station pad:** Press `a` to send `ARM` over Starcom Sequence Controlled COP-P.
+   - Wait for `[CMD] ACK'd` and station dashboard `state: ARMED`.
+   - If `DENIED`: re-check vehicle preflight status — a `T1` check changed since Step 7.
+   - If no ACK: confirm station link state (`active_synced`). Do not launch until `ARMED` is confirmed on both station dashboard and vehicle LED (red).
 
-### 9. Arm Sequence
+### 9. Launch and Flight Monitoring
 
-Once preflight is GO:
+- Follow NAR / TRA range safety code at all times.
+- On the station pad dashboard, monitor:
+  - Phase progression: `IDLE -> ARMED -> BOOST -> COAST -> APOGEE -> DROGUE -> MAIN -> LANDED`
+  - Link grade / RSSI / SNR and packet age (`AO_RfManager` status)
 
-1. Load vehicle into airframe (avionics bay)
-2. Verify battery secured, no loose wires
-3. Close avionics bay, confirm latches engaged
-4. Install on launch rail
-5. Range officer clears the area
-6. **On station CLI:** press `a` to send ARM command. Wait for ACK.
-   - Expected: `[CMD] ACK'd (seq=N)` within 2 s
-   - If DENIED: check vehicle `p` output — something changed since step 8
-   - If no ACK after 3 retries: RadioScheduler sync issue (see
-     AGENT_WHITEBOARD "RadioScheduler Sync" — known intermittent). Retry
-     ARM. If still fails, DISARM on station and re-preflight from step 7.
-7. Verify vehicle LED changes to ARMED pattern
-8. Station dashboard should show `state: ARMED`
+### 10. Recovery
 
-### 10. Launch
+- [ ] Wait until the vehicle reaches `LANDED` and the parachute is on the ground (NAR safety code)
+- [ ] Physically recover the rocket
+- [ ] Keep vehicle powered if planning an immediate RF CFDP log offload on the field, or disconnect LiPo before transport and offload over USB at base
 
-Standard NAR/TRA safety code applies. Not covered here — see NAR safety code.
+### 11. Post-Flight Log Offload and Wrap-Up
 
-### 11. Post-Launch Monitoring
+All CFDP downloads are strictly read-only (`scripts/cfdp_offload.py`):
 
-On station:
-- Watch `state:` field transition IDLE → ARMED → BOOST → COAST → APOGEE →
-  DROGUE → MAIN → LANDED
-- Watch telemetry frame rate — expected ~5 Hz (default after IVP-132a)
-- RSSI / SNR should stay reasonable throughout flight (baseline varies
-  by distance; < -110 dBm RSSI or < 0 dB SNR indicates marginal link)
-
-### 12. Recovery
-
-- [ ] Wait for LANDED state (or timeout if GPS/ESKF failed)
-- [ ] Physically recover rocket
-- [ ] **Do not approach until chute is grounded** — NAR safety code
-- [ ] Power down vehicle (disconnect LiPo) before handling
-
-### 13. Post-Flight
-
-On bench back at base:
-- [ ] Download flight log (TBD — log pull command not yet in PRE_FLIGHT scope)
-- [ ] Archive telemetry captured on station side
-- [ ] Power-cycle vehicle, recheck `p` — sensors should be GO again
-- [ ] Note any anomalies in flight report for this launch
+- [ ] Offload Format 3 flight log over USB (`python scripts/cfdp_offload.py --usb --latest`) or Proximity-1 RF (`python scripts/cfdp_offload.py --rf --latest`)
+- [ ] Verify clean `.bin`, `.ccsds`, and `.csv` outputs and SHA-256 checksum
+- [ ] Archive the offloaded flight log and any station capture logs
+- [ ] Only after logs are archived, erase onboard flash if clearing for the next flight (separate explicit two-step confirmation; Class B)
+- [ ] Record flight notes and any anomalies
 
 ---
 
 ## Abort Procedure (Range-Safety Driven)
 
-If range officer calls abort before launch or during flight:
-
-- **On pad (before launch):** press `X` on station to send DISARM.
-  Verify ACK. Vehicle returns to IDLE. Safe the motor.
-- **In flight:** no in-flight abort is supported on current hardware
-  (no FTS). Flight must be allowed to complete per range safety procedure.
+- **On pad (before ignition):** Press `D` on the station pad to send `DISARM`. Confirm `[CMD] ACK'd` and `state: IDLE`. Safe the motor.
+- **In flight:** No flight termination system (FTS) exists on current passive hardware. Allow the flight to complete per range safety procedure.
 
 ---
 
 ## Fallback: No-GPS Flight
 
-If GPS won't lock but all other subsystems are GO, short hops (< 500 m
-apogee, clear line-of-sight) can proceed with GPS FAULT acknowledged:
-- Landing detection falls back to baro + accel conjunction (IVP-119/120/121
-  multi-channel landing detection)
-- Station distance display will show "UNKNOWN"
-- Post-flight log will have local coordinates only (no geofix)
-
-Document the GPS-absent decision in the flight report.
+If GPS fails to acquire lock while all mandatory (`T1`) subsystems are `GO`, short line-of-sight hops (`< 500 m` apogee) may proceed with GPS absent acknowledged:
+- Landing detection uses baro + accel conjunction (`IVP-119`/`120`/`121`).
+- Station distance display shows unavailable.
+- Post-flight logs contain local barometer/IMU/ESKF trajectories without global geofix.
+- Record the no-GPS decision in the flight report.
 
 ---
 
 ## Related Documents
 
-- `docs/BENCH_TEST_PROCEDURE.md` — diagnostic and integration soak procedures
-- `docs/hardware/HARDWARE.md` — board pin assignments, pyro channels
-- `docs/FAULT_INJECTION.md` — GDB-based fault injection (bench only)
-- `docs/mission_profiles/` — mission profile reference
-- `docs/airframe/big_daddy_integration.md` — airframe build notes (IVP-135)
-- `standards/AUDIT_GUIDANCE.md` — master audit procedure (pre-flight is Step 3)
-
----
-
-## Checklist Card (Print-and-Carry)
-
-A compressed one-page version of the critical-path items, suitable to
-print and carry to the range. TBD — generate from this doc once we have
-real flight experience to trim what's actually needed at the pad vs.
-what's bench-only.
+- [`docs/FLIGHT_READINESS_CHECKLIST.md`](FLIGHT_READINESS_CHECKLIST.md) — one-time engineering gates before first flight
+- [`docs/FLASHING.md`](FLASHING.md) — USB `picotool` flashing and cold-boot verification rules
+- [`docs/hardware/BENCH_SETUP.md`](hardware/BENCH_SETUP.md) — desk RF limits and bench rig
+- [`src/logging/README.md`](../src/logging/README.md) — Format 3 logging and CFDP Class 1/2 offload guide
+- [`docs/agents/IRREVERSIBLE_ACTIONS.md`](agents/IRREVERSIBLE_ACTIONS.md) — Class A/B/C safety and flash-erase rules
