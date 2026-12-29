@@ -37,8 +37,10 @@ Short index of live parallel work that `git worktree list` alone may not explain
 ## Next Up (2026-12-28 active)
 
 1. **RocketChip "Under the Hood" architecture & CCSDS-to-code guide/wiki (TODO, 2026-12-24)** — Owner wants a broader, human-readable "under the hood" guide/wiki walking through each major subsystem of the codebase (logging, Starcom RF/Proximity-1/CFDP, Flight Director, ESKF/Core 1, CLI/telemetry), its intended function, and how it ties back to CCSDS standards & codegen. [`src/logging/README.md`](src/logging/README.md) (now using Mermaid diagrams as the README conversion pilot) is the stand-in logging section to fold into this larger guide once created.
-
-**Exact state at handoff (`2026-12-28`):** Post-Logging 3-Phase Plan (`docs/plans/complete/POST_LOGGING_3PHASE_PLAN_2026-12-26.md`) is complete and archived: Phase 1 (`ba3c14d1`, passive Estes default & stand-in pyro retired), Phase 2 (`23d21b4e`, RP2350 Stage 2B Core 1 SRAM isolation + `ACCESSCTRL.xip_main/xip_qmi` lock across all 3 boards), and Phase 3 (`72f4316c` + `0ae8b8c9`, CCSDS 23-book `standard.sqlite` shelf/SANA/omnibus + `starcom::cfdp` Class 2 `727.0-B-5` over Proximity-1 RF `APID 0x01F`). Bench verified on `0.20.0-dev` / `Starcom 0.3.0` (`0ae8b8c9`, `fwtree 56738e0dbce8`, bench key `670a1f43e23a`): Feather `COM5` (`02FBDDB8E1CA1281`, Vehicle `4/4 PASS`), Fruit Jam `COM7` (`BEC71B8EDC6AEBD1`, Station `4/4 PASS`, Radio-Link `14/14 PASS`), plus live RF CFDP Class 2 forced-drop (`3` drops -> `1` NAK -> `8192 B` byte-exact SHA-256 parity vs USB across `.bin`/`.ccsds`/`.csv`, live `START_REFUSED` during active logging, and `--auto-erase` verified). OpenOCD is not running. `Rocket-Chip` and `Rocket-Chip-bench` are clean.
+2. **Full standards audit (post-FSK) — audit tools first, then full tree (TODO, 2026-12-18; expanded 2026-12-29):**
+   - **Step 0 — Audit-tooling verification & fixes (before running the audit):** Analyze and verify every audit tool first so no check gives a false PASS on Windows or skips files silently (`full_tree_clang_tidy.sh`, `.clang-tidy`, `check_function_size_lizard.py`, `check_warning_gate_coverage.py`, `find_dead_code.py`, `scf_graph.py`, `analyze_stack_usage.sh`). Known tool fix: root `.clang-tidy:246` `HeaderFilterRegex` still uses `/` only (unlike `starcom/.clang-tidy`, which already uses `[/\\]`), silently skipping headers on Windows; enabling `[/\\]` currently surfaces only 2 gated header files — `include/rocketchip/linker_symbols.h:16-19` (`TP-2` `// NOLINT(bugprone-reserved-identifier)`) and `src/calibration/lm_solver.h:62,98` (`ParameterThreshold=6` on `lm_accumulate_jtj` / `lm_solve`).
+   - **Step 1 — Full master standards audit:** Cover RocketChip (`src/`, `include/`, `pio/`, generated `STARS` radio/prox/logger statecharts) and `starcom/` templates (owner sign-off still pending on `docs/audits/TEMPLATE_AUDIT_JSF_101_106_2026-12-18.md`, `8/8 PASS`).
+   - **Step 2 — Open full-config & JSF findings:** Resolve the restored full-config `.clang-tidy` warnings (778 warnings across 68 files measured on `f53e391c`; log on PC: `Documents\rc-audit-logs\RC_FULLTREE_rootcfg_f53e391c_v21.1.8.txt`), settle the JSF 60/61 brace mismatch (`starcom/src/` Allman vs `src/` + `src/starcom_adapt/` K&R; `STANDARDS_AUDIT_2026-02-07.md:271-272` was a false PASS), and record a written rationale for the `standards/CODING_STANDARDS.md:63` camelBack override of JSF 45/51/52.
 
 ## Open — Hardware, Bench & Field
 
@@ -59,20 +61,6 @@ Detail: `docs/plans/FSK_PIVOT_PLAN_2026-10-08.md`.
 
 - H6 part 1 (never ran): plan §9.4 check 2 — boards at a fixed distance at desk power (§5, 2 dBm), log RSSI with the antenna outside and inside the airframe. This cannot tell detuning from blockage and does not measure VSWR. §9.4 check 1 (NanoVNA sweep with the antenna in the airframe) waits for a VNA and the airframe. Needs Nathan's go.
 
-### Bench issues (2026-12-05)
-
-**Vehicle warm-reset NO-GO.** After a picotool warm reset, the vehicle IMU, baro, and ESKF can stay NO-GO for minutes. A second warm reset clears it. Seen twice on `flight-121ba5b2` on 2026-12-05. Rollback check on `24cb8890` is pending (Buzz).
-
-### Bench power and the RSSI LED (Nathan, 2026-10-31)
-
-At 2 dBm run-to-run RSSI spread is wide on the same desk layout. Leaving out the blocked run below, the 60 s runs read -57 to -75 dBm, with up to 0.7% of packets short and 0 or 1 CRC errors. Decide whether 2 dBm is right for bench and soak runs (thin margins can catch real regressions) or should go up so normal drift does not read as a regression, as it did with the MAC split on 2026-10-30. The -82 dBm run (e835d47a, 2026-10-31) had a plastic tub of PCBs and a Mylar anti-static bag on the vehicle antenna (2.8% of packets short, 5 CRC errors); with them removed the same build read -57 dBm, 409 sent, 407 heard, 0 CRC. So check the desk is clear before reading anything into a weak run. The low power is what caught it: at high power the blocked antenna would still have looked like a clean link (Nathan, 2026-10-31). Not urgent; after the audit fixes.
-
-**Indoor weak-link test idea (Nathan, 2026-10-31).** The blocked run suggests a cheap repeatable way to test a worse link indoors: a Mylar anti-static bag (plus a tub of PCBs) near the vehicle antenna cost about 25 dB (-57 vs -82 dBm). Before using it on purpose, check it is safe: (1) a detuned or shielded antenna reflects transmit power back into the RFM95/SX1276 PA; check the Semtech datasheet for its VSWR/mismatch limit, and only do it at 2 dBm until that is settled, never at high power; (2) the bag's metal layer conducts, so it must not touch the antenna, the u.FL/SMA joint or any pins; (3) make the setup repeatable (same bag, same spot, measured RSSI drop) so runs can be compared. Not now (no new hardware at this stage, Nathan 2026-10-31), but for the list when more hardware is considered: fixed in-line SMA attenuator pads (10 or 20 dB) on either antenna would give a known, repeatable loss every time (Goddard). Both boards transmit on the antenna they receive on (vehicle telemetry, station PLCWs and commands), so the reflected-power check and the 2 dBm-only limit apply to both boards, and a pad must be rated above the radio's output power.
-
-### Switchable USB hub for bench power cycles (Nathan, 2026-11-30)
-
-`picotool reboot` resets only the RP2350; radio and sensors keep state. Wanted: a hub the gate can use to cut and restore USB power per port for a true cold start (at least 2 ports, Windows CLI or Python, about 500 mA each). `uhubctl` cannot switch port power on Windows. Pick (Goddard, 2026-11-30): [Capable Robot Programmable USB Hub](https://capablerobot.com/products/programmable-usb-hub/) ($225, `usbhub` CLI). Others: Acroname USBHub2x4 ($425), Yepkit YKUSH, American Embedded Isolated Hub (preorder). Check price and stock before ordering. When it is on the bench, change the gate reset step to a power cycle.
-
 ### Golden known-good image pair (Nathan, 2026-12-01)
 
 Buzz keeps one known-good vehicle and station image pair on the PC, to compare against when a bench result is in doubt. Related: `SESSION_CHECKLIST.md` item 6a and `standards/HW_GATE_DISCIPLINE.md` Recovery name a known-good image but no saved pair exists.
@@ -83,27 +71,9 @@ A flight build is a tagged `flight-YYYY-MM-DD` build, frozen ahead of time and r
 
 ### Opening-shock detector parked on `wip/opening-shock-rebased` (2026-10-19; rebased 2026-11-28)
 
-Rebased onto current main as `wip/opening-shock-rebased` (`5e8f6e86`). Host ctest 1252/1252 PASS in the `rc-wip-os` worktree. Not flashed or benched, not on origin. Nathan on 2026-10-19 chose to keep this work local because the pre-push gate requires a bench for any firmware push (off-machine copy is a git bundle). That choice still holds until Buzz benches it. The original tip `3cd5dbd3` is in the bundle `Documents\Rocket_Chip\_workspace\archive\rc-stash-archive\wip-opening-shock.bundle`; its local branch was deleted 2026-12-11. Held up by: never flashed or benched, thresholds are a first cut (not from a flight), and open time is USB-only (needs a `LogEventId`). Room-test procedure: subsection below.
+Parked local branch `wip/opening-shock-rebased` (`5e8f6e86`, host ctest `1252/1252` on 2026-11-28; original `3cd5dbd3` archived in `Documents\Rocket_Chip\_workspace\archive\rc-stash-archive\wip-opening-shock.bundle`). Not flashed, benched, or pushed. Thresholds are a first cut (specific force `>= 19.62 m/s²` + `2 m/s` descent-speed drop held `20 ms`, coast through main; pyro stamps moved to `kTransitionFireDrogue`/`kTransitionFireMain`). Predates Format 3 logging and Phase 1 passive default (`ba3c14d1`), so before benching it needs a rebase onto `main` and wiring to emit the existing Format 3 `LogEventId::kOpeningShock = 12U` (`APID 0x015`, `src/logging/log_ccsds_codecs_gen.h:45`) instead of USB-only `FlightMarkers` (`drogue_open_ms`/`main_open_ms`; oMCT `chute_detected` is still synthetic).
 
-#### Room test: launch, apogee, landing (not yet run; 2026-09-24)
-
-Untethered vehicle on battery. Live view is the station pad phase. Afterward, plug the vehicle and download the flight log (`g` list, `d` download). Do not USB-tether the toss. Do not open the station COM port if QGC has it.
-
-**Image:** the opening-shock detector is not on `main` (rebased tip `5e8f6e86`, local `wip/opening-shock-rebased`).
-
-**Arm:** station pad `a`, type `ARM`, Enter. Wait for ACK and `State: ARMED`. Disarm is pad `D`. ARM starts the backup timers: drogue pin can go high at 15 s if apogee has not cancelled it, main pin at 45 s. No ematch on those pins. Disarm before 15 s if the pad has not shown apogee, and disarm again at the end.
-
-**Motions, IMU Z out of the top of the chip:**
-1. Launch: snap along that axis. Needs `|accel_z| > 20 m/s²` for 50 ms.
-2. Burnout: a moment of freefall (`|a| < 5 m/s²` for 100 ms). Sitting still is about 1 g and will not leave boost.
-3. Apogee is locked out for 3 s after launch. The top of a room toss will not be the mark. Catch it and hold still. After the lockout, a quiet board can enter drogue.
-4. Landing runs only in drogue or main. About 2 s still (speed under 0.5 m/s) after that can land. The baro path wants 5 s under 0.3 m/s.
-
-**Log after:** phase changes and pyro-fired events are in the flight log. The opening-shock time is not. It is a USB line only (`drogue_open_ms` / `main_open_ms` in `FlightMarkers`, printed as response time). Add a `LogEventId` before any untethered pass that needs that interval on disk. oMCT `chute_detected` is still synthetic.
-
-**Opening-shock code (not on `main`, local `wip/opening-shock-rebased` `5e8f6e86`, host-tested, not flashed):** every profile, coast through main. Specific force at or above 19.62 m/s² (2 g, above a settled canopy) and 2 m/s of descent-speed lost, held 20 ms. Does not move the phase and does not treat apogee as an opening. Pyro command stamps moved onto the fire transition (`kTransitionFireDrogue` / `kTransitionFireMain`). Response time is command timestamp to shock timestamp. Thresholds are a first cut, not from a flight.
-
-**Verified 2026-09-24:** host `FlightDirectorTest` opening-shock / apogee-crossing / second-opening, guard tests, action-list tests, `scripts_generated_profiles`. Not on a board. Feather was not on the bus (only Bluetooth COM3). **Rebase host ctest 2026-11-28:** 1252/1252 PASS on `wip/opening-shock-rebased` (`5e8f6e86`). Still not on a board.
+- **Room-test procedure (not yet run):** Untethered vehicle on battery (no USB tether; close QGC if using station COM); watch live phase on Station pad, then offload Format 3 log via `scripts/cfdp_offload.py`. Arm on station pad (`a` -> `ARM`; disarm `D`; note Phase 1 `main` uses passive Estes default with `ROCKETCHIP_ENABLE_PIO_BACKUP_TIMER=OFF`, whereas un-rebased `5e8f6e86` still started 15 s / 45 s backup timers). IMU +Z out of chip top: (1) Launch: snap `|accel_z| > 20 m/s²` for `50 ms`; (2) Burnout: freefall `|a| < 5 m/s²` for `100 ms`; (3) Apogee: locked out `3 s` post-launch — catch and hold still after lockout to enter drogue; (4) Landing: hold still `~2 s` (`< 0.5 m/s`; baro path `5 s` `< 0.3 m/s`).
 
 ### Per-board folder in the hardware section (TODO) (Nathan, 2026-11-21)
 
@@ -120,14 +90,6 @@ Gate 4 now cross-compiles `build_flight_field/` and `build_station_flight_field/
 ### Roles vs. bench targets split (deferred, Nathan 2026-10-08)
 
 **Roles vs. bench targets split. Deferred until the Forgix or the pico-ice gets an RC role (Nathan, 2026-10-08).** A role is a firmware config (vehicle or station). A role is not a board. One board (for example the Feather) can run both roles. Today the gate benches the vehicle and the station separately only because the current boards have different hardware quirks. Idea: a table that maps each bench target to the role that it runs. Each bench target row gives the physical board, the USB serial, the flash path and the board quirks (chip package and pin count, RP2350 stepping and E9). The table stores the stepping per board serial, from a picotool read of that board, not from the board type. Today the `ROLES` table in `scripts/ci/pre_push_gate.py` maps each role to one setup. Nothing is decided.
-
-### Station radio as required equipment (LATER) (Nathan, 2026-11-23)
-
-**Should the station role require a radio? (LATER, Nathan 2026-11-23).** The gate's board profiles (`scripts/ci/board_profiles.json`) make the radio optional on every board for now: it's checked when detected, N/A when not, and required only when the push changes radio code. The station build may need the radio as required equipment. Settle it later, allowing for special station setups other than the main board (Fruit Jam). Nothing is decided.
-
-### Tiny 2350 as a core RC analogue (Nathan 2026-10-08)
-
-**Tiny 2350 as a core RC analogue (Nathan, 2026-10-08).** Use the Tiny 2350 as a smaller, lighter core RC analogue when work on internal logging and operation without telemetry starts. Board facts and pin-map conflicts: `docs/hardware/HARDWARE.md`, "Tiny 2350 (PIM721)".
 
 ## Open — Flight SW, Architecture & Safety
 
@@ -209,20 +171,6 @@ Pre-dates the FSK pivot; each needs a Council review or plan doc first.
 
 ## Open — Tooling, Audits & Standards
 
-### Full standards audit (post-FSK) (2026-12-18)
-
-Now that the FSK continuous-bitstream overhaul is closed (`2026-12-17`), run a full master standards audit across RocketChip (`src/`, `include/`, `pio/`, generated `STARS` radio/prox statecharts, and `starcom/` templates). `docs/audits/TEMPLATE_AUDIT_JSF_101_106_2026-12-18.md` closed RocketChip `src/`/`include/` template items `T-1`..`T-7` cleanly (`PASS`, `1,589/1,589` host tests, benched and pushed in `88634242`, pending owner sign-off). Still in scope: `starcom/` templates, `clang-tidy config defects (PR-2 / PR-1b)`, and `Two JSF rules broken with no stated reason: braces and names`.
-
-### clang-tidy config defects (PR-2 / PR-1b) (2026-10-29)
-
-RC root `.clang-tidy` fixed in `f53e391c` (10 checks and `clang-analyzer-core` back on). Full config, 77 RC source files, clang-tidy 21.1.8: the restored checks show 778 warnings in 68 files (528 `misc-const-correctness`, 146 `hicpp-signed-bitwise`, 44 `modernize-deprecated-headers`, 32 `readability-avoid-const-params-in-decls`, 16 `clang-analyzer-core.FixedAddressDereference`, 9 `performance-enum-size`, 3 `cert-dcl50-cpp`). 9 of them are in pico-sdk headers (the analyzer ignores the header filter). The unused `src/drivers/*_legacy.{h,cpp}` files (`2,263` L) were retired in Step 4.8a. The commit gate (`scripts/audit/full_tree_clang_tidy.sh`) uses its own 4-check list, so these checks are not gated. Fixes go to the RC master audit. Log: `Documents\rc-audit-logs\RC_FULLTREE_rootcfg_f53e391c_v21.1.8.txt` (PC, not in the repo).
-
-Both `.clang-tidy` files glue comments into `Checks:` (root: 10 checks off, Starcom: 13, plus 23 `clang-analyzer-core.*` silenced in both), and `HeaderFilterRegex` uses `/`, so Windows reports no header hits. Fix order: `starcom/docs/audits/STARCOM_AUDIT_2026-10-29.md`, Section 2 "Code-fix plan" (Grok Build on the PC; firmware tree, bench at push). The root fix (G2) changes only `.clang-tidy`. New RC findings go to the RC master audit. The old RC PASS lines stay as written (Nathan, 2026-10-30); the Starcom audit records which rested on checks that were off.
-
-### Two JSF rules broken with no stated reason: braces and names (Nathan, 2026-10-30)
-
-JSF 60/61 (braces on own lines) are mandatory "will" rules with no exception (JSF Rev C 4.2.1, AV Rule 5), but all code uses K&R, and `docs/audits/STANDARDS_AUDIT_2026-02-07.md:271-272` is a false PASS; the `standards/CODING_STANDARDS.md:63` camelBack override of JSF 45/51/52 gives no reason (`docs/audits/RULE_VERIFIABILITY_TRIAGE.md:466` says only "repo-owner authorized"); JPL C puts naming and formatting out of its scope and Power of 10 has no layout or naming rule (Goddard, checked against both texts), so JSF governs; MISRA not checked. After Starcom and `src/starcom_adapt/` change to JSF 60/61 (W2), Starcom and the rest of RC use different brace styles, and `src/starcom_adapt/` differs from the rest of `src/`, until the RC-wide change lands; this row tracks that known mismatch. RC master audit item; Starcom W2 converts Starcom and `src/starcom_adapt/` now (Nathan, 2026-10-30) (`starcom/docs/audits/STARCOM_AUDIT_2026-10-29.md`, Section 2).
-
 ### Starcom coding tests and citations: notes from the sign-conversion fix (2026-10-30, Duke)
 
 - `starcom/src/ccsds/conv.cpp` already cites `131.0-B-6 §4.3`. `starcom/tests/unit/test_coding.cpp` cites `131.0-B-6` section 4.3 / section 8.4 (B-5 3.3→B-6 4.3 convolutional; B-5 7.4→B-6 8.4 LDPC family, checked in 131.0-B-6 EC1). B-5 is superseded. 211.2-B-3 refers to 131.0-B-3. The values are the same in all three, so nothing on air changes.
@@ -260,10 +208,7 @@ Review every script the project uses: everything under `scripts/` (including `sc
 
 **Full workflow & token efficiency sweep (planned, Nathan, 2026-12-21; expanded 2026-12-25 & 2026-12-28):** Measure and streamline end-to-end developer/agent workflow timing, context/token overhead, and harness compliance across `pre-commit`, cross-compiles, flashing, the setup-specific canary pause (~5 s), `pre_push_gate.py`, and agent instruction loading (bundle with the `Session-checklist skill` and `.agents/skills/` progressive-disclosure migration below so Antigravity and other harnesses reliably enforce rules at lower per-turn token cost).
 - **Measured harness limits & `AGENTS.md` size audit (2026-12-28):** Antigravity's built-in rule loader (`agy-customizations/docs/rules.md`) enforces a **`24,000`-byte per-file cap** (measured *after* `@[label](path)` expansion; silently truncated at line boundaries if exceeded) and a **`20,000`-token aggregate rules budget** (`defaultRulesBudget`; over-budget rules demote to path pointers), and does not expand bare `@path` lines. Today `AGENTS.md`'s 9 bare `@`-includes total **`~283 KB` (~70k tokens)** (`LESSONS_LEARNED.md` `136.5 KB`, `AGENT_WHITEBOARD.md` `73.7 KB`, `SESSION_CHECKLIST.md` `47.5 KB`, plus 6 compact policy files `2.7–5.4 KB` each = `25.3 KB`). Interim hook `.agents/hooks.json` (`scripts/hooks/antigravity_agents_include_hook.py`) inlines only files `<= 12 KiB` per file (`MAX_INLINE_BYTES`), deferring the 3 large docs (note: `SESSION_CHECKLIST.md`'s `"wrap up"` trigger preamble is also deferred until trimmed or converted to a skill). **When running this pass:** audit and document the exact rule/instruction size caps, include-expansion syntax, and compaction behavior for **all agents we use** (Antigravity, Claude Code, Grok Build, Cursor, Codex), then split `AGENTS.md` so tiny always-on guardrails fit under every harness's cap and large reference docs load on demand.
-
-### Test our other scripts the way scf_graph.py was validated (LATER) (Nathan, 2026-12-02)
-
-Use the `scripts/audit/scf_graph.py` validation as the model for testing our other scripts: a written requirements list (R1–R14 in its docstring), bad and good twin fixtures as permanent tests (`scripts/audit/scf_fixture/`, `scripts/test_scf_graph.py`), planted faults on the real tree, and a check against an independent source (compiler deps and the linker map). Claude's and Gemini's `scf_graph.py` suggestions are parked for that deeper dive: `standards/SCF_GRAPH_SCRIPT_EVAL.md`, 2026-12-02 entries (Claude D and F, Gemini A and C). Ties in with "Deep-dive review of scripts/, scripts/ci, and tools/" above.
+- **Validation model (`scf_graph.py` bar, Nathan 2026-12-02):** Use `scripts/audit/scf_graph.py` as the validation model for other scripts: written requirements list (`R1`–`R14` in docstring), bad/good twin fixtures as permanent tests (`scripts/audit/scf_fixture/`, `scripts/test_scf_graph.py`), planted faults on the real tree, and cross-checks against an independent source (compiler deps and linker map). Parked `scf_graph.py` suggestions for that dive: `standards/SCF_GRAPH_SCRIPT_EVAL.md` 2026-12-02 entries (Claude D and F, Gemini A and C).
 
 ### Evaluate scripts/config_wizard/ end-to-end (Nathan, 2026-12-08)
 
@@ -322,11 +267,7 @@ Audit all bench-gate and debug console prints we added across firmware and repla
 
 ### ASD-STE100 for documents (LATER) (2026-10-04)
 
-Owner will make ASD-STE100 the wording standard for Rocket-Chip documents and Starcom documents. Do not start a wide rewrite from this row.
-
-**Already written, do not rewrite:** `starcom/docs/USER_GUIDE.md`. That guide helps a reader who does not know CCSDS. The Version-3 / Version-4 frame choice is one example, not the only added help. That file uses ASD-STE100. The other documents do not.
-
-**When this row is scheduled:** apply the same wording to the remaining Rocket-Chip docs and Starcom docs. Keep technical names and book cites. Do not drop operational numbers to make a sentence shorter. Erase this row when that standard is in force. Starcom pointer: `starcom/AGENT_WHITEBOARD.md`, same title.
+`AGENTS.md` already enforces ASD-STE100 for chat replies, new commit messages, and new `CHANGELOG.md` entries, and `starcom/docs/USER_GUIDE.md` is already written in ASD-STE100 (do not rewrite). Do not start a wide rewrite from this row. When scheduled, apply ASD-STE100 to the remaining Rocket-Chip and Starcom documents, keeping technical names, book cites, and operational numbers intact. Erase this row when that pass is complete.
 
 ### Owner-name audit in instruction docs (LATER)
 
@@ -334,11 +275,11 @@ Owner will make ASD-STE100 the wording standard for Rocket-Chip documents and St
 
 ### Mermaid diagrams across architecture, project, and CCSDS docs (LATER) (2026-12-15)
 
-Antigravity and GitHub render fenced ```` ```mermaid ```` blocks natively, and AI agents can edit and diff them as plain Markdown text (install `bierner.markdown-mermaid` for local VS Code / Antigravity `Ctrl+Shift+V` preview). First used in `docs/plans/historical/R75_I2C_ASYNC_AND_PA1010D_REWRITE_PLAN_2026-12-15.md`.
+Antigravity and GitHub render fenced ```` ```mermaid ```` blocks natively, and AI agents can edit and diff them as plain Markdown text (install `bierner.markdown-mermaid` for local VS Code / Antigravity `Ctrl+Shift+V` preview). Already in use: `docs/plans/historical/R75_I2C_ASYNC_AND_PA1010D_REWRITE_PLAN_2026-12-15.md`, `src/logging/README.md` (README pilot), and `README.md` (2 diagrams).
 
 **When scheduled:**
 1. Add portable Mermaid conventions (`flowchart`, `sequenceDiagram`, `stateDiagram-v2`, `classDiagram`) to `docs/plans/README.md` and `AGENTS.md` (requires owner approval per `docs/agents/PROTECTED_FILES.md`).
-2. Replace or supplement ASCII flow/architecture diagrams in `docs/SAD.md`, `README.md`, `docs/AO_ARCHITECTURE.md`, and `docs/RBM/RUNTIME_BEHAVIOR_MAP.md` (each Hard-Protected file requires explicit owner permission).
+2. Replace or supplement ASCII flow/architecture diagrams in `docs/SAD.md`, `docs/AO_ARCHITECTURE.md`, and `docs/RBM/RUNTIME_BEHAVIOR_MAP.md` (each Hard-Protected file requires explicit owner permission).
 3. Evaluate Mermaid `sequenceDiagram` / `flowchart` for human-facing CCSDS / Starcom protocol walkthroughs (hailing, `COMM_CHANGE`, COP-P frame flow in `starcom/docs/`), while keeping `.plantuml` as the executable single source of truth for `STARS` code-generated state machines (`tools/stars_prox/ProxHalfDuplex.plantuml`, `docs/tools/STARS_CODEGEN_APPROACH.md`).
 
 ### Agent tool output folder outside the repo: `C:\Users\pow-w\agent-tools` (Nathan, 2026-12-06)
@@ -357,17 +298,6 @@ Wanted skills - not written yet.
 - STARS was rejected as a commercial autocoder, but it is open source (Apache-2.0, docs/flight_director/TOOLCHAIN_EVALUATION.md). Re-check every other tool or standard that the docs rejected as paid, commercial or paywalled; confirm the licence and price from the source before the decision stands (Nathan, 2026-10-11).
 
 ## Later — Radio, Protocols, GCS, UX & Research
-
-### EDS (876.0-B-1) -> XTCE planning inputs (Nathan, 2026-11-27)
-
-- **EDS chosen as the path (Nathan 2026-11-27).** CCSDS Electronic Data Sheets (876.0-B-1, current) is the single source for packet and interface definitions. XTCE (660.0-B-2) for the ground (Yamcs/oMCT) is generated from it. 870.0-G-1 (Green Book, Mar 2024, current per Duke) is informational, not binding; the binding standard is 876.0-B-1. 870.0-G-1 itself describes EDS transformed into XTCE at the ground link (Duke). The planning pass confirms EDS beats the current hand-written packet definitions before adoption is final (Duke). EdsLib (nasa/EdsLib, Apache-2.0) implements a subset of 876.0, with no PICS and no XSD validation (Duke/Goddard). CCDD's EDS/XTCE import/export carries only structure and command tables and reliably reads only CCDD-exported files (CCDD issue #94), so the EDS-to-XTCE step would be our own generator, likely one more Lua script in EdsLib's generator chain (Goddard). Open: EdsLib's one malloc versus the no-heap rule, C++20 fit, and that generator.
-
-### RC side of Space Packet as the core unit (2026-10-19)
-
-Design and ground-path options (Yamcs, network forwarding, SLE, XTCE): `starcom/AGENT_WHITEBOARD.md`, "Space Packet as the core unit". RC files to sort in that job:
-
-- Now: air is Starcom only (`sc_air.h`), but the station decodes and re-encodes to MAVLink for USB (`src/station/gcs_mavlink.cpp`, `kMavlink` in `station_output_mode.h`, CHANGELOG `2026-09-19-001`). Open MCT reads that MAVLink (`docs/gcs/openmct/realtime/stream_mavlink_station.py`).
-- Sort in the same job: over-air MAVLink `COMMAND_LONG` path in `ao_telemetry.cpp`, MAVLink pass-through in `ao_radio.cpp`, `ROCKETCHIP_STAGE_T3_MAVLINK`, `EncoderType::kMavlink` / `MavlinkEncoder`, `mavlink_rx.*`, `lib/mavlink`, their tests, about 30 docs.
 
 ### Possible nasa/CF closure-flag bug (look into later) (Nathan, 2026-11-21)
 
@@ -412,6 +342,7 @@ Dedicated refresh pass covering all host GCS stacks (permanent scope note in `do
 - **Yamcs TM/TC live station bridge** (moved from Pre-FSK Item 4 optional Step `4.4c`; XTCE `660.0-B-2` MDB + Docker oracle remain active from Step `4.4b` in `docs/gcs/yamcs/`).
 - **Open MCT (`oMCT`)** — wire `akhenry/openmct-yamcs` alongside the CSV fallback and resolve the open `docs/gcs/openmct/` ingest/layout items below.
 - **ArduPilot-based GCS** — Mission Planner and QGroundControl MAVLink USB bridge (`docs/gcs/qgcs/`, `src/station/gcs_mavlink.{h,cpp}`, toggle-only MAVLink CDC lock item below).
+- **Space Packet as the core unit (RC side; design/SLE options in `starcom/AGENT_WHITEBOARD.md`):** air is Starcom CCSDS Space Packets only (`sc_air.h`), while the station still translates to MAVLink for USB (`gcs_mavlink.cpp`, `kMavlink`, `stream_mavlink_station.py`). Remaining USB-GCS MAVLink paths to sort (over-air MAVLink, `ao_radio` pass-through, `ROCKETCHIP_STAGE_T3_MAVLINK`, `EncoderType::kMavlink`, and `mavlink_rx.*` are already retired): `src/station/gcs_mavlink.{h,cpp}`, `src/station/usb_gcs_bridge.{h,cpp}`, `MavlinkEncoder` (`include/rocketchip/mavlink_encoder.h`, `src/telemetry/mavlink_encoder.cpp`), `StationOutputMode::kMavlink` (`station_output_mode.h`, `rc_os.cpp`, `ao_telemetry.cpp`), `lib/mavlink`, `test/test_gcs_mavlink.cpp`, `test/test_mavlink_encoder.cpp`, and related GCS docs.
 
 ### GCS standalone app (2026-10-01)
 
@@ -442,7 +373,7 @@ Non-blocking UX and CLI items surfaced during Pre-FSK Item 4 physical walkthroug
 - **Mainstream terminal compatibility (VS Code Serial Monitor, PuTTY, TeraTerm, screen/minicom):** VS Code Serial Monitor is line-buffered / intercepts `ESC` by default. Add explicit printable cancel keys (e.g. `n`/`x`/`q`) alongside `ESC` on all prompts and menus, and test across mainstream terminal programs.
 - **Go/No-Go preflight TUI (`cli_hw_status.cpp`, `go_nogo_checks.cpp`):** Separate `Mandatory (T1)` vs `Advisory (T2)` sections clearly, label `T2` rows `WARN` instead of `NO-GO`, and show `VERDICT: GO (N T2 warnings)` when `T1` passes with `T2` warnings.
 - **Health / ESKF brake UX (`health_monitor.h/.cpp`, `cal_hooks.cpp`):** Rename misleading `Watchdog` ESKF-brake label (`kHealthWatchdogOk` -> `ESKF Brake`, distinct from `PIO`), and have `cal_post_hook()` clear/re-enable the ESKF brake after saving calibration.
-- **Menu & prompt consistency (`cli_menus.h`, `cal_ui_wizard.cpp`):** Standardize submenu back key (`z` everywhere instead of `x` in `[cal]`), fix prompt order on `d`/`x`/`c -> r` (currently prints `[main]`/`[cal]` before user input and omits prompt on cancel), add beacon (`b`) toggle-off, and populate or remove `IMU temp=0.00C` in `q -> d`.
+- **Menu & prompt consistency (`cli_menus.h`, `cal_ui_wizard.cpp`):** Standardize submenu back key (`z` everywhere instead of `x` in `[cal]`), fix prompt order on `d`/`x`/`c -> r` (currently prints `[main]`/`[cal]` before user input and omits prompt on cancel), and add beacon (`b`) toggle-off.
 - **Advanced Settings submenu (field images):** Entire `[debug]` (`q`) submenu is now `ROCKETCHIP_DEV_MODE`-only; expose regular-use readouts (e.g., `boot/HW`, `sensors` / `RX status`) under an Advanced Settings menu inside `[settings]` for field builds.
 - **Calibration wizard (`cal_ui_wizard.cpp`, `cal_solvers_imu_baro.cpp`):** Drop redundant Level step before 6-pos Accel (or separate ArduPilot-style attitude trim) and fix `Level: --` appearing after `Passed: 4`.
 - **`q -> e` ESKF live dashboard:** Upgrade raw text stream to a live ANSI dashboard inspired by the Station pad.
@@ -485,7 +416,7 @@ Not a radio chip and not WSL. Git remote `rp400` (`npow@192.168.1.233:~/Rocket-C
 
 ### Evaluate: open-source repos from NASA and similar groups (the user, 2026-12-13)
 
-Evaluate the entries marked evaluate in `docs/EXTERNAL_RESOURCES.md` (added 2026-12-13). The EDS to SpaceCreator to asn1scc chain is an Item 4 option for the EDS decision.
+Evaluate the entries marked `evaluate` in `docs/EXTERNAL_RESOURCES.md` (added 2026-12-13).
 
 ### Local-LLM try-later shortlist (OPEN)
 

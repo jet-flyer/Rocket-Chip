@@ -186,7 +186,7 @@ def check_url_liveness(url: str, timeout_s: int = 10) -> Tuple[str, str]:
             if hops and 'hops=0' not in hops:
                 return ('REDIRECT', detail)
             return ('ALIVE', detail)
-        if code == 403 or code == 406:
+        if code in (403, 406, 429):
             return ('BOT-BLOCKED', detail)
         if 400 <= code < 500:
             return ('STALE-4XX', detail)

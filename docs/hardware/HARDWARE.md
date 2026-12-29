@@ -154,7 +154,7 @@ Available for testing but not in active prototype:
 |------|--------------|-------|
 | Pico 2W | #6087 | RP2350 + WiFi/BT, wireless dev option |
 | KB2040 | #5302 | RP2040 Pro Micro form factor |
-| Tiny 2350 | #6248 / Pimoroni PIM721 | RP2350A, 4 MB QSPI flash, tiny footprint with castellations - evaluating for Core board candidate. Detail: "Tiny 2350 (PIM721)" below |
+| Tiny 2350 | #6248 / Pimoroni PIM721 | RP2350A, 4 MB QSPI flash, tiny footprint with castellations - current stand-in / hardware analogue for RocketChip Core (internal logging and radio-free operation). Detail: "Tiny 2350 (PIM721)" below |
 | ESP32-S3 Reverse TFT Feather | #5691 | Built-in display + WiFi/BT, 4MB flash, 2MB PSRAM |
 | Feather M0 RFM69HCW | #3176 | Older M0 with integrated radio - potential for dedicated GCS/relay tasks |
 | Feather M0 Adalogger | #2796 | Older M0 with SD card - potential for dedicated logging tasks |
@@ -170,6 +170,7 @@ Source: product page https://shop.pimoroni.com/products/tiny-2350, and SDK 2.2.0
 - Qw/St (Qwiic) I2C: GP12 SDA, GP13 SCL (SDK: "routed to Qw/St connector").
 - Stepping is per unit. The product page says current stock is A4. Measured unit: "Important Notes" item 2 below.
 - Pimoroni has no Tiny 2350 Plus variant (Buzz, 2026-10-08). The Pimoroni PIM721 wholesale page lists only "4MB" and "4MB Headered". The `pimoroni-pico-rp2350` README lists PSRAM only for the Pico Plus 2. The Pimoroni board with PSRAM is the Pico Plus 2.
+- Role: current stand-in / hardware analogue for the RocketChip Core board (smaller, lighter, no-PSRAM target for internal Format 3 logging and radio-free flight operation; `vehicle-tiny` preset).
 - Board pack: `include/rocketchip/board_tiny_2350.h` (`kBoardName` "Pimoroni Tiny 2350", `kPsramAvailable` false). Selected by `-DPICO_BOARD=pimoroni_tiny2350`. Qw/ST I2C is GP12/13 (i2c0); RGB LED is GP18-20 active low; no WS2812 (`kNeoPixelCount` 0); BOOT is GP23; pyro defaults are GP26/27 (off the Qwiic pins, unverified, no pyro fitted). Radio SPI is an expansion default and is unverified. There is no onboard radio, GPS, or PSRAM.
 
 ### Sensors

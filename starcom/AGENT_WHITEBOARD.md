@@ -8,8 +8,6 @@ Phase / next increment: [`STATUS.md`](STATUS.md). Sequence: [`docs/IVP.md`](docs
 
 Consumer how-to: [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md).
 
-Worktree: `C:\Users\pow-w\Documents\starcom_dev` (`grok/sc-dev`).
-
 ---
 
 ## Re-evaluate Prox-1 vs USLP for Starcom (OPEN) (2026-10-05)
@@ -28,14 +26,6 @@ Inputs: `docs/research/` Row A results; Duke side-by-side (hail, half-duplex tur
 Outcome is Nathan's decision. No code or doc claims change until then.
 
 OPEN. Nothing is decided.
-
----
-
-## ASD-STE100 for documents (LATER) (2026-10-04)
-
-Same row as the root `AGENT_WHITEBOARD.md`. Owner will make ASD-STE100 the wording standard for Rocket-Chip documents and Starcom documents. Not this sitting.
-
-`docs/USER_GUIDE.md` is the example and is done. Do not rewrite it again for this row. Do not rewrite the other Starcom docs until the root row is scheduled.
 
 ---
 
