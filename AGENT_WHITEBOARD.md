@@ -67,6 +67,10 @@ Detail: `docs/plans/FSK_PIVOT_PLAN_2026-10-08.md`.
 
 Buzz keeps one known-good vehicle and station image pair on the PC, to compare against when a bench result is in doubt. Related: `SESSION_CHECKLIST.md` item 6a and `standards/HW_GATE_DISCIPLINE.md` Recovery name a known-good image but no saved pair exists.
 
+### Skip NOR log writes on `test_mode` injected flights & show exact `T1` NO-GO line in `bench_sim.py` (2026-12-29)
+
+Routine push-gate `bench_sim.py` flights (`ARM -> BOOST -> LANDED/ABORT`) trigger `AO_Logger` to append real Format 3 sessions to NOR flash, which persists across `picotool` flashes and eventually trips `T1 Flash: NO-GO FULL` at push/wrap time (requiring a Class B manual erase). Update `AO_Logger` so `test_mode` injected flights skip NOR flash writes unless explicitly testing logging (or opt-in flag), and update `scripts/bench_sim.py` to print the actual failing `T1` preflight line instead of always blaming a warm-reboot sensor latch.
+
 ### Flight release gate (Nathan, 2026-12-01)
 
 A flight build is a tagged `flight-YYYY-MM-DD` build, frozen ahead of time and reproducible, with DEV_MODE off and `usb_arm_inhibit` on. It gets a real cold-boot bench (vehicle LiPo off), a 1 hour soak, cold boots, a brownout ramp, a range test, a dress rehearsal and a flight card. The production image itself is the "First-flight prod strip" row.
