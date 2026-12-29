@@ -192,11 +192,39 @@ void fd_effect_set_led(uint8_t led_value) {
     }
 }
 
+#if defined(ROCKETCHIP_PIO_BACKUP_TIMER_ENABLED)
+static void fd_sync_pio_backup_on_phase(rc::FlightPhase phase) {
+    if (rc::pio_backup_should_arm_on_phase(phase)) {
+        const auto* p = g_fdAo.director.profile;
+        if (p->pio_backup_timer_en && p->has_pyro && board::kPyroAvailable) {
+            g_fdAo.pio_drogue_reported = false;
+            g_fdAo.pio_main_reported = false;
+            rc::pio_backup_timer_arm(p->drogue_timer_s, p->main_timer_s);
+            rc::rc_log("[PIO] Backup timers armed at launch: drogue=%s(%.0fs) main=%s(%.0fs)\n",
+                       p->drogue_timer_s.enabled ? "ON" : "OFF",
+                       static_cast<double>(p->drogue_timer_s.value),
+                       p->main_timer_s.enabled ? "ON" : "OFF",
+                       static_cast<double>(p->main_timer_s.value));
+        }
+    } else if (rc::pio_backup_should_disarm_on_phase(phase)) {
+        g_fdAo.pio_drogue_reported = false;
+        g_fdAo.pio_main_reported = false;
+        if constexpr (board::kPyroAvailable) {
+            rc::pio_backup_timer_disarm();
+            rc::rc_log("[PIO] Backup timers disarmed\n");
+        }
+    }
+}
+#endif
+
 void fd_effect_phase_change(FlightPhase phase, uint32_t ts_ms) {
     test_mode_note_phase(phase);
     if (phase != FlightPhase::kIdle) {
         test_mode_clear_on_idle_exit();
     }
+#if defined(ROCKETCHIP_PIO_BACKUP_TIMER_ENABLED)
+    fd_sync_pio_backup_on_phase(phase);
+#endif
     static PhaseChangeEvt g_evt;
     g_evt.super.sig = SIG_PHASE_CHANGE;
     g_evt.phase = static_cast<uint8_t>(phase);
@@ -276,36 +304,11 @@ bool AO_FlightDirector_process_command(int cmd) {
         rc::flight_director_dispatch_signal(&g_fdAo.director, result.signal);
 
         if (result.signal == rc::SIG_ARM) {
-#if defined(ROCKETCHIP_PIO_BACKUP_TIMER_ENABLED)
-            const auto* p = g_fdAo.director.profile;
-            if (p->pio_backup_timer_en && p->has_pyro && board::kPyroAvailable) {
-                rc::pio_backup_timer_arm(p->drogue_timer_s, p->main_timer_s);
-                rc::rc_log("[PIO] Backup timers armed: drogue=%s(%.0fs) main=%s(%.0fs)\n",
-                           p->drogue_timer_s.enabled ? "ON" : "OFF",
-                           static_cast<double>(p->drogue_timer_s.value),
-                           p->main_timer_s.enabled ? "ON" : "OFF",
-                           static_cast<double>(p->main_timer_s.value));
-            }
-#endif
             eskf_runner_end_mahony_startup();
         } else if (result.signal == rc::SIG_ABORT) {
             AO_Logger_log_event(rc::log_ccsds::LogEventId::kAbortTriggered,
                                 static_cast<uint8_t>(phase), 0, 0, 0);
         }
-#if defined(ROCKETCHIP_PIO_BACKUP_TIMER_ENABLED)
-        else if (result.signal == rc::SIG_DISARM ||
-                 result.signal == rc::SIG_RESET) {
-            // Symmetric with ARM: no pyro hardware, no backup timers to
-            // disarm. Gated on the board only (not has_pyro) so a pyro
-            // board always stops its timers and parks the pins low.
-            g_fdAo.pio_drogue_reported = false;
-            g_fdAo.pio_main_reported = false;
-            if constexpr (board::kPyroAvailable) {
-                rc::pio_backup_timer_disarm();
-                rc::rc_log("[PIO] Backup timers disarmed\n");
-            }
-        }
-#endif
     } else {
         rc::rc_log("[FD] Command rejected: %s\n", result.reason);
     }

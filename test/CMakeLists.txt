@@ -384,6 +384,17 @@ target_include_directories(test_rf_tx_kill PRIVATE
 target_compile_definitions(test_rf_tx_kill PRIVATE ROCKETCHIP_HOST_TEST=1)
 gtest_discover_tests(test_rf_tx_kill)
 
+# R-39: PIO2 backup deployment timer policy, pulse ticks, and RX latch (host test)
+add_executable(test_pio_backup_timer
+    test_pio_backup_timer.cpp
+    ${CMAKE_SOURCE_DIR}/src/safety/pio_backup_timer.cpp)
+target_link_libraries(test_pio_backup_timer PRIVATE GTest::gtest_main)
+target_include_directories(test_pio_backup_timer PRIVATE
+    ${CMAKE_SOURCE_DIR}/src
+    ${CMAKE_SOURCE_DIR}/include)
+target_compile_definitions(test_pio_backup_timer PRIVATE ROCKETCHIP_HOST_TEST=1)
+gtest_discover_tests(test_pio_backup_timer)
+
 # PMSAv8 MPU XN region calculation (host test)
 add_executable(test_mpu_guard test_mpu_guard.cpp)
 target_link_libraries(test_mpu_guard PRIVATE GTest::gtest_main)

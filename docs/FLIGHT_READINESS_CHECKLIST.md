@@ -10,7 +10,7 @@
 
 ## 1. Firmware, Safety, and Problem-Report Gates
 
-- [ ] **`R-39` PIO backup timer defects ([`docs/PROBLEM_REPORTS.md`](PROBLEM_REPORTS.md)):** Fix bugs `3a`–`3c` in `pio/backup_timer.pio`, `src/safety/pio_backup_timer.cpp`, and `src/active_objects/ao_flight_director.cpp` (or retire the WIP files) so no broken safety-critical code sits behind a compile-time lockout.
+- [x] **`R-39` PIO backup timer source defects (`3a`–`3c`) ([`docs/PROBLEM_REPORTS.md`](PROBLEM_REPORTS.md)):** Fixed in `pio/backup_timer.pio` (`10` insns, `200 ms` pulse, per-SM RX FIFO latch), `src/safety/pio_backup_timer.{h,cpp}`, and `src/active_objects/ao_flight_director.cpp` (arm on `kBoost` launch only; disarm on `kIdle`/`kLanded`), verified by `test/test_pio_backup_timer.cpp` (`4/4`) and opt-in RP2350 build (`3d` real HPR hardware pins remain out of scope for passive first flight).
 - [ ] **First-flight production strip (`AGENT_WHITEBOARD.md`):** Build a dedicated production ELF that omits test and inject TUs (`fault_force_*`, debug mutators, station inject, arm gate). Verify zero forbidden symbols with `python scripts/audit/check_field_elf_symbols.py --strict-prod`.
 - [ ] **Field-image hardware bench (`-DROCKETCHIP_DEV_MODE=OFF`):** Flash `build_flight_field/` and `build_station_flight_field/` to the boards. Confirm clean boot, `USB_ARM_INH ON (USB ARM refused)`, live radio link, and compiled-out dev paths (`v`, cal `r`, `[debug]` `q`).
 - [ ] **Field-ELF soak script update (`standards/HW_GATE_DISCIPLINE.md` Rule 8):** Update `scripts/soak_test.py` so it reads field-available health and telemetry counters instead of `[debug] q -> d`. Run a qualifying soak (`>= 1 h` or `>= 3 * T_pad_hold`) on the exact field ELF that will fly and log its `sha256`.
