@@ -49,6 +49,8 @@ class TestEdsCodegen(unittest.TestCase):
         self.assertIn("tools/eds_codegen/rocketchip_packets.eds.xml", rec["inputs"])
         self.assertIn("src/logging/log_ccsds_codecs_gen.h", rec["outputs"])
         self.assertIn("src/logging/log_ccsds_codecs_gen.cpp", rec["outputs"])
+        self.assertIn("src/starcom_adapt/rf_ccsds_codecs_gen.h", rec["outputs"])
+        self.assertIn("src/starcom_adapt/rf_ccsds_codecs_gen.cpp", rec["outputs"])
         self.assertIn("docs/gcs/yamcs/mdb/rocketchip.xml", rec["outputs"])
         self.assertIn("scripts/log_format3_spec_gen.py", rec["outputs"])
 

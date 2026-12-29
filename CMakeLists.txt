@@ -178,6 +178,7 @@ if(BUILD_TESTS)
         src/station/cmd_latch.cpp
         src/station/station_cmd_coordinator.cpp
         src/starcom_adapt/rc_sdu_codecs.cpp
+        src/starcom_adapt/rf_ccsds_codecs_gen.cpp
         src/starcom_adapt/bearer_timing.cpp
         src/starcom_adapt/phy_signal_bridge.cpp
         src/starcom_adapt/comm_catalog_map.cpp
@@ -588,6 +589,7 @@ else()
         src/station/station_cmd_coordinator.cpp
         src/station/usb_gcs_bridge.cpp
         src/starcom_adapt/rc_sdu_codecs.cpp
+        src/starcom_adapt/rf_ccsds_codecs_gen.cpp
         src/starcom_adapt/bearer_timing.cpp
         src/starcom_adapt/phy_signal_bridge.cpp
         src/starcom_adapt/comm_catalog_map.cpp
@@ -775,6 +777,7 @@ else()
         src/station/station_cmd_coordinator.cpp
         src/station/usb_gcs_bridge.cpp
         src/starcom_adapt/rc_sdu_codecs.cpp
+        src/starcom_adapt/rf_ccsds_codecs_gen.cpp
         src/starcom_adapt/bearer_timing.cpp
         src/starcom_adapt/phy_signal_bridge.cpp
         src/starcom_adapt/comm_catalog_map.cpp

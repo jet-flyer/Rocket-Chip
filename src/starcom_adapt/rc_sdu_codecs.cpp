@@ -1,63 +1,26 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2025-2026 Rocket Chip Project
 // Explicit big-endian C++20 SDU codecs for Rocket-Chip Starcom Space Packets
-// (Item 4 Step 4.4a). Zero memcpy wire dumps; explicit network byte order.
+// (Item 4 Step 4.4a). Wire field serialization delegates to SEDS-generated
+// rc::rf_ccsds codecs (rf_ccsds_codecs_gen.{h,cpp}); CCSDS 301.0-B-4 §3.2
+// CUC time conversion math lives here.
 
 #include "starcom_adapt/rc_sdu_codecs.h"
 
-#include <bit>
+#include "starcom_adapt/rf_ccsds_codecs_gen.h"
 
 namespace rc {
 
+static_assert(kNavSduUserBytes == rf_ccsds::kNavSduBytes);
+static_assert(kDiagSduUserBytes == rf_ccsds::kDiagSduBytes);
+static_assert(kCmdSduUserBytes == rf_ccsds::kCmdTcSduBytes);
+static_assert(kAckSduBaseBytes == rf_ccsds::kCmdAckBaseBytes);
+static_assert(kAckSduNoneBytes == rf_ccsds::kCmdAckNoneBytes);
+static_assert(kAckSduRadioConfigBytes == rf_ccsds::kCmdAckRadioConfigBytes);
+static_assert(kAckSduTMinusBytes == rf_ccsds::kCmdAckTMinusBytes);
+static_assert(kAckSduMaxUserBytes == rf_ccsds::kCmdAckMaxSduBytes);
+
 namespace {
-
-constexpr void put_u16_be(uint8_t* p, uint16_t v) noexcept {
-    p[0] = static_cast<uint8_t>((v >> 8U) & 0xFFU);
-    p[1] = static_cast<uint8_t>(v & 0xFFU);
-}
-
-constexpr void put_i16_be(uint8_t* p, int16_t v) noexcept {
-    put_u16_be(p, static_cast<uint16_t>(v));
-}
-
-constexpr void put_u32_be(uint8_t* p, uint32_t v) noexcept {
-    p[0] = static_cast<uint8_t>((v >> 24U) & 0xFFU);
-    p[1] = static_cast<uint8_t>((v >> 16U) & 0xFFU);
-    p[2] = static_cast<uint8_t>((v >> 8U) & 0xFFU);
-    p[3] = static_cast<uint8_t>(v & 0xFFU);
-}
-
-constexpr void put_i32_be(uint8_t* p, int32_t v) noexcept {
-    put_u32_be(p, static_cast<uint32_t>(v));
-}
-
-void put_f32_be(uint8_t* p, float v) noexcept {
-    put_u32_be(p, std::bit_cast<uint32_t>(v));
-}
-
-constexpr uint16_t get_u16_be(const uint8_t* p) noexcept {
-    return static_cast<uint16_t>(
-        (static_cast<uint16_t>(p[0]) << 8U) | static_cast<uint16_t>(p[1]));
-}
-
-constexpr int16_t get_i16_be(const uint8_t* p) noexcept {
-    return static_cast<int16_t>(get_u16_be(p));
-}
-
-constexpr uint32_t get_u32_be(const uint8_t* p) noexcept {
-    return (static_cast<uint32_t>(p[0]) << 24U) |
-           (static_cast<uint32_t>(p[1]) << 16U) |
-           (static_cast<uint32_t>(p[2]) << 8U) |
-           static_cast<uint32_t>(p[3]);
-}
-
-constexpr int32_t get_i32_be(const uint8_t* p) noexcept {
-    return static_cast<int32_t>(get_u32_be(p));
-}
-
-float get_f32_be(const uint8_t* p) noexcept {
-    return std::bit_cast<float>(get_u32_be(p));
-}
 
 // Howard Hinnant civil-from-days / days-from-civil (exact proleptic Gregorian,
 // epoch 1970-01-01 = day 0). Zero heap, O(1) integer math.
@@ -95,45 +58,31 @@ constexpr bool civil_utc_valid(const CivilUtcFields& u) noexcept {
            (u.hour <= 23U) && (u.minute <= 59U) && (u.second <= 59U);
 }
 
-// Nav wire byte offsets (51 B total).
-constexpr uint8_t kOffCucL2Coarse = 0U;
-constexpr uint8_t kOffCucL2Fine   = 4U;
-constexpr uint8_t kOffQw          = 6U;
-constexpr uint8_t kOffQx          = 8U;
-constexpr uint8_t kOffQy          = 10U;
-constexpr uint8_t kOffQz          = 12U;
-constexpr uint8_t kOffLat         = 14U;
-constexpr uint8_t kOffLon         = 18U;
-constexpr uint8_t kOffAlt         = 22U;
-constexpr uint8_t kOffVelN        = 26U;
-constexpr uint8_t kOffVelE        = 28U;
-constexpr uint8_t kOffVelD        = 30U;
-constexpr uint8_t kOffBaroAlt     = 32U;
-constexpr uint8_t kOffBaroVvel    = 36U;
-constexpr uint8_t kOffGpsSpd      = 38U;
-constexpr uint8_t kOffGpsFixSats  = 40U;
-constexpr uint8_t kOffFlightState = 41U;
-constexpr uint8_t kOffHealth      = 42U;
-constexpr uint8_t kOffTempC       = 43U;
-constexpr uint8_t kOffBattMv      = 44U;
-constexpr uint8_t kOffFlags       = 46U;
-constexpr uint8_t kOffCucL1Tai    = 47U;
+constexpr rf_ccsds::AckPayloadKindEnum to_seds_ack_kind(
+    ccsds::AckPayloadKind kind) noexcept {
+    switch (kind) {
+    case ccsds::AckPayloadKind::kNone:
+        return rf_ccsds::AckPayloadKindEnum::kNone;
+    case ccsds::AckPayloadKind::kRadioConfig:
+        return rf_ccsds::AckPayloadKindEnum::kRadioConfig;
+    case ccsds::AckPayloadKind::kTMinusEcho:
+        return rf_ccsds::AckPayloadKindEnum::kTminusEcho;
+    }
+    return static_cast<rf_ccsds::AckPayloadKindEnum>(static_cast<uint8_t>(kind));
+}
 
-// Diag wire byte offsets (37 B total).
-constexpr uint8_t kDiagOffFlags       = 6U;
-constexpr uint8_t kDiagOffTxRate      = 7U;
-constexpr uint8_t kDiagOffRxRate      = 8U;
-constexpr uint8_t kDiagOffTxFsn       = 9U;
-constexpr uint8_t kDiagOffRxFsn       = 10U;
-constexpr uint8_t kDiagOffRssi        = 11U;
-constexpr uint8_t kDiagOffFei         = 13U;
-constexpr uint8_t kDiagOffTxTagCoarse = 17U;
-constexpr uint8_t kDiagOffTxTagFine   = 21U;
-constexpr uint8_t kDiagOffRxTagCoarse = 23U;
-constexpr uint8_t kDiagOffRxTagFine   = 27U;
-constexpr uint8_t kDiagOffCorrErr     = 29U;
-constexpr uint8_t kDiagOffTdCount     = 33U;
-constexpr uint8_t kDiagOffCrcErr      = 35U;
+constexpr ccsds::AckPayloadKind from_seds_ack_kind(
+    rf_ccsds::AckPayloadKindEnum kind) noexcept {
+    switch (kind) {
+    case rf_ccsds::AckPayloadKindEnum::kNone:
+        return ccsds::AckPayloadKind::kNone;
+    case rf_ccsds::AckPayloadKindEnum::kRadioConfig:
+        return ccsds::AckPayloadKind::kRadioConfig;
+    case rf_ccsds::AckPayloadKindEnum::kTminusEcho:
+        return ccsds::AckPayloadKind::kTMinusEcho;
+    }
+    return ccsds::AckPayloadKind::kNone;
+}
 
 constexpr uint64_t kUsPerSec = 1000000ULL;
 constexpr uint64_t kFine24Scale = 1ULL << 24U;
@@ -277,31 +226,28 @@ uint64_t cuc42_to_tai_us(uint32_t coarse_s, uint16_t fine_16) noexcept {
 
 uint8_t pack_nav_sdu_user(uint8_t* out, uint8_t out_len,
                           const TelemetryState& telem) noexcept {
-    if ((out == nullptr) || (out_len < kNavSduUserBytes)) {
-        return 0;
-    }
     const CucLevel2Time l2 = cuc_l2_from_ms(telem.met_ms);
-    put_u32_be(out + kOffCucL2Coarse, l2.coarse_s);
-    put_u16_be(out + kOffCucL2Fine, l2.fine_subsec);
-
-    put_i16_be(out + kOffQw, telem.q_w);
-    put_i16_be(out + kOffQx, telem.q_x);
-    put_i16_be(out + kOffQy, telem.q_y);
-    put_i16_be(out + kOffQz, telem.q_z);
-    put_i32_be(out + kOffLat, telem.lat_1e7);
-    put_i32_be(out + kOffLon, telem.lon_1e7);
-    put_i32_be(out + kOffAlt, telem.alt_mm);
-    put_i16_be(out + kOffVelN, telem.vel_n_cms);
-    put_i16_be(out + kOffVelE, telem.vel_e_cms);
-    put_i16_be(out + kOffVelD, telem.vel_d_cms);
-    put_i32_be(out + kOffBaroAlt, telem.baro_alt_mm);
-    put_i16_be(out + kOffBaroVvel, telem.baro_vvel_cms);
-    put_u16_be(out + kOffGpsSpd, telem.gps_speed_cms);
-    out[kOffGpsFixSats]  = telem.gps_fix_sats;
-    out[kOffFlightState] = telem.flight_state;
-    out[kOffHealth]      = telem.health;
-    out[kOffTempC]       = static_cast<uint8_t>(telem.temperature_c);
-    put_u16_be(out + kOffBattMv, telem.battery_mv);
+    rf_ccsds::NavSdu s{};
+    s.cuc_l2_coarse_s = l2.coarse_s;
+    s.cuc_l2_fine     = l2.fine_subsec;
+    s.q_w             = telem.q_w;
+    s.q_x             = telem.q_x;
+    s.q_y             = telem.q_y;
+    s.q_z             = telem.q_z;
+    s.lat_1e7         = telem.lat_1e7;
+    s.lon_1e7         = telem.lon_1e7;
+    s.alt_mm          = telem.alt_mm;
+    s.vel_n_cms       = telem.vel_n_cms;
+    s.vel_e_cms       = telem.vel_e_cms;
+    s.vel_d_cms       = telem.vel_d_cms;
+    s.baro_alt_mm     = telem.baro_alt_mm;
+    s.baro_vvel_cms   = telem.baro_vvel_cms;
+    s.gps_speed_cms   = telem.gps_speed_cms;
+    s.gps_fix_sats    = telem.gps_fix_sats;
+    s.flight_state    = telem.flight_state;
+    s.health          = telem.health;
+    s.temperature_c   = telem.temperature_c;
+    s.battery_mv      = telem.battery_mv;
 
     uint8_t wire_flags = static_cast<uint8_t>(telem.flags & ~kFlagsUtcValid);
     uint32_t tai_s = 0U;
@@ -316,44 +262,46 @@ uint8_t pack_nav_sdu_user(uint8_t* out, uint8_t out_len,
             tai_s = l1.tai_seconds;
         }
     }
-    out[kOffFlags] = wire_flags;
-    put_u32_be(out + kOffCucL1Tai, tai_s);
-    return kNavSduUserBytes;
+    s.flags        = wire_flags;
+    s.cuc_l1_tai_s = tai_s;
+    return static_cast<uint8_t>(rf_ccsds::pack_nav_sdu(out, out_len, s));
 }
 
 bool unpack_nav_sdu_user(const uint8_t* in, uint8_t in_len,
                          TelemetryState* telem) noexcept {
-    if ((in == nullptr) || (telem == nullptr) || (in_len != kNavSduUserBytes)) {
+    if (telem == nullptr) {
         return false;
     }
-    const CucLevel2Time l2{
-        get_u32_be(in + kOffCucL2Coarse), get_u16_be(in + kOffCucL2Fine)};
+    rf_ccsds::NavSdu s{};
+    if (!rf_ccsds::unpack_nav_sdu(in, in_len, &s)) {
+        return false;
+    }
+    const CucLevel2Time l2{s.cuc_l2_coarse_s, s.cuc_l2_fine};
     telem->met_ms        = cuc_l2_to_ms(l2);
-    telem->q_w           = get_i16_be(in + kOffQw);
-    telem->q_x           = get_i16_be(in + kOffQx);
-    telem->q_y           = get_i16_be(in + kOffQy);
-    telem->q_z           = get_i16_be(in + kOffQz);
-    telem->lat_1e7       = get_i32_be(in + kOffLat);
-    telem->lon_1e7       = get_i32_be(in + kOffLon);
-    telem->alt_mm        = get_i32_be(in + kOffAlt);
-    telem->vel_n_cms     = get_i16_be(in + kOffVelN);
-    telem->vel_e_cms     = get_i16_be(in + kOffVelE);
-    telem->vel_d_cms     = get_i16_be(in + kOffVelD);
-    telem->baro_alt_mm   = get_i32_be(in + kOffBaroAlt);
-    telem->baro_vvel_cms = get_i16_be(in + kOffBaroVvel);
-    telem->gps_speed_cms = get_u16_be(in + kOffGpsSpd);
-    telem->gps_fix_sats  = in[kOffGpsFixSats];
-    telem->flight_state  = in[kOffFlightState];
-    telem->health        = in[kOffHealth];
-    telem->temperature_c = static_cast<int8_t>(in[kOffTempC]);
-    telem->battery_mv    = get_u16_be(in + kOffBattMv);
+    telem->q_w           = s.q_w;
+    telem->q_x           = s.q_x;
+    telem->q_y           = s.q_y;
+    telem->q_z           = s.q_z;
+    telem->lat_1e7       = s.lat_1e7;
+    telem->lon_1e7       = s.lon_1e7;
+    telem->alt_mm        = s.alt_mm;
+    telem->vel_n_cms     = s.vel_n_cms;
+    telem->vel_e_cms     = s.vel_e_cms;
+    telem->vel_d_cms     = s.vel_d_cms;
+    telem->baro_alt_mm   = s.baro_alt_mm;
+    telem->baro_vvel_cms = s.baro_vvel_cms;
+    telem->gps_speed_cms = s.gps_speed_cms;
+    telem->gps_fix_sats  = s.gps_fix_sats;
+    telem->flight_state  = s.flight_state;
+    telem->health        = s.health;
+    telem->temperature_c = s.temperature_c;
+    telem->battery_mv    = s.battery_mv;
 
-    const uint8_t flags = in[kOffFlags];
-    const uint32_t tai_s = get_u32_be(in + kOffCucL1Tai);
     CivilUtcFields utc{};
-    if (((flags & kFlagsUtcValid) != 0U) && cuc_l1_to_utc(tai_s, &utc) &&
+    if (((s.flags & kFlagsUtcValid) != 0U) &&
+        cuc_l1_to_utc(s.cuc_l1_tai_s, &utc) &&
         (utc.year >= 2000U) && (utc.year <= 2255U)) {
-        telem->flags      = flags;
+        telem->flags      = s.flags;
         telem->utc_year   = static_cast<uint8_t>(utc.year - 2000U);
         telem->utc_month  = utc.month;
         telem->utc_day    = utc.day;
@@ -361,7 +309,7 @@ bool unpack_nav_sdu_user(const uint8_t* in, uint8_t in_len,
         telem->utc_minute = utc.minute;
         telem->utc_second = utc.second;
     } else {
-        telem->flags      = static_cast<uint8_t>(flags & ~kFlagsUtcValid);
+        telem->flags      = static_cast<uint8_t>(s.flags & ~kFlagsUtcValid);
         telem->utc_year   = 0;
         telem->utc_month  = 0;
         telem->utc_day    = 0;
@@ -374,95 +322,84 @@ bool unpack_nav_sdu_user(const uint8_t* in, uint8_t in_len,
 
 uint8_t pack_cmd_sdu_user(uint8_t* out, uint8_t out_len,
                           const CmdSduFields& f) noexcept {
-    if ((out == nullptr) || (out_len < kCmdSduUserBytes)) {
-        return 0;
-    }
-    put_u16_be(out + 0U, f.cmd_id);
-    out[2U] = f.seq;
-    out[3U] = 0U;
-    for (uint8_t i = 0U; i < 5U; ++i) {
-        put_f32_be(out + 4U + (static_cast<uint8_t>(i * 4U)), f.p[i]);
-    }
-    return kCmdSduUserBytes;
+    rf_ccsds::CmdTcSdu s{};
+    s.tc_cmd_id   = f.cmd_id;
+    s.tc_cmd_seq  = f.seq;
+    s.tc_reserved = 0U;
+    s.tc_p1       = f.p[0U];
+    s.tc_p2       = f.p[1U];
+    s.tc_p3       = f.p[2U];
+    s.tc_p4       = f.p[3U];
+    s.tc_p5       = f.p[4U];
+    return static_cast<uint8_t>(rf_ccsds::pack_cmd_tc_sdu(out, out_len, s));
 }
 
 bool unpack_cmd_sdu_user(const uint8_t* in, uint8_t in_len,
                          CmdSduFields& f) noexcept {
-    if ((in == nullptr) || (in_len != kCmdSduUserBytes)) {
+    rf_ccsds::CmdTcSdu s{};
+    if (!rf_ccsds::unpack_cmd_tc_sdu(in, in_len, &s)) {
         return false;
     }
-    f.cmd_id = get_u16_be(in + 0U);
-    f.seq    = in[2U];
-    for (uint8_t i = 0U; i < 5U; ++i) {
-        f.p[i] = get_f32_be(in + 4U + (static_cast<uint8_t>(i * 4U)));
-    }
+    f.cmd_id = s.tc_cmd_id;
+    f.seq    = s.tc_cmd_seq;
+    f.p[0U]  = s.tc_p1;
+    f.p[1U]  = s.tc_p2;
+    f.p[2U]  = s.tc_p3;
+    f.p[3U]  = s.tc_p4;
+    f.p[4U]  = s.tc_p5;
     return true;
 }
 
 uint8_t ack_sdu_encoded_size(ccsds::AckPayloadKind kind) noexcept {
-    switch (kind) {
-    case ccsds::AckPayloadKind::kNone:
-        return kAckSduNoneBytes;
-    case ccsds::AckPayloadKind::kRadioConfig:
-        return kAckSduRadioConfigBytes;
-    case ccsds::AckPayloadKind::kTMinusEcho:
-        return kAckSduTMinusBytes;
-    }
-    return 0U;
+    return static_cast<uint8_t>(
+        rf_ccsds::cmd_ack_sdu_encoded_size(to_seds_ack_kind(kind)));
 }
 
 uint8_t pack_ack_sdu_user(uint8_t* out, uint8_t out_len,
                           const ccsds::CommandAckPayload& ack) noexcept {
-    const uint8_t need = ack_sdu_encoded_size(ack.payload_kind);
-    if ((out == nullptr) || (need == 0U) || (out_len < need)) {
-        return 0U;
-    }
-    out[0U] = ack.cmd_seq;
-    put_u16_be(out + 1U, ack.cmd_id);
-    out[3U] = ack.result;
-    out[4U] = ack.reserved;
-    out[5U] = static_cast<uint8_t>(ack.payload_kind);
+    rf_ccsds::CmdAckSdu s{};
+    s.ack_cmd_seq       = ack.cmd_seq;
+    s.ack_cmd_id        = ack.cmd_id;
+    s.ack_result        = static_cast<rf_ccsds::AckResultEnum>(ack.result);
+    s.ack_reject_reason = ack.reserved;
+    s.ack_payload_kind  = to_seds_ack_kind(ack.payload_kind);
     if (ack.payload_kind == ccsds::AckPayloadKind::kRadioConfig) {
-        put_u16_be(out + 6U, ack.radio_cfg.bw_khz);
-        out[8U]  = ack.radio_cfg.nav_hz;
-        out[9U]  = ack.radio_cfg.sf;
-        out[10U] = ack.radio_cfg.cr;
-        out[11U] = ack.radio_cfg.power_dbm;
+        s.radio_config.ack_bw_khz    = ack.radio_cfg.bw_khz;
+        s.radio_config.ack_nav_hz    = ack.radio_cfg.nav_hz;
+        s.radio_config.ack_sf        = ack.radio_cfg.sf;
+        s.radio_config.ack_cr        = ack.radio_cfg.cr;
+        s.radio_config.ack_power_dbm = ack.radio_cfg.power_dbm;
     } else if (ack.payload_kind == ccsds::AckPayloadKind::kTMinusEcho) {
-        put_u32_be(out + 6U, ack.tminus.accepted_sod);
-        put_u32_be(out + 10U, ack.tminus.vehicle_now_sod);
+        s.tminus.ack_tminus_accepted_sod    = ack.tminus.accepted_sod;
+        s.tminus.ack_tminus_vehicle_now_sod = ack.tminus.vehicle_now_sod;
     }
-    return need;
+    return static_cast<uint8_t>(rf_ccsds::pack_cmd_ack_sdu(out, out_len, s));
 }
 
 bool unpack_ack_sdu_user(const uint8_t* in, uint8_t in_len,
                          ccsds::CommandAckPayload* ack) noexcept {
-    if ((in == nullptr) || (ack == nullptr) || (in_len < kAckSduBaseBytes)) {
+    if (ack == nullptr) {
         return false;
     }
-    const uint8_t raw_kind = in[5U];
-    if (raw_kind > static_cast<uint8_t>(ccsds::AckPayloadKind::kTMinusEcho)) {
-        return false;
-    }
-    const auto kind = static_cast<ccsds::AckPayloadKind>(raw_kind);
-    if (in_len != ack_sdu_encoded_size(kind)) {
+    rf_ccsds::CmdAckSdu s{};
+    if (!rf_ccsds::unpack_cmd_ack_sdu(in, in_len, &s)) {
         return false;
     }
     ccsds::CommandAckPayload out{};
-    out.cmd_seq      = in[0U];
-    out.cmd_id       = get_u16_be(in + 1U);
-    out.result       = in[3U];
-    out.reserved     = in[4U];
-    out.payload_kind = kind;
-    if (kind == ccsds::AckPayloadKind::kRadioConfig) {
-        out.radio_cfg.bw_khz    = get_u16_be(in + 6U);
-        out.radio_cfg.nav_hz    = in[8U];
-        out.radio_cfg.sf        = in[9U];
-        out.radio_cfg.cr        = in[10U];
-        out.radio_cfg.power_dbm = in[11U];
-    } else if (kind == ccsds::AckPayloadKind::kTMinusEcho) {
-        out.tminus.accepted_sod    = get_u32_be(in + 6U);
-        out.tminus.vehicle_now_sod = get_u32_be(in + 10U);
+    out.cmd_seq      = s.ack_cmd_seq;
+    out.cmd_id       = s.ack_cmd_id;
+    out.result       = static_cast<uint8_t>(s.ack_result);
+    out.reserved     = s.ack_reject_reason;
+    out.payload_kind = from_seds_ack_kind(s.ack_payload_kind);
+    if (out.payload_kind == ccsds::AckPayloadKind::kRadioConfig) {
+        out.radio_cfg.bw_khz    = s.radio_config.ack_bw_khz;
+        out.radio_cfg.nav_hz    = s.radio_config.ack_nav_hz;
+        out.radio_cfg.sf        = s.radio_config.ack_sf;
+        out.radio_cfg.cr        = s.radio_config.ack_cr;
+        out.radio_cfg.power_dbm = s.radio_config.ack_power_dbm;
+    } else if (out.payload_kind == ccsds::AckPayloadKind::kTMinusEcho) {
+        out.tminus.accepted_sod    = s.tminus.ack_tminus_accepted_sod;
+        out.tminus.vehicle_now_sod = s.tminus.ack_tminus_vehicle_now_sod;
     }
     *ack = out;
     return true;
@@ -470,52 +407,53 @@ bool unpack_ack_sdu_user(const uint8_t* in, uint8_t in_len,
 
 uint8_t pack_diag_sdu_user(uint8_t* out, uint8_t out_len,
                            const DiagTmFields& diag) noexcept {
-    if ((out == nullptr) || (out_len < kDiagSduUserBytes)) {
-        return 0U;
-    }
     const CucLevel2Time l2 = cuc_l2_from_ms(diag.met_ms);
-    put_u32_be(out + kOffCucL2Coarse, l2.coarse_s);
-    put_u16_be(out + kOffCucL2Fine, l2.fine_subsec);
-    out[kDiagOffFlags] = diag.flags;
-    out[kDiagOffTxRate] = diag.tx_rate_idx;
-    out[kDiagOffRxRate] = diag.rx_rate_idx;
-    out[kDiagOffTxFsn] = diag.last_tx_fsn;
-    out[kDiagOffRxFsn] = diag.last_rx_fsn;
-    put_i16_be(out + kDiagOffRssi, diag.last_rssi_dbm);
-    put_i32_be(out + kDiagOffFei, diag.last_fei_hz);
-    put_u32_be(out + kDiagOffTxTagCoarse, diag.tx_tag_coarse_s);
-    put_u16_be(out + kDiagOffTxTagFine, diag.tx_tag_fine);
-    put_u32_be(out + kDiagOffRxTagCoarse, diag.rx_tag_coarse_s);
-    put_u16_be(out + kDiagOffRxTagFine, diag.rx_tag_fine);
-    put_i32_be(out + kDiagOffCorrErr, diag.corr_err_us);
-    put_u16_be(out + kDiagOffTdCount, diag.time_dist_rx_count);
-    put_u16_be(out + kDiagOffCrcErr, diag.rx_crc_errors);
-    return kDiagSduUserBytes;
+    rf_ccsds::DiagSdu s{};
+    s.cuc_l2_coarse_s         = l2.coarse_s;
+    s.cuc_l2_fine             = l2.fine_subsec;
+    s.diag_flags              = diag.flags;
+    s.diag_tx_rate_idx        = diag.tx_rate_idx;
+    s.diag_rx_rate_idx        = diag.rx_rate_idx;
+    s.diag_last_tx_fsn        = diag.last_tx_fsn;
+    s.diag_last_rx_fsn        = diag.last_rx_fsn;
+    s.diag_last_rssi_dbm      = diag.last_rssi_dbm;
+    s.diag_last_fei_hz        = diag.last_fei_hz;
+    s.diag_tx_tag_coarse_s    = diag.tx_tag_coarse_s;
+    s.diag_tx_tag_fine        = diag.tx_tag_fine;
+    s.diag_rx_tag_coarse_s    = diag.rx_tag_coarse_s;
+    s.diag_rx_tag_fine        = diag.rx_tag_fine;
+    s.diag_corr_err_us        = diag.corr_err_us;
+    s.diag_time_dist_rx_count = diag.time_dist_rx_count;
+    s.diag_rx_crc_errors      = diag.rx_crc_errors;
+    return static_cast<uint8_t>(rf_ccsds::pack_diag_sdu(out, out_len, s));
 }
 
 bool unpack_diag_sdu_user(const uint8_t* in, uint8_t in_len,
                           DiagTmFields* diag) noexcept {
-    if ((in == nullptr) || (diag == nullptr) || (in_len != kDiagSduUserBytes)) {
+    if (diag == nullptr) {
+        return false;
+    }
+    rf_ccsds::DiagSdu s{};
+    if (!rf_ccsds::unpack_diag_sdu(in, in_len, &s)) {
         return false;
     }
     DiagTmFields out{};
-    const CucLevel2Time l2{
-        get_u32_be(in + kOffCucL2Coarse), get_u16_be(in + kOffCucL2Fine)};
-    out.met_ms = cuc_l2_to_ms(l2);
-    out.flags = in[kDiagOffFlags];
-    out.tx_rate_idx = in[kDiagOffTxRate];
-    out.rx_rate_idx = in[kDiagOffRxRate];
-    out.last_tx_fsn = in[kDiagOffTxFsn];
-    out.last_rx_fsn = in[kDiagOffRxFsn];
-    out.last_rssi_dbm = get_i16_be(in + kDiagOffRssi);
-    out.last_fei_hz = get_i32_be(in + kDiagOffFei);
-    out.tx_tag_coarse_s = get_u32_be(in + kDiagOffTxTagCoarse);
-    out.tx_tag_fine = get_u16_be(in + kDiagOffTxTagFine);
-    out.rx_tag_coarse_s = get_u32_be(in + kDiagOffRxTagCoarse);
-    out.rx_tag_fine = get_u16_be(in + kDiagOffRxTagFine);
-    out.corr_err_us = get_i32_be(in + kDiagOffCorrErr);
-    out.time_dist_rx_count = get_u16_be(in + kDiagOffTdCount);
-    out.rx_crc_errors = get_u16_be(in + kDiagOffCrcErr);
+    const CucLevel2Time l2{s.cuc_l2_coarse_s, s.cuc_l2_fine};
+    out.met_ms             = cuc_l2_to_ms(l2);
+    out.flags              = s.diag_flags;
+    out.tx_rate_idx        = s.diag_tx_rate_idx;
+    out.rx_rate_idx        = s.diag_rx_rate_idx;
+    out.last_tx_fsn        = s.diag_last_tx_fsn;
+    out.last_rx_fsn        = s.diag_last_rx_fsn;
+    out.last_rssi_dbm      = s.diag_last_rssi_dbm;
+    out.last_fei_hz        = s.diag_last_fei_hz;
+    out.tx_tag_coarse_s    = s.diag_tx_tag_coarse_s;
+    out.tx_tag_fine        = s.diag_tx_tag_fine;
+    out.rx_tag_coarse_s    = s.diag_rx_tag_coarse_s;
+    out.rx_tag_fine        = s.diag_rx_tag_fine;
+    out.corr_err_us        = s.diag_corr_err_us;
+    out.time_dist_rx_count = s.diag_time_dist_rx_count;
+    out.rx_crc_errors      = s.diag_rx_crc_errors;
     *diag = out;
     return true;
 }

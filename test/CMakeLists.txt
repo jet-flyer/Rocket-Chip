@@ -129,6 +129,7 @@ gtest_discover_tests(test_station_cmd_coordinator)
 add_executable(test_rc_sdu_codecs
     test_rc_sdu_codecs.cpp
     ${CMAKE_SOURCE_DIR}/src/starcom_adapt/rc_sdu_codecs.cpp
+    ${CMAKE_SOURCE_DIR}/src/starcom_adapt/rf_ccsds_codecs_gen.cpp
 )
 target_link_libraries(test_rc_sdu_codecs PRIVATE GTest::gtest_main)
 target_include_directories(test_rc_sdu_codecs PRIVATE
@@ -159,6 +160,7 @@ gtest_discover_tests(test_rc_os_dashboard_format)
 
 set(RC_STARCOM_ADAPT_SESSION_SOURCES
     ${CMAKE_SOURCE_DIR}/src/starcom_adapt/rc_sdu_codecs.cpp
+    ${CMAKE_SOURCE_DIR}/src/starcom_adapt/rf_ccsds_codecs_gen.cpp
     ${CMAKE_SOURCE_DIR}/src/starcom_adapt/bearer_timing.cpp
     ${CMAKE_SOURCE_DIR}/src/starcom_adapt/phy_signal_bridge.cpp
     ${CMAKE_SOURCE_DIR}/src/starcom_adapt/comm_catalog_map.cpp

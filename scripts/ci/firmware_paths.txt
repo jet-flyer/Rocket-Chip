@@ -253,6 +253,8 @@ src/telemetry/vehicle_cmd_dispatch.cpp
 src/telemetry/vehicle_cmd_dispatch.h
 src/starcom_adapt/rc_sdu_codecs.cpp
 src/starcom_adapt/rc_sdu_codecs.h
+src/starcom_adapt/rf_ccsds_codecs_gen.cpp
+src/starcom_adapt/rf_ccsds_codecs_gen.h
 src/active_objects/ao_rcos.cpp
 src/active_objects/ao_rcos.h
 src/active_objects/ao_telemetry_tx.h
